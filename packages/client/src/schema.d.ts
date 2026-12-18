@@ -11721,7 +11721,12 @@ export interface operations {
   };
   list_catalog_sources: {
     parameters: {
-      query?: never;
+      query?: {
+        since?: string;
+        until?: string;
+        day?: string;
+        tz?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -11735,11 +11740,78 @@ export interface operations {
         };
         content: {
           "application/json": {
+            period?: {
+              days: {
+                date: string;
+                end: string;
+                start: string;
+              }[];
+              generated_at: string;
+              since: string;
+              tz: string;
+              until: string;
+            };
             sources: {
+              activity?: {
+                days: {
+                  date: string;
+                  end: string;
+                  failed: number;
+                  missed: number;
+                  passed: number;
+                  planned: number;
+                  rows_loaded: number;
+                  runs: number;
+                  skipped: number;
+                  start: string;
+                }[];
+                failed: number;
+                passed: number;
+                planned: {
+                  at: string;
+                  job: string;
+                  missed: boolean;
+                  ran: boolean;
+                }[];
+                rows_loaded: number;
+                run_count: number;
+                runs: {
+                  duration_ms: number | null;
+                  finished_at: string | null;
+                  job: string;
+                  loaded: boolean;
+                  partial: boolean;
+                  rows_loaded: number;
+                  /** Format: uuid */
+                  run_id: string;
+                  stages: {
+                    duration_ms: number;
+                    /** @enum {string} */
+                    stage: "load" | "transform" | "publish";
+                    started_at: string;
+                    status: string;
+                  }[];
+                  started_at: string;
+                  status: string;
+                  trigger: string;
+                }[];
+                runs_truncated: boolean;
+                skipped: number;
+                without_load: number;
+              };
               description: string | null;
               execution?: {
                 last_success_at: string | null;
                 latest_status: string | null;
+              };
+              freshness?: {
+                age_seconds: number | null;
+                expected_after: string | null;
+                failed_run_id: string | null;
+                grace_seconds: number | null;
+                last_success_at: string | null;
+                /** @enum {string} */
+                state: "fresh" | "late" | "never" | "unscheduled" | "failed";
               };
               history?: {
                 resource: string;
@@ -11778,6 +11850,9 @@ export interface operations {
                 example: boolean;
                 /** @enum {string} */
                 job: "load" | "chain" | "transform" | "publish";
+                loads_pipelines?: boolean;
+                stages?: ("load" | "transform" | "publish")[];
+                summary?: string;
                 /** @constant */
                 timezone: "UTC";
                 upcoming: string[];
@@ -11836,6 +11911,24 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
         };
       };
       /** @description The request limit was reached. */

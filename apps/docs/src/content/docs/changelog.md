@@ -9,6 +9,34 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.22 (2026-12-18)
+
+Project format 4. To upgrade: `mb upgrade 0.5.22`.
+
+- Group a balance or daily total beside a plain value by the fact's own field ([#783](https://github.com/enum-studio/metrics-book/pull/783))
+- Read the shown theme as light where nothing reports the system's setting ([#779](https://github.com/enum-studio/metrics-book/pull/779))
+- Draw the freshness chip as a round icon that the filter row cannot squeeze ([#778](https://github.com/enum-studio/metrics-book/pull/778))
+- Copy the changed alerts guide into the CLI's assets ([#776](https://github.com/enum-studio/metrics-book/pull/776))
+- Let a regrouped or change table read pinned values, calendar balances and case dimensions ([#775](https://github.com/enum-studio/metrics-book/pull/775))
+- Specify notification delivery over Slack, email and webhooks ([#774](https://github.com/enum-studio/metrics-book/pull/774))
+- List an opened alert's values once, and keep the limit label under its line ([#773](https://github.com/enum-studio/metrics-book/pull/773))
+- Draw no heat whose dataset is not its metric's, and prove a row rule on the heat ([#772](https://github.com/enum-studio/metrics-book/pull/772))
+- Add two layout cases, an icon-only freshness and tiles per row to the page layouts spec ([#771](https://github.com/enum-studio/metrics-book/pull/771))
+- Keep alert previews outside the browser inside the query limit, and reserve before admission ([#770](https://github.com/enum-studio/metrics-book/pull/770))
+- Lay a heat of other places under a map's points ([#769](https://github.com/enum-studio/metrics-book/pull/769))
+- Keep four KPI tiles in one row with a hero, and a narrow waterfall's chart ([#768](https://github.com/enum-studio/metrics-book/pull/768))
+- Sort the Goals table by any number column ([#767](https://github.com/enum-studio/metrics-book/pull/767))
+- End each chart line in a dot with its value, and draw every dot in its line's colour ([#766](https://github.com/enum-studio/metrics-book/pull/766))
+- Show each alert as a sentence with its numbers, and preview a new one as it is written ([#765](https://github.com/enum-studio/metrics-book/pull/765))
+- Let alerts watch part of a metric and preview what they would have done ([#764](https://github.com/enum-studio/metrics-book/pull/764))
+- Make a removed page leave the menu of a tab that is already open ([#763](https://github.com/enum-studio/metrics-book/pull/763))
+- Specify page layouts and a project stylesheet ([#762](https://github.com/enum-studio/metrics-book/pull/762))
+- Put a dashboard's actions on its filter row and shrink the freshness chip ([#761](https://github.com/enum-studio/metrics-book/pull/761))
+- List the record list refusal codes in the API refusal table ([#760](https://github.com/enum-studio/metrics-book/pull/760))
+- Answer each path question once while mb check plans ([#759](https://github.com/enum-studio/metrics-book/pull/759))
+- Compile each distinct project once in the mb tags tests ([#756](https://github.com/enum-studio/metrics-book/pull/756))
+- Answer the SDK's timezone, week start and seeds in a report's query ([#747](https://github.com/enum-studio/metrics-book/pull/747))
+
 ## 0.5.21 (2026-12-17)
 
 Project format 4. To upgrade: `mb upgrade 0.5.21`.

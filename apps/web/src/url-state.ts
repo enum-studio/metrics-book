@@ -109,6 +109,20 @@ export const dataSourceSearch = (
     ...(search.only === "failed" && { only: "failed" as const }),
   };
 };
+/** The period the data sources look at: today unless the address says another. */
+export const SOURCE_PERIODS = ["yesterday", "7d", "30d", "day"] as const;
+export type SourcePeriodKey = (typeof SOURCE_PERIODS)[number];
+export type SourcesState = { period?: SourcePeriodKey; day?: string };
+export const sourcesSearch = (search: Input<SourcesState>): SourcesState => {
+  const day =
+    typeof search.day === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(search.day)
+      ? search.day
+      : undefined;
+  const period = SOURCE_PERIODS.find((entry) => entry === search.period);
+  if (period === "day" || (period === undefined && day))
+    return day ? { period: "day", day } : {};
+  return period ? { period } : {};
+};
 /** Reverse ETL groups its syncs by state unless the URL says by destination. */
 export type ReverseEtlIndexState = { by?: "destination" };
 export const reverseEtlIndexSearch = (
