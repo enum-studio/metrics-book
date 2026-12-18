@@ -109,6 +109,7 @@ export function ChoiceList({
         )
       : NO_KEYS;
   const marked = narrow?.cut || narrow?.masked ? NO_KEYS : outside;
+  const narrows = !showsAll && narrowedBy.length > 0;
   // The whole list is searched here; a cut one asks for the rest.
   const asks = all.data?.cut === true && paused !== "";
   const rest = useQuery({
@@ -200,15 +201,21 @@ export function ChoiceList({
           {searching ? "Searching" : "Loading the list"}
         </p>
       )}
-      {error === null && !all.isPending && !searching && found.length === 0 && (
-        <p role="status" className="pop-note">
-          {all.data?.masked === true
-            ? hidden
-            : search === "" && (showsAll || narrowedBy.length === 0)
-              ? "Nothing to choose from."
-              : "Nothing matches."}
-        </p>
-      )}
+      {error === null &&
+        !all.isPending &&
+        !searching &&
+        (found.length === 0 ||
+          (narrows && all.data?.entities.length === 0)) && (
+          <p role="status" className="pop-note">
+            {all.data?.masked === true
+              ? hidden
+              : narrows
+                ? "No value matches."
+                : search === ""
+                  ? "Nothing to choose from."
+                  : "Nothing matches."}
+          </p>
+        )}
       <div ref={rows} className="contents">
         {found.map((each) =>
           row(

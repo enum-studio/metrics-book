@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useIsFetching, useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { treeQuery } from "../api/catalog";
 import { datasetQuery } from "../catalog/dataset/queries";
 import { optionsQuery, optionsSourceQuery } from "./data";
@@ -12,20 +12,30 @@ import {
   type Chosen,
 } from "./narrowing";
 
+const PAGE_READ = { queryKey: ["pages", "read"] };
+
 /** True for `key` once the page's own read is out of the way. */
-function useAfterPageRead(key: string | undefined) {
-  const reading = useIsFetching({ queryKey: ["pages", "read"] });
+export function useAfterPageRead(key: string | undefined) {
+  const client = useQueryClient();
   const [ready, setReady] = useState<string>();
   useEffect(() => {
-    if (key === undefined || reading > 0) return;
-    // The page's read starts in this same commit: look again after it.
-    const timer = setTimeout(() => {
-      setReady(key);
-    });
+    if (key === undefined || ready === key) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Looked at a turn later: the page's read starts after this effect, in the
+    // same commit, and the cache says so before React does.
+    const look = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (client.isFetching(PAGE_READ) === 0) setReady(key);
+      });
+    };
+    const stop = client.getQueryCache().subscribe(look);
+    look();
     return () => {
+      stop();
       clearTimeout(timer);
     };
-  }, [key, reading]);
+  }, [client, key, ready]);
   return key !== undefined && ready === key;
 }
 

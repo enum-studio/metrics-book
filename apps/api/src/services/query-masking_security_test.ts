@@ -51,7 +51,13 @@ import {
 } from "../semantic/engine.js";
 import { RunnableSql } from "../semantic/runnable-sql.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
-import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
+import {
+  maskCell,
+  maskingKey,
+  MASKS,
+  tagPolicy,
+  type TagPolicy,
+} from "./masking.js";
 import {
   createQueryService,
   openPrepaidRead,
@@ -861,6 +867,20 @@ describe("a query answer", () => {
     await expect(
       queries.queryDataset(reader(), byCustomerId),
     ).resolves.toBeDefined();
+    // No kind of mask lets the field filter a list.
+    for (const mask of MASKS) {
+      const masked = services(
+        pii({ mask, round_step: 10, aggregates: "count_only" }),
+      );
+      await expect(
+        masked.queries.queryDataset(viewer(), byCustomerId),
+        mask,
+      ).rejects.toMatchObject({
+        status: 403,
+        code: expect.stringMatching(/^masked_field_(filter|denied)$/) as string,
+      });
+      expect(masked.asked.rows, mask).toBe(0);
+    }
   });
 });
 

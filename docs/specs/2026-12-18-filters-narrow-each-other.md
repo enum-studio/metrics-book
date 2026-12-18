@@ -25,6 +25,9 @@ many-to-one or one-to-one joins.
 - The dataset that lists B is the one used today. Where it lacks A, or the
   path, B's list holds every value.
 
+A dimension the dataset defines itself, on no model, neither narrows nor is
+narrowed.
+
 It is worked out from the relationships the dataset read already returns. One
 optional key in `shell.yml` switches it off for a list: `narrowed: false` on a
 dimension filter. No setting turns a join on.
@@ -45,8 +48,9 @@ match" on its chip, with "Remove", which takes away only those values. Among
 filters that narrow each other, only the older choice is marked. A needed
 filter keeps at least one value.
 
-A page load, a link, a saved view and the back button read nothing and mark no
-chip: that would take a list query on every page load. A list cut at 1,000
+A page load, a link, a saved view, Reset, Back and Forward read nothing and
+mark no chip, and each drops what the reader had changed before it: a list
+query on every page load is the alternative. A list cut at 1,000
 values, or masked for the reader, marks nothing, since a missing value proves
 nothing.
 

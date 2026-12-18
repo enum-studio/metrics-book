@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
 import {
   createContext,
@@ -19,7 +19,12 @@ import { RefusalState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
 import { datasetQuery } from "../catalog/dataset/queries";
-import { optionsQuery, optionsSourceQuery, type Page } from "./data";
+import {
+  optionsQuery,
+  optionsSourceQuery,
+  shellQuery,
+  type Page,
+} from "./data";
 import { neededParameter, useEntityName } from "./entity";
 import { ChoiceList } from "./entity-picker";
 import {
@@ -76,9 +81,20 @@ function useSetFilter() {
 /** Writes one filter's key as given; undefined takes the key out. */
 function useFilterAddress() {
   const navigate = useNavigate({ from: "/pages/$" });
-  const path = useLocation({ select: (location) => location.pathname });
+  const { history } = useRouter();
+  const client = useQueryClient();
   return (name: string, value: string | string[] | undefined) => {
-    noteChange(path, name, [value ?? []].flat().filter(Boolean));
+    const dimensions = client
+      .getQueryData(shellQuery.queryKey)
+      ?.filters.flatMap((each) =>
+        each.kind === "dimension" ? [each.name] : [],
+      );
+    noteChange(
+      history,
+      name,
+      [value ?? []].flat().filter(Boolean),
+      dimensions ?? [],
+    );
     return navigate({
       search: (previous: FilterSearch) => ({
         ...Object.fromEntries(

@@ -54,7 +54,8 @@ export async function answer(request: Request): Promise<Response> {
     );
   const { aql, input } = (await request.json()) as Body;
   const column = (name: string) => (name.endsWith(".category") ? 0 : 1);
-  const field = /value: ([\w.]+)/.exec(aql)?.[1] ?? "";
+  const [, alias = "value", field = ""] =
+    /(value|entity_key): ([\w.]+)/.exec(aql) ?? [];
   const filters = input?.filters ?? [];
   asked.lists.push({
     field,
@@ -72,7 +73,7 @@ export async function answer(request: Request): Promise<Response> {
   return Response.json({
     columns: [],
     result: {
-      fields: ["value"],
+      fields: [alias],
       records:
         server.many && filters.length > 0
           ? Array.from({ length: 1000 }, (_, at) => [`Value ${String(at)}`])
@@ -93,7 +94,11 @@ export const settle = async () => {
 
 const FILTERS = ["period", "compare", "category", "subcategory"];
 
-export async function openClasses(search: string) {
+export async function openClasses(
+  search: string,
+  /** The page reads nothing without a subcategory. */
+  needed = false,
+) {
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(shellQuery.queryKey, {
       ...SHELL,
@@ -114,6 +119,23 @@ export async function openClasses(search: string) {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       filters: FILTERS,
+      ...(needed && {
+        filter_definitions: [
+          ...SHELL.filters,
+          {
+            name: "category",
+            kind: "dimension" as const,
+            dimension: "classes.category",
+          },
+          {
+            name: "subcategory",
+            kind: "dimension" as const,
+            dimension: "classes.subcategory",
+            needed: "several" as const,
+            choices: { dataset: "shop" },
+          },
+        ],
+      }),
     });
   });
   await settle();

@@ -54,5 +54,13 @@ it("marks no chip from a masked field after the reader's change", async () => {
   await press(button(popover(), "Show all"));
   await press(option("Pools"));
   await press(option("Yoga"));
+  // The check ran, was refused and read the list whole.
+  const lists = asked.lists.filter(
+    (each) => each.field === "classes.subcategory",
+  );
+  expect(lists.slice(-2)).toEqual([
+    { field: "classes.subcategory", by: ["classes.category=Pools"] },
+    { field: "classes.subcategory", by: [] },
+  ]);
   expect(chip("subcategory").textContent).not.toContain("no match");
 });

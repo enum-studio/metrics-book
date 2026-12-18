@@ -123,3 +123,64 @@ it("marks nothing where the narrowed list is cut", async () => {
   expect(chip("subcategory").textContent).not.toContain("no match");
   expect(button(chip("subcategory"), "Remove")).toBeUndefined();
 });
+
+/** The reader's own change that leaves Pilates outside: Category to Pools. */
+const switchToPools = async () => {
+  await open("category");
+  await press(button(popover(), "Show all"));
+  await press(option("Pools"));
+  await press(option("Yoga"));
+};
+const subcategoryReads = () =>
+  asked.lists.filter((each) => each.field === "classes.subcategory").length;
+const move = async (go: () => unknown) => {
+  await act(async () => {
+    await go();
+  });
+  await settle();
+};
+
+it("drops the mark on a link or a saved view after the reader's change, and reads nothing", async () => {
+  const { router } = await openClasses("?category=Yoga&subcategory=Pilates");
+  await switchToPools();
+  expect(chip("subcategory").textContent).toContain("no match");
+  const read = subcategoryReads();
+  // It keeps the category the reader chose and brings its own subcategory.
+  await move(() =>
+    router.navigate({
+      to: "/pages/$",
+      params: { _splat: "sales/overview" },
+      search: { category: "Pools", subcategory: "Mats" },
+    }),
+  );
+  expect(chip("subcategory").textContent).not.toContain("no match");
+  expect(subcategoryReads()).toBe(read);
+});
+
+it("marks nothing after Back or Forward", async () => {
+  const { router } = await openClasses("?category=Yoga&subcategory=Pilates");
+  await switchToPools();
+  const read = subcategoryReads();
+  await move(() => {
+    router.history.back();
+  });
+  await move(() => {
+    router.history.forward();
+  });
+  expect(router.state.location.search).toMatchObject({ category: "Pools" });
+  expect(chip("subcategory").textContent).not.toContain("no match");
+  expect(subcategoryReads()).toBe(read);
+});
+
+it("marks a needed filter's chip from its own list, and offers no way to empty it", async () => {
+  await openClasses("?category=Yoga&subcategory=Pilates", true);
+  await switchToPools();
+  expect(
+    chip("subcategory").querySelector("[role=status]")?.textContent,
+  ).toContain("no match");
+  expect(button(chip("subcategory"), "Remove")).toBeUndefined();
+  await open("subcategory");
+  expect(rows()).toEqual(["Pilatesno match", "Swimming"]);
+  await press(button(popover(), "Show all"));
+  expect(document.activeElement?.getAttribute("type")).toBe("search");
+});

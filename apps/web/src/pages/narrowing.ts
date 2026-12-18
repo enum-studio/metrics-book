@@ -4,8 +4,8 @@
  * an attribute of the listed field's rows, worked out from the dataset's own
  * joins (docs/specs/2026-12-18-filters-narrow-each-other.md).
  */
-import { useEffect, useSyncExternalStore } from "react";
-import { useLocation } from "@tanstack/react-router";
+import { useSyncExternalStore } from "react";
+import type { RouterHistory } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import type { ShellFilter } from "./filters";
 
@@ -107,49 +107,83 @@ export const isMaskedRefusal = (error: unknown) =>
 export type Change = { values: readonly string[]; order: number };
 
 const NONE: ReadonlyMap<string, Change> = new Map();
-let changes = { path: "", order: 0, by: NONE };
+let changes = NONE;
+let order = 0;
+let watched: { history: RouterHistory; stop: () => void } | undefined;
+/** The page the noted changes are on, and the filter whose address is on its way. */
+let at = { pathname: "", search: "", filters: [] as readonly string[] };
+let pending: string | undefined;
 const listeners = new Set<() => void>();
 
-function publish(next: typeof changes) {
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+function publish(next: ReadonlyMap<string, Change>) {
+  if (next === changes) return;
   changes = next;
   for (const listener of listeners) listener();
 }
 
+/** The dimension filters whose value differs between two addresses. */
+function differing(before: string, after: string, filters: readonly string[]) {
+  const [was, is] = [new URLSearchParams(before), new URLSearchParams(after)];
+  return filters.filter((name) => was.get(name) !== is.get(name));
+}
+
 /**
- * Only a reader's own change is noted: a page load, a link, a saved view and
- * the back button are not, so none of them ever checks a chosen value.
+ * The noted changes last only while the reader stays on the page and moves its
+ * filters by its controls. A link, a saved view, Reset, Back, Forward or
+ * another page drops them all, so none of those ever checks a chosen value.
+ */
+function watch(history: RouterHistory) {
+  if (watched?.history === history) return;
+  watched?.stop();
+  const stop = history.subscribe(({ location, action }) => {
+    const moved = differing(at.search, location.search, at.filters);
+    const own = moved.every((name) => name === pending);
+    const stays =
+      (action.type === "PUSH" || action.type === "REPLACE") &&
+      location.pathname === at.pathname &&
+      own;
+    at = { ...at, pathname: location.pathname, search: location.search };
+    pending = undefined;
+    if (!stays) publish(NONE);
+  });
+  watched = { history, stop };
+}
+
+/**
+ * Notes a change the reader made with a filter's control, just before its
+ * address is written. `filters` are the names of the dimension filters.
  */
 export function noteChange(
-  path: string,
+  history: RouterHistory,
   name: string,
   values: readonly string[],
+  filters: readonly string[],
 ) {
-  const order = changes.order + 1;
-  const by = new Map(changes.path === path ? changes.by : NONE);
-  publish({ path, order, by: by.set(name, { values, order }) });
+  watch(history);
+  const { pathname, search } = history.location;
+  const before = pathname === at.pathname ? changes : NONE;
+  at = { pathname, search, filters };
+  pending = name;
+  order++;
+  publish(new Map(before).set(name, { values, order }));
 }
 
 /** Forgets every noted change. */
 export function forgetChanges() {
-  publish({ path: "", order: changes.order, by: NONE });
+  watched?.stop();
+  watched = undefined;
+  pending = undefined;
+  publish(NONE);
 }
 
-/** What the reader changed on this page; another page's changes are dropped. */
-export function useChanges(): ReadonlyMap<string, Change> {
-  const path = useLocation({ select: (location) => location.pathname });
-  const by = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => (changes.path === path ? changes.by : NONE),
-  );
-  useEffect(() => {
-    if (changes.path !== path)
-      publish({ path, order: changes.order, by: NONE });
-  }, [path]);
-  return by;
-}
+/** What the reader changed on this page. */
+export const useChanges = (): ReadonlyMap<string, Change> =>
+  useSyncExternalStore(subscribe, () => changes);
 
 /**
  * The filters whose latest change by the reader is newer than `filter`'s own
