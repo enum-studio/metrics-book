@@ -3595,6 +3595,166 @@ export const notificationDelivery = pgTable(
   ],
 );
 
+/**
+ * One message per person, channel, alert rule and period. `state` is the last
+ * state a send was acknowledged for; the functions of 0144 alone write it.
+ */
+export const alertMessage = pgTable(
+  "alert_message",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recipientUserId: text("recipient_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(),
+    rule: text("rule").notNull(),
+    period: date("period").notNull(),
+    slackChannel: text("slack_channel"),
+    slackTs: text("slack_ts"),
+    emailId: text("email_id"),
+    sequence: integer("sequence").notNull().default(0),
+    state: jsonb("state"),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("alert_message_target").on(
+      table.recipientUserId,
+      table.channel,
+      table.rule,
+      table.period,
+    ),
+    unique("alert_message_scope").on(
+      table.id,
+      table.recipientUserId,
+      table.channel,
+      table.rule,
+    ),
+    check("alert_message_channel", sql`${table.channel} in ('email','slack')`),
+    check(
+      "alert_message_rule",
+      sql`char_length(${table.rule}) between 1 and 200`,
+    ),
+    check("alert_message_sequence", sql`${table.sequence} >= 0`),
+    check(
+      "alert_message_slack_reference",
+      sql`(${table.slackChannel} is null) = (${table.slackTs} is null) and (${table.slackChannel} is null or (${table.channel}='slack' and ${table.slackChannel} ~ '^[DCG][A-Z0-9]{2,20}$' and ${table.slackTs} ~ '^[0-9]{10}\\.[0-9]{6}$'))`,
+    ),
+    check(
+      "alert_message_email_reference",
+      sql`${table.emailId} is null or (${table.channel}='email' and ${table.emailId} ~ '^[A-Za-z0-9-]{1,64}$')`,
+    ),
+    check(
+      "alert_message_state",
+      sql`${table.state} is null or (jsonb_typeof(${table.state})='object' and octet_length(${table.state}::text) <= 262144)`,
+    ),
+  ],
+);
+
+/** One step of an alert message: its first send, a change, or C's withdrawal. */
+export const alertMessageEvent = pgTable(
+  "alert_message_event",
+  {
+    messageId: uuid("message_id").notNull(),
+    sequence: integer("sequence").notNull(),
+    recipientUserId: text("recipient_user_id").notNull(),
+    channel: text("channel").notNull(),
+    rule: text("rule").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("pending"),
+    reason: text("reason"),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+    handle: uuid("handle"),
+    reviewPending: boolean("review_pending").notNull().default(false),
+    accessRevision: bigint("access_revision", { mode: "bigint" }),
+    outcome: text("outcome"),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    state: jsonb("state").notNull(),
+    payload: jsonb("payload"),
+    emailDay: date("email_day"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "alert_message_event_message_id_sequence_pk",
+      columns: [table.messageId, table.sequence],
+    }),
+    foreignKey({
+      name: "alert_message_event_message_fk",
+      columns: [
+        table.messageId,
+        table.recipientUserId,
+        table.channel,
+        table.rule,
+      ],
+      foreignColumns: [
+        alertMessage.id,
+        alertMessage.recipientUserId,
+        alertMessage.channel,
+        alertMessage.rule,
+      ],
+    }).onDelete("cascade"),
+    check("alert_message_event_sequence", sql`${table.sequence} >= 1`),
+    check(
+      "alert_message_event_kind",
+      sql`${table.kind} in ('fired','changed','withdrawn')`,
+    ),
+    check(
+      "alert_message_event_status",
+      sql`${table.status} in ('pending','sending','done','failed','cancelled')`,
+    ),
+    check(
+      "alert_message_event_reason",
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed')`,
+    ),
+    check(
+      "alert_message_event_lifecycle",
+      sql`(${table.status}='pending' and ${table.reason} is null and ${table.attemptedAt} is null and ${table.handle} is null) or (${table.status}='sending' and ${table.reason} is null and ${table.attemptedAt} is not null and ${table.handle} is not null) or (${table.status}='done' and ${table.reason}='ok' and ${table.attemptedAt} is not null) or (${table.status}='failed' and ${table.reason} is not null and ${table.reason}<>'ok') or (${table.status}='cancelled' and ${table.reason} is null)`,
+    ),
+    check(
+      "alert_message_event_outcome",
+      sql`${table.outcome} is null or ${table.outcome} in ('send','withheld','withdraw')`,
+    ),
+    check(
+      "alert_message_event_state",
+      sql`jsonb_typeof(${table.state})='object' and octet_length(${table.state}::text) <= 262144`,
+    ),
+    check(
+      "alert_message_event_payload",
+      sql`${table.payload} is null or (${table.outcome}='send' and jsonb_typeof(${table.payload})='object' and octet_length(${table.payload}::text) <= 24000 and ((${table.channel}='slack' and ${table.payload} ?& array['message','reply'] and ${table.payload} - array['message','reply'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'message') in ('array','null') and jsonb_typeof(${table.payload}->'reply') in ('array','null')) or (${table.channel}='email' and ${table.payload} ?& array['subject','text','html'] and ${table.payload} - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'subject')='string' and jsonb_typeof(${table.payload}->'text')='string' and jsonb_typeof(${table.payload}->'html')='string')))`,
+    ),
+    check(
+      "alert_message_event_email_day",
+      sql`(${table.emailDay} is not null) = (${table.channel}='email' and ${table.kind}='changed')`,
+    ),
+    index("alert_message_event_due")
+      .on(table.dueAt)
+      .where(sql`${table.status}='pending'`),
+    index("alert_message_event_review")
+      .on(table.attemptedAt)
+      .where(sql`${table.reviewPending}`),
+    uniqueIndex("alert_message_event_handle")
+      .on(table.handle)
+      .where(sql`${table.handle} is not null`),
+    uniqueIndex("alert_message_event_pending")
+      .on(table.messageId)
+      .where(sql`${table.status}='pending'`),
+    uniqueIndex("alert_message_event_fired")
+      .on(table.messageId)
+      .where(
+        sql`${table.kind}='fired' and ${table.status} in ('pending','sending','done')`,
+      ),
+    uniqueIndex("alert_message_event_email_day_once")
+      .on(table.recipientUserId, table.rule, table.emailDay)
+      .where(sql`${table.channel}='email' and ${table.kind}='changed'`),
+  ],
+);
+
 /** Migrator-owned deployment identity for bounded delivery reconciliation. */
 export const deliveryConfiguration = pgTable(
   "delivery_configuration",

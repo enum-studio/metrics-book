@@ -1,0 +1,898 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { createCliDatabase, superuserUrl } from "../../test/database.js";
+
+// The alert message queue of 0144: one message per person, channel, rule and
+// period, written only through its six definer functions.
+let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
+let owner: pg.Pool;
+let api: pg.Pool;
+let consumer: pg.Client;
+const generation = randomUUID();
+const digest = "a".repeat(64);
+const PERIOD = "2026-11-01";
+const TABLES = ["alert_message", "alert_message_event"];
+const FUNCTIONS: [string, string][] = [
+  [
+    "alert_message_queue(uuid,text,text,date,uuid[],jsonb,text[],text)",
+    "api_rw",
+  ],
+  ["alert_message_withdraw(uuid,text,text,date)", "api_rw"],
+  ["alert_message_approve(uuid,text,jsonb)", "api_rw"],
+  ["alert_message_take()", "sync_grant_consumer"],
+  ["alert_message_release(uuid)", "sync_grant_consumer"],
+  ["alert_message_finish(uuid,text,jsonb)", "sync_grant_consumer"],
+];
+const ROLES = [
+  "api_rw",
+  "audit_writer",
+  "backup_reader",
+  "jobs_rw",
+  "sync_grant_consumer",
+  "sync_result_writer",
+];
+
+type Rule = { id: string; revision: string; check: string; name: string };
+type Group = Record<string, string | boolean | null>;
+
+async function rule(): Promise<Rule> {
+  const result = (
+    await api.query<{ result: { id: string; revision: string } }>(
+      "select team_alert_apply('editor','editor-session','browser',null,$1,$2) as result",
+      [
+        randomUUID(),
+        JSON.stringify({
+          role: "finance",
+          kind: "create",
+          label: "Margin",
+          metric: "sales.margin",
+          when: { below: 38 },
+          grain: "month",
+          severity: "warning",
+        }),
+      ],
+    )
+  ).rows[0]?.result;
+  if (!result) throw new Error("Missing rule");
+  const check = (
+    await owner.query<{ id: string }>(
+      "select id from alert_check where team_rule_id=$1",
+      [result.id],
+    )
+  ).rows[0]?.id;
+  if (!check) throw new Error("Missing check");
+  return { ...result, check, name: `team_${result.id.replaceAll("-", "")}` };
+}
+
+function state(target: Rule, groups: Group[], extra: object = {}) {
+  return {
+    metric: "sales.margin",
+    severity: "warning",
+    format: "0.0",
+    withheld: false,
+    over_count: groups.length,
+    over: groups.map((group, index) => ({
+      group,
+      value: String(30 - index),
+      change: null,
+    })),
+    back: [],
+    unmasked_tags: [],
+    catalog_sync_id: generation,
+    semantic_source_digest: digest,
+    personal_rule_id: null,
+    team_rule_id: target.id,
+    rule_revision: target.revision,
+    ...extra,
+  };
+}
+
+type Queued = {
+  digest: boolean;
+  events: { channel: string; kind: string; sequence: number }[];
+};
+async function queue(
+  target: Rule,
+  groups: Group[],
+  options: { extra?: object; enabled?: string[]; period?: string } = {},
+) {
+  return (
+    await api.query<{ result: Queued }>(
+      "select alert_message_queue($1,'member',$2,$3,'{}',$4,$5,'gain') as result",
+      [
+        target.check,
+        target.name,
+        options.period ?? PERIOD,
+        state(target, groups, options.extra),
+        options.enabled ?? ["email", "slack"],
+      ],
+    )
+  ).rows[0]?.result;
+}
+const NOTHING: Queued = { digest: false, events: [] };
+
+async function take() {
+  return (
+    await consumer.query<{ claim: { handle: string } | null }>(
+      "select public.alert_message_take() as claim",
+    )
+  ).rows[0]?.claim;
+}
+async function claimed() {
+  const claim = await take();
+  if (!claim) throw new Error("Missing claim");
+  return claim.handle;
+}
+async function release(handle: string) {
+  return (
+    await consumer.query<{ release: Record<string, unknown> | null }>(
+      "select public.alert_message_release($1) as release",
+      [handle],
+    )
+  ).rows[0]?.release;
+}
+const approve = (handle: string, outcome: string | null, payload?: object) =>
+  api.query("select alert_message_approve($1,$2,$3)", [
+    handle,
+    outcome,
+    payload === undefined ? null : JSON.stringify(payload),
+  ]);
+const finish = (handle: string, result: string, reference: object = {}) =>
+  consumer.query("select public.alert_message_finish($1,$2,$3)", [
+    handle,
+    result,
+    JSON.stringify(reference),
+  ]);
+const HEADER = {
+  type: "header",
+  text: { type: "plain_text", text: "Margin", emoji: false },
+};
+const SLACK_PAYLOAD = { message: [HEADER], reply: null };
+const EMAIL_PAYLOAD = {
+  subject: "Margin: November",
+  text: "x",
+  html: "<p>x</p>",
+};
+
+async function event(handle: string) {
+  return (
+    await owner.query<{
+      channel: string;
+      kind: string;
+      status: string;
+      reason: string | null;
+      outcome: string | null;
+    }>(
+      "select channel,kind,status,reason,outcome from alert_message_event where handle=$1",
+      [handle],
+    )
+  ).rows[0];
+}
+
+/** Claims, approves with a send and finishes ok every due event. */
+async function sendAll() {
+  for (;;) {
+    const claim = await take();
+    if (!claim) return;
+    const slack = (await event(claim.handle))?.channel === "slack";
+    await approve(claim.handle, "send", slack ? SLACK_PAYLOAD : EMAIL_PAYLOAD);
+    expect(await release(claim.handle)).toMatchObject({ send: true });
+    await finish(
+      claim.handle,
+      "ok",
+      slack
+        ? { channel: "D0123ABCD", ts: "1766051234.000100" }
+        : { email_id: "email-1" },
+    );
+  }
+}
+
+beforeAll(async () => {
+  isolated = await createCliDatabase();
+  owner = new pg.Pool({ connectionString: isolated.url("migrator") });
+  api = new pg.Pool({ connectionString: isolated.url("api_rw") });
+  const superuser = new URL(superuserUrl());
+  superuser.pathname = new URL(isolated.url("migrator")).pathname;
+  consumer = new pg.Client({ connectionString: superuser.href });
+  await consumer.connect();
+  await consumer.query("set role sync_grant_consumer");
+  await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in) values
+    ('admin','Admin','admin@example.com','dev',true),('editor','Editor','editor@example.com','dev',true),
+    ('member','Member','member@example.com','dev',true)`);
+  await owner.query(`insert into session(id,user_id,token,expires_at,updated_at)
+    select id||'-session',id,'synthetic-'||id,now()+interval '1 day',now() from "user"`);
+  await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values
+    ('admin@example.com','dev','{admin,finance}','test','admin',now()),
+    ('editor@example.com','dev','{finance}','test','editor',now()),('member@example.com','dev','{finance}','test','member',now())`);
+  await api.query(
+    "select alert_editors_apply('admin','admin-session','web',null,$1,$2)",
+    [
+      randomUUID(),
+      JSON.stringify({ role: "finance", revision: "0", people: ["editor"] }),
+    ],
+  );
+  await owner.query(
+    "insert into catalog_sync(id,git_sha,status,finished_at) values($1,'test','passed',now())",
+    [generation],
+  );
+  await owner.query(`insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) values
+    ('dataset:sales','dataset','semantic','sales','sales','{sales}',jsonb_build_object('row_scoped',false,'semantic_source_digest',repeat('a',64))),
+    ('metric:sales.margin','metric','semantic','margin','sales','{sales}','{}')`);
+  await owner.query(
+    "insert into notification_setting(user_id,channels,timezone,digest,digest_hour) values('member',array['inbox','email','slack'],'UTC','off',8)",
+  );
+});
+beforeEach(async () => {
+  // Each test starts with nothing left to claim.
+  await owner.query(
+    "update alert_message_event set status='cancelled' where status='pending'",
+  );
+  await owner.query(
+    "update alert_message_event set status='failed',reason='sender_failed',review_pending=false where status='sending'",
+  );
+  await owner.query(
+    "update notification_setting set channels=array['inbox','email','slack'],quiet_start=null,quiet_end=null,digest='off',rule_channels='{}' where user_id='member'",
+  );
+  await owner.query(`update "user" set banned=false where id='member'`);
+});
+afterAll(async () => {
+  await consumer.end();
+  await Promise.all([api.end(), owner.end()]);
+  await isolated.close();
+});
+
+it("lets no role write either table and each function run only for its role", async () => {
+  const tables = await owner.query(
+    `select name,role,privilege from unnest($1::text[]) name cross join unnest($2::text[]) role
+      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) privilege
+      where has_table_privilege(role,'public.'||name,privilege) order by name,role,privilege`,
+    [TABLES, ROLES],
+  );
+  expect(tables.rows).toEqual(
+    TABLES.flatMap((name) => [
+      { name, role: "api_rw", privilege: "SELECT" },
+      { name, role: "backup_reader", privilege: "SELECT" },
+    ]),
+  );
+  for (const [signature, allowed] of FUNCTIONS) {
+    const granted = await owner.query<{ role: string }>(
+      `select role from unnest($1::text[]) role
+        where has_function_privilege(role,('public.'||$2)::regprocedure,'EXECUTE') order by role`,
+      [ROLES, signature],
+    );
+    expect(granted.rows.map((row) => row.role)).toEqual([allowed]);
+    const definer = await owner.query(
+      `select prosecdef as secdef,proconfig as config,
+        has_function_privilege('public',oid,'EXECUTE') as public
+        from pg_proc where oid=('public.'||$1)::regprocedure`,
+      [signature],
+    );
+    expect(definer.rows).toEqual([
+      {
+        secdef: true,
+        config: ["search_path=pg_catalog, pg_temp"],
+        public: false,
+      },
+    ]);
+  }
+  await expect(
+    api.query(
+      "insert into alert_message(recipient_user_id,channel,rule,period) values('member','email','x',current_date)",
+    ),
+  ).rejects.toMatchObject({ code: "42501" });
+  await expect(
+    api.query("update alert_message_event set status='done'"),
+  ).rejects.toMatchObject({ code: "42501" });
+  await expect(
+    api.query("select public.alert_message_take()"),
+  ).rejects.toMatchObject({ code: "42501" });
+  await expect(
+    consumer.query("select public.alert_message_approve($1,null,null)", [
+      randomUUID(),
+    ]),
+  ).rejects.toMatchObject({ code: "42501" });
+});
+
+const EVENT = `insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,status,reason,due_at,attempted_at,handle,outcome,state,payload,email_day)
+  select id,$1,recipient_user_id,coalesce($2,channel),rule,$3,$4,$5,now(),$6,$7,$8,$9,$10,$11 from fixture`;
+type EventRow = {
+  sequence?: number;
+  channel?: string;
+  kind?: string;
+  status?: string;
+  reason?: string;
+  attempted?: boolean;
+  handle?: boolean;
+  outcome?: string;
+  state?: unknown;
+  payload?: unknown;
+  day?: boolean;
+};
+const eventValues = (row: EventRow) => [
+  row.sequence ?? 1,
+  row.channel ?? null,
+  row.kind ?? "fired",
+  row.status ?? "pending",
+  row.reason ?? null,
+  row.attempted ? new Date() : null,
+  row.handle ? randomUUID() : null,
+  row.outcome ?? null,
+  JSON.stringify(row.state ?? {}),
+  row.payload === undefined ? null : JSON.stringify(row.payload),
+  row.day ? "2026-11-02" : null,
+];
+const MESSAGE = `insert into alert_message(recipient_user_id,channel,rule,period,sequence,slack_channel,slack_ts,email_id,state)
+  values('member',$1,$2,current_date,$3,$4,$5,$6,$7)`;
+type MessageRow = {
+  channel?: string;
+  rule?: string;
+  sequence?: number;
+  slack?: [string | null, string | null];
+  email?: string;
+  state?: unknown;
+};
+const messageValues = (row: MessageRow) => [
+  row.channel ?? "slack",
+  row.rule ?? "fixture",
+  row.sequence ?? 0,
+  row.slack?.[0] ?? null,
+  row.slack?.[1] ?? null,
+  row.email ?? null,
+  row.state === undefined ? null : JSON.stringify(row.state),
+];
+
+it.each<[string, MessageRow]>([
+  ["alert_message_channel", { channel: "sms" }],
+  ["alert_message_rule", { rule: "" }],
+  ["alert_message_rule", { rule: "r".repeat(201) }],
+  ["alert_message_sequence", { sequence: -1 }],
+  ["alert_message_slack_reference", { slack: ["D0123ABCD", null] }],
+  [
+    "alert_message_slack_reference",
+    { channel: "email", slack: ["D0123ABCD", "1766051234.000100"] },
+  ],
+  [
+    "alert_message_slack_reference",
+    { slack: ["<!channel>", "1766051234.000100"] },
+  ],
+  ["alert_message_slack_reference", { slack: ["D0123ABCD", "1766051234"] }],
+  ["alert_message_email_reference", { email: "abc" }],
+  ["alert_message_email_reference", { channel: "email", email: "a b" }],
+  ["alert_message_state", { state: [] }],
+  ["alert_message_state", { state: { text: "x".repeat(262144) } }],
+])("refuses a message %s does not allow", async (constraint, row) => {
+  await expect(owner.query(MESSAGE, messageValues(row))).rejects.toMatchObject({
+    constraint,
+  });
+});
+
+it.each<[string, EventRow]>([
+  ["alert_message_event_sequence", { sequence: 0 }],
+  ["alert_message_event_kind", { kind: "shout" }],
+  ["alert_message_event_status", { status: "lost" }],
+  [
+    "alert_message_event_reason",
+    { status: "failed", reason: "because", attempted: true },
+  ],
+  ["alert_message_event_lifecycle", { status: "sending", attempted: true }],
+  ["alert_message_event_lifecycle", { status: "pending", handle: true }],
+  ["alert_message_event_lifecycle", { status: "done", reason: "ok" }],
+  ["alert_message_event_lifecycle", { status: "failed", reason: "ok" }],
+  ["alert_message_event_lifecycle", { status: "cancelled", reason: "network" }],
+  ["alert_message_event_outcome", { outcome: "maybe" }],
+  ["alert_message_event_state", { state: [] }],
+  ["alert_message_event_payload", { payload: { message: [], reply: null } }],
+  [
+    "alert_message_event_payload",
+    { outcome: "withheld", payload: { message: [], reply: null } },
+  ],
+  [
+    "alert_message_event_payload",
+    { outcome: "send", payload: { message: [], reply: null, url: "x" } },
+  ],
+  [
+    "alert_message_event_payload",
+    { outcome: "send", payload: { message: "text", reply: null } },
+  ],
+  [
+    "alert_message_event_payload",
+    { outcome: "send", payload: { subject: "s", text: "t", html: "h" } },
+  ],
+  [
+    "alert_message_event_payload",
+    {
+      outcome: "send",
+      payload: { message: ["x".repeat(24000)], reply: null },
+    },
+  ],
+  [
+    "alert_message_event_payload",
+    {
+      channel: "email",
+      outcome: "send",
+      payload: { subject: "s", text: "t", html: 1 },
+    },
+  ],
+  ["alert_message_event_email_day", { kind: "changed" }],
+  ["alert_message_event_email_day", { kind: "changed", day: true }],
+  ["alert_message_event_message_fk", { channel: "email" }],
+])("refuses an event %s does not allow", async (constraint, row) => {
+  const client = await owner.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      `create temporary table fixture on commit drop as with made as (
+        insert into alert_message(recipient_user_id,channel,rule,period)
+          values('member','slack','fixture_'||gen_random_uuid(),current_date)
+        returning id,recipient_user_id,channel,rule) select * from made`,
+    );
+    await expect(client.query(EVENT, eventValues(row))).rejects.toMatchObject({
+      constraint,
+    });
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+});
+
+it("refuses a second changed email for the same person, rule and day", async () => {
+  const client = await owner.connect();
+  try {
+    await client.query("begin");
+    const made = await client.query<{ id: string }>(
+      `insert into alert_message(recipient_user_id,channel,rule,period) values
+        ('member','email','daily_once','2026-10-01'),('member','email','daily_once','2026-11-01') returning id`,
+    );
+    const insert = `insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,email_day)
+      values($1,1,'member','email','daily_once','changed',now(),'{}',current_date)`;
+    await client.query(insert, [made.rows[0]?.id]);
+    await expect(
+      client.query(insert, [made.rows[1]?.id]),
+    ).rejects.toMatchObject({
+      constraint: "alert_message_event_email_day_once",
+    });
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+});
+
+it("queues one first message per channel, then a change only for a new value", async () => {
+  const target = await rule();
+  expect(
+    await queue(target, [{ region: "North" }, { region: "South" }]),
+  ).toEqual({
+    digest: false,
+    events: [
+      { channel: "email", kind: "fired", sequence: 1 },
+      { channel: "slack", kind: "fired", sequence: 1 },
+    ],
+  });
+  // A later check before the send updates the pending event's state only.
+  const three = [{ region: "North" }, { region: "South" }, { region: "East" }];
+  expect(await queue(target, three)).toEqual(NOTHING);
+  expect(
+    (
+      await owner.query(
+        "select jsonb_array_length(state->'over') as n from alert_message_event where rule=$1 order by channel",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ n: 3 }, { n: 3 }]);
+  await sendAll();
+  expect(
+    (
+      await owner.query(
+        "select channel,sequence,slack_channel,slack_ts,email_id,jsonb_array_length(state->'over') as n from alert_message where rule=$1 order by channel",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([
+    {
+      channel: "email",
+      sequence: 1,
+      slack_channel: null,
+      slack_ts: null,
+      email_id: "email-1",
+      n: 3,
+    },
+    {
+      channel: "slack",
+      sequence: 1,
+      slack_channel: "D0123ABCD",
+      slack_ts: "1766051234.000100",
+      email_id: null,
+      n: 3,
+    },
+  ]);
+  // The same values again, or fewer: nothing.
+  expect(await queue(target, three)).toEqual(NOTHING);
+  expect(await queue(target, [{ region: "North" }])).toEqual(NOTHING);
+  // A new value: one change on each channel; the email takes today's slot.
+  expect(
+    await queue(target, [{ region: "North" }, { region: "West" }]),
+  ).toEqual({
+    digest: false,
+    events: [
+      { channel: "email", kind: "changed", sequence: 2 },
+      { channel: "slack", kind: "changed", sequence: 2 },
+    ],
+  });
+  await sendAll();
+  // Another new value the same day: a Slack reply, no second email.
+  expect(
+    await queue(target, [
+      { region: "North" },
+      { region: "West" },
+      { region: "Middle" },
+    ]),
+  ).toEqual({
+    digest: false,
+    events: [{ channel: "slack", kind: "changed", sequence: 3 }],
+  });
+  const handle = await claimed();
+  const reply = { message: null, reply: [HEADER] };
+  await approve(handle, "send", reply);
+  expect(await release(handle)).toEqual({
+    send: true,
+    channel: "slack",
+    kind: "changed",
+    outcome: "send",
+    email: "member@example.com",
+    link: "/catalog/metrics/sales/margin",
+    payload: reply,
+    slack_channel: "D0123ABCD",
+    slack_ts: "1766051234.000100",
+  });
+  await finish(handle, "ok");
+});
+
+it("never queues a first message again for the same values after a failed send", async () => {
+  const target = await rule();
+  const email = { enabled: ["email"] };
+  await queue(target, [{ region: "North" }], email);
+  const handle = await claimed();
+  await approve(handle, "send", EMAIL_PAYLOAD);
+  await release(handle);
+  await finish(handle, "network");
+  expect(await queue(target, [{ region: "North" }], email)).toEqual(NOTHING);
+  expect(
+    await queue(target, [{ region: "North" }, { region: "South" }], email),
+  ).toEqual({
+    digest: false,
+    events: [{ channel: "email", kind: "fired", sequence: 2 }],
+  });
+});
+
+it("queues nothing for a muted, banned, revised, stale or digest recipient", async () => {
+  const target = await rule();
+  const mute = (on: boolean) =>
+    api.query(
+      "select team_alert_mute_apply('member','member-session','browser',null,$1,$2,$3)",
+      [randomUUID(), target.id, on],
+    );
+  await mute(true);
+  expect(await queue(target, [{ region: "North" }])).toEqual(NOTHING);
+  await mute(false);
+  expect(
+    await queue(target, [{ region: "North" }], {
+      extra: { rule_revision: randomUUID() },
+    }),
+  ).toEqual(NOTHING);
+  expect(
+    await queue(target, [{ region: "North" }], {
+      extra: { catalog_sync_id: randomUUID() },
+    }),
+  ).toEqual(NOTHING);
+  await owner.query(`update "user" set banned=true where id='member'`);
+  expect(await queue(target, [{ region: "North" }])).toEqual(NOTHING);
+  await owner.query(`update "user" set banned=false where id='member'`);
+  await owner.query(
+    "update notification_setting set digest='daily' where user_id='member'",
+  );
+  expect(await queue(target, [{ region: "North" }])).toEqual({
+    digest: true,
+    events: [],
+  });
+  expect(
+    (
+      await owner.query(
+        "select count(*)::int as n from alert_message_event where rule=$1",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ n: 0 }]);
+});
+
+it("refuses a check that is not pending, a state of another shape and an unknown follow mode", async () => {
+  const target = await rule();
+  const call =
+    "select alert_message_queue($1,'member',$2,$3,'{}',$4,'{email}',$5)";
+  await expect(
+    api.query(call, [
+      randomUUID(),
+      target.name,
+      PERIOD,
+      state(target, []),
+      "gain",
+    ]),
+  ).rejects.toMatchObject({ code: "42501" });
+  for (const bad of [
+    { ...state(target, []), extra: 1 },
+    { ...state(target, []), metric: "no-dot" },
+    { ...state(target, [{ a: "b" }]), over_count: 0 },
+    { ...state(target, []), unmasked_tags: ["b", "a"] },
+    { ...state(target, [{ a: "b" }]), withheld: true },
+    { ...state(target, []), rule_revision: null },
+  ])
+    await expect(
+      api.query(call, [target.check, target.name, PERIOD, bad, "gain"]),
+    ).rejects.toMatchObject({ code: "22023" });
+  await expect(
+    api.query(call, [
+      target.check,
+      target.name,
+      PERIOD,
+      state(target, []),
+      "everything",
+    ]),
+  ).rejects.toMatchObject({ code: "22023" });
+  await expect(
+    api.query(call, [
+      target.check,
+      "someone_else",
+      PERIOD,
+      state(target, []),
+      "gain",
+    ]),
+  ).rejects.toMatchObject({ code: "22023" });
+});
+
+it("ends at take what can no longer be sent and keeps quiet hours", async () => {
+  const target = await rule();
+  await queue(target, [{ region: "North" }]);
+  await owner.query(
+    `update notification_setting set rule_channels=jsonb_build_object($1::text,'["inbox","email"]'::jsonb),
+      quiet_start=(clock_timestamp() at time zone 'UTC' - interval '1 hour')::time,
+      quiet_end=(clock_timestamp() at time zone 'UTC' + interval '1 hour')::time where user_id='member'`,
+    [target.name],
+  );
+  expect(await take()).toBeNull();
+  expect(
+    (
+      await owner.query(
+        "select channel,status,reason,due_at>now() as later from alert_message_event where rule=$1 order by channel",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([
+    { channel: "email", status: "pending", reason: null, later: true },
+    {
+      channel: "slack",
+      status: "failed",
+      reason: "channel_disabled",
+      later: false,
+    },
+  ]);
+  await api.query(
+    "select team_alert_apply('editor','editor-session','browser',null,$1,$2)",
+    [
+      randomUUID(),
+      JSON.stringify({
+        role: "finance",
+        kind: "pause",
+        id: target.id,
+        revision: target.revision,
+      }),
+    ],
+  );
+  await owner.query(
+    "update notification_setting set quiet_start=null,quiet_end=null where user_id='member'",
+  );
+  await owner.query(
+    "update alert_message_event set due_at=now() where rule=$1 and status='pending'",
+    [target.name],
+  );
+  expect(await take()).toBeNull();
+  expect(
+    (
+      await owner.query(
+        "select status,reason from alert_message_event where rule=$1 and channel='email'",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ status: "failed", reason: "recipient_unavailable" }]);
+});
+
+it("ends at take an event of a person who left the team or was banned", async () => {
+  const target = await rule();
+  await queue(target, [{ region: "North" }], { enabled: ["email"] });
+  await owner.query(`update "user" set banned=true where id='member'`);
+  expect(await take()).toBeNull();
+  await owner.query(`update "user" set banned=false where id='member'`);
+  await queue(target, [{ region: "North" }], {
+    enabled: ["email"],
+    period: "2026-12-01",
+  });
+  await owner.query(
+    "update access_assignment set roles='{viewer}',revision=revision+1 where accepted_user_id='member'",
+  );
+  try {
+    expect(await take()).toBeNull();
+  } finally {
+    await owner.query(
+      "update access_assignment set roles='{finance}',revision=revision+1 where accepted_user_id='member'",
+    );
+  }
+  expect(
+    (
+      await owner.query(
+        "select status,reason from alert_message_event where rule=$1 order by created_at",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([
+    { status: "failed", reason: "recipient_unavailable" },
+    { status: "failed", reason: "recipient_unavailable" },
+  ]);
+});
+
+it("releases once, only after approval, and never past the window or a changed access revision", async () => {
+  const target = await rule();
+  const email = { enabled: ["email"] };
+  await queue(target, [{ region: "North" }], email);
+  const handle = await claimed();
+  expect(await release(handle)).toBeNull();
+  await expect(approve(handle, "send")).rejects.toMatchObject({
+    code: "22023",
+  });
+  await expect(approve(handle, "refuse", EMAIL_PAYLOAD)).rejects.toMatchObject({
+    code: "22023",
+  });
+  await expect(approve(handle, "maybe")).rejects.toMatchObject({
+    code: "22023",
+  });
+  await approve(handle, "send", EMAIL_PAYLOAD);
+  expect(await release(handle)).toMatchObject({
+    send: true,
+    outcome: "send",
+    payload: EMAIL_PAYLOAD,
+    slack_channel: null,
+    slack_ts: null,
+  });
+  expect(await release(handle)).toEqual({ send: false });
+  await expect(finish(handle, "recipient_unavailable")).rejects.toMatchObject({
+    code: "22023",
+  });
+  // An email id that does not fit is dropped; the send still counts.
+  await finish(handle, "ok", { email_id: "<script>" });
+  expect(
+    (
+      await owner.query(
+        "select email_id,sequence from alert_message where rule=$1",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ email_id: null, sequence: 1 }]);
+
+  await queue(target, [{ region: "North" }], {
+    ...email,
+    period: "2026-12-01",
+  });
+  const changed = await claimed();
+  await approve(changed, "send", EMAIL_PAYLOAD);
+  await owner.query(
+    "update alert_message_event set access_revision=access_revision-1 where handle=$1",
+    [changed],
+  );
+  expect(await release(changed)).toEqual({ send: false });
+  expect(await event(changed)).toMatchObject({
+    status: "failed",
+    reason: "no_longer_allowed",
+  });
+
+  await queue(target, [{ region: "North" }], {
+    ...email,
+    period: "2027-01-01",
+  });
+  const late = await claimed();
+  await owner.query(
+    "update alert_message_event set attempted_at=attempted_at-interval '11 seconds' where handle=$1",
+    [late],
+  );
+  await approve(late, "send", EMAIL_PAYLOAD);
+  expect(await event(late)).toMatchObject({
+    status: "sending",
+    outcome: null,
+  });
+  expect(await release(late)).toEqual({ send: false });
+  expect(await event(late)).toMatchObject({
+    status: "failed",
+    reason: "sender_failed",
+  });
+
+  // A muted team alert ends the event at release, after approval.
+  await queue(target, [{ region: "North" }], {
+    ...email,
+    period: "2027-02-01",
+  });
+  const muted = await claimed();
+  await approve(muted, "send", EMAIL_PAYLOAD);
+  await api.query(
+    "select team_alert_mute_apply('member','member-session','browser',null,$1,$2,true)",
+    [randomUUID(), target.id],
+  );
+  expect(await release(muted)).toEqual({ send: false });
+  // Muting may also move the access revision; either way nothing is sent.
+  expect(await event(muted)).toMatchObject({
+    status: "failed",
+    reason: expect.stringMatching(
+      /^(recipient_unavailable|no_longer_allowed)$/,
+    ) as string,
+  });
+});
+
+it("withholds a first message from a stale catalog and drops a Slack answer that does not fit", async () => {
+  const target = await rule();
+  const newer = randomUUID();
+  await queue(target, [{ region: "North" }], { enabled: ["slack"] });
+  const handle = await claimed();
+  await approve(handle, "send", SLACK_PAYLOAD);
+  await owner.query(
+    "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'newer','passed',now()+interval '1 minute',now()+interval '1 minute')",
+    [newer],
+  );
+  try {
+    expect(await release(handle)).toMatchObject({
+      send: true,
+      kind: "fired",
+      outcome: "withheld",
+      payload: null,
+    });
+    await finish(handle, "ok", { channel: "<!channel>", ts: "1" });
+    expect(
+      (
+        await owner.query(
+          "select slack_channel,slack_ts,sequence from alert_message where rule=$1",
+          [target.name],
+        )
+      ).rows,
+    ).toEqual([{ slack_channel: null, slack_ts: null, sequence: 1 }]);
+  } finally {
+    await owner.query("delete from catalog_sync where id=$1", [newer]);
+  }
+});
+
+it("refuses a change and closes the message for the rest of the period", async () => {
+  const target = await rule();
+  const email = { enabled: ["email"] };
+  await queue(target, [{ region: "North" }], email);
+  await sendAll();
+  await queue(target, [{ region: "North" }, { region: "South" }], email);
+  const handle = await claimed();
+  await expect(approve(handle, "withheld")).rejects.toMatchObject({
+    code: "22023",
+  });
+  await approve(handle, "refuse");
+  expect(await release(handle)).toEqual({ send: false });
+  expect(await event(handle)).toMatchObject({
+    status: "failed",
+    reason: "no_longer_allowed",
+  });
+  expect(
+    (
+      await owner.query(
+        "select withdrawn_at is not null as withdrawn from alert_message where rule=$1",
+        [target.name],
+      )
+    ).rows,
+  ).toEqual([{ withdrawn: true }]);
+  expect(
+    await queue(
+      target,
+      [{ region: "North" }, { region: "South" }, { region: "East" }],
+      email,
+    ),
+  ).toEqual(NOTHING);
+});

@@ -3227,6 +3227,48 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["api_rw"],
   ],
   [
+    "alert_message_approve",
+    ["uuid", "text", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_message_finish",
+    ["uuid", "text", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_message_queue",
+    ["uuid", "text", "text", "date", "uuid[]", "jsonb", "text[]", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_message_release",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_message_take",
+    [],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_message_withdraw",
+    ["uuid", "text", "text", "date"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "declared_fields_problem",
     ["text", "jsonb", "jsonb"],
     false,
@@ -3408,14 +3450,14 @@ async function pageDeliveryFunctionPrivileges(session: pg.PoolClient) {
           from aclexplode(coalesce(proacl,acldefault('f',proowner)))
           where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
         from pg_proc where pronamespace='public'::regnamespace and
-          (starts_with(proname,'action_send_') or starts_with(proname,'notification_')
+          (starts_with(proname,'action_send_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
           or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
         order by proname,pronargs,proargtypes`,
     )
   ).rows;
 }
 
-it("pins every action, page export and notification function signature and EXECUTE grant", async () => {
+it("pins every action, alert message, page export and notification function signature and EXECUTE grant", async () => {
   await asRole("migrator", async (session) => {
     expect(await pageDeliveryFunctionPrivileges(session)).toEqual(
       EXPECTED_PAGE_DELIVERY_FUNCTIONS,
@@ -3446,6 +3488,20 @@ it.each([
       ["api_rw", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
       ["backup_reader", ["SELECT"]],
       ["jobs_rw", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_message",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_message_event",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
     ],
   ],
   [

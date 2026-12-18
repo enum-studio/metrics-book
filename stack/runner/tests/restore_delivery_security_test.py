@@ -33,6 +33,7 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
     ):
         # The real dispatcher must have no unrelated work to claim in this test.
         connection.execute("delete from notification_delivery")
+        connection.execute("delete from alert_message")
         user = "restore_" + uuid4().hex
         connection.execute(
             "insert into \"user\"(id,name,email,provider) values (%s,%s,%s,'dev')",
@@ -85,13 +86,44 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
                     %s,case when %s<>'pending' then now() end)""",
                     (notification, channel, state, state, state, channel, user, state),
                 )
+            message = connection.execute(
+                """insert into alert_message(recipient_user_id,channel,rule,period)
+                values (%s,'slack',%s,current_date) returning id""",
+                (user, state),
+            ).fetchone()[0]
+            connection.execute(
+                """insert into alert_message_event(message_id,sequence,
+                recipient_user_id,channel,rule,kind,status,reason,due_at,
+                attempted_at,handle,state)
+                values (%s,1,%s,'slack',%s,'fired',%s,case when %s='done' then 'ok'
+                    when %s='failed' then 'network' end,now(),
+                  case when %s<>'pending' then now() end,
+                  case when %s='sending' then gen_random_uuid() end,'{}')""",
+                (message, user, state, state, state, state, state, state),
+            )
         action_query = "select * from action_send order by id"
+        event_query = (
+            "select status,reason,kind,state from alert_message_event "
+            "where recipient_user_id=%s order by rule"
+        )
         delivery_query = (
             "select * from notification_delivery order by notification_id,channel"
         )
         before_actions = connection.execute(action_query).fetchall()
         before_deliveries = connection.execute(delivery_query).fetchall()
         connection.execute(recovery_finalization())
+        # An alert message event that was queued or being sent ends as a
+        # failed send; one that ended keeps its result.
+        after_events = connection.execute(event_query, (user,)).fetchall()
+        assert after_events == [
+            ("done", "ok", "fired", {}),
+            ("failed", "network", "fired", {}),
+            ("failed", "sender_failed", "fired", {}),
+            ("failed", "sender_failed", "fired", {}),
+        ]
+        assert connection.execute("select public.alert_message_take()").fetchone() == (
+            None,
+        )
         assert connection.execute(
             "select count(*) from action_send_grant"
         ).fetchone() == (0,)
@@ -141,6 +173,7 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
         ).fetchone() == (1,)
         connection.execute(recovery_finalization())
         assert connection.execute(action_query).fetchall() == after_actions
+        assert connection.execute(event_query, (user,)).fetchall() == after_events
         assert connection.execute(delivery_query).fetchall() == after_deliveries
 
 
