@@ -31,7 +31,9 @@ import { createAlertService } from "./alerts.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { maskingKey, tagPolicy } from "./masking.js";
 import { createMetricOwners } from "./metric-owners.js";
-import { createQueryService } from "./query.js";
+import { previewCost } from "./alert-preview.js";
+import { createQueryService, openReservedRead } from "./query.js";
+import { unstoredQuery } from "./query-unstored.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createRecordStore } from "./record-store.js";
@@ -54,6 +56,9 @@ const CUSTOMER = `dbt_column:${orders}.customer_id`;
 // The catalog lists the breakdown, as the sync does: a dimension it does not
 // list takes every tag of its model.
 const CHANNEL = `dimension:${orders}.channel`;
+// The mart column behind it: the query proves masking on compiled SQL, so a
+// tagged dimension is masked in a query only where its column is tagged too.
+const CHANNEL_COLUMN = `dbt_column:${orders}.channel`;
 const key = maskingKey("3c".repeat(32));
 const policies = new Map(
   [
@@ -103,7 +108,7 @@ afterEach(async () => {
     [METRIC],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [CUSTOMER, CHANNEL],
+    [CUSTOMER, CHANNEL, CHANNEL_COLUMN],
   ]);
   await migrator.query("delete from metric_owner where metric_key=$1", [
     metricKey,
@@ -123,7 +128,10 @@ const tagMetric = () =>
   );
 
 // `inner` is the engine the queries call, as a test wraps it.
-function queryService(inner: SemanticEngine = engine) {
+function queryService(
+  inner: SemanticEngine = engine,
+  limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+) {
   return createQueryService({
     ui: DEFAULT_UI,
     pool,
@@ -137,14 +145,17 @@ function queryService(inner: SemanticEngine = engine) {
     authorizer,
     audit: fixture.audit,
     engine: inner,
-    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    limiter,
     publicBaseUrl: new URL(BASE),
     maskingKey: key,
     tagPolicies: () => Promise.resolve(policies),
   });
 }
-function alerts(rules: readonly CatalogAlertRule[], inner?: SemanticEngine) {
-  const queries = queryService(inner);
+function alerts(
+  rules: readonly CatalogAlertRule[],
+  inner?: SemanticEngine,
+  queries = queryService(inner),
+) {
   return createAlertService({
     pool,
     gitSha: "test",
@@ -231,6 +242,122 @@ describe("an alert evaluated for one principal", () => {
       code: "policy_tags.lineage_untagged",
       value: "fin",
     });
+  });
+});
+
+// An alert preview reads its periods through one reserved allowance
+// (openReservedRead): its whole cost is taken from the alert_preview bucket
+// before any read, and each query is still decided by Cerbos, audited under
+// the preview's request and masked as any other query.
+describe("a preview's reserved read", () => {
+  const PERIODS = 3;
+  const cost = {
+    tokens: previewCost(total.when, PERIODS),
+    field: "periods",
+    rule: "test",
+    suggestion: "test",
+  };
+  const rates = async (principal: Principal) =>
+    (
+      await migrator.query<{ bucket: string; count: number }>(
+        "select bucket, sum(count)::int as count from query_rate where principal_id=$1 group by bucket order by bucket",
+        [principal.id],
+      )
+    ).rows;
+  /** A person in their browser session, who draws on alert_preview. */
+  const inBrowser = (roles: string[]): Principal => ({
+    ...caller(roles),
+    via: "browser",
+    connection: { kind: "session", id: randomUUID() },
+  });
+  const preview = async (principal: Principal) => {
+    const limiter = createRateLimiter(pool, {
+      limit: 1000,
+      windowSeconds: 86400,
+    });
+    const queries = queryService(engine, limiter);
+    const read = await openReservedRead(limiter, principal, cost, queries);
+    const requestId = randomUUID();
+    const periods = await alerts([total], undefined, queries).evaluatePeriods(
+      principal,
+      total.name,
+      PERIODS,
+      undefined,
+      NOW,
+      { requestId, query: read },
+    );
+    return { periods, read, requestId };
+  };
+
+  it("pays its whole cost from alert_preview and nothing from query, and audits every query under the preview", async () => {
+    const principal = inBrowser(["viewer"]);
+    const { periods, requestId } = await preview(principal);
+    expect(periods).toHaveLength(PERIODS);
+    expect(
+      periods.some((period) =>
+        period.groups.some((group) => group.value !== null),
+      ),
+    ).toBe(true);
+    expect(await rates(principal)).toEqual([
+      { bucket: "alert_preview", count: cost.tokens },
+    ]);
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query' and principal_id=$2",
+      [requestId, principal.id],
+    );
+    expect(linked.rows).toHaveLength(cost.tokens);
+    // Each linked query has its own Cerbos decision row, allowed, and no denial.
+    const decided = await migrator.query<{
+      request_id: string;
+      decision: string;
+    }>(
+      "select request_id::text, decision from audit_event where action='query' and status='decided' and principal_id=$1 and request_id::text = any($2::text[])",
+      [principal.id, linked.rows.map((row) => row.resource_id)],
+    );
+    expect(decided.rows.map((row) => row.decision)).toEqual(
+      Array.from({ length: cost.tokens }, () => "allow"),
+    );
+  });
+
+  it("shows a metric masked for the reader as no number in any period", async () => {
+    await tagMetric();
+    const { periods } = await preview(caller(["viewer"]));
+    expect(periods).toHaveLength(PERIODS);
+    for (const period of periods) {
+      expect(period.masked_fields).toEqual([
+        expect.objectContaining({ field: metricKey, tag: "fin" }),
+      ]);
+      for (const group of period.groups)
+        expect(group).toMatchObject({ value: null, change: null });
+    }
+  });
+
+  it("reserves a caller outside the browser from its own query bucket, never alert_preview", async () => {
+    const principal = caller(["viewer"]);
+    const { periods } = await preview(principal);
+    expect(periods).toHaveLength(PERIODS);
+    expect(await rates(principal)).toEqual([
+      { bucket: "query", count: cost.tokens },
+    ]);
+  });
+
+  it("charges another principal's query to that principal's own query bucket", async () => {
+    const principal = inBrowser(["viewer"]);
+    const { read } = await preview(principal);
+    const other = caller(["viewer"]);
+    await read(
+      other,
+      {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } }`,
+        page_size: 10,
+      },
+      {},
+    );
+    expect(await rates(other)).toEqual([{ bucket: "query", count: 1 }]);
+    expect(await rates(principal)).toEqual([
+      { bucket: "alert_preview", count: cost.tokens },
+    ]);
   });
 });
 
@@ -451,6 +578,7 @@ const datasets = {
 function checks(
   rules: readonly CatalogAlertRule[],
   decider: Authorizer = authorizer,
+  service: ReturnType<typeof alerts> = alerts(rules),
 ) {
   return createAlertChecks({
     ui: DEFAULT_UI,
@@ -458,7 +586,7 @@ function checks(
     pool,
     listener: () => pool.connect(),
     rules,
-    alerts: alerts(rules),
+    alerts: service,
     owners: createMetricOwners({
       pool,
       logger,
@@ -722,6 +850,396 @@ describe("a notification", () => {
         change: null,
         group: {},
       });
+  });
+});
+
+describe("a filtered or broken-down personal or team rule", () => {
+  // The channel, tagged pii with a mask its text takes: a reader who may not
+  // unmask pii sees it hashed, and a filter on it is refused.
+  const tagChannel = () =>
+    migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', 'channel', '{"policy_tags":["pii"],"type":"text"}'::jsonb, array[$3]),
+              ($2, 'dbt_column', 'mart', 'channel', '{"policy_tags":["pii"]}'::jsonb, array[$3])`,
+      [CHANNEL, CHANNEL_COLUMN, dataset],
+    );
+  const channel = `${orders}.channel`;
+  // Each test's own team, so no member of another test's team is told.
+  const newTeam = () => `team_af_${String(Math.random()).slice(2, 10)}`;
+  async function teamRule(
+    team: string,
+    by: string,
+    filters: { field: string; values: string[] }[],
+    breakdown: string | null = null,
+  ) {
+    const created = (
+      await migrator.query<{ id: string }>(
+        `insert into team_alert_rule(role,label,metric,condition,grain,severity,filters,breakdown,created_by,updated_by)
+         values($5,'Team sales',$1,'{"below":1000000000}','week','warning',$3::jsonb,$4,$2,$2) returning id`,
+        [metricKey, by, JSON.stringify(filters), breakdown, team],
+      )
+    ).rows[0];
+    if (!created) throw new Error("Missing team rule");
+    // Every rule's check reads the fixture's week, whichever drain runs it.
+    await migrator.query(
+      "update alert_check set requested_at=$2 where team_rule_id=$1",
+      [created.id, NOW],
+    );
+    return created.id;
+  }
+  // Runs one rule's check: its notifications and the worker's failure count.
+  async function runTeam(id: string, service?: ReturnType<typeof alerts>) {
+    const checking = service ? checks([], authorizer, service) : checks([]);
+    try {
+      await checking.drain();
+    } finally {
+      await checking.stop();
+    }
+    const rows = (
+      await pool.query<{
+        recipient_user_id: string;
+        withheld: boolean;
+        value: string | null;
+        group: Record<string, unknown>;
+      }>(
+        'select recipient_user_id,withheld,value::text,"group" from notification where team_rule_id=$1',
+        [id],
+      )
+    ).rows;
+    const failures = (
+      await migrator.query<{ failures: number; status: string }>(
+        "select failures,status from alert_check where team_rule_id=$1",
+        [id],
+      )
+    ).rows;
+    return { rows, failures };
+  }
+  const refusals = async (who: string) =>
+    (
+      await migrator.query<{ status: string | null }>(
+        "select status from audit_event where principal_id=$1 and action='query' and via='alert_check'",
+        [who],
+      )
+    ).rows.map((row) => row.status);
+  const removeTeam = (id: string) =>
+    migrator.query("delete from team_alert_rule where id=$1", [id]);
+
+  it("tells only the unmasked member of a rule filtered on a pii field, whatever the filter matches", async () => {
+    const team = newTeam();
+    await tagChannel();
+    const open = await identity(["viewer", "pii_reader", team]);
+    const masked = await identity(["viewer", team]);
+    const matching = await teamRule(team, open.id, [
+      { field: channel, values: ["direct"] },
+    ]);
+    const nothing = await teamRule(team, open.id, [
+      { field: channel, values: ["no_such_channel"] },
+    ]);
+    try {
+      const hit = await runTeam(matching);
+      expect(hit.rows).toEqual([
+        expect.objectContaining({
+          recipient_user_id: open.id,
+          withheld: false,
+        }),
+      ]);
+      expect(hit.rows[0]?.value).not.toBeNull();
+      const miss = await runTeam(nothing);
+      // The masked member's outcome cannot tell the two filters apart: no
+      // row at all, and no failure counted, either way.
+      for (const run of [hit, miss]) {
+        expect(
+          run.rows.filter((row) => row.recipient_user_id === masked.id),
+        ).toEqual([]);
+        expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
+      }
+      expect(miss.rows).toEqual([]);
+      const statuses = await refusals(masked.id);
+      expect(
+        statuses.some((status) =>
+          ["masked_field_filter", "masked_field_denied"].includes(status ?? ""),
+        ),
+      ).toBe(true);
+      // Not one notification row of any kind reached the masked member.
+      expect(
+        (
+          await pool.query(
+            "select id from notification where recipient_user_id=$1",
+            [masked.id],
+          )
+        ).rows,
+      ).toEqual([]);
+    } finally {
+      await removeTeam(matching);
+      await removeTeam(nothing);
+    }
+  });
+
+  it("tells a personal rule's owner nothing once they may no longer unmask its filter field", async () => {
+    await tagChannel();
+    // The owner made the rule while they could unmask pii; they no longer
+    // can, so the check runs under their present roles.
+    const owner = await identity(["viewer"]);
+    const outcome = async (values: string[]) => {
+      const created = (
+        await pool.query<{ id: string }>(
+          `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters)
+            values($1,'Mine',$2,'{"below":1000000000}','week','warning',$3::jsonb) returning id`,
+          [owner.id, metricKey, JSON.stringify([{ field: channel, values }])],
+        )
+      ).rows[0];
+      if (!created) throw new Error("Missing personal rule");
+      const checking = checks([]);
+      try {
+        await migrator.query(
+          "update alert_check set requested_at=$2 where personal_rule_id=$1",
+          [created.id, NOW],
+        );
+        await checking.drain();
+        return {
+          rows: (
+            await pool.query(
+              "select id from notification where personal_rule_id=$1",
+              [created.id],
+            )
+          ).rows,
+          failures: (
+            await migrator.query(
+              "select failures,status from alert_check where personal_rule_id=$1",
+              [created.id],
+            )
+          ).rows,
+        };
+      } finally {
+        await checking.stop();
+        await pool.query("delete from personal_alert_rule where id=$1", [
+          created.id,
+        ]);
+      }
+    };
+    const hit = await outcome(["direct"]);
+    const miss = await outcome(["no_such_channel"]);
+    expect(hit).toEqual({
+      rows: [],
+      failures: [{ failures: 0, status: "passed" }],
+    });
+    expect(miss).toEqual(hit);
+    const statuses = await refusals(owner.id);
+    expect(
+      statuses.some((status) =>
+        ["masked_field_filter", "masked_field_denied"].includes(status ?? ""),
+      ),
+    ).toBe(true);
+  });
+
+  it("gives a member who may not read a filter field nothing, whatever the query answered", async () => {
+    const team = newTeam();
+    await tagChannel();
+    const open = await identity(["viewer", "pii_reader", team]);
+    const masked = await identity(["viewer", team]);
+    // Every member's query answers as an unmasked reader's would, so only the
+    // alert service's own check of the filter field is left to hold it back.
+    const queries = queryService();
+    const answered = createAlertService({
+      pool,
+      gitSha: "test",
+      rules: [],
+      datasets: fixture.datasets,
+      now: () => NOW,
+      audit: fixture.audit,
+      authorizer,
+      catalog: fixture.catalog,
+      queries: {
+        ...queries,
+        queryPageDataset: (principal, input, options) =>
+          unstoredQuery(queries)(
+            {
+              ...principal,
+              roles: [...new Set([...principal.roles, "pii_reader"])],
+            },
+            input,
+            options,
+          ),
+      },
+    });
+    const rule = await teamRule(team, open.id, [
+      { field: channel, values: ["direct"] },
+    ]);
+    try {
+      const run = await runTeam(rule, answered);
+      expect(run.rows).toEqual([
+        expect.objectContaining({
+          recipient_user_id: open.id,
+          withheld: false,
+        }),
+      ]);
+      expect(run.rows[0]?.value).not.toBeNull();
+      expect(run.rows.map((row) => row.recipient_user_id)).not.toContain(
+        masked.id,
+      );
+      expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
+    } finally {
+      await removeTeam(rule);
+    }
+  });
+
+  it("gives a member whose metric is masked the same outcome with or without a filter", async () => {
+    const team = newTeam();
+    // Holding back refusals on a filtered rule changes nothing for a metric
+    // masked as a value: null, no notice, filtered or not.
+    await tagMetric();
+    const open = await identity(["viewer", "fin_reader", team]);
+    const masked = await identity(["viewer", team]);
+    const plain = await teamRule(team, open.id, []);
+    const filtered = await teamRule(team, open.id, [
+      { field: channel, values: ["direct"] },
+    ]);
+    try {
+      for (const id of [plain, filtered]) {
+        const run = await runTeam(id);
+        expect(run.rows.map((row) => row.recipient_user_id)).toEqual([open.id]);
+        expect(run.failures).toEqual([{ failures: 0, status: "passed" }]);
+      }
+      expect(
+        (
+          await pool.query(
+            "select id from notification where recipient_user_id=$1",
+            [masked.id],
+          )
+        ).rows,
+      ).toEqual([]);
+    } finally {
+      await removeTeam(plain);
+      await removeTeam(filtered);
+    }
+  });
+
+  it("compiles `in [...]` inside explore filters on anfra and notifies once per breakdown value", async () => {
+    const team = newTeam();
+    const open = await identity(["viewer", team]);
+    const filtered = await teamRule(team, open.id, [
+      { field: channel, values: ["direct", "no_tracked_visit"] },
+    ]);
+    const broken = await teamRule(
+      team,
+      open.id,
+      [{ field: channel, values: ["direct", "no_tracked_visit"] }],
+      channel,
+    );
+    try {
+      const one = await runTeam(filtered);
+      expect(one.failures).toEqual([{ failures: 0, status: "passed" }]);
+      expect(one.rows).toEqual([
+        expect.objectContaining({ recipient_user_id: open.id, group: {} }),
+      ]);
+      const each = await runTeam(broken);
+      expect(each.failures).toEqual([{ failures: 0, status: "passed" }]);
+      expect(each.rows.map((row) => row.group[channel]).sort()).toEqual([
+        "direct",
+        "no_tracked_visit",
+      ]);
+      for (const row of each.rows)
+        expect(row).toMatchObject({ recipient_user_id: open.id });
+      // The two values' sum is the filtered rule's one value.
+      const sum = each.rows.reduce(
+        (total, row) => total + Number(row.value),
+        0,
+      );
+      expect(sum).toBeCloseTo(Number(one.rows[0]?.value), 2);
+    } finally {
+      await removeTeam(filtered);
+      await removeTeam(broken);
+    }
+  });
+});
+
+describe("a breakdown with more groups than one page", () => {
+  // The real query, its answer for the breakdown replaced by `groups` values
+  // as the query service pages them: 1000 a page, has_more past that.
+  function paged(rules: readonly CatalogAlertRule[], groups: number) {
+    const queries = queryService();
+    const read = unstoredQuery(queries);
+    const wide: typeof read = async (principal, input, options) => {
+      const answer = await read(principal, input, options);
+      if (!input.aql.includes("group_0")) return answer;
+      const fields = answer.result.fields;
+      const row = (index: number) =>
+        fields.map((name) =>
+          name === "group_0"
+            ? `g_${String(index)}`
+            : name === "value"
+              ? "1"
+              : name === "source_check"
+                ? "1"
+                : null,
+        );
+      return {
+        ...answer,
+        result: {
+          ...answer.result,
+          records: Array.from({ length: Math.min(groups, 1000) }, (_, i) =>
+            row(i),
+          ),
+        },
+        has_more: groups > 1000,
+        next_cursor: null,
+      };
+    };
+    return createAlertService({
+      pool,
+      gitSha: "test",
+      rules,
+      datasets: fixture.datasets,
+      now: () => NOW,
+      audit: fixture.audit,
+      authorizer,
+      queries: { ...queries, queryPageDataset: wide },
+      catalog: fixture.catalog,
+    });
+  }
+  const wide: CatalogAlertRule = {
+    ...RULE,
+    name: "wide_breakdown",
+    when: { below: 1000000000 },
+    notify: ["owner"],
+  };
+  const plain: CatalogAlertRule = {
+    ...total,
+    name: "plain_total",
+    when: { below: 1000000000 },
+    notify: ["owner"],
+  };
+
+  it("evaluates exactly 1000 groups and refuses 1001", async () => {
+    const who = caller(["viewer"]);
+    const [full] = await paged([wide], 1000).evaluate(who, [wide.name]);
+    expect(full?.groups).toHaveLength(1000);
+    await expect(
+      paged([wide], 1001).evaluate(who, [wide.name]),
+    ).rejects.toMatchObject({ status: 400, code: "invalid_query" });
+  });
+
+  it("delivers nothing for 1001 groups, counts one failure and still delivers the run's other rule", async () => {
+    const owner = await identity(["viewer"]);
+    await notify(owner.email);
+    const rules = [wide, plain];
+    const checking = checks(rules, authorizer, paged(rules, 1001));
+    try {
+      const id = await enqueue();
+      await checking.drain();
+      expect(await stored(wide.name, owner.id)).toEqual([]);
+      expect((await stored(plain.name, owner.id)).length).toBe(1);
+      expect(
+        (
+          await migrator.query(
+            "select failures,status from alert_check where id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ failures: 1, status: "failed" }]);
+    } finally {
+      await checking.stop();
+    }
   });
 });
 

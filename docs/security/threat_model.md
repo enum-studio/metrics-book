@@ -428,7 +428,10 @@ file and grants no read or write operation.
   the read, the exports and MCP `get_page` see it, with the sort that names
   one, and a split whose dataset they may not read is cut from its list
   (`tableInView`, `apps/api/src/services/table-in-view_security_test.ts`).
-  Nothing says a column is missing. A table whose rows that dataset decides
+  A map's `heat` whose dataset or metric's dataset the person may not both
+  describe and query is cut the same way, and the map's points stay
+  (`mapInView`, `apps/api/src/services/page-export-masking_security_test.ts`).
+  Nothing says a column or a heat is missing. A table whose rows that dataset decides
   goes as a whole. Every read is written
   to `audit_event` as a `page` view, the same way a report read is; a
   nonexistent path is audited as a digest of the text sent, never the text.
@@ -638,6 +641,36 @@ file and grants no read or write operation.
   and sees `everyone` pages and pages whose audience lists a role in the
   project's `access/anonymous.yml`, as with reports. Test:
   `pages_security_test.ts`.
+- `x-mb-generation`, on every `/api/v1` answer (18 December 2026), the
+  refusals too (`apps/api/src/app.ts`, `generationOf` in
+  `apps/api/src/services/answer-version.ts`). It lets a tab that was open
+  across a deploy learn from its next answer that the menu it holds is older
+  than the pages the api serves, instead of at the next minute's version
+  check. Made of: the first 32 hex characters of a sha256 over a random id
+  made when the api process starts and a digest of the page catalog (the
+  shell and every page definition baked into the image). The random id never
+  leaves the process, so it salts the hash: nothing can be recovered from the
+  value, and nobody can confirm a guess of a page definition, a name or a
+  deploy's contents offline. It holds no version, build, host, run, reader,
+  role or definition, reads no database and is the same for every caller of
+  one process. What it reveals, and to whom: to anyone who can reach the
+  api, including a caller with no credential, that the api process restarted
+  or its pages changed, as the first answer after a deploy differs from the
+  one before. That is also visible from `/health` going away and coming back,
+  so it adds no signal worth a credential check on a refusal. It is on
+  refusals because the first request of a stale tab is often one (a session
+  that ended, a page not found). It is set only on `/api/v1/*`, not on
+  `/health`, `/api/auth/*`, `/api/mcp` or the SPA, and `Access-Control-Expose-Headers`
+  does not list it, so a frontend of another origin declared in
+  `access/apps.yml` cannot read it. A forged value, which only a party in the
+  path of the connection could set, makes a tab ask for its menu, its version
+  once for each value it has not seen, and the new version then asks its
+  answers once. The tab remembers the values it has seen, so two processes
+  answering in turn, or a forged alternation between two values, cost one
+  read each and never a loop; a party that can forge fresh values can also
+  fail or delay any request, so it gains nothing new. Tests:
+  `apps/api/src/app.test.ts` ("the api generation header"),
+  `apps/web/src/api/stale-menu.test.ts`.
 - `POST /api/v1/pages/{path}/read` (page read, 2 December 2026) checks its own
   credential before validation, decides the page as `GET /pages/{path}` does
   and runs each planned query through the query service. The public demo's
@@ -1316,6 +1349,12 @@ file and grants no read or write operation.
   For goals and pages, `payPrepaidBatch` draws one more token for each
   batch after the first. `services/goals.ts` runs at most 120 queries a
   read (`MAX_GOAL_QUERIES`), a batch per dataset and date.
+  An alert preview opens its receipt with `openReservedRead`, which first
+  reserves the preview's whole cost, one or two queries for each of at most
+  12 periods, in one take: from a browser session's `alert_preview` bucket,
+  and from every other caller's own `query` bucket. The receipt then covers
+  that principal's queries in that request without a further token, and
+  another principal's query on it pays its own `query` bucket.
   `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
@@ -4299,7 +4338,7 @@ from runtime resolution to the merge.
   writing the intent before it switches; a warehouse switched by hand, outside
   the runner, is not seen.
 - **One page or goals read shares its runs in force and tag decisions, 13
-  December 2026.** The queries of one page or goals read, for the reader who
+  December 2026.** The queries of one page, goals or alert preview read, for the reader who
   opened it (its prepaid receipt and principal), share their reads instead of
   making them per query (`readRunsInForceOnce`, `readTagDecisions`). A query's
   masking reads the newest runs in force the read has seen; each answer is
@@ -5132,7 +5171,10 @@ the route in `apps/api/src/rest/pages.ts`.
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
-  plotting it. Tests: `page-export-masking_security_test.ts`.
+  plotting it. A map's heat layer is its own part, `map_heat:current`, with
+  the same cap of its own: a masked heat coordinate or metric, or a withheld
+  heat metric, refuses that part alone while the points still read. Tests:
+  `page-export-masking_security_test.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
@@ -12658,6 +12700,101 @@ a database refusal produces a deny, not a preceding allow. Downgrade fails team
 deliveries and hides their inbox rows before dropping team columns, so they
 cannot become unguarded project notifications. Historical system audit actors
 remain valid after downgrade.
+
+## Filters and one breakdown on personal and team alerts, 16 December 2026
+
+A personal or team rule may store `filters`, at most 5 `{field, values}` entries
+of 1 to 20 scalar values, "is one of", and `by`, one `model.field`. A filter is
+a probing channel: a person masked on a field could set a filter on a guessed
+value and read from whether a notice arrives that the value exists. Four rules
+close it.
+
+- Writing needs the field in the clear. Create and every team edit first
+  refuse a field the metric's `split_by` does not offer, a 400 with the field
+  and a suggestion; `split_by` is part of the metric's definition, which the
+  writer may already read. Then each filter and breakdown field, stored or
+  sent, is checked against the catalog's dimension tags and one Cerbos
+  `unmask` decision for the writer. A field masked or denied for them, or
+  with untagged lineage, is refused as `metric_not_found`, audited, and
+  nothing is stored.
+- Each recipient's own query carries the filters. The alert service then reads
+  the filter fields for that recipient by the same rule that accepted them, and
+  gives no value and no group for a field they may not read in the clear,
+  whatever the query answered. The query service refuses a
+  filter on a field masked for that recipient (`masked_field_filter`, or
+  `masked_field_denied`; proved for page figure filters of the same shape in
+  `query-masking_security_test.ts`). The alert service turns that refusal into
+  no value and no group, so the recipient gets no notice, withheld or not. A
+  breakdown field masked with a groupable mask still shows its masked values.
+- Every value reaches the AQL only through `literalOf`, which quotes text with
+  `aqlLiteral` and writes a number, date or true/false only when it matches that
+  type; the database refuses a
+  control character, a format, private-use, filler or variation selector
+  character as a budget split value does (so a value that reads "DK" is "DK"),
+  any key but `field` and `values`, and more than 4096 bytes.
+- A team member who may not read a filter field in the clear sees the rule
+  `withheld`, with `label`, `metric`, `when`, `filters` and `by` null, in the
+  list, latest change and history, because a filter value can be personal
+  data. A field the catalog no longer holds counts as masked there.
+
+`team_alert_snapshot` counts `filters` and `by`, so an edit of either alone
+changes the revision and is derived as an update by the database. History
+snapshots may hold up to 8192 bytes. A breakdown leaves empty values out and
+fails closed on more than 1000 groups, as project rules do. Project alerts in
+`alerts/*.yml` are unchanged.
+
+## Alert preview and trend, 16 December 2026
+
+`POST /api/v1/alerts/preview` (`preview_alert`, `mb alerts preview`) answers how
+one rule would have fired over its last complete periods: a draft that is not
+saved, the caller's own personal rule, a team rule they see, or a project rule
+by name. It is a data request on a new route, so it is held to the rules a
+query is.
+
+- One service path. Each period is one `evaluate` of the alert service as the
+  caller: the same Cerbos `describe` and `query` decisions, source check,
+  condition, filters through `aqlLiteral`, breakdown, row rules and masking as
+  the alert check, and its own `alert_rule` audit row. The request adds one
+  `alert_preview` audit row, allowed or denied, with the metric. No caller SQL
+  or AQL: a draft carries only the personal rule's fields.
+- Admission before data. A draft is admitted on the surface that makes a
+  personal rule (`requireOwnAlertAccount`: the browser, the `mb` CLI, or MCP
+  with `alerts:write`; any other OAuth client is refused) and with its checks
+  (`checkAlertFields`: every filter and breakdown field readable unmasked, and
+  in the metric's `split_by`). A personal rule is found through its owner's own
+  list, a team rule through the caller's team list, so a withheld team rule is
+  not found. A saved rule whose filter or breakdown field is now masked for the
+  caller is refused like a hidden metric, as is a project rule whose breakdown
+  is. Every such refusal is the same 404 `not_found`. Draft, personal and team
+  previews need a person signed in as themselves, never an impersonation or a
+  page export. The preview's cost is reserved before admission: a draft's
+  exact cost, from its input, and for a named rule (personal, team or
+  project, there or not) the most its periods can cost, two queries a period,
+  so neither the reservation nor its refusal tells which rules exist or what
+  they check. So a preview refused for its cost, or repeated on a hidden rule, does
+  no list, catalog or Cerbos work it has not paid for; it still writes its one
+  `alert_preview` audit row. The latest period runs first; a refused rule
+  reads nothing more.
+- A masked metric tells nothing. When the metric is masked for the caller, or a
+  filtered rule's query is refused by masking, every value, count, firing and
+  the message are null and no group is listed.
+- Cost. At most 12 periods (default 6), one or two queries each. A browser
+  session's preview pays from its own `alert_preview` bucket, so the Alert
+  rules screen, which previews every listed rule, never starves the person's
+  `query` bucket. Every other caller (an API key, a service account, `mb`,
+  MCP and other OAuth clients) pays its own `query` bucket, so a credential
+  outside the browser reads no more through previews than its query limit
+  allows. The `alert_preview` allowance is a setting: a multiple of the query
+  limit the api runs with, `MB_ALERT_PREVIEW_QUERY_MULTIPLE`, default 8 (480
+  a minute on the default 60), from 1 to 16, owned by the operator; lowering
+  the query limit lowers it. A preview reserves its whole cost in one take
+  before the first read (`openReservedRead`): a preview that does not fit is
+  refused whole with a 429 naming `periods`, the cost and a suggestion, having
+  read and spent nothing, and one that fits runs to the end. The reservation
+  covers that principal's queries in that request alone. anfra's global queue
+  still bounds how many run at once. A breakdown over 1000
+  values fails; the latest period lists at most 50 values. Project alerts stay git-only: the
+  route writes nothing but audit rows.
 
 ## dlt's working files and columns left out before the load, 8 December 2026
 

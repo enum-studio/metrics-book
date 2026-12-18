@@ -265,6 +265,7 @@
   padding: var(--space-3) var(--space-6) var(--space-3) var(--space-3);
   overflow-x: auto;
   scrollbar-width: none;
+  container: city-bar / inline-size;
   /* The row fades before the full-screen button instead of being cut. */
   mask-image: linear-gradient(
     to left,

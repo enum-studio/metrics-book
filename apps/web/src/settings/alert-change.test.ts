@@ -7,6 +7,8 @@ const snapshot: NonNullable<NonNullable<TeamAlert["latest_change"]>["after"]> =
     metric: "shop.sales",
     grain: "week",
     severity: "warning",
+    filters: [],
+    by: null,
     condition: { change: "-8%", against: "prior_period" },
     enabled: true,
   };

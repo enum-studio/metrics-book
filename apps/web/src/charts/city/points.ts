@@ -20,6 +20,8 @@ import { categoryIcon } from "./kinds";
 export type CityView = "points" | "heatmap" | "clusters";
 
 export const POINTS = "points";
+/** The source of a heat layer drawn under the points, from places of its own. */
+export const HEAT_POINTS = "heat-points";
 /** Layers a pointer can land on, topmost first. */
 export const PILL_LAYER = "point-pill";
 export const POINT_LAYERS = [PILL_LAYER, "point-dot"] as const;
@@ -113,6 +115,35 @@ export function pilledPoints(
   return found;
 }
 
+const largestOf = (points: readonly MapPoint[]) =>
+  Math.max(0, ...points.map(({ value }) => (numeric(value) ? value : 0)));
+
+/** What a place adds to the heat, against the largest value on the map. */
+const weightOf = (value: MapPoint["value"], largest: number) =>
+  numeric(value) && value > 0 && largest > 0 ? Math.sqrt(value / largest) : 0;
+
+/**
+ * A heat layer's places as the map reads them: where each is and what it
+ * weighs. A place without a positive value adds no heat at all, unlike a
+ * point in the heatmap view, which always shows: the heat is its metric.
+ */
+export function heatFeatures(points: readonly MapPoint[]): PointData {
+  const largest = largestOf(points);
+  const weighed = points.filter(({ value }) => weightOf(value, largest) > 0);
+  return {
+    type: "FeatureCollection",
+    features: weighed.map((point, rank) => ({
+      type: "Feature",
+      id: rank,
+      properties: { weight: weightOf(point.value, largest) },
+      geometry: {
+        type: "Point",
+        coordinates: [point.longitude, point.latitude],
+      },
+    })),
+  };
+}
+
 /** The points as the map reads them: the list's first comes first, so it gets its pill when two collide. */
 export function pointFeatures(
   points: readonly MapPoint[],
@@ -121,10 +152,7 @@ export function pointFeatures(
   pilled: ReadonlySet<string> | null = null,
 ): PointData {
   const { roles } = looks;
-  const largest = Math.max(
-    0,
-    ...points.map(({ value: each }) => (numeric(each) ? each : 0)),
-  );
+  const largest = largestOf(points);
   return {
     type: "FeatureCollection",
     features: ranked(points, lowest).map((point, rank) => {
@@ -145,10 +173,7 @@ export function pointFeatures(
           rank,
           name: point.label,
           colour,
-          weight:
-            numeric(point.value) && point.value > 0 && largest > 0
-              ? Math.sqrt(point.value / largest)
-              : 0,
+          weight: weightOf(point.value, largest),
           pill: imageId(
             "pill",
             icon,
@@ -211,19 +236,81 @@ export const pointSource = (
   ...(view === "clusters"
     ? { cluster: true, clusterRadius: 56, clusterMaxZoom: 15 }
     : {}),
-  // MapLibre leaves out a point too faint to see, however many lie together, so
-  // the heat draws those a few px apart as one with the warmth of all.
-  ...(view === "heatmap"
-    ? {
-        cluster: true,
-        clusterRadius: 5,
-        // Past the map's nearest zoom, 18.5.
-        maxzoom: 19,
-        clusterMaxZoom: 18,
-        clusterProperties: { warmth: ["+", WARMTH] },
-      }
-    : {}),
+  ...(view === "heatmap" ? HEAT_CLUSTERS : {}),
 });
+
+/**
+ * MapLibre leaves out a point too faint to see, however many lie together, so
+ * the heat draws those a few px apart as one with the warmth of all.
+ */
+const HEAT_CLUSTERS = {
+  cluster: true,
+  clusterRadius: 5,
+  // Past the map's nearest zoom, 18.5.
+  maxzoom: 19,
+  clusterMaxZoom: 18,
+  clusterProperties: { warmth: ["+", WARMTH] },
+} satisfies Partial<GeoJSONSourceSpecification>;
+
+/** The source of a heat layer under the points. */
+export const heatSource = (data: PointData): GeoJSONSourceSpecification => ({
+  type: "geojson",
+  data,
+  ...HEAT_CLUSTERS,
+});
+
+/**
+ * A heatmap of a source's places, from the colours' first warmth to the
+ * busiest. Under the points it is a little fainter, so the streets and the
+ * points' own colours stay readable through it.
+ */
+export function heatLayer(
+  id: string,
+  source: string,
+  colours: CityColours,
+  strength: readonly (readonly [number, number])[],
+  opacity = 0.82,
+): LayerSpecification {
+  const [edge, low, mid, high, top] = colours.heat;
+  return {
+    id,
+    type: "heatmap",
+    source,
+    paint: {
+      "heatmap-weight": ["case", ["has", "warmth"], ["get", "warmth"], WARMTH],
+      "heatmap-radius": [
+        "interpolate",
+        ["exponential", HEAT_BASE],
+        ["zoom"],
+        ...HEAT_RADII.flat(),
+      ],
+      "heatmap-intensity": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        ...strength.flat(),
+      ] as unknown as ExpressionSpecification,
+      "heatmap-opacity": opacity,
+      "heatmap-color": [
+        "interpolate",
+        ["linear"],
+        ["heatmap-density"],
+        0,
+        faded(edge, 0),
+        0.1,
+        faded(edge, 0.6),
+        0.3,
+        low,
+        0.55,
+        mid,
+        0.8,
+        high,
+        1,
+        top,
+      ],
+    },
+  };
+}
 
 /** Where a name can stand by its pill, in the order it is tried. */
 export const SIDES = ["right", "left", "below"] as const;
@@ -397,54 +484,7 @@ export function pointLayers(
   strength: readonly (readonly [number, number])[] = [],
 ): LayerSpecification[] {
   const { roles, colours } = looks;
-  if (view === "heatmap") {
-    const [edge, low, mid, high, top] = colours.heat;
-    return [
-      {
-        id: "heat",
-        type: "heatmap",
-        source: POINTS,
-        paint: {
-          "heatmap-weight": [
-            "case",
-            ["has", "warmth"],
-            ["get", "warmth"],
-            WARMTH,
-          ],
-          "heatmap-radius": [
-            "interpolate",
-            ["exponential", HEAT_BASE],
-            ["zoom"],
-            ...HEAT_RADII.flat(),
-          ],
-          "heatmap-intensity": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            ...strength.flat(),
-          ] as unknown as ExpressionSpecification,
-          "heatmap-opacity": 0.82,
-          "heatmap-color": [
-            "interpolate",
-            ["linear"],
-            ["heatmap-density"],
-            0,
-            faded(edge, 0),
-            0.1,
-            faded(edge, 0.6),
-            0.3,
-            low,
-            0.55,
-            mid,
-            0.8,
-            high,
-            1,
-            top,
-          ],
-        },
-      },
-    ];
-  }
+  if (view === "heatmap") return [heatLayer("heat", POINTS, colours, strength)];
   const single: FilterSpecification = [
     "all",
     ["!", ["has", "point_count"]],

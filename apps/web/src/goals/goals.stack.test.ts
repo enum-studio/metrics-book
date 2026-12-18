@@ -21,7 +21,9 @@ afterAll(async () => {
 
 it("fits the goals table in its card from 1024 up, the level goal's row included", async () => {
   if (!stack || !browser) throw new Error("Goals stack did not start");
-  for (const width of [1024, 1280, 1920]) {
+  // 2560 is a wide monitor: the line under the chips and the columns after
+  // Landing must not run past the card or the page there either.
+  for (const width of [1024, 1280, 1920, 2560]) {
     const context = await browser.newContext({
       baseURL: stack.baseURL,
       storageState: stack.storageState,
@@ -72,5 +74,76 @@ it("fits the goals table in its card from 1024 up, the level goal's row included
     } finally {
       await context.close();
     }
+  }
+}, 300_000);
+
+it("sorts an opened split by a heading, keeps the choice in the address and returns to the plan's order", async () => {
+  if (!stack || !browser) throw new Error("Goals stack did not start");
+  const context = await browser.newContext({
+    baseURL: stack.baseURL,
+    storageState: stack.storageState,
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/goals");
+    await page
+      .locator(".goal-row")
+      .or(page.getByRole("alert"))
+      .first()
+      .waitFor();
+    await page
+      .getByRole("button", { name: /^Show .* breakdown$/u })
+      .first()
+      .click();
+    const rows = page.locator(".goal-split-row .goal-so strong");
+    await rows.nth(1).waitFor();
+    const soFar = async () =>
+      (await rows.allTextContents())
+        .map((text) => Number.parseFloat(text.replace(/[^0-9.-]/gu, "")))
+        .filter((value) => !Number.isNaN(value));
+    const planOrder = await soFar();
+    const sorted = (values: number[], sign: number) =>
+      values.every(
+        (value, index) =>
+          index === 0 || sign * (value - (values[index - 1] ?? value)) >= 0,
+      );
+    const heading = page
+      .locator("[role='columnheader']")
+      .filter({ hasText: "So far" })
+      .first();
+    await heading.getByRole("button").click();
+    await page.waitForURL(/sort=so_far/u);
+    expect(page.url()).not.toContain("direction=");
+    await browserExpect(heading).toHaveAttribute("aria-sort", "ascending");
+    expect(sorted(await soFar(), 1)).toBe(true);
+    await heading.getByRole("button").click();
+    await page.waitForURL(/direction=desc/u);
+    await browserExpect(heading).toHaveAttribute("aria-sort", "descending");
+    expect(sorted(await soFar(), -1)).toBe(true);
+    // A reload on the link keeps the sort, and the opened split is sorted too.
+    await page.reload();
+    await page
+      .getByRole("button", { name: /^Show .* breakdown$/u })
+      .first()
+      .click();
+    await rows.nth(1).waitFor();
+    expect(sorted(await soFar(), -1)).toBe(true);
+    await browserExpect(
+      page
+        .locator("[role='columnheader']")
+        .filter({ hasText: "So far" })
+        .first(),
+    ).toHaveAttribute("aria-sort", "descending");
+    await page
+      .locator("[role='columnheader']")
+      .filter({ hasText: "So far" })
+      .first()
+      .getByRole("button")
+      .click();
+    await page.waitForURL((url) => !url.search.includes("sort="));
+    expect(await soFar()).toEqual(planOrder);
+  } finally {
+    await context.close();
   }
 }, 300_000);

@@ -32,6 +32,8 @@ import {
   headerLabel,
   headerQuery,
   mapDataset,
+  mapHeatOf,
+  mapHeatQuery,
   mapQuery,
 } from "@metrics-book/charts/page-queries";
 import {
@@ -1109,12 +1111,65 @@ export function createPageMarkdown(deps: Deps) {
         answer.total_rows > cap
           ? `more than ${cap.toLocaleString("en-US")}`
           : String(answer.total_rows);
-      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${cell(figureName(ref))}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}${
+      return `${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${points} points by ${cell(figureName(ref))}.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}${await heatTable(inputs, linked)}${
         // Its streets are Protomaps' and OpenStreetMap's work.
         Array.isArray(inputs.places) && inputs.places.length > 0
           ? `\n\nMap: ${MAP_CREDITS.map(({ label, url }) => `[${label}](${url})`).join(" ")}`
           : ""
       }`;
+    }
+    /**
+     * A map's heat layer as a second table: its top places by the metric that
+     * weights them, through the query the map's heat sends. A refused heat
+     * says only that it is not shown, as a refused block does, since the
+     * reader may not know its metric.
+     */
+    async function heatTable(inputs: CatalogBlock[string], linked: boolean) {
+      const heat = mapHeatOf(inputs);
+      if (heat === null || inputs.draw !== undefined) return "";
+      try {
+        const date = (await metric(heat.metric)).values?.date ?? null;
+        const built = mapHeatQuery(heat, {
+          date,
+          range: applied.range,
+          anonymous,
+        });
+        if (built === null) return "";
+        const answer = await query(
+          {
+            dataset: heat.dataset,
+            aql: built.aql,
+            input,
+            limit: built.limit,
+            page_size: MAP_MARKDOWN_POINTS,
+          },
+          linked,
+        );
+        const { fields } = built;
+        const at = (name: string) => answer.result.fields.indexOf(name);
+        const columns = [
+          fields.label ?? fields.key,
+          fields.latitude,
+          fields.longitude,
+          fields.value,
+        ];
+        const label = heat.label ?? heat.points;
+        const rows = answer.result.records.map((row) =>
+          columns.map((name, index) =>
+            index === 0 ? shownAs(row[at(name)], label) : row[at(name)],
+          ),
+        );
+        const cap = built.limit - 1;
+        const places =
+          answer.total_rows > cap
+            ? `more than ${cap.toLocaleString("en-US")}`
+            : String(answer.total_rows);
+        return `\n\nHeat under the points:\n\n${markdownTable(columns, rows)}\n\nTop ${String(rows.length)} of ${places} places by ${cell(figureName(heat.metric))}, drawn as heat.${linked && answer.result_id !== null ? ` CSV: /api/v1/query-results/${answer.result_id}.csv` : ""}`;
+      } catch (error) {
+        if (!(refusal(error) || refusedBlock(error) || locked(error)))
+          throw error;
+        return `\n\n${missingBlock("map heat", error)}`;
+      }
     }
     /**
      * A profit and loss statement as one table: each line as a reader sees

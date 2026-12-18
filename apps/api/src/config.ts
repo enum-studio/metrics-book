@@ -1,4 +1,5 @@
 import { ANONYMOUS_ANSWER_BYTES } from "./http/anonymous-refusals.js";
+import { ALERT_PREVIEW_MULTIPLE } from "./services/rate-limit.js";
 import { readDatabaseUrl } from "./database-url.js";
 import { loadAnonymous, type AnonymousAccess } from "./access/anonymous.js";
 import { checkApps } from "./access/declared-apps.js";
@@ -28,6 +29,8 @@ export type Config = {
   anonymous: AnonymousAccess | null;
   anonymousDiskPath: string;
   anonymousReadBudget: ReturnType<typeof readAnonymousReadBudget>;
+  /** MB_ALERT_PREVIEW_QUERY_MULTIPLE: a browser session's preview allowance in query limits. */
+  alertPreviewMultiple: number;
   databaseUrl: string;
   victoriaMetricsUrl: URL | null;
   /** MB_EXTERNAL_CHECK_URL, baked from stack.yml: shown by the doctor, never fetched. */
@@ -86,6 +89,7 @@ export function loadConfig(
   return {
     anonymous,
     anonymousReadBudget: readAnonymousReadBudget(environment),
+    alertPreviewMultiple: readAlertPreviewMultiple(environment),
     anonymousDiskPath: readAnonymousDiskPath(environment, publicBaseUrl),
     databaseUrl: readDatabaseUrl(environment, "DATABASE_URL"),
     victoriaMetricsUrl: readVictoriaMetricsUrl(environment),
@@ -508,6 +512,21 @@ export function readAnonymousReadBudget(environment: Environment) {
     ),
     queries: limit("MB_DEMO_QUERIES_PER_MINUTE", ANONYMOUS_LIMITS.queries, 300),
   };
+}
+/**
+ * How many query limits a browser session's alert previews may read in the
+ * same window (services/rate-limit.ts, ALERT_PREVIEW_MULTIPLE). The operator
+ * owns it; the default suits the Alert rules screen.
+ */
+export function readAlertPreviewMultiple(environment: Environment): number {
+  const value = environment.MB_ALERT_PREVIEW_QUERY_MULTIPLE;
+  if (value === undefined) return ALERT_PREVIEW_MULTIPLE.default;
+  const { min, max } = ALERT_PREVIEW_MULTIPLE;
+  if (!/^[1-9][0-9]*$/u.test(value) || Number(value) > max)
+    throw new Error(
+      `MB_ALERT_PREVIEW_QUERY_MULTIPLE must be an integer from ${String(min)} to ${String(max)}`,
+    );
+  return Number(value);
 }
 export const HTTP_TIMEOUTS = {
   headersTimeout: 5_000,

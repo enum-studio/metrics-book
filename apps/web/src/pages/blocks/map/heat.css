@@ -1,0 +1,81 @@
+/* A map's heat legend: the ramp of its colours and its metric's name. As a
+   button it turns the heat off and on; off, the ramp greys out. */
+
+.map-heat {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  color: var(--mb-ink-secondary);
+  font-size: var(--text-meta);
+}
+button.map-heat:not(.city-chip) {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--radius-control);
+  background: var(--mb-surface);
+  cursor: pointer;
+}
+button.map-heat:not(.city-chip):hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+button.map-heat:focus-visible {
+  outline: 2px solid var(--mb-accent);
+  outline-offset: 2px;
+}
+.map-heat.city-chip {
+  /* The chip gives way before the type chips do, which the bar scrolls to,
+     but keeps the start of its name: it ends in an ellipsis inside the bar. */
+  flex: 0 1 auto;
+  min-width: 11rem;
+  max-width: 22rem;
+  padding-left: var(--space-3);
+}
+/* A phone's bar has no room for the name beside the place: the flame and the
+   ramp stand for it, and the button still says its name to a screen reader
+   and on hover. */
+@container city-bar (max-width: 22rem) {
+  .map-heat.city-chip {
+    flex: none;
+    min-width: 0;
+  }
+  .map-heat.city-chip .map-heat-name {
+    display: none;
+  }
+}
+.map-heat-ramp {
+  flex: none;
+  width: 2.5rem;
+  height: 0.625rem;
+  border-radius: var(--radius-pill);
+  background: var(--heat-ramp, var(--mb-sunken));
+}
+.map-heat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-heat-kind {
+  font-weight: 500;
+}
+.map-heat-icon {
+  flex: none;
+}
+.map-heat[aria-pressed="false"] .map-heat-ramp {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.map-heat[aria-pressed="false"] .map-heat-name {
+  color: var(--mb-ink-muted);
+}
+/* A street map's chip is pressed while its heat shows, as the type chips are. */
+.map-heat.city-chip[aria-pressed="true"] {
+  background: var(--mb-surface-raised, var(--mb-surface));
+}
+.map-heat.city-chip[aria-pressed="true"] .map-heat-icon {
+  color: var(--mb-accent);
+}

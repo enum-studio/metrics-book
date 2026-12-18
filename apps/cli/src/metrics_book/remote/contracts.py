@@ -46,6 +46,7 @@ _ALLOWED = {
     "export_page",
     "get_page_export",
     "test_alert",
+    "preview_alert",
     "list_alert_recipients",
     "list_personal_alerts",
     "create_personal_alert",

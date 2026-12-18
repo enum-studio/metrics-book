@@ -1,0 +1,339 @@
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Check } from "lucide-react";
+import { useState } from "react";
+import { Refused } from "../admin/ui";
+import { api, ApiError, read } from "../api/client";
+import { followUpQuery } from "../inbox/follow-up";
+import { inboxQuery } from "../inbox/data";
+import { SideSheet } from "../shell/side-sheet";
+import { RequestFailure } from "../shell/states";
+import { meQuery } from "../shell/theme";
+import { valueText } from "../shell/text";
+import type { AlertPreviewInput, PreviewGroup } from "./alert-preview-data";
+import { PreviewNow, useGroupName, usePreview } from "./alert-preview-pane";
+import type { RuleShape } from "./alert-row";
+import { counted, latestName, useMetricFacts, useNumbers } from "./alert-words";
+
+/** A saved rule as the open sheet reads it. */
+export type OpenRule = {
+  title: string;
+  /** The rule's name, as its notifications carry it. */
+  name: string;
+  shape: RuleShape;
+  /** Its preview, the same read its row made. */
+  input: AlertPreviewInput | null;
+  /** What it is limited to, in words. */
+  filtersText?: string;
+  onEdit?: () => void;
+};
+
+type Notification = Extract<
+  Awaited<
+    ReturnType<NonNullable<ReturnType<typeof inboxQuery>["queryFn"]>>
+  >["notifications"][number],
+  { kind: "alert" }
+>;
+
+/** A group key both a preview and a notification can be matched on. */
+const groupKey = (by: Record<string, string | boolean | null>) =>
+  JSON.stringify(Object.entries(by).sort(([a], [b]) => a.localeCompare(b)));
+
+/** Where a follow-up stands, and closing it with what happened. */
+function FollowUpState({ notification }: { notification: Notification }) {
+  const type = notification.follow_up_type ?? "";
+  const id = notification.follow_up ?? "";
+  const action = notification.follow_up_action;
+  const history = useQuery(followUpQuery(type, id));
+  const me = useQuery(meQuery).data;
+  const client = useQueryClient();
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState("");
+  const close = useMutation({
+    mutationFn: async (name: string) => {
+      const result = await read(
+        api.POST("/api/v1/actions/{name}", {
+          params: { path: { name } },
+          body: { record_id: id, fields: { text: text.trim() } },
+        }),
+      );
+      if (result.status !== "done")
+        throw new Error("The action did not close the follow-up.");
+    },
+    onSuccess: async () => {
+      setWriting(false);
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: followUpQuery(type, id).queryKey,
+        }),
+        client.invalidateQueries({ queryKey: ["notifications"] }),
+      ]);
+    },
+  });
+  const latest = history.data?.records.at(-1);
+  if (history.isPending)
+    return <span className="text-meta text-ink-muted">Reading</span>;
+  if (!latest) return <RequestFailure error={history.error} />;
+  const done = valueText(latest.fields.status) === "done";
+  if (done)
+    return (
+      <span className="inline-flex items-center gap-1 text-meta font-semibold text-better">
+        <Check size={14} aria-hidden="true" />
+        Handled
+      </span>
+    );
+  const mine =
+    action !== undefined &&
+    me?.kind === "person" &&
+    latest.fields.assignee === me.id &&
+    !latest.hidden;
+  if (!mine) return <span className="text-meta text-ink-secondary">Open</span>;
+  if (!writing)
+    return (
+      <button
+        type="button"
+        className="mb-button"
+        onClick={() => {
+          setWriting(true);
+        }}
+      >
+        Mark handled
+      </button>
+    );
+  return (
+    <form
+      className="grid w-full gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim() && !close.isPending) close.mutate(action.name);
+      }}
+    >
+      <label className="grid gap-1">
+        <span className="text-meta text-ink-secondary">
+          What happened? It shows on the metric's trend.
+        </span>
+        <textarea
+          className="field w-full py-1.5"
+          rows={2}
+          value={text}
+          required
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+          }}
+        />
+      </label>
+      <span className="flex gap-2">
+        <button
+          type="submit"
+          className="mb-button primary"
+          disabled={!text.trim() || close.isPending}
+        >
+          {close.isPending ? "Saving…" : action.label}
+        </button>
+        <button
+          type="button"
+          className="mb-button"
+          onClick={() => {
+            setWriting(false);
+          }}
+        >
+          Cancel
+        </button>
+      </span>
+      <Refused error={close.error} />
+    </form>
+  );
+}
+
+/** How many follow-ups of the period are done, once all are read. */
+function useHandled(notifications: readonly Notification[]) {
+  return useQueries({
+    queries: notifications.map((each) =>
+      followUpQuery(each.follow_up_type ?? "", each.follow_up ?? ""),
+    ),
+    combine: (results) =>
+      results.every((result) => result.isSuccess)
+        ? results.filter(
+            (result) =>
+              valueText(result.data.records.at(-1)?.fields.status) === "done",
+          ).length
+        : undefined,
+  });
+}
+
+/**
+ * One alert, opened: what is past the limit now, each group that is, and
+ * where its follow-ups stand. Every number is the preview the row read, as
+ * the person looking may see it.
+ */
+export function AlertView({
+  rule,
+  opener,
+  onClose,
+}: {
+  rule: OpenRule;
+  opener: HTMLElement | null;
+  onClose: () => void;
+}) {
+  const preview = usePreview(rule.input);
+  const facts = useMetricFacts(rule.shape.metric);
+  const format = useNumbers(preview.data?.format ?? facts?.format);
+  const groupName = useGroupName();
+  const inbox = useQuery(inboxQuery());
+  const latest = preview.data?.periods.at(-1);
+  const notifications = (inbox.data?.notifications ?? []).filter(
+    (each): each is Notification =>
+      each.kind === "alert" &&
+      each.rule === rule.name &&
+      latest !== undefined &&
+      each.period === latest.start &&
+      !each.withheld &&
+      each.follow_up !== null &&
+      each.follow_up_type !== null,
+  );
+  const handled = useHandled(notifications);
+  const byGroup = new Map(
+    notifications.map((each) => [groupKey(each.group), each]),
+  );
+  const [dataset, metric] = rule.shape.metric.split(".");
+  const data = preview.data;
+  const over = data?.latest.groups.filter((group) => group.triggered) ?? [];
+  const groupText = (group: PreviewGroup) =>
+    "change" in rule.shape.when
+      ? group.change === null
+        ? "No comparison"
+        : format.change(group.change)
+      : group.value === null
+        ? "No value"
+        : format.value(group.value);
+  const period = latest ? latestName(rule.shape.grain, latest.start) : "";
+  return (
+    <SideSheet
+      label={rule.title}
+      heading={<span className="font-semibold text-ink">{rule.title}</span>}
+      opener={opener}
+      onClose={onClose}
+      width="sm:max-w-[min(40rem,100%)]"
+      footer={
+        <>
+          {dataset && metric && (
+            <Link
+              className="mb-button mr-auto"
+              to="/catalog/metrics/$dataset/$metric"
+              params={{ dataset, metric }}
+            >
+              See the numbers
+            </Link>
+          )}
+          {rule.onEdit && (
+            <button
+              type="button"
+              className="mb-button primary"
+              onClick={rule.onEdit}
+            >
+              Edit alert
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="grid gap-5">
+        {rule.input === null ? (
+          <p className="text-ink-secondary">
+            This alert watches whether its metric leaves the expected range,
+            which the preview cannot draw yet.
+          </p>
+        ) : preview.isPending ? (
+          <span
+            className="block h-48 animate-pulse rounded bg-sunken"
+            aria-label="Reading the last periods"
+          />
+        ) : preview.isError ? (
+          preview.error instanceof ApiError && preview.error.status === 404 ? (
+            <p className="text-ink-secondary">
+              The numbers of this alert are hidden from you.
+            </p>
+          ) : (
+            <RequestFailure error={preview.error} />
+          )
+        ) : preview.data.masked ? (
+          <p className="text-ink-secondary">
+            The numbers of this alert are hidden from you.
+          </p>
+        ) : (
+          <>
+            <PreviewNow
+              preview={preview.data}
+              rule={rule.shape}
+              facts={facts}
+              filtersText={rule.filtersText}
+            />
+            {notifications.length > 0 && handled !== undefined && (
+              <p className="text-ink-secondary">
+                {period.charAt(0).toUpperCase() + period.slice(1)}.{" "}
+                {String(handled)} handled,{" "}
+                {String(notifications.length - handled)} to go
+              </p>
+            )}
+            {over.length > 0 && preview.data.rule.by !== null && (
+              <section aria-label="Over the limit" className="grid gap-2">
+                <h3 className="section-title text-ink-secondary">
+                  {counted(
+                    preview.data.periods.at(-1)?.over ?? over.length,
+                    facts?.fieldName(preview.data.rule.by) ?? "value",
+                  )}{" "}
+                  past the limit
+                </h3>
+                <ul className="divide-y divide-border rounded-card border border-border">
+                  {over.map((group) => {
+                    const notification = byGroup.get(groupKey(group.by));
+                    return (
+                      <li
+                        key={groupKey(group.by)}
+                        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5"
+                      >
+                        <span className="grid">
+                          <span className="font-semibold">
+                            {groupName(group)}
+                          </span>
+                          <span className="text-meta text-worse tabular-nums">
+                            {groupText(group)}
+                          </span>
+                        </span>
+                        {notification && (
+                          <FollowUpState notification={notification} />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {(preview.data.periods.at(-1)?.over ?? 0) > over.length && (
+                  <p className="text-meta text-ink-secondary">
+                    And{" "}
+                    {counted(
+                      (preview.data.periods.at(-1)?.over ?? 0) - over.length,
+                      facts?.fieldName(preview.data.rule.by) ?? "value",
+                    )}{" "}
+                    more
+                  </p>
+                )}
+              </section>
+            )}
+            {preview.data.rule.by === null &&
+              notifications[0] !== undefined && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-border px-3 py-2.5">
+                  <span className="font-semibold">Follow-up</span>
+                  <FollowUpState notification={notifications[0]} />
+                </div>
+              )}
+          </>
+        )}
+      </div>
+    </SideSheet>
+  );
+}

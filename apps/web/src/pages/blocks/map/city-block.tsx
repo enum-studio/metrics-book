@@ -46,6 +46,7 @@ import { mapNotes, pointPage, valueText } from "./point";
 import { EVERYWHERE } from "./place";
 import type { Photos } from "./photo";
 import { PointPages } from "./point-pages";
+import { useHeatLayer } from "./heat";
 
 /** How long the list must rest before its photos are read, so a pan asks once. */
 const REST = 250;
@@ -134,6 +135,7 @@ export default function CityBlock({
   const client = useQueryClient();
   const anonymous = scope === "anonymous";
   const compared = inputs.compare === true && filters.comparison !== null;
+  const heat = useHeatLayer({ inputs, filters, parameter, scope, anonymous });
   const period = (at: number, which: "current" | "comparison") => {
     const ref = metrics[at] ?? { dataset: "", metric: "" };
     const planned = mapMetricPlanned(at);
@@ -297,7 +299,13 @@ export default function CityBlock({
     held.index !== index &&
     answers[held.index]?.data === held.now;
   if (error != null && !standing) return <BlockFailure error={error} />;
-  if (held === undefined || brand === undefined)
+  // The map opens with its heat, so a print never misses it; after that the
+  // heat it has stays until the next one is read.
+  if (
+    held === undefined ||
+    brand === undefined ||
+    (heat?.pending === true && heat.answer === undefined)
+  )
     return <Loading what="the map" />;
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
@@ -326,10 +334,25 @@ export default function CityBlock({
       views={views}
       photos={photos}
       onListed={onListed}
-      notes={mapNotes(held.now, {
-        anonymous,
-        undated: compared && !held.now.dated,
-      })}
+      notes={[
+        mapNotes(held.now, {
+          anonymous,
+          undated: compared && !held.now.dated,
+        }),
+        heat?.note ?? "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      heat={
+        heat?.answer === undefined
+          ? null
+          : {
+              points: heat.answer.points,
+              name: heat.answer.label,
+              shown: heat.shown,
+              onShown: heat.onShown,
+            }
+      }
       actions={
         !still &&
         csv &&

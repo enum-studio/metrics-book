@@ -571,9 +571,11 @@ const auditError = (error: unknown) =>
 
 /**
  * Query-bucket tokens paid for a read that runs several queries, one per
- * dataset batch. Only the goals service mints one (docs/security/threat_model.md,
- * B2); queryDataset skips its own count for a receipt it minted for the same
- * principal, and still decides, masks and audits every query.
+ * dataset batch. openPrepaidRead mints one for the rows behind a number, goals
+ * and pages, and openReservedRead for an alert preview
+ * (docs/security/threat_model.md, B2); queryDataset skips its own count for a
+ * receipt it minted for the same principal, and still decides, masks and
+ * audits every query.
  */
 export type PrepaidRead = { readonly kind: "prepaid_read" };
 type Prepaid = {
@@ -582,7 +584,7 @@ type Prepaid = {
   /** The read's opening token covers its first batch, or all of a whole read's. */
   credit: number;
   /** The bucket the read's tokens come from. */
-  bucket: "query" | "browser_read";
+  bucket: "query" | "browser_read" | "alert_preview";
   /** Each batch's payment, held from the moment it starts so concurrent first queries share one. */
   paid: Map<string, Promise<void>>;
 };
@@ -591,7 +593,7 @@ const prepaidReads = new WeakMap<object, Prepaid>();
 async function takeToken(
   limiter: RateLimiter,
   principal: Principal,
-  bucket: "query" | "browser_read" = "query",
+  bucket: Prepaid["bucket"] = "query",
 ) {
   let taken: Awaited<ReturnType<RateLimiter["take"]>>;
   try {
@@ -684,6 +686,62 @@ export async function payPrepaidBatch(
     if (state.paid.get(batch) === payment) state.paid.delete(batch);
     throw error;
   }
+}
+
+/** The query a reserved read's queries run through, for its principal. */
+export type ReservedQuery = NonNullable<QueryService["queryPageDataset"]>;
+
+/**
+ * Reserves a read's whole cost before any of its queries runs: `cost` tokens
+ * in one take, or none and a 429 that names the cost, so a read is never
+ * refused partway after spending. An alert preview's read only
+ * (alert-preview.ts, through main.ts). A browser session reserves from its
+ * alert_preview bucket; every other caller (an API key, a service account,
+ * OAuth for `mb` and MCP) from its own query bucket, so a credential outside
+ * the browser reads no more than its query limit. The receipt stays in this
+ * module: the caller gets a query bound to it, which runs without a token of
+ * its own for this principal alone (another principal pays as usual), and
+ * every query is still decided by Cerbos, masked and audited.
+ */
+export async function openReservedRead(
+  limiter: RateLimiter,
+  principal: Principal,
+  cost: { tokens: number; field: string; rule: string; suggestion: string },
+  queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
+): Promise<ReservedQuery> {
+  const bucket = readsInBrowser(principal) ? "alert_preview" : "query";
+  let taken: Awaited<ReturnType<NonNullable<RateLimiter["reserve"]>>>;
+  try {
+    if (limiter.reserve === undefined)
+      throw new Error("this limiter cannot reserve");
+    taken = await limiter.reserve(principal, bucket, cost.tokens);
+  } catch (cause) {
+    throw unavailable(cause);
+  }
+  if (!taken.allowed)
+    throw new ServiceError(
+      429,
+      "rate_limited",
+      `Rate limited. Retry after ${String(taken.retryAfter)} s.`,
+      taken.retryAfter,
+      {
+        field: cost.field,
+        value: cost.tokens,
+        rule: cost.rule,
+        suggestion: cost.suggestion,
+      },
+    );
+  const receipt = Object.freeze({ kind: "prepaid_read" as const });
+  prepaidReads.set(receipt, {
+    principal,
+    limiter,
+    credit: Number.POSITIVE_INFINITY,
+    bucket,
+    paid: new Map(),
+  });
+  const query = queries.queryPageDataset ?? queries.queryDataset;
+  return (asked, input, options) =>
+    query(asked, input, { ...options, prepaid: receipt });
 }
 
 // Five seconds allows startup congestion; 256 KiB/s bounds a stalled reader's share.

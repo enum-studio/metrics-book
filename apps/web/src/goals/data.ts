@@ -16,9 +16,16 @@ export type GoalsSearch = {
   view?: "list" | "map";
   /** How the gap to target reads; the plan file's `target_gap` when absent. */
   gap?: "absolute" | "percent";
+  /** The column each level's rows are ordered by; the plan's order when absent. */
+  sort?: "name" | "so_far" | "target" | "progress" | "landing";
+  /** With `sort`: ascending when absent. */
+  direction?: "asc" | "desc";
 };
 
+const SORTS = ["name", "so_far", "target", "progress", "landing"] as const;
+
 export function goalsSearch(search: Record<string, unknown>): GoalsSearch {
+  const sort = SORTS.find((name) => name === search.sort);
   return {
     period: typeof search.period === "string" ? search.period : undefined,
     plan: typeof search.plan === "string" ? search.plan : undefined,
@@ -27,6 +34,10 @@ export function goalsSearch(search: Record<string, unknown>): GoalsSearch {
       search.gap === "absolute" || search.gap === "percent"
         ? search.gap
         : undefined,
+    // A direction means nothing without a sort, so it is not kept.
+    sort,
+    direction:
+      sort !== undefined && search.direction === "desc" ? "desc" : undefined,
   };
 }
 

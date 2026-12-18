@@ -70,15 +70,29 @@ async function swipe(page: Page, on: string, up: number) {
   await page.waitForTimeout(400);
 }
 
-it("opens on the whole city on a phone", async () => {
+/** Raises the list from its search, where a phone opens it, and opens its first place. */
+async function openFirstCard(page: Page) {
+  await page.getByRole("button", { name: "Show the list" }).tap();
+  await page.waitForTimeout(400);
+  await page.locator(".city-card").first().tap();
+}
+
+it("opens on the whole city on a phone, with the list lowered to its search", async () => {
   const page = await open();
   expect(await page.locator(".city-count").textContent()).toBe("90 in view");
+  const { map, panel } = await page.evaluate(() => ({
+    map: document.querySelector(".city")?.getBoundingClientRect().height ?? 0,
+    panel:
+      document.querySelector(".city-panel")?.getBoundingClientRect().height ??
+      0,
+  }));
+  expect(panel).toBeLessThan(map / 5);
   await page.close();
 });
 
 it("raises an open place to the block's height before the place scrolls", async () => {
   const page = await open();
-  await page.locator(".city-card").first().tap();
+  await openFirstCard(page);
   await page.waitForTimeout(400);
   const panel = () =>
     page.evaluate(() => {
@@ -104,7 +118,7 @@ it("raises an open place to the block's height before the place scrolls", async 
 
 it("brings the sheet to rest when a second finger lands or what it touches leaves, and leaves it alone under a chart opened large", async () => {
   const page = await open();
-  await page.locator(".city-card").first().tap();
+  await openFirstCard(page);
   await page.waitForTimeout(400);
   const height = () =>
     page.evaluate(
@@ -237,7 +251,7 @@ it.each([
 
 it("raises an open place to the top of a map that is the page", async () => {
   const page = await open("?fill");
-  await page.locator(".city-card").first().tap();
+  await openFirstCard(page);
   await page.waitForTimeout(400);
   await swipe(page, ".city-page", 250);
   const map = await box(page, ".city");

@@ -22,12 +22,12 @@ export async function personalAlertRows(
   const result =
     "owner" in options
       ? await pool.query(
-          `select id,user_id,label,metric,condition,grain,severity,enabled,revision,created_at
+          `select id,user_id,label,metric,condition,grain,severity,filters,breakdown,enabled,revision,created_at
            from personal_alert_rule where user_id=$1 order by created_at,id`,
           [options.owner],
         )
       : await pool.query(
-          `select id,user_id,label,metric,condition,grain,severity,enabled,revision,created_at
+          `select id,user_id,label,metric,condition,grain,severity,filters,breakdown,enabled,revision,created_at
            from personal_alert_rule where enabled and split_part(metric,'.',1)=any($1)
            and ($2::uuid is null or id=$2) order by id`,
           [options.datasets, options.target ?? null],

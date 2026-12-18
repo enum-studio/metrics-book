@@ -20,6 +20,8 @@ import {
   catalogUi,
   type CatalogPage,
   type PageCatalog,
+  catalogDigest,
+  unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
 import { ownAbout, questionsOf } from "./page-about.js";
@@ -295,6 +297,26 @@ export function tableInView(
   };
 }
 
+/**
+ * A map as this reader may have it: without its heat layer when they may not
+ * read every dataset the heat names, so neither the answer nor any export
+ * says it exists. The points stand on their own, as a table keeps its rows
+ * without a closed dataset's columns.
+ */
+export function mapInView(
+  block: Block,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): Block {
+  const { map } = block;
+  if (map === undefined || map.heat === undefined) return block;
+  const open = (name: string) => datasets.has(name) && queryable.has(name);
+  if (pageDatasets(map.heat).every(open)) return block;
+  const points = { ...map };
+  delete points.heat;
+  return { ...block, map: points };
+}
+
 /** Keep a table's address when neighbours disappear. A closed first split
  * must never be named in a visible key. */
 export function blockInView(
@@ -304,7 +326,11 @@ export function blockInView(
   key: string | undefined,
   place: string,
 ): Block | undefined {
-  const shown = tableInView(block, datasets, queryable);
+  const shown = tableInView(
+    mapInView(block, datasets, queryable),
+    datasets,
+    queryable,
+  );
   if (shown === undefined || !blockVisible(shown, datasets, queryable))
     return undefined;
   const [first] = tableSplitsOf(shown.table);
@@ -504,6 +530,17 @@ export function createPageService({
   logger,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
+  // The menu and the pages are one build, so this is empty. When it is not,
+  // the shell leaves the entry out (a page that is not served is never
+  // offered) and the api says so once, instead of a reader finding out.
+  for (const { path, where } of unresolvedMenuEntries(pages))
+    logger?.warn("the navigation names a page the catalog does not hold", {
+      path,
+      where,
+    });
+  // Rides in the cache version: the tab asks again whenever the pages its menu
+  // was read from are not these.
+  const digest = catalogDigest(pages);
   const nameMetrics = new Map(Object.entries(pages.figure_name_metrics ?? {}));
   // One scoped catalog read for all the pages in a link listing. A page
   // without inferred names opens without a catalog read.
@@ -936,7 +973,7 @@ export function createPageService({
      * and the version that ends it early. Reads no data: not audited.
      */
     getCache: async (principal: Principal) => ({
-      version: await answerVersion(pool, principal),
+      version: await answerVersion(pool, principal, digest),
       fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
     }),
     getShell: (principal: Principal, requestId?: string) =>

@@ -143,6 +143,8 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "FUNCTION public catalog_policy_tag_names(jsonb) migrator",
         "FUNCTION public catalog_policy_tag_maps(jsonb) migrator",
         "FUNCTION public catalog_policy_tag_keys(jsonb) migrator",
+        "FUNCTION public alert_filters_valid(jsonb) migrator",
+        "FUNCTION public alert_field_valid(text) migrator",
         "FUNCTION public policy_tag_lineage_record(uuid, boolean, jsonb, jsonb) "
         "migrator",
         "FUNCTION public publish_intent_record(uuid, uuid, "

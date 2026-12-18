@@ -513,21 +513,27 @@ describe("four KPI tiles in the app", () => {
   // The app's built CSS, the kit's after the app's own. A dashboard's block
   // of four lays out by the dashboard's tile width, which the kit's four-tile
   // rule must not outrank; a report's four keep the kit's rule. The widths
-  // are each page's content width at a 1280, 768 and 375 viewport.
-  const tiles = Array.from(
-    { length: 4 },
-    (_, index) =>
-      `<div data-kpi-tile class="mb-kpi"><p class="mb-kpi-label">Net sales</p><p class="mb-kpi-value">${String(index)}</p><p class="mb-change pill" data-outcome="better">↑ 4.2%</p></div>`,
-  ).join("");
-  const row = `<div class="mb-kpi-row" data-layout="cards">${tiles}</div>`;
-  const dashboard = (width: number) =>
-    `<section class="dashboard-section" style="width:${String(width)}px"><div class="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"><div data-metric-count="4" class="dashboard-metrics col-span-full"><div data-block="kpi_tiles" tabindex="-1" class="col-span-1 min-w-0">${row}</div></div></div></section>`;
+  // are each page's content width at a 1280, 768 and 375 viewport. A
+  // north-star tile among the four (data-hero) is one tile wide, so it never
+  // pushes the fourth onto a row of its own.
+  const tiles = (hero?: number) =>
+    Array.from(
+      { length: 4 },
+      (_, index) =>
+        `<div data-kpi-tile${index === hero ? " data-hero" : ""} class="mb-kpi"><p class="mb-kpi-label">Net sales</p><p class="mb-kpi-value">${String(index)}</p><p class="mb-change pill" data-outcome="better">↑ 4.2%</p></div>`,
+    ).join("");
+  const row = `<div class="mb-kpi-row" data-layout="cards">${tiles()}</div>`;
+  const dashboard = (width: number, hero?: number) =>
+    `<section class="dashboard-section" style="width:${String(width)}px"><div class="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"><div data-metric-count="4" class="dashboard-metrics col-span-full"><div data-block="kpi_tiles" tabindex="-1" class="col-span-1 min-w-0"><div class="mb-kpi-row" data-layout="cards">${tiles(hero)}</div></div></div></div></section>`;
   const report = (width: number) =>
     `<section style="width:${String(width)}px"><div class="report-section-blocks grid grid-cols-1 gap-(--density-gap) lg:grid-cols-6"><div data-block="kpi_tiles" tabindex="-1" class="col-span-full min-w-0">${row}</div></div></section>`;
   const cases: [string, number, string, number[]][] = [
     ["dashboard", 1280, dashboard(940), [4]],
     ["dashboard", 768, dashboard(722), [4]],
     ["dashboard", 375, dashboard(344), [2, 2]],
+    ["dashboard with a hero", 1280, dashboard(940, 1), [4]],
+    ["dashboard with a hero", 768, dashboard(722, 1), [4]],
+    ["dashboard with a hero", 375, dashboard(344, 1), [2, 2]],
     ["report", 1280, report(608), [2, 2]],
     ["report", 768, report(608), [2, 2]],
     ["report", 375, report(343), [1, 1, 1, 1]],

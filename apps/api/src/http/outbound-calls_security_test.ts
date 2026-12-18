@@ -182,6 +182,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapMetricPlanned"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapQuery"],
+    // A map's heat layer: its inputs read and its AQL text. Neither awaits.
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapHeatOf"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapHeatQuery"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "passOverHidden"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotOf"],
@@ -201,6 +204,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesBreakDown"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapHeatOf"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapHeatQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "passOverHidden"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "pivotAliases"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "pivotDataset"],
@@ -252,8 +257,9 @@ const FILE_IMPORTS = new Set(
     // text, a quoted literal or a sentence. None awaits or fetches.
     ["@metrics-book/charts/page-queries", "access/page-catalog.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "semantic/engine-errors.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "services/alert-fields.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/metric-values-data.ts", "aqlLiteral"],
-    ["@metrics-book/charts/page-queries", "services/metric-rows.ts", "aqlLiteral"],
+    ["@metrics-book/charts/page-queries", "services/filter-literal.ts", "aqlLiteral"],
     ["@metrics-book/charts/page-queries", "services/compiled-sql.ts", "figureAql"],
     // A table without the columns withheld from its reader: the page's own
     // inputs with some of them left out.

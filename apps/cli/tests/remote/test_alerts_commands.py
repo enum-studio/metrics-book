@@ -176,6 +176,8 @@ TEAM_ALERT = {
     "last_fired_at": None,
     "recipient_count": 12,
     "withheld": False,
+    "filters": [],
+    "by": None,
 }
 
 
@@ -270,6 +272,8 @@ TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
                             "grain": "month",
                             "severity": "warning",
                             "condition": {"below": 38},
+                            "filters": [],
+                            "by": None,
                             "enabled": True,
                         },
                     }
@@ -359,6 +363,8 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "grain",
             "severity",
             "enabled",
+            "filters",
+            "by",
         )
     }
     personal["channels"] = None
@@ -372,6 +378,8 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
         "label": None,
         "metric": None,
         "when": None,
+        "filters": None,
+        "by": None,
         "withheld": True,
         "can_edit": False,
     }
@@ -610,3 +618,249 @@ def test_range_reads_plainly_in_a_list() -> None:
         describe_condition({"below": 50, "at_least": 10}) == "below 50 and at least 10"
     )
     assert describe_condition({"above": 50}) == "above 50"
+
+
+def proposed_body(reply_stdout: str) -> dict[str, object]:
+    result = json.loads(reply_stdout)
+    return json.loads(
+        "\n".join(
+            line[1:]
+            for line in result["diff"].splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+    )
+
+
+def test_filters_group_a_repeated_field_into_is_one_of() -> None:
+    reply = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "create",
+            "shop.sales",
+            "--label",
+            "Nordic sales",
+            "--below",
+            "100",
+            "--filter",
+            "orders.country=DK",
+            "--filter",
+            "orders.country=SE",
+            "--filter",
+            " orders.channel = web ",
+            "--filter",
+            "orders.city=Copenhagen, DK",
+            "--by",
+            "orders.store",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    assert reply.exit_code == 0, reply.stdout
+    body = proposed_body(reply.stdout)
+    assert body["filters"] == [
+        {"field": "orders.country", "values": ["DK", "SE"]},
+        {"field": "orders.channel", "values": ["web"]},
+        # A comma is part of the value: repeat the flag for more values.
+        {"field": "orders.city", "values": ["Copenhagen, DK"]},
+    ]
+    assert body["by"] == "orders.store"
+
+
+def test_a_team_change_can_replace_or_remove_filters_and_by() -> None:
+    replace = CliRunner().invoke(
+        app,
+        [
+            "alerts",
+            "set",
+            *UPDATE_OPTIONS,
+            "--filter",
+            "orders.country=DK",
+            "--no-by",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    assert replace.exit_code == 0, replace.stdout
+    body = proposed_body(replace.stdout)
+    assert body["filters"] == [{"field": "orders.country", "values": ["DK"]}]
+    assert body["by"] is None
+    cleared = CliRunner().invoke(
+        app, ["alerts", "set", *UPDATE_OPTIONS, "--no-filters", "--dry-run", "--json"]
+    )
+    assert cleared.exit_code == 0, cleared.stdout
+    assert proposed_body(cleared.stdout)["filters"] == []
+
+
+@pytest.mark.parametrize(
+    ("options", "field"),
+    [
+        (["--filter", "orders.country"], "filters"),
+        (["--filter", "=DK"], "filters"),
+        (["--filter", "  =DK"], "filters"),
+        (["--filter", "orders.country=  "], "filters"),
+        (["--filter", "orders.country=DK", "--no-filters"], "filters"),
+        (["--by", "orders.store", "--no-by"], "by"),
+    ],
+)
+def test_filter_usage_is_refused_with_its_fix(options: list[str], field: str) -> None:
+    reply = CliRunner().invoke(
+        app, ["alerts", "set", *UPDATE_OPTIONS, *options, "--dry-run", "--json"]
+    )
+    assert reply.exit_code == 2, reply.stdout
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["field"] == field and refusal["suggestion"]
+
+
+def test_filters_read_plainly_in_a_list() -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    line = alert_line(
+        {
+            "id": "a1",
+            "label": "Nordic sales",
+            "metric": "shop.sales",
+            "when": {"below": 100},
+            "severity": "warning",
+            "filters": [{"field": "orders.country", "values": ["DK", "SE"]}],
+            "by": "orders.channel",
+        }
+    )
+    assert "orders.country in DK | SE; by orders.channel" in line
+
+
+PREVIEW_ID = "5b4f2c1e-8d3a-4f6b-9c2e-1a7d0e9b3f42"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (["sales_down"], {"rule": "sales_down", "periods": 6}),
+        ([PREVIEW_ID, "--periods", "3"], {"personal": PREVIEW_ID, "periods": 3}),
+        ([PREVIEW_ID, "--team"], {"team": PREVIEW_ID, "periods": 6}),
+        (
+            [
+                "--metric",
+                "shop.net_sales",
+                "--below",
+                "1000",
+                "--filter",
+                "orders.country=DK",
+                "--by",
+                "  orders.channel  ",
+            ],
+            {
+                "draft": {
+                    "metric": "shop.net_sales",
+                    "when": {"below": 1000},
+                    "grain": "week",
+                    "severity": "warning",
+                    "filters": [{"field": "orders.country", "values": ["DK"]}],
+                    "by": "orders.channel",
+                },
+                "periods": 6,
+            },
+        ),
+    ],
+)
+def test_alert_preview_asks_for_one_rule(
+    serve: Serve, arguments: list[str], expected: dict[str, object]
+) -> None:
+    requests: list[tuple[str, str, object]] = []
+    answer: dict[str, object] = {
+        "rule": {
+            "kind": "project",
+            "name": "sales_down",
+            "label": None,
+            "metric": "shop.net_sales",
+            "when": {"below": 1000},
+            "grain": "week",
+            "severity": "warning",
+            "filters": [],
+            "by": None,
+        },
+        "format": None,
+        "masked": False,
+        "periods": [
+            {
+                "start": "2026-10-05",
+                "end": "2026-10-12",
+                "value": "900",
+                "compared": None,
+                "values": 1,
+                "over": 1,
+                "fired": True,
+            },
+        ],
+        "latest": {
+            "start": "2026-10-05",
+            "end": "2026-10-12",
+            "groups": [],
+            "groups_total": 1,
+            "notification_items": 1,
+        },
+        "fired_periods": 1,
+        "message": "sales_down (warning)",
+    }
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        length = int(request.headers.get("Content-Length", "0"))
+        requests.append(
+            (request.command, request.path, json.loads(request.rfile.read(length)))
+        )
+        send(request, json.dumps(answer).encode())
+
+    with serve(respond) as origin:
+        result = CliRunner().invoke(
+            app, ["alerts", "preview", *arguments, "--url", origin, "--json"]
+        )
+        assert result.exit_code == 0, result.stdout
+        assert json.loads(result.stdout)["data"]["fired_periods"] == 1
+        text = CliRunner().invoke(
+            app, ["alerts", "preview", *arguments, "--url", origin]
+        )
+        assert "2026-10-05  900  fires" in text.stdout
+        assert "Would have fired in 1 of 1." in text.stdout
+        assert "would create 1 notification before delivery" in text.stdout
+        assert "Example notification" in text.stdout
+    assert requests == [("POST", "/api/v1/alerts/preview", expected)] * 2
+
+
+def test_masked_alert_preview_text_shows_no_number() -> None:
+    from metrics_book.commands.alerts import preview_text
+
+    text = preview_text(
+        {
+            "rule": {
+                "name": "sales_down",
+                "metric": "shop.net_sales",
+                "when": {"above": 1},
+            },
+            "masked": True,
+            "periods": [{"start": "2026-10-05", "value": None, "fired": None}],
+        }
+    )
+    assert "masked for you" in text
+    assert "2026-10-05" not in text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["sales_down", "--metric", "shop.net_sales", "--above", "1"],
+        ["sales_down", "--team"],
+        ["sales_down", "--below", "0"],
+        [PREVIEW_ID, "--team", "--filter", "orders.country=DK"],
+        [PREVIEW_ID, "--by", "orders.channel"],
+        ["sales_down", "--grain", "week"],
+        [PREVIEW_ID, "--severity", "warning"],
+    ],
+)
+def test_alert_preview_usage_is_refused_with_its_fix(arguments: list[str]) -> None:
+    reply = CliRunner().invoke(app, ["alerts", "preview", *arguments, "--json"])
+    assert reply.exit_code == 2
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["code"] == "usage"
+    assert refusal["field"] == "target"
+    assert refusal["suggestion"]

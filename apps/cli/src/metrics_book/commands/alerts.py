@@ -1,4 +1,5 @@
 import math
+import re
 from typing import Annotated, NoReturn
 
 import typer
@@ -167,6 +168,54 @@ def describe_condition(when: JsonValue) -> str:
     return ""
 
 
+FILTER_HELP = (
+    "Keep rows whose dimension is this value, as model.field=value. "
+    "Repeat the flag for more; the same field repeated means is one of. "
+    "A comma is part of the value, not a list. A value with no rows in a "
+    "period never triggers the alert."
+)
+BY_HELP = (
+    "Check each value of one dimension (model.field) on its own. A breakdown "
+    "over 1000 values fails each check; filter it first."
+)
+
+
+def parse_filters(filters: list[str]) -> list[JsonValue]:
+    """Group repeated --filter field=value into the API's [{field, values}]."""
+    grouped: dict[str, list[JsonValue]] = {}
+    for entry in filters:
+        field, separator, value = entry.partition("=")
+        field, value = field.strip(), value.strip()
+        if not separator or not field or not value:
+            usage(
+                "filters",
+                "Use --filter model.field=value, such as --filter orders.country=DK.",
+            )
+        values = grouped.setdefault(field, [])
+        if value not in values:
+            values.append(value)
+    return [{"field": field, "values": values} for field, values in grouped.items()]
+
+
+def describe_filters(row: JsonObject) -> str:
+    """The filters and breakdown in words, such as `orders.country in DK | SE`."""
+    parts: list[str] = []
+    filters = row.get("filters")
+    if isinstance(filters, list):
+        for entry in filters:
+            if isinstance(entry, dict):
+                values = entry.get("values")
+                shown = (
+                    " | ".join(str(value) for value in values)
+                    if isinstance(values, list)
+                    else ""
+                )
+                parts.append(f"{entry.get('field')} in {shown}")
+    if isinstance(row.get("by"), str):
+        parts.append(f"by {row['by']}")
+    return "; ".join(parts)
+
+
 def alert_line(row: JsonObject) -> str:
     """One readable line per alert; withheld rows name no metric or number."""
     if row.get("withheld") is True:
@@ -176,6 +225,7 @@ def alert_line(row: JsonObject) -> str:
         str(row.get("label") or row.get("name")),
         str(row.get("metric")),
         describe_condition(row.get("when")),
+        describe_filters(row),
         str(row.get("severity")),
     ]
     flags = [
@@ -325,6 +375,10 @@ def create_alert(
             help="Repeat inbox, email or slack, or use none. Omit to inherit defaults.",
         ),
     ] = None,
+    filter_: Annotated[
+        list[str] | None, typer.Option("--filter", help=FILTER_HELP)
+    ] = None,
+    by: Annotated[str | None, typer.Option("--by", help=BY_HELP)] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -332,6 +386,9 @@ def create_alert(
     """Activate an alert for yourself. --dry-run previews the request locally.
 
     Example: mb alerts create shop.sales --label "Sales drop" --change=-10% --json
+    Part of a metric: --filter orders.country=DK --filter orders.country=SE
+    (is one of), and --by orders.channel to check each channel on its own.
+    Each field must be in the metric's split_by and readable by you unmasked.
     A range: --above 50 --at-most 100 (the top is included), or
     --below 50 --at-least 10.
     """
@@ -347,10 +404,190 @@ def create_alert(
     }
     if channel is not None:
         body["channels"] = [] if channel == ["none"] else list(channel)
+    if filter_:
+        body["filters"] = parse_filters(filter_)
+    if by is not None:
+        body["by"] = by.strip()
     answer(
         "alerts create",
         personal_request("create_personal_alert", url=url, body=body, dry_run=dry_run),
         json_output,
+    )
+
+
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def preview_text(data: JsonValue) -> str:
+    """The trend and the latest period's values in words; masked shows no number."""
+    if not isinstance(data, dict):
+        return ""
+    rule = data.get("rule")
+    rule = rule if isinstance(rule, dict) else {}
+    title = rule.get("label") or rule.get("name") or rule.get("metric")
+    lines = [f"{title}: {rule.get('metric')} {describe_condition(rule.get('when'))}"]
+    if data.get("masked") is True:
+        lines.append("The metric is masked for you: no values are shown.")
+        return "\n".join(lines)
+    found = data.get("periods")
+    periods = found if isinstance(found, list) else []
+    for period in periods:
+        if not isinstance(period, dict):
+            continue
+        shown = (
+            period["value"]
+            if period.get("value") is not None
+            else f"{period.get('over')} of {period.get('values')} over"
+        )
+        mark = "fires" if period.get("fired") else "quiet"
+        lines.append(f"  {period.get('start')}  {shown}  {mark}")
+    latest = data.get("latest")
+    groups = latest.get("groups") if isinstance(latest, dict) else None
+    if rule.get("by") and isinstance(groups, list):
+        lines.append("Latest period:")
+        for group in groups[:20]:
+            if isinstance(group, dict):
+                mark = "over" if group.get("triggered") else ""
+                lines.append(f"  {group.get('by')}  {group.get('value')}  {mark}")
+    lines.append(f"Would have fired in {data.get('fired_periods')} of {len(periods)}.")
+    if isinstance(data.get("message"), str):
+        count = latest.get("notification_items") if isinstance(latest, dict) else None
+        if isinstance(count, int):
+            noun = "notification" if count == 1 else "notifications"
+            lines.append(f"Latest period would create {count} {noun} before delivery.")
+        lines.extend(["Example notification", str(data["message"])])
+    return "\n".join(lines)
+
+
+@app.command("preview")
+@refusing("alerts preview", (codes.USAGE, *codes.REMOTE_CODES))
+def preview_alert(
+    target: Annotated[
+        str | None,
+        typer.Argument(
+            help="A project rule's name, or the id of your personal alert or "
+            "(with --team) a team alert. Omit it and give --metric for a draft."
+        ),
+    ] = None,
+    team: Annotated[
+        bool, typer.Option("--team", help="TARGET is a team alert's id.")
+    ] = False,
+    metric: Annotated[
+        str | None,
+        typer.Option(help="A draft's qualified dataset.metric, not saved."),
+    ] = None,
+    above: Annotated[
+        float | None, typer.Option(help="Draft: trigger above this value.")
+    ] = None,
+    below: Annotated[
+        float | None, typer.Option(help="Draft: trigger below this value.")
+    ] = None,
+    at_most: Annotated[
+        float | None, typer.Option(help="Draft: with --above, stop at this value.")
+    ] = None,
+    at_least: Annotated[
+        float | None, typer.Option(help="Draft: with --below, stop at this value.")
+    ] = None,
+    change: Annotated[
+        str | None, typer.Option(help="Draft: signed percentage, such as -10%.")
+    ] = None,
+    against: Annotated[
+        str | None, typer.Option(help="Draft: compare with prior_period or prior_year.")
+    ] = None,
+    grain: Annotated[
+        str | None, typer.Option(help="Draft: day, week or month. Defaults to week.")
+    ] = None,
+    severity: Annotated[
+        str | None,
+        typer.Option(help="Draft: info, warning or critical. Defaults to warning."),
+    ] = None,
+    label: Annotated[
+        str | None, typer.Option(help="Draft: the name its message would carry.")
+    ] = None,
+    filter_: Annotated[
+        list[str] | None, typer.Option("--filter", help=FILTER_HELP)
+    ] = None,
+    by: Annotated[str | None, typer.Option("--by", help=BY_HELP)] = None,
+    periods: Annotated[
+        int,
+        typer.Option(min=1, max=12, help="How many complete periods back, 1 to 12."),
+    ] = 6,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show how an alert would have fired over its last periods, as you.
+
+    Reads data: it runs the rule's own query for each period under your row
+    rules and masking, is decided like any query and recorded in the audit
+    log. Nothing is saved or sent. A masked metric shows no values, counts or
+    firing; a rule you may not see, or one whose filter or breakdown field is
+    masked for you, is not found.
+
+    Example: mb alerts preview net_sales_down --json
+    A draft: mb alerts preview --metric shop.net_sales --below 1000 --by orders.channel
+    A saved alert: mb alerts preview <id> (personal) or mb alerts preview <id> --team
+    """
+    body: JsonObject = {"periods": periods}
+    if metric is not None:
+        if target is not None or team:
+            usage(
+                "target",
+                "Give either a draft's --metric or a saved alert, not both.",
+            )
+        draft: JsonObject = {
+            "metric": metric,
+            "when": alert_condition(
+                above, below, change, against, at_most=at_most, at_least=at_least
+            ),
+            "grain": grain if grain is not None else "week",
+            "severity": severity if severity is not None else "warning",
+        }
+        if label is not None:
+            draft["label"] = label
+        if filter_:
+            draft["filters"] = parse_filters(filter_)
+        if by is not None:
+            draft["by"] = by.strip()
+        body["draft"] = draft
+    elif target is None:
+        usage(
+            "target",
+            "Name a rule or alert id, or describe a draft with --metric and a "
+            "condition, such as --metric shop.net_sales --below 1000.",
+        )
+    elif filter_ or any(
+        value is not None
+        for value in (
+            above,
+            below,
+            at_most,
+            at_least,
+            change,
+            against,
+            grain,
+            severity,
+            label,
+            by,
+        )
+    ):
+        usage(
+            "target",
+            "Use --metric without a saved target to preview draft settings.",
+        )
+    elif UUID.fullmatch(target):
+        body["team" if team else "personal"] = target
+    elif team:
+        usage("target", "Give a team alert's id from mb alerts list --json.")
+    else:
+        body["rule"] = target
+    reply = remote_client(url).call("preview_alert", body=body)
+    emit(
+        "alerts preview",
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
+        ),
+        json_output=json_output,
+        text=preview_text(reply.data),
     )
 
 
@@ -472,6 +709,20 @@ def set_alert(
     resume: Annotated[
         bool, typer.Option(help="Resume an existing alert for everyone.")
     ] = False,
+    filter_: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--filter",
+            help=FILTER_HELP + " On a change, the filters you give replace all.",
+        ),
+    ] = None,
+    no_filters: Annotated[
+        bool, typer.Option("--no-filters", help="Remove every filter on a change.")
+    ] = False,
+    by: Annotated[str | None, typer.Option("--by", help=BY_HELP)] = None,
+    no_by: Annotated[
+        bool, typer.Option("--no-by", help="Remove the breakdown on a change.")
+    ] = False,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -484,6 +735,8 @@ def set_alert(
     --at-least 10. Two severities of one metric are two alerts, never a second metric.
     A condition replaces the whole old one: changing --above on a range drops its
     far bound unless you repeat --at-most (or --at-least with --below).
+    --filter model.field=value (repeat; a repeated field is one of) and --by
+    model.field watch part of a metric or each value of one dimension.
     """
     if team is None:
         usage(
@@ -491,7 +744,19 @@ def set_alert(
         )
     if pause and resume:
         usage("enabled", "Choose --pause or --resume.")
+    if filter_ and no_filters:
+        usage("filters", "Choose --filter or --no-filters.")
+    if by is not None and no_by:
+        usage("by", "Choose --by or --no-by.")
     body: JsonObject = {}
+    if filter_:
+        body["filters"] = parse_filters(filter_)
+    elif no_filters:
+        body["filters"] = []
+    if by is not None:
+        body["by"] = by.strip()
+    elif no_by:
+        body["by"] = None
     if alert_id is None:
         if pause or resume or expect_revision is not None:
             usage(
@@ -539,7 +804,8 @@ def set_alert(
         if len(body) == 1:
             usage(
                 "condition",
-                "Supply a condition, label, grain, severity, --pause or --resume.",
+                "Supply a condition, label, grain, severity, filters, by, "
+                "--pause or --resume.",
             )
     parameters = {"role": team}
     if alert_id is not None:

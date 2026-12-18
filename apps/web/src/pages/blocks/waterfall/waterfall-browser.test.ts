@@ -63,8 +63,15 @@ it.each([1920, 1280, 768, 375])(
         });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const plot = page.getByRole("group", { name: "Waterfall chart" });
-      expect(await plot.isVisible()).toBe(width >= 1280);
+      // Beside the table from 56rem, above it from 35rem, else the table alone.
+      expect(await plot.isVisible()).toBe(width >= 768);
       expect(await page.locator("tbody tr").count()).toBe(10);
+      if (width === 768) {
+        const chart = await plot.boundingBox();
+        const table = await page.locator("table").boundingBox();
+        if (!chart || !table) throw new Error("Missing waterfall or table");
+        expect(chart.y + chart.height).toBeLessThanOrEqual(table.y);
+      }
       for (const theme of ["light", "dark"]) {
         await page.evaluate((theme) => {
           document.documentElement.classList.toggle("dark", theme === "dark");

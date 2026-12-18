@@ -1,4 +1,5 @@
-import { describedAlertDatasets } from "./team-alert-visibility.js";
+import type { CatalogService } from "./catalog.js";
+import { alertWithholding } from "./team-alert-visibility.js";
 import { grantShape } from "../access/database-access.js";
 import { storedAlertFields } from "./alert-rule.js";
 import type pg from "pg";
@@ -117,6 +118,7 @@ export function createNotificationSettings(
   visibility: {
     rules: readonly CatalogAlertRule[];
     gitSha: string;
+    catalog: Pick<CatalogService, "getMetric">;
     datasets: DatasetCatalog;
     authorizer: Authorizer;
   },
@@ -211,17 +213,23 @@ export function createNotificationSettings(
       const allowed = new Set(
         teams.filter((_, index) => permissions[index]).map((rule) => rule.role),
       );
-      const described = await describedAlertDatasets(
+      // The team list's rule: a rule withheld there is withheld here.
+      const readable = teamRules.filter((rule) => allowed.has(rule.role));
+      const hidden = await alertWithholding(
+        { pool, ...visibility },
         live,
-        teamRules
-          .filter((rule) => allowed.has(rule.role))
-          .map((rule) => rule.metric),
-        datasets,
-        authorizer,
+        readable.map((rule) => ({
+          metric: rule.metric,
+          filters: rule.filters,
+          by: rule.breakdown,
+        })),
       );
-      for (const rule of teamRules) {
-        if (!allowed.has(rule.role)) continue;
-        const withheld = !described.has(rule.metric.split(".")[0] ?? "");
+      for (const rule of readable) {
+        const withheld = hidden({
+          metric: rule.metric,
+          filters: rule.filters,
+          by: rule.breakdown,
+        });
         visible.push({
           name: `team_${rule.id.replaceAll("-", "")}`,
           source: "team",

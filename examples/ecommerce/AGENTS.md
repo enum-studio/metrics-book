@@ -213,6 +213,19 @@ Goals page switches between the two with "Absolute gap" and "Percent gap" and
 keeps the choice in the address as `gap=absolute|percent`; the plan's optional
 `target_gap: absolute|percent` (default percent) is where it opens, and
 `mb goals show --gap absolute` prints the gap instead of the pace.
+Every number column sorts. On the page a click on So far, Target to date,
+Progress, Landing or Goal orders each level's rows (sibling goals among
+themselves, the rows of an opened split among themselves; a parent keeps its
+children) and a second click reverses; the choice is in the address as
+`sort=so_far|target|progress|landing|name` with `direction=asc|desc`. Progress
+sorts by what the gap switch shows. A level that mixes units (a count beside a
+rate) keeps the plan's order for So far, Target and Landing; Progress as a
+percent and the name always sort. Rows with no value come last. The plan's
+optional `split_sort: name|so_far|gap` is the order a split opens in (`gap`
+puts the market furthest behind its target first); without it the order stays.
+`mb goals show --sort so_far|target|progress|landing|name [--desc]` and
+`get_goals` `sort`, `direction`, `gap` order the same rows the same way, and
+the answer's `sort` says what was applied.
 Open a split with `--split total_net_sales_excl_vat=country` (MCP uses
 `split: ["total_net_sales_excl_vat:country"]`). Both read the same governed
 numbers as the Goals page and omit metrics you cannot read.
@@ -224,7 +237,8 @@ page and `mb goals show` give the owner's email, name and title; MCP
 `goals.not_in_tree`, `goals.unknown_metric`, `goals.no_target`,
 `goals.two_targets`, `goals.level_on_budget`, `goals.not_additive`,
 `goals.target_not_shown`, `goals.no_direction`, `goals.invalid_change`,
-`goals.status_thresholds`, `goals.target_gap`, `goals.year_invalid`,
+`goals.status_thresholds`, `goals.target_gap`, `goals.split_sort`,
+`goals.year_invalid`,
 `goals.invalid_team`, `goals.unknown_team` and `goals.invalid`.
 Each refusal names the YAML field and a fix. Unknown keys are refused.
 
@@ -258,7 +272,11 @@ the whole text of a field marked `more`, call it again with `fields`, such as
 `["orders.channel"]`.
 Use `list_personal_alerts` to inspect your active rules. A person can grant the
 MCP client `alerts:write` to run `create_personal_alert` or
-`remove_personal_alert` for their own account.
+`remove_personal_alert` for their own account. A personal or team alert may
+watch part of a metric with `filters` (up to 5 `{field, values}`, each "is one
+of") and check each value of one dimension with `by`. Each field must be in the
+metric's `split_by` and readable by the person unmasked; on the CLI use
+`--filter model.field=value` and `--by model.field`.
 Use `draft_alert_rule` to prepare YAML for a shared metric alert. Pass `name`,
 `metric`, `when` and `grain`, plus optional `severity` and `notify`. Save the
 returned draft in the project, run `mb check` and deploy the reviewed Git change.
@@ -1247,6 +1265,40 @@ Every signed-in reader can read the bounds and district names of all listed plac
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
+A `map` may lay a heat of other places under its points: customers as heat and
+stores as points, say. `heat:` names its own `points`, `latitude`, `longitude`,
+an optional `label` and one `metric`, all from one dataset, which may differ from
+the points'. Set `dataset` when several hold them; `metric` is a name of that
+dataset or `dataset.metric`:
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    metrics: [number_of_store_visits]
+    heat:
+      points: customers.customer_id
+      latitude: customers.home_latitude
+      longitude: customers.home_longitude
+      metric: number_of_customers
+```
+
+The heat follows the page's filters and its period where the metric has a date,
+never the comparison; it weighs each place by the metric against the heaviest,
+with no floor on small groups, and a place without a value adds no heat. Points stay on top and clickable, with their own
+metric picker, `category`, `label` and `link`, and a legend under the map, or
+in the street map's bar, names the heat's metric and turns it off. Without
+`views` there is no view picker; with `views` it switches the points alone,
+between points and clusters, over the same heat. It caps like the points, by itself (5,000 places, 2,000 in the public
+demo), keeping the heaviest, and is one more query in `mb pages plan`. A reader
+who may not open its dataset gets the map without it; one who sees its
+latitude, longitude or metric masked gets the points and a note. `mb check`
+refuses fields no one dataset holds or a metric it cannot answer
+(`pages.map_heat_dataset`), and `heat` with `views: [heatmap]` or `draw`
+(`pages.map_heat_views`). Markdown and `get_page` add its top places as a
+second table.
+
 A `pivot` block shows one metric by two dimensions: `rows: dim_ecommerce_high_level__countries.shipping_country_code`,
 `columns: dim_products_base__products.product_category` (both `model.field`, never the same) and
 `metrics:` (1 to 6; the first shows, the rest are a picker). One dataset must
@@ -1923,6 +1975,13 @@ field is masked for the reader, because a masked value reads as empty.
 rule's recipients. It requires admin permission and writes only audit rows.
 Use `--as EMAIL` to show one recipient's preview. A withheld item contains no
 number, change or group values.
+`mb alerts preview RULE|ID [--team] --json` shows how a rule would have
+fired over its last `--periods` (default 6, at most 12). It shows each
+period's value or how many groups crossed the threshold. For the latest
+period it ranks the groups and counts notification items before delivery
+preferences apply. If the rule fires, it includes one example notification.
+Give `--metric` and a condition to preview a draft. The request is audited
+and uses your row rules and masking. A masked metric shows no numbers.
 After each publish, the jobs lane requests checks and the API fills each
 person's inbox. A follow-up record type must attach to the metric and declare
 `status` with choices `open` and `done`. Its policy must allow the core
