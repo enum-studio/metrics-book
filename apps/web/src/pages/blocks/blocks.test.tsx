@@ -9,7 +9,7 @@ import { treeQuery } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { pageQuery, type Page } from "../data";
-import { pageFilters } from "../filters";
+import { pageFilters, trendRanges } from "../filters";
 import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../test-open";
 import {
   annotationsQuery,
@@ -736,30 +736,25 @@ it("ends a windowed trend on a whole week and says which days it holds", async (
     { period: "yesterday" },
     { today: TODAY, weekStarts: "monday" },
   );
+  const inputs = {
+    metrics: [SALES],
+    grain: "week" as const,
+    window: 4,
+    compare: false,
+  };
+  const drawn = trendRanges(inputs, filters);
   // Yesterday is a Monday, so the four weeks end on the Sunday before it.
   const range = { start: "2026-10-26", end: "2026-11-22" };
+  expect(drawn.range).toEqual(range);
   await openAt("/pages/sales/overview?period=yesterday", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
-      sections: [
-        {
-          blocks: [
-            {
-              trend: {
-                metrics: [SALES],
-                grain: "week",
-                window: 4,
-                compare: false,
-              },
-            },
-          ],
-        },
-      ],
+      sections: [{ blocks: [{ trend: inputs }] }],
     });
     client.setQueryData(
       trendQuery(
         SALES,
-        { ...filters, range, comparison: null },
+        { ...filters, range, comparison: drawn.comparison },
         null,
         "week",
         false,
