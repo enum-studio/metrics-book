@@ -1,8 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { LayoutDefinition } from "./placement";
-
-/** Which of a layout's three arrangements the window is drawn with. */
-export type LayoutWidth = keyof LayoutDefinition["widths"];
+import type { LayoutWidth } from "./placement";
 
 const below = (width: number) =>
   typeof window.matchMedia === "function" &&

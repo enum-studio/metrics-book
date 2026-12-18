@@ -233,10 +233,10 @@ const pageAnswer = z.object({
   /**
    * The page's layout resolved into its desktop, tablet and phone widths:
    * the rows above the body, where the body scrolls, what stands below it
-   * and each part's options. The web app reads only parts of the desktop
-   * width so far. These keys do nothing yet: tablet, phone, top_bar,
-   * top.row, top.sticky, top.scroll, top.class, top.groups, top.views,
-   * top.freshness, parts.title.size, parts.title.subtitle,
+   * and each part's options. The web app draws the arrangement of the
+   * window's width but reads only parts of it. These keys do nothing yet:
+   * top_bar, top.row, top.sticky, top.scroll, top.class, top.groups,
+   * top.views, top.freshness, parts.title.size, parts.title.subtitle,
    * parts.title.crumb, parts.freshness.size, parts.actions.labels and
    * parts.actions.counts.
    */

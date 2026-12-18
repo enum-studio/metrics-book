@@ -12,13 +12,16 @@ copy of these files, but it does not yet draw all that answer says (below).
 
 ## What does nothing yet
 
-The web app reads only parts of `widths.desktop` so far, and its stylesheet draws
-the narrower widths. It reads the row `title`, `tabs`, `filters` and `actions`
-stand in, `body.scroll`, `below`, `parts.filters` and `parts.title.facts`. These
-do nothing yet:
+The web app draws the arrangement of the window's width (`phone` below 640,
+`tablet` below 1024, else `desktop`; an export, Present and a preview take the
+desktop's), but reads only parts of it. The row of `title`, `tabs` and `filters`
+decides where each stands. `actions` stand with the filters or else with the
+title, and `views` and `freshness` stay with the filters. A title's row of class
+`mb-bar`, or one that holds the filters, is one slim bar, and the `mb-bar` rows
+after it are its lines. Tabs in a row of their own right under the title's are
+the header's second line. It also reads `body.scroll`, `below`, `parts.filters`
+and `parts.title.facts`. These do nothing yet:
 
-- `tablet`: the whole tablet arrangement.
-- `phone`: the whole phone arrangement.
 - `top_bar`: what the shell's top bar carries.
 - `top.row`: a row's name.
 - `top.sticky`: a row's `sticky`.

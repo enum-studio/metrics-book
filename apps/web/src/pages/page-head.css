@@ -101,9 +101,9 @@
   margin-block-end: var(--space-2);
 }
 
-/* A page with sub pages: the tabs share the title's line from 1024, as the fill
-   layout's bar holds them, and take the line under it below. A rule under the
-   row carries the open tab's mark, so the header is one row, not two. */
+/* A page with sub pages: the tabs take the line under the title, or share it
+   where the layout puts them in the title's row (data-tabs-beside). A rule under
+   the row carries the open tab's mark, so the header is one row, not two. */
 .page-head:has(> .tabs) {
   align-items: end;
   row-gap: 0;
@@ -119,21 +119,19 @@
   background: none;
 }
 
-@media (min-width: 1024px) {
-  .page-head:has(> .tabs) {
-    column-gap: var(--space-6);
-  }
+.page-head[data-tabs-beside] {
+  column-gap: var(--space-6);
+}
 
-  .page-head:has(> .tabs) > .page-head-title {
-    flex: 0 1 auto;
-    max-inline-size: 100%;
-    padding-block-end: var(--space-1);
-  }
+.page-head[data-tabs-beside] > .page-head-title {
+  flex: 0 1 auto;
+  max-inline-size: 100%;
+  padding-block-end: var(--space-1);
+}
 
-  .page-head > .tabs {
-    flex: 1 1 0;
-    min-inline-size: min(100%, 16rem);
-  }
+.page-head[data-tabs-beside] > .tabs {
+  flex: 1 1 0;
+  min-inline-size: min(100%, 16rem);
 }
 
 .page-title-line > .hinted {
