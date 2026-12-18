@@ -359,8 +359,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             wrong: float | None,
             right: float,
             period: str = "",
+            field: str = "collections.collection",
         ) -> None:
-            field = "collections.collection"
             found = proof.part_kind(name, metric, "products.category", field)
             assert isinstance(found, Stop), (name, metric, found)
             assert found.value.startswith(stopped_by), (name, metric, found)
@@ -376,6 +376,9 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         for name in ("added_one_way", "added_two_way"):
             for metric in ("n", "past"):
                 refused(name, metric, "dates", gifts, None, 2, PERIOD)
+        # The collections take the period to the products, and those to the tags.
+        leather = ("Bags", "Leather")
+        refused("added_one_way", "n", "dates", leather, None, 2, PERIOD, "tags.tag")
         # The metric's own date join counts too: one sale was ordered in time.
         refused("added_undated", "ordered", "dates", basics, None, 1, PERIOD)
         # It lists the stock, which the period reaches on its own.

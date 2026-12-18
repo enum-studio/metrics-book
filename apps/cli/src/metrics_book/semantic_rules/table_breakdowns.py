@@ -11,7 +11,7 @@ arithmetic, a ratio) are applied to each group's own aggregates and keep that.
 Anything the proof cannot read is refused, with the construct that stopped it.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Literal
 
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
@@ -202,11 +202,16 @@ class TableBreakdowns:
 
     @staticmethod
     def _filtering(
-        data: AmlBlock, models: set[str], *, without: int | None = None
+        data: AmlBlock,
+        models: set[str],
+        *,
+        without: int | None = None,
+        around: Iterable[str] = (),
     ) -> set[str]:
         """The models a filter on reaches these, over the joins in force but the
-        one `without`. A filter passes from the one side of a join to the many,
-        and back up only over a two-way join."""
+        one `without`, and never through a model of `around`. A filter passes
+        from the one side of a join to the many, and back up only over a two-way
+        join."""
         reached = set(models)
         while True:
             more: set[str] = set()
@@ -218,6 +223,7 @@ class TableBreakdowns:
                     more.add(right)
                 if right in reached and (direction == "two_way" or operator == "-"):
                     more.add(left)
+            more -= set(around)
             if more <= reached:
                 return reached
             reached |= more
@@ -359,17 +365,23 @@ class TableBreakdowns:
             )
         # A filter that reaches the metric and the bridge apart, such as the
         # page's period on a date both have, hides the parts whose own row lies
-        # outside it. The metric's own joins count, not only the dataset's.
+        # outside it. It can also come down to the bridge from the rows' model,
+        # by a join that is not the metric's. The metric's own joins count, not
+        # only the dataset's.
+        bridge = bridges[0]
         for scope in (data, *scopes):
-            apart = self._filtering(scope, {join[0]}, without=bridges[0])
-            if shared := sorted(
-                apart & self._filtering(scope, facts, without=bridges[0])
-            ):
+            apart = self._filtering(scope, {join[0]}, without=bridge)
+            shared = apart & self._filtering(scope, facts, without=bridge)
+            if parent not in facts:
+                down = self._filtering(scope, {parent}, without=bridge, around=facts)
+                shared |= down & self._filtering(scope, facts, around={parent})
+            if shared:
+                by = min(shared - {join[0]} or shared)
                 return Stop(
-                    shared[0],
-                    f"a filter on {shared[0]} reaches {metric} and {join[0]} apart, so "
+                    by,
+                    f"a filter on {by} reaches {metric} and {join[0]} apart, so "
                     "it would hide parts the row still counts",
-                    f"Switch off the join that takes {shared[0]} to {join[0]}, or name "
+                    f"Join the models between {by} and {join[0]} 'one_way', or name "
                     "another dimension",
                 )
         # anfra lists a unique() from a fact that has both its values and the
