@@ -77,7 +77,7 @@ begin
       into restored,served_at
     from public.run_step as step inner join public.run as source on source.id=step.run_id
     where source.trigger<>'bench' and step.status='passed' and step.kind in ('publish','rollback')
-    order by step.started_at desc,step.id desc limit 1;
+    order by step.started_at desc nulls last,step.id desc nulls last limit 1;
   -- A rollback that died after it switched left its intent and no step. A chain
   -- that died since may have left a newer intent, and does not undo it.
   select intent.run_id::text into unfinished

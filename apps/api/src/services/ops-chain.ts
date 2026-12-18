@@ -69,11 +69,12 @@ const BY_ID = oneOf(
 );
 const OPEN: readonly string[] = ["running", "requested", "stopped"];
 
+// `nulls last` is how run_step_served_idx is ordered; without it Postgres reads every run.
 const FACTS = `with served as (
     select s.kind, s.detail->>'run_id' as run_id, s.started_at
       from run_step s join run r on r.id=s.run_id
      where r.trigger<>'bench' and s.status='passed' and s.kind in ('publish','rollback')
-     order by s.started_at desc, s.id desc limit 1)
+     order by s.started_at desc nulls last, s.id desc nulls last limit 1)
   select
   (exists(select from job_request where job='rollback' and completed_at is null)
     or exists(select from run where job='rollback' and status='running')) as rollback_pending,
