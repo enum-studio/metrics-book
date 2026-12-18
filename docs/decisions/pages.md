@@ -1186,6 +1186,34 @@ three pages of the same columns.
 This stops being right when the semantic layer answers a metric and its change
 in one query.
 
+## A table's row opens into one finer level
+
+`breakdown: model.field` on a table, or on one of its splits, lets a reader open
+"Gym" and see its sub types with the same columns.
+
+- **The kind is proved, never declared.** `mb check` works out whether each row
+  has one value of the finer dimension (`one`) or may have several (`several`),
+  and `mb build` writes it beside the key. A page file that could say "these add
+  up" would one day say it wrongly.
+- **Over a one-to-many join three forms are refused,** each measured on the
+  pinned anfra: a join written `'one_way'` repeats the parent's number in every
+  part, a metric on its latest day reads every day, and a metric that changes
+  that join or leaves the dimension out no longer means "this part".
+- **One read on the first opened row, for every row at once.** A closed table
+  costs nothing, a reader cannot cause a query per click, and no row's value is
+  sent to the server. It is an ordinary query, so masks, row rules, the page's
+  filters and the audit apply to it as to any read.
+- **The parent keeps the metric's own number.** Parts of a `rollup:sum` metric
+  are added up and compared with it, and a difference is said with both numbers.
+  Parts that overlap are said to overlap and never added.
+- **A read that reaches its row limit shows no parts.** Which rows it holds whole
+  cannot be told.
+- **One level.** A third is a page of its own behind `link`.
+
+This stops being right when a query's answer carries a data version: a publish
+between the page's read and the first opened row can then be told apart from
+parts that do not add up.
+
 ## A reader without one of a table's datasets keeps the rest of it
 
 A table of several datasets used to go as a whole when the reader might not open
