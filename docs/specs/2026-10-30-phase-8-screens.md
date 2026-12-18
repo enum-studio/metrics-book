@@ -480,6 +480,15 @@ Reports, the Values page and Operations follow the same rules:
   sign, never a series colour.
 - A 2px gap between stacked segments and adjacent bars; money axis labels
   without decimals.
+- A dot on a line takes the line's colour (a note's dot is ringed in the
+  surface to stay apart from it), and the last point of a full chart's line
+  carries its value in the chart's own number format: a solid dot and the value
+  in `ink` for the current line, a ring and the value in `chart-text` for a
+  comparison or plan; sparklines have neither.
+- End labels get room on the right for the widest, move a line of text at most
+  to stay apart, and are dropped rather than overlapped, comparisons and plans
+  first, then later lines, never the first; a zoom that cuts a line off before
+  its end drops that line's dot and label.
 - Every chart has its numbers as a table or a CSV.
 - A palette that fails the colour checks (CVD separation, contrast,
   lightness band) is refused by `mb check`, as `palettes.md` specifies.

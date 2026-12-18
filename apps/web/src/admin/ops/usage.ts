@@ -333,6 +333,8 @@ export function usageOptions(
           type: "line",
           showSymbol: false,
           lineStyle: { color: theme.roles.current },
+          // The dot a hover shows takes the line's colour, not the palette's.
+          color: [theme.roles.current],
           markLine: {
             symbol: "none",
             silent: true,
@@ -433,6 +435,7 @@ export function usageOptions(
         yAxisIndex: 1,
         showSymbol: false,
         lineStyle: { color: theme.roles.current },
+        color: [theme.roles.current],
         data: values(usage.p95_ms),
         markLine: {
           symbol: "none",

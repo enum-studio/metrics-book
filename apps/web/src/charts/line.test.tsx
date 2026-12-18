@@ -10,11 +10,12 @@ const chart = vi.hoisted(() => ({
   setOption: vi.fn<(option: ChartOption) => void>(),
   resize: vi.fn(),
   getWidth: () => 0,
-  getHeight: () => 0,
+  getHeight: vi.fn<() => number>(() => 0),
   dispose: vi.fn(),
   on: vi.fn<(name: string, handler: (event: unknown) => void) => void>(),
   dispatchAction: vi.fn<(action: Record<string, unknown>) => void>(),
   getOption: vi.fn<() => unknown>(() => ({ dataZoom: [] })),
+  convertToPixel: vi.fn<(finder: unknown, value: unknown) => unknown>(),
 }));
 vi.mock("./echarts", () => ({
   echarts: {
@@ -22,7 +23,7 @@ vi.mock("./echarts", () => ({
     // Every letter 7 wide, so a legend's rows can be counted by hand.
     format: {
       getTextRect: (text: string, font: string) => ({
-        width: font === "12px theme-font" ? text.length * 7 : Number.NaN,
+        width: font.endsWith("12px theme-font") ? text.length * 7 : Number.NaN,
       }),
     },
   },
@@ -34,6 +35,8 @@ const theme = vi.hoisted(() => ({
     previous: "previous-role",
     plan: "plan-role",
     ink: "ink-role",
+    surface: "surface-role",
+    "chart-text": "text-role",
   },
   lines: { current: 2, previous: 1 },
   font: "theme-font",
@@ -48,6 +51,8 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  chart.getHeight.mockReturnValue(0);
 });
 
 function renderedAxis(format: string, dateGrain?: "day" | "week" | "month") {
@@ -92,12 +97,20 @@ it.each([
   (format, expected) => {
     const { format: tick, option } = renderedAxis(format);
     expect(tick(14000, 0, undefined)).toBe(expected);
+    // A note's dot takes its line's colour, ringed in the surface.
     expect(option?.series).toMatchObject([
       {
         markPoint: {
           data: [{ name: "Campaign", coord: ["2026-09-07", 14000] }],
+          itemStyle: {
+            color: "current-role",
+            borderColor: "surface-role",
+            borderWidth: 2,
+          },
+          symbolSize: 10,
         },
       },
+      { id: "end-0" },
     ]);
   },
 );
@@ -400,7 +413,9 @@ it("draws a plan line dashed in the plan role and adds the variance to the toolt
   const series = option?.series;
   if (!Array.isArray(series)) throw new Error("No series");
   expect(
-    series.map((each) => (each as { lineStyle: unknown }).lineStyle),
+    series
+      .filter((each) => !(each as { id: string }).id.startsWith("end-"))
+      .map((each) => (each as { lineStyle: unknown }).lineStyle),
   ).toEqual([
     { width: 2, type: "solid", color: "current-role" },
     { width: 2, type: "dashed", color: "plan-role" },
@@ -486,10 +501,11 @@ it("starts the plot under every row of a legend that wraps, also after a resize"
   expect(last()).toMatchObject({ top: 72 });
   width = 369;
   act(resized);
-  expect(last()).toEqual({ top: 40 });
+  // The last values, 1 and 2, are one letter each: 4 + 6 + 7 px of labels.
+  expect(last()).toEqual({ top: 40, right: 21 });
   width = 368;
   act(resized);
-  expect(last()).toEqual({ top: 72 });
+  expect(last()).toEqual({ top: 72, right: 21 });
   wide.mockRestore();
 });
 
@@ -540,10 +556,13 @@ it("dots lone values and starts the axis at zero only where asked", () => {
       showSymbol: true,
       itemStyle: { color: "plan-role" },
     },
+    { id: "end-0" },
+    { id: "end-1" },
   ]);
   const usual = render(false);
   expect(usual?.yAxis).toMatchObject({ scale: true });
-  expect(usual?.series).toHaveLength(2);
+  // The two lines and the ends of both.
+  expect(usual?.series).toHaveLength(4);
 });
 
 function renderSparkline(steppable = true, toDate?: ToDate) {
@@ -719,4 +738,269 @@ it("names a full chart and says what it shows in one line for screen readers onl
 it("gives a sparkline no summary: its tile says it", () => {
   renderSparkline();
   expect(document.querySelector("[data-mb-summary]")).toBeNull();
+});
+
+type EndSeries = {
+  id: string;
+  data: (number | null)[];
+  itemStyle: Record<string, unknown>;
+  label: {
+    show: boolean;
+    formatter: string;
+    color: string;
+    fontWeight: number;
+    offset: [number, number];
+  };
+};
+
+/** A full chart; `dots` gives each end its height, by the series id. */
+function renderEnds(
+  lines: React.ComponentProps<typeof LineView>["lines"],
+  dots: Record<string, number>,
+  options: { width?: number; format?: string; categories?: string[] } = {},
+) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+    options.width ?? 600,
+  );
+  chart.getHeight.mockReturnValue(288);
+  chart.convertToPixel.mockImplementation((finder, value) => {
+    const id = (finder as { seriesId: string }).seriesId;
+    return [0, dots[id] ?? (value as number[])[1]];
+  });
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        categories={options.categories ?? ["Jan", "Feb", "Mar"]}
+        lines={lines}
+        zoom
+        format={options.format ?? "#,##0"}
+        brand={{ locale: "en-US", currency: "GBP" }}
+        label="Lines"
+      />,
+    );
+  });
+  const first = chart.setOption.mock.calls[0]?.[0];
+  const handler = (name: string) => {
+    const found = chart.on.mock.calls
+      .filter(([each]) => each === name)
+      .at(-1)?.[1];
+    if (found === undefined) throw new Error(`No ${name} handler`);
+    return found;
+  };
+  const drawn = () => {
+    const series = chart.setOption.mock.calls.at(-1)?.[0].series;
+    return (Array.isArray(series) ? series : []) as unknown as EndSeries[];
+  };
+  const finish = async () => {
+    await act(async () => {
+      handler("finished")(undefined);
+      await Promise.resolve();
+    });
+    return drawn();
+  };
+  const ends = (series: unknown) =>
+    (Array.isArray(series) ? (series as EndSeries[]) : []).filter((each) =>
+      each.id.startsWith("end-"),
+    );
+  return { first, finish, handler, ends };
+}
+
+it("ends a line in a dot of its colour and writes its value beside it, in the chart's format", async () => {
+  const { first, finish, ends } = renderEnds(
+    [{ name: "Sales", values: [10, 20, 3238] }],
+    { "end-0": 100 },
+    { format: "[$€]#,##0" },
+  );
+  // Drawn before the plot says where the dot is, with no label yet.
+  expect(ends(first?.series)).toMatchObject([
+    {
+      id: "end-0",
+      data: [null, null, 3238],
+      itemStyle: { color: "current-role" },
+      label: { show: false },
+    },
+  ]);
+  expect(ends(await finish())).toMatchObject([
+    {
+      label: {
+        show: true,
+        formatter: "€3,238",
+        color: "ink-role",
+        fontWeight: 500,
+        offset: [0, 0],
+      },
+    },
+  ]);
+  // The room is the dot's half, the gap and the label: 4 + 6 + 6 * 7, plus 4.
+  expect(first?.grid).toMatchObject({ right: 56 });
+});
+
+it("ends a comparison or a plan in a ring of its colour and a quieter label", async () => {
+  const { finish, ends } = renderEnds(
+    [
+      { name: "Sales", values: [10, 20, 30] },
+      { name: "Last year", values: [8, 9, 25], previous: true },
+      { name: "Target", values: [9, 9, 9], plan: true },
+    ],
+    { "end-0": 40, "end-1": 120, "end-2": 200 },
+  );
+  expect(ends(await finish())).toMatchObject([
+    { itemStyle: { color: "current-role" } },
+    {
+      itemStyle: {
+        color: "surface-role",
+        borderColor: "previous-role",
+        borderWidth: 2,
+      },
+      label: {
+        show: true,
+        formatter: "25",
+        color: "text-role",
+        fontWeight: 400,
+      },
+    },
+    {
+      itemStyle: { color: "surface-role", borderColor: "plan-role" },
+      label: { show: true, formatter: "9", color: "text-role" },
+    },
+  ]);
+});
+
+it("ends a line that stops early, or has gaps, on its last value", () => {
+  const { first, ends } = renderEnds(
+    [
+      { name: "Sales", values: [1, null, 3, 4] },
+      { name: "Last year", values: [5, 6, null, null], previous: true },
+      { name: "Nothing", values: [null, null, null, null] },
+    ],
+    {},
+    { categories: ["a", "b", "c", "d"] },
+  );
+  expect(ends(first?.series)).toMatchObject([
+    { id: "end-0", data: [null, null, null, 4] },
+    { id: "end-1", data: [null, 6, null, null] },
+  ]);
+});
+
+it("draws a chart of one point as a dot with its value", async () => {
+  const { finish, ends } = renderEnds(
+    [{ name: "Sales", values: [14] }],
+    {},
+    { categories: ["Jan"] },
+  );
+  expect(ends(await finish())).toMatchObject([
+    { data: [14], label: { show: true, formatter: "14" } },
+  ]);
+});
+
+it("negative values keep their sign in the label", async () => {
+  const { finish, ends } = renderEnds(
+    [{ name: "Margin", values: [3, -1, -250] }],
+    {},
+  );
+  expect(ends(await finish())).toMatchObject([
+    { label: { show: true, formatter: "-250" } },
+  ]);
+});
+
+it("moves close labels apart, and drops the quieter one that cannot stay near its dot", async () => {
+  const lines = [
+    { name: "A", values: [1, 2, 3] },
+    { name: "B", values: [1, 2, 4] },
+    { name: "Last year", values: [1, 2, 5], previous: true },
+    { name: "C", values: [1, 2, 6] },
+    { name: "D", values: [1, 2, 7] },
+  ];
+  // Two dots on the same height: each moves half a line away.
+  const pair = renderEnds(lines.slice(0, 2), { "end-0": 100, "end-1": 100 });
+  expect(
+    pair.ends(await pair.finish()).map((each) => each.label.offset[1]),
+  ).toEqual([-7.5, 7.5]);
+  // Five on one height would move the outer two over a line: the comparison
+  // goes first, then the last line, and the first line keeps its label.
+  const five = renderEnds(lines, {
+    "end-0": 100,
+    "end-1": 100,
+    "end-2": 100,
+    "end-3": 100,
+    "end-4": 100,
+  });
+  const kept = five.ends(await five.finish()).map((each) => each.label.show);
+  expect(kept).toEqual([true, true, false, true, false]);
+});
+
+it("leaves the labels out of a chart too narrow for them, after trying compact numbers", async () => {
+  const lines = [{ name: "Sales", values: [1, 2, 1_234_567] }];
+  // 35% of 160 is 56: "1,234,567" needs 4 + 6 + 63, "1.235M" 4 + 6 + 42.
+  const compact = renderEnds(lines, {}, { width: 160 });
+  expect(compact.ends(await compact.finish())[0]?.label.formatter).toBe(
+    "1.235M",
+  );
+  expect(compact.first?.grid).toMatchObject({ right: 56 });
+  document.body.replaceChildren();
+  chart.setOption.mockClear();
+  const none = renderEnds(lines, {}, { width: 80 });
+  expect(none.ends(await none.finish())[0]?.label.show).toBe(false);
+  expect(none.first?.grid).toMatchObject({ right: 16 });
+});
+
+it("writes no label for a line the legend hides, or one a zoom cuts off before its end", async () => {
+  const { finish, handler } = renderEnds(
+    [
+      { name: "Sales", values: [1, 2, 3, 4, 5, 6] },
+      {
+        name: "Last year",
+        values: [1, 2, 3, null, null, null],
+        previous: true,
+      },
+    ],
+    { "end-0": 100, "end-1": 200 },
+    { categories: ["a", "b", "c", "d", "e", "f"] },
+  );
+  const labelled = (series: EndSeries[]) =>
+    series
+      .filter((each) => each.id.startsWith("end-"))
+      .map((each) => each.label.show);
+  expect(labelled(await finish())).toEqual([true, true]);
+  // Zoomed to the first four: the sales line goes on past the window.
+  act(() => {
+    handler("datazoom")({ batch: [{ startValue: 0, endValue: 3 }] });
+  });
+  expect(labelled(await finish())).toEqual([false, true]);
+  // Reset zoom brings it back.
+  act(() => {
+    handler("datazoom")({ start: 0, end: 100 });
+  });
+  expect(labelled(await finish())).toEqual([true, true]);
+  chart.getOption.mockReturnValueOnce({
+    legend: [{ selected: { "Last year": false } }],
+  });
+  expect(labelled(await finish())).toEqual([true, false]);
+});
+
+it("draws a sparkline and a chart that is not drawn yet with no end", () => {
+  const { option } = renderSparkline();
+  expect(JSON.stringify(option.series)).not.toContain("end-");
+});
+
+it("ends a line that holds more values than the axis has categories on the last category", () => {
+  const { first, ends } = renderEnds(
+    [
+      { name: "Sales", values: [1, 2, 3] },
+      { name: "Last year", values: [4, 5, 6, 7, 8], previous: true },
+    ],
+    {},
+  );
+  expect(ends(first?.series)).toMatchObject([
+    { id: "end-0" },
+    { id: "end-1", data: [null, null, 6, null, null] },
+  ]);
 });
