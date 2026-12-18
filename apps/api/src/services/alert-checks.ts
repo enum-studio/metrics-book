@@ -99,8 +99,8 @@ export const questionNotificationShape = z.object({
   read_at: z.string().nullable(),
 });
 /**
- * One entry of the inbox: the rows of one alert rule and period on this page,
- * or a single row that is not an alert. A rule and period of null mean the
+ * One entry of the inbox: the rows of one alert rule, period, metric and
+ * severity on this page, or a single row that is not an alert. A rule and period of null mean the
  * entry is that one row.
  */
 export const inboxMessage = z.object({
@@ -116,7 +116,7 @@ export const inboxAnswer = z.object({
       questionNotificationShape,
     ]),
   ),
-  /** The rows of this page grouped per alert rule and period, in order of first appearance. */
+  /** The rows of this page grouped per alert rule, period, metric and severity, in order of first appearance. */
   messages: z.array(inboxMessage).optional(),
   unread_count: z.number(),
   next_cursor: z.string().nullable(),
@@ -406,17 +406,27 @@ export function createNotifications(
           const messages: z.infer<typeof inboxMessage>[] = [];
           const byKey = new Map<string, z.infer<typeof inboxMessage>>();
           for (const notice of notifications) {
-            const entry: z.infer<typeof inboxMessage> =
+            // An alert edited within the period keeps its rule name: what it
+            // said before the edit is an entry of its own.
+            const key =
               notice.kind === "alert"
-                ? (byKey.get(`${notice.rule}\u0000${notice.period}`) ?? {
+                ? [
+                    notice.rule,
+                    notice.period,
+                    notice.metric,
+                    notice.severity,
+                  ].join("\u0000")
+                : null;
+            const entry: z.infer<typeof inboxMessage> =
+              notice.kind === "alert" && key !== null
+                ? (byKey.get(key) ?? {
                     rule: notice.rule,
                     period: notice.period,
                     ids: [],
                     unread: 0,
                   })
                 : { rule: null, period: null, ids: [], unread: 0 };
-            if (notice.kind === "alert")
-              byKey.set(`${notice.rule}\u0000${notice.period}`, entry);
+            if (key !== null) byKey.set(key, entry);
             if (entry.ids.length === 0) messages.push(entry);
             entry.ids.push(notice.id);
             if (notice.read_at === null) entry.unread += 1;

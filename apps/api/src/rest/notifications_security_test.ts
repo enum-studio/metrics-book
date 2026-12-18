@@ -617,6 +617,46 @@ it("routes each alert independently and exposes only inbox deliveries in inbox r
   ]);
 });
 
+it("keeps the rows of an alert apart once its metric or severity was edited within the period", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  const ids: string[] = [];
+  for (const [n, [metric, severity]] of (
+    [
+      ["shop.sales", "warning"],
+      ["shop.sales", "critical"],
+      ["shop.orders", "warning"],
+      ["shop.sales", "warning"],
+    ] as const
+  ).entries())
+    ids[n] =
+      (
+        await migrator.query<{ id: string }>(
+          `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link,created_at)
+           values($1,'edited',$2,$3,'2026-11-16',$4,false,'/catalog/metrics/shop/sales',timestamptz '2026-11-25 12:00:00+00' - $5 * interval '1 second') returning id`,
+          [session.user.id, severity, metric, { n }, n],
+        )
+      ).rows[0]?.id ?? "";
+  const answer = inboxAnswer.parse(
+    await (
+      await from(app, "/api/v1/me/notifications", {
+        headers: { cookie, origin: BASE },
+      })
+    ).json(),
+  );
+  expect(answer.messages).toEqual(
+    [[ids[0], ids[3]], [ids[1]], [ids[2]]].map((each) => ({
+      rule: "edited",
+      period: "2026-11-16",
+      ids: each,
+      unread: each.length,
+    })),
+  );
+});
+
 it("groups the rows of one rule and period into one message per page, in order, and recounts unread", async () => {
   const cookie = await signIn(built, ["viewer"]);
   const session = await built.auth.api.getSession({

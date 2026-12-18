@@ -239,19 +239,18 @@ function plural(word: string) {
 }
 
 /**
- * How many values an entry lists, named by the breakdown when every row that
- * shows its group splits by the same single field, else just "values".
+ * How many values an entry lists, named by the breakdown when every row shows
+ * its group and splits by the same single field, else just "values".
  */
 export function valuesHeadline(
   rows: readonly Alert[],
   partial = false,
 ): string {
   const keys = new Set(
-    rows
-      .filter((row) => !row.withheld)
-      .map((row) => Object.keys(row.group).join("\u0000")),
+    rows.map((row) => Object.keys(row.group).join("\u0000")),
   );
-  const [only] = keys.size === 1 ? keys : [];
+  const [only] =
+    keys.size === 1 && !rows.some((row) => row.withheld) ? keys : [];
   const name =
     only !== undefined && only !== "" && !only.includes("\u0000")
       ? plural(choiceWords(only))
@@ -259,7 +258,11 @@ export function valuesHeadline(
   return `${String(rows.length)} ${name}${partial ? " on this page" : ""}`;
 }
 
-/** The rows of one alert and period: one headline, then each value on its own. */
+/**
+ * The rows of one alert and period: one headline, then each value on its own.
+ * The entry stands under the day of its newest row, so a row of an earlier day
+ * says its own.
+ */
 function GroupedEntry({
   rows,
   partial,
@@ -304,6 +307,14 @@ function GroupedEntry({
           >
             <div className="col-start-1 row-start-1 min-w-0 space-y-1 self-center text-ui lg:col-start-2">
               <AlertNumber item={row} lead />
+              {localDay(row.created_at) !== localDay(first.created_at) && (
+                <p className="text-meta text-ink-secondary">
+                  Fired{" "}
+                  <time dateTime={row.created_at} data-inbox-fired>
+                    {dayHeading(row.created_at).replace(/^Y/, "y")}
+                  </time>
+                </p>
+              )}
               <FollowUpOf item={row} />
             </div>
             <MarkRead
@@ -368,7 +379,8 @@ export default function Alerts() {
     ],
     [unread, marking, markAll],
   );
-  // The api groups the rows of this page into one entry per alert and period.
+  // The api groups the rows of this page into one entry per alert and period,
+  // apart where the alert's metric or severity was changed in between.
   // A row no item lists, or an answer without `messages`, stands on its own.
   const all = data?.notifications ?? [];
   const byId = new Map(all.map((item) => [item.id, item]));

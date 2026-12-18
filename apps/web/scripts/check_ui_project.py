@@ -208,11 +208,11 @@ def seed_records(
         )
 
 
-# Channel, net sales, change, and whether the reader marked it read.
+# Channel, net sales, change, hours since it fired, and whether it was read.
 CHANNELS_DOWN = (
-    ("web", "64210.50", "-0.184", False),
-    ("app", "21877.25", "-0.227", False),
-    ("store", "18344.00", "-0.151", True),
+    ("web", "64210.50", "-0.184", 1, False),
+    ("app", "21877.25", "-0.227", 1, False),
+    ("store", "18344.00", "-0.151", 25, True),
 )
 
 
@@ -236,7 +236,7 @@ def seed_inbox(owner: psycopg.Connection[tuple[object, ...]], person: str) -> No
         (person, now, person, now, person, now - timedelta(days=1), now),
     )
     # One alert watched by sales channel: its values are one entry of the inbox.
-    for number, (channel, value, change, read_at) in enumerate(CHANNELS_DOWN):
+    for number, (channel, value, change, hours, read_at) in enumerate(CHANNELS_DOWN):
         owner.execute(
             "insert into notification(id,recipient_user_id,rule,severity,"
             'metric,period,"group",value,change,withheld,link,created_at,read_at) '
@@ -252,7 +252,7 @@ def seed_inbox(owner: psycopg.Connection[tuple[object, ...]], person: str) -> No
                 Jsonb({"fct_orders_base__orders.sales_channel": channel}),
                 value,
                 change,
-                now - timedelta(hours=1),
+                now - timedelta(hours=hours),
                 now if read_at else None,
             ),
         )

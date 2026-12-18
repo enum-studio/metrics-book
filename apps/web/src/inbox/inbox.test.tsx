@@ -614,7 +614,7 @@ const seedGrouped = (
   return client.setQueryData(inboxQuery().queryKey, answer);
 };
 
-it("shows the rows of one alert and period as one entry, naming the breakdown once and each value first", async () => {
+it("shows the rows of one alert and period as one entry, each value first, and counts plain values when one is withheld", async () => {
   await openAt("/inbox", (client) => {
     seedGrouped(client, {
       notifications: [
@@ -631,7 +631,7 @@ it("shows the rows of one alert and period as one entry, naming the breakdown on
   expect(entries.length).toBe(1);
   expect(
     entries[0]?.querySelector("[data-inbox-count-values]")?.textContent,
-  ).toBe("3 countries");
+  ).toBe("3 values");
   expect(
     [...document.querySelectorAll("[data-notification]")].map((node) =>
       node.getAttribute("data-notification"),
@@ -651,6 +651,33 @@ it("shows the rows of one alert and period as one entry, naming the breakdown on
     "Mark value 2 read",
   );
   expect(button("no")).toBeNull();
+});
+
+it("says when a value of an earlier day fired, under the day of the newest", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+        {
+          ...breakdownRow("no", "Norway", null),
+          created_at: "2026-11-23T12:00:00Z",
+        },
+      ],
+      messages: [message(["dk", "se", "no"])],
+      unread_count: 3,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelectorAll("[data-inbox-day]").length).toBe(1);
+  expect(document.querySelector("[data-inbox-count-values]")?.textContent).toBe(
+    "3 countries",
+  );
+  const fired = [...document.querySelectorAll("[data-inbox-fired]")];
+  expect(fired.map(({ textContent }) => textContent)).toEqual(["23 Nov 2026"]);
+  expect(
+    fired[0]?.closest("[data-notification]")?.getAttribute("data-notification"),
+  ).toBe("no");
 });
 
 it("says the count is for this page when the breakdown can continue", async () => {
