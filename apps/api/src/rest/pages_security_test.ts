@@ -50,6 +50,7 @@ import { visibleLabelled } from "../services/labels.js";
 import type { Principal } from "../access/principal.js";
 import { anonymousPrincipal } from "../access/anonymous.js";
 import type { DatasetCatalog } from "../services/query.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const metric = { metric: "net_sales", dataset: "orders" };
 const page = (
@@ -65,6 +66,7 @@ const page = (
   subpages: [],
   tab: title,
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   parameter: entity?.parameter ?? null,
   dimension: entity?.dimension ?? null,
   filters: ["period"],

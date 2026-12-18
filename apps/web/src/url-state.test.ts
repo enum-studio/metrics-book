@@ -35,6 +35,32 @@ describe("the state each screen keeps in its URL", () => {
       ),
     ).toEqual({});
   });
+  it("keeps an alert by its rule name and the period it opens on", () => {
+    expect(
+      alertRulesSearch(
+        fromAddress({
+          alert: "personal_0d6f3a5200004000800000000000000a",
+          period: "2026-11-02",
+        }),
+      ),
+    ).toEqual({
+      alert: "personal_0d6f3a5200004000800000000000000a",
+      period: "2026-11-02",
+    });
+    // A period that is no calendar day is dropped; the alert still opens.
+    for (const period of ["2026-02-30", "2026-11-2", "yesterday", 20261102])
+      expect(
+        alertRulesSearch(fromAddress({ alert: "net_sales_down", period })),
+      ).toEqual({ alert: "net_sales_down" });
+    // No period without an alert, and no name an alert cannot have.
+    for (const values of [
+      { period: "2026-11-02" },
+      { alert: "Net Sales", period: "2026-11-02" },
+      { alert: "x".repeat(201) },
+      { alert: "../people" },
+    ])
+      expect(alertRulesSearch(fromAddress(values))).toEqual({});
+  });
   it("keeps the lineage comparison node and discards empty or non-text values", () => {
     expect(
       lineageSearch(fromAddress({ compare: "dbt_model:orders" })),

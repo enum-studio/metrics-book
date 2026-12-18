@@ -11,6 +11,7 @@ from typing import Any
 from metrics_book import guide_tree, page_about, reading_time
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS
+from metrics_book.layouts import resolve_layout
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError
 from metrics_book.project import ProjectError, parse_yaml
@@ -648,6 +649,7 @@ def page_catalog_json(project_root: Path) -> str:
                 **hint_of(document),
                 "kind": page.kind,
                 **({"layout": document["layout"]} if "layout" in document else {}),
+                "layout_definition": resolve_layout(document.get("layout", "standard")),
                 "parameter": page.parameter,
                 "dimension": dimension,
                 **(

@@ -28,6 +28,7 @@ import { createPageService } from "../services/pages.js";
 import type { DatasetCatalog } from "../services/query.js";
 import { loadSpa } from "./spa.js";
 import { PAGE_INLINE_ID } from "./page-inline.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // A person's page HTML carries the API's own answer to the app's request for
 // the page's definition (page-inline.ts): asked in process with the
@@ -58,6 +59,7 @@ const page = (
   subpages: [],
   tab: title,
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   dimension: null,
   filters: ["period"],

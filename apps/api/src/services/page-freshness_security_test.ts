@@ -12,6 +12,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
 import { INPUT_BEHIND_HOURS, mergePageFreshness } from "./page-freshness.js";
 import { createPageService } from "./pages.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -114,6 +115,7 @@ function services() {
         subpages: [],
         tab: "Fresh",
         kind: "dashboard",
+        layout_definition: STANDARD_LAYOUT,
         parameter: null,
         dimension: null,
         filters: [],

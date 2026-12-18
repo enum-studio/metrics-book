@@ -1,4 +1,4 @@
-import { isObject } from "../../api/src/semantic/parse.ts";
+import { isObject } from "../../api/src/semantic/object.ts";
 
 /** The declarations stay authoritative when a control disappears from the screen. */
 export function declaredDimensions(shell: unknown, page: unknown): string[] {

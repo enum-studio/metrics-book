@@ -26,6 +26,7 @@ import type { DatasetCatalog } from "./query.js";
 import { createModelTestsService } from "./model-tests.js";
 import { createReportService } from "./reports.js";
 import { notFound } from "./service-error.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -106,6 +107,7 @@ const guide = (
   tab: `Title of ${path}`,
   subtitle: "",
   kind,
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   dimension: null,
   filters: [],

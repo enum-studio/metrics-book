@@ -217,6 +217,7 @@ and add a line under Changes. Do not delete the row.
 | `alerts.stale_revision` | current |
 | `alerts.team_limit` | current |
 | `alerts.no_change` | current |
+| `alerts.invalid_period` | current |
 | `alert_editors.not_member` | current |
 | `alert_editors.unknown_team` | current |
 | `connections.auth_invalid` | current |

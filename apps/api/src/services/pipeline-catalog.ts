@@ -110,15 +110,15 @@ const sourceActivity = z.object({
     z.object({
       at: z.string(),
       job: z.string(),
-      /** No run started for it, and its grace has passed. */
+      /** No scheduled run reached this pipeline for it, and its grace has passed. */
       missed: z.boolean(),
-      /** A scheduled run started for it. */
+      /** A scheduled run reached this pipeline for it. */
       ran: z.boolean(),
     }),
   ),
-  /** Runs that loaded this pipeline or failed; the counts below cover these. */
+  /** Runs that reached this pipeline, whatever came of it; the counts below cover these. */
   run_count: z.number(),
-  /** Runs in the period that loaded nothing and are not counted. */
+  /** Runs that reached no pipeline (skip_load, skipped in the queue, failed before loading); not counted. */
   without_load: z.number(),
   passed: z.number(),
   failed: z.number(),
@@ -139,6 +139,8 @@ const period = z.object({
   until: z.string(),
   tz: z.string(),
   generated_at: z.string(),
+  /** Null when the counts cover every run. Else the period holds more runs than one read takes, and the counts cover those after this instant. */
+  counts_since: z.string().nullable(),
   days: z.array(
     z.object({ date: z.string(), start: z.string(), end: z.string() }),
   ),

@@ -94,6 +94,9 @@ COPIED_FILES = (
     # The design kit's stylesheet and manifest, which mb fmt writes into reports.
     ("packages/kit/kit.css", ASSETS / "kit/kit.css"),
     ("packages/kit/components.yml", ASSETS / "kit/components.yml"),
+    # The core's page layouts, which mb build resolves into the page catalog.
+    ("packages/layouts/standard.yml", ASSETS / "layouts/standard.yml"),
+    ("packages/layouts/fill.yml", ASSETS / "layouts/fill.yml"),
     ("stack/compose.yml", ASSETS / "compose.yml"),
     ("stack/compose.warehouse_gateway.yml", ASSETS / "compose.warehouse_gateway.yml"),
     (
