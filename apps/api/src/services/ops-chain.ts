@@ -34,6 +34,8 @@ export type OpsChain = {
 
 /** Until three chains have passed, a run is taken to last this long. */
 const UNMEASURED_SECONDS = 3600;
+/** The furthest ahead a planned run is looked for, whatever the runs say they took. */
+const LONGEST_SECONDS = 86_400;
 
 /** A chain started on the host has a run and no request, and goes by its run's id. */
 const RUNS = `select coalesce(a.id,h.id) as id, coalesce(a.requested_at,h.started_at) as requested_at, h.id as run_id
@@ -45,8 +47,8 @@ const WAITING = `select id, requested_at, run_id from job_request
  * The chain that is going, or else the last one that ran. Whether a run is going
  * is RUNNER_GONE's to say, as on Data sources, where `stopped` reads as failed.
  * Several can be open at once: one works while others wait for its lock, and one
- * whose runner died keeps its row until it is closed. The one that works comes
- * first, the longest going of them, then one that waits for a worker.
+ * whose runner died keeps its row until it is closed. Those with a live runner
+ * come first, the one asked for first of them, then one that waits for a worker.
  */
 const oneOf = (...found: string[]) => `select * from (
     select distinct q.id, q.requested_at, r.started_at, r.finished_at,
@@ -351,7 +353,10 @@ export function createOpsChain({
       !z.uuid().safeParse(row.rollback_run).success
     )
       throw unavailable(new Error("the served rollback names no run"));
-    const usual = row.usual_seconds ?? UNMEASURED_SECONDS;
+    const usual = Math.min(
+      row.usual_seconds ?? UNMEASURED_SECONDS,
+      LONGEST_SECONDS,
+    );
     const at = now();
     const planned = (row.schedules ?? [])
       .filter((schedule) => schedule.job === "chain" && !schedule.example)

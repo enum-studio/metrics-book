@@ -561,6 +561,13 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
     replaces: planned,
     usual_seconds: null,
   });
+  // Runs that say they took 60 years do not make the api plan one.
+  await jobs.query(
+    `insert into run(job,trigger,git_sha,status,started_at,finished_at)
+     select 'chain','schedule','test','passed',now(),now()+interval '60 years' from generate_series(1,3)`,
+  );
+  expect((await read()).start.replaces).toBe(planned);
+  await migrator.query("delete from run");
   for (const payload of [
     {},
     { confirm: { replaces: "2026-12-19T02:00:00Z" } },
