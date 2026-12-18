@@ -131,6 +131,8 @@ import {
 } from "./services/visit-queries.js";
 import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
 import { createAlertService } from "./services/alerts.js";
+import { createAlertPreview } from "./services/alert-preview.js";
+import { openReservedRead } from "./services/query.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
 import { createPins, createTargetResolver } from "./services/pins.js";
 import { createHome } from "./services/home.js";
@@ -811,6 +813,24 @@ const answerWarmUp = createAnswerWarmUp({
   admission: anfraAdmission,
 });
 warmUpRef.current = answerWarmUp;
+const teamAlerts = createTeamAlerts({
+  teams,
+  pool: limiterPool,
+  audit,
+  catalog: catalogService,
+  gitSha: config.gitSha,
+  datasets: catalog,
+  authorizer,
+});
+const personalAlerts = createPersonalAlerts({
+  pool: limiterPool,
+  audit,
+  catalog: catalogService,
+  gitSha: config.gitSha,
+  datasets: catalog,
+  authorizer,
+  available: enabledNotifications,
+});
 const app = createApp({
   queryLimiter: limiter,
   pageRead,
@@ -846,29 +866,25 @@ const app = createApp({
   ),
   reportPreview: loadReportPreview(join(readSpaDir(process.env), "preview")),
   queries,
-  teamAlerts: createTeamAlerts({
-    teams,
-    pool: limiterPool,
-    audit,
-    catalog: catalogService,
-    gitSha: config.gitSha,
-    datasets: catalog,
-    authorizer,
-  }),
+  teamAlerts,
   alertEditors: createAlertEditors({
     teams,
     pool: limiterPool,
     authorizer,
     baseUrl: config.publicBaseUrl,
   }),
-  personalAlerts: createPersonalAlerts({
-    pool: limiterPool,
-    audit,
+  personalAlerts,
+  alertPreview: createAlertPreview({
+    ui,
+    baseUrl: config.publicBaseUrl,
+    alerts: alertService,
+    personal: personalAlerts,
+    teams: teamAlerts,
     catalog: catalogService,
-    gitSha: config.gitSha,
-    datasets: catalog,
-    authorizer,
-    available: enabledNotifications,
+    fields: { pool: limiterPool, authorizer },
+    audit,
+    reserve: (principal, cost) =>
+      openReservedRead(limiter, principal, "alert_preview", cost, queries),
   }),
   savedViews: createSavedViews({ pool: limiterPool, audit }),
   resourceUsage: createResourceUsage({
@@ -921,6 +937,7 @@ const app = createApp({
       rules: pages.alert_rules,
       gitSha: config.gitSha,
       datasets: catalog,
+      catalog: catalogService,
       authorizer,
     },
   ),

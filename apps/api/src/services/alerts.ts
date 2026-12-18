@@ -25,6 +25,9 @@ import {
 } from "./query.js";
 import { unstoredQuery } from "./query-unstored.js";
 import type { Mask } from "./masking.js";
+import type { EvaluatedAlertRule } from "./alert-rule.js";
+import { filterClauses } from "./alert-fields.js";
+import { alertFieldTypes, maskedAlertFields } from "./alert-field-access.js";
 
 export type AlertWindow = { rule: string; metric: string; period: string };
 
@@ -38,7 +41,8 @@ export type AlertWindow = { rule: string; metric: string; period: string };
  */
 export type AlertRead = {
   requestId: string;
-  place: { rank: number; read: string };
+  /** A page read's place for the block; an alert preview has none. */
+  place?: { rank: number; read: string };
   query?: NonNullable<QueryService["queryPageDataset"]>;
   /** The read's result writer slots, which its value queries share. */
   resultWriters?: ResultWriterSlots;
@@ -103,7 +107,7 @@ export function createAlertService({
   now = () => new Date(),
 }: {
   rules: readonly CatalogAlertRule[];
-  pool: Pick<pg.Pool, "query">;
+  pool: Pick<pg.Pool, "query" | "connect">;
   gitSha: string;
   queries: QueryService;
   catalog: Pick<CatalogService, "getMetric">;
@@ -115,7 +119,7 @@ export function createAlertService({
   const byName = new Map(rules.map((rule) => [rule.name, rule]));
   async function values(
     principal: Principal,
-    rule: CatalogAlertRule,
+    rule: EvaluatedAlertRule,
     date: string,
     period: AlertPeriod,
     sourceDigest: string,
@@ -128,6 +132,20 @@ export function createAlertService({
     const sourceCheck = `mb_source_${sourceDigest}`;
     const source = `, source_check: ${sourceCheck}`;
     const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    // A personal or team rule's filters, each value as its field's catalog
+    // type takes it, by the same writer that accepted the rule.
+    const ruleFilters = rule.filters ?? [];
+    const filters = [
+      `${date} >= @${period.start}`,
+      `${date} < @${period.end}`,
+      ...filterClauses(
+        ruleFilters,
+        await alertFieldTypes(
+          pool,
+          ruleFilters.map((filter) => filter.field),
+        ),
+      ),
+    ].join(", ");
     const note = (entry: AlertMaskedField) =>
       masked.set(`${entry.field}\u0000${entry.tag}`, entry);
     let answer: Awaited<
@@ -138,14 +156,14 @@ export function createAlertService({
         principal,
         {
           dataset: rule.metric.dataset,
-          aql: `explore { ${dimensions.length === 0 ? "" : `dimensions { ${dimensions.map((dimension, index) => `group_${String(index)}: ${dimension}`).join(", ")} } `}measures { value: ${rule.metric.metric}${source} } filters { ${date} >= @${period.start}, ${date} < @${period.end} } }`,
+          aql: `explore { ${dimensions.length === 0 ? "" : `dimensions { ${dimensions.map((dimension, index) => `group_${String(index)}: ${dimension}`).join(", ")} } `}measures { value: ${rule.metric.metric}${source} } filters { ${filters} } }`,
           page_size: 1000,
         },
         {
           responseSignal,
           ...(read !== undefined && {
             requestId: read.requestId,
-            place: read.place,
+            ...(read.place !== undefined && { place: read.place }),
             ...(read.resultWriters !== undefined && {
               resultWriters: read.resultWriters,
             }),
@@ -170,6 +188,16 @@ export function createAlertService({
         typeof error.value !== "string"
       )
         throw error;
+      // A rule with filters gives no value and no group at all on any
+      // masking refusal: whether a notice arrives must not tell a masked
+      // recipient anything about a value they may not see. The refusal's
+      // field is named from the compiled plan (masked-plan.ts), a column
+      // rather than the filter's dimension, so it cannot say which part of
+      // the query was refused; the filters alone decide this branch.
+      if (ruleFilters.length > 0) {
+        note({ field: metric, tag: error.value });
+        return [];
+      }
       note({
         field: dimensions.includes(error.field ?? "")
           ? (error.field ?? metric)
@@ -178,6 +206,20 @@ export function createAlertService({
       });
       return dimensions.length === 0 ? [{ by: {}, value: null }] : [];
     }
+    // The rule's filter fields are read for this recipient by the same rule
+    // that accepted them, whatever the query answered: a field they may not
+    // read in the clear gives no value and no group.
+    if (
+      ruleFilters.length > 0 &&
+      (
+        await maskedAlertFields(
+          { pool, authorizer },
+          principal,
+          ruleFilters.map((filter) => filter.field),
+        )
+      ).size > 0
+    )
+      return [];
     // A masked metric is null: an alert never compares a stand-in or a hash.
     // A masked breakdown keeps its masked values, which are all it shows.
     let valueMasked = false;
@@ -243,9 +285,10 @@ export function createAlertService({
       asOf = now(),
       responseSignal?: AbortSignal,
       sourceDigest?: string,
-      personalRule?: CatalogAlertRule,
+      personalRule?: EvaluatedAlertRule,
       shown?: Set<string>,
       read?: AlertRead,
+      previewScope?: (rowScoped: boolean) => void,
     ) {
       // Rules are checked, then read, a few at a time; answers keep the
       // order the rules were named in. A rule that fails with anything but
@@ -325,6 +368,7 @@ export function createAlertService({
                   digest: source.digest,
                   generation: source.generation,
                   receipt: source.receipt,
+                  rowScoped: source.rowScoped,
                 },
                 rows: 0,
               };
@@ -344,7 +388,7 @@ export function createAlertService({
       const evaluated = await byRule(
         available,
         stop,
-        async ({ rule, digest, generation, receipt }) => {
+        async ({ rule, digest, generation, receipt, rowScoped }) => {
           try {
             const metric = await catalog.getMetric(principal, {
               name: `${rule.metric.dataset}.${rule.metric.metric}`,
@@ -391,6 +435,7 @@ export function createAlertService({
             return {
               generation,
               receipt,
+              rowScoped,
               answer: {
                 rule: rule.name,
                 when: rule.when,
@@ -412,6 +457,7 @@ export function createAlertService({
                     ![...masked.values()].some((entry) =>
                       (rule.by ?? []).includes(entry.field),
                     ),
+                  previewScope === undefined,
                 ),
                 ...(masked.size > 0 && {
                   masked_fields: [...masked.values()].sort(
@@ -444,12 +490,25 @@ export function createAlertService({
             ({ answer, receipt }) => `alert:${answer.rule}:${receipt}`,
           ),
         );
+      for (const item of visible) previewScope?.(item.rowScoped);
       return visible.map(({ answer }) => answer);
     },
   };
   return {
     currentWindows: (metrics: readonly string[], asOf: Date) =>
       service.currentWindows(metrics, asOf),
+    authorizeSource(principal: Principal, rule: EvaluatedAlertRule) {
+      return authorizedAlertSource(
+        pool,
+        datasets,
+        gitSha,
+        rule,
+        authorizer,
+        principal,
+      );
+    },
+    /** A project rule by name, for a caller that checks its fields first. */
+    projectRule: (name: string) => byName.get(name),
     evaluate(
       principal: Principal,
       ruleNames: readonly string[],
@@ -491,10 +550,69 @@ export function createAlertService({
         read,
       );
     },
+    /**
+     * A rule's last `periods` complete periods, oldest first, for its preview
+     * and trend: each period is one `evaluate` as the principal, with its
+     * Cerbos decisions, source check, masking and audit. `rule` is a project
+     * rule's name or a personal, team or draft rule the caller has already
+     * admitted. The latest period runs first, so a refused rule reads nothing
+     * more. An empty answer means the rule is hidden from the principal.
+     * `read` files every period's decisions and queries under the caller's
+     * request, and runs the queries through its reserved `query` when given.
+     */
+    async evaluatePeriods(
+      principal: Principal,
+      rule: string | EvaluatedAlertRule,
+      periods: number,
+      responseSignal?: AbortSignal,
+      asOf = now(),
+      read?: Pick<AlertRead, "requestId" | "query">,
+    ) {
+      const declared = typeof rule === "string" ? byName.get(rule) : rule;
+      if (declared === undefined) return [];
+      const ends: AlertPeriod[] = [
+        alertPeriod(declared.grain, queries.weekStarts, asOf),
+      ];
+      while (ends.length < periods) {
+        const last = ends.at(-1) as AlertPeriod;
+        ends.push(comparisonPeriod(last, declared.grain, "prior_period"));
+      }
+      // A period that fails stops the ones still reading, as `evaluate` stops
+      // a request's other rules.
+      const stop = new AbortController();
+      const signal = responseSignal
+        ? AbortSignal.any([responseSignal, stop.signal])
+        : stop.signal;
+      const once = async (period: AlertPeriod) => {
+        let rowScoped = true;
+        const answers = await service.evaluate(
+          principal,
+          [declared.name],
+          // The period whose end is this day is the last complete one.
+          new Date(`${period.end}T00:00:00Z`),
+          signal,
+          undefined,
+          typeof rule === "string" ? undefined : rule,
+          undefined,
+          read,
+          (scoped) => {
+            rowScoped = scoped;
+          },
+        );
+        return answers.map((answer) => ({ ...answer, rowScoped }));
+      };
+      const [latest] = await once(ends[0] as AlertPeriod);
+      if (latest === undefined) return [];
+      const earlier = await byRule(ends.slice(1), stop, once);
+      if (earlier.some((answers) => answers.length === 0)) return [];
+      return [latest, ...earlier.map((answers) => answers[0])]
+        .filter((answer) => answer !== undefined)
+        .reverse();
+    },
     evaluatePersonal(
       principal: Principal,
       owner: string,
-      rule: CatalogAlertRule,
+      rule: EvaluatedAlertRule,
       asOf: Date,
       sourceDigest: string,
       /** Collects every policy tag the answers show in the clear. */

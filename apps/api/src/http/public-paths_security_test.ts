@@ -209,6 +209,7 @@ const deps = {
     mute: unreachable,
   },
   alertEditors: { list: unreachable, change: unreachable },
+  alertPreview: { preview: unreachable },
   personalAlerts: {
     admit: unreachable,
     recipients: unreachable,
@@ -795,6 +796,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/usage",
   "/api/v1/alerts",
   "/api/v1/alerts/:rule/test",
+  "/api/v1/alerts/preview",
   "/api/v1/answers/:id",
   "/api/v1/answers/:id/verify",
   "/api/v1/book",
@@ -988,11 +990,15 @@ describe("every REST endpoint", () => {
     // 150: /api/v1/records/:type/find, a declared record type listed by
     // filter. The walk above proves it refuses without a credential, and
     // rest/records_security_test.ts who may list which records.
-    expect(paths.size).toBe(150);
+    // 151: /api/v1/alerts/preview, an alert rule over its recent periods. The
+    // walk above proves it refuses without a credential, and
+    // rest/alert-preview_security_test.ts who may preview which rule.
+    expect(paths.size).toBe(151);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
       "/api/v1/alerts/:rule/test",
+      "/api/v1/alerts/preview",
       "/api/v1/goals",
       "/api/v1/me/metrics",
       "/api/v1/me/alert-recipients",
@@ -1130,6 +1136,7 @@ it("walks every route group mounted by app.ts", () => {
     downloadRoutes: "/api/v1/downloads/:download_token{[^\\x2f]+\\.csv}",
     reportRoutes: "/api/v1/reports",
     alertRoutes: "/api/v1/alerts",
+    alertPreviewRoutes: "/api/v1/alerts/preview",
     pageRoutes: "/api/v1/shell",
     recordRoutes: "/api/v1/records/:type",
     actionRoutes: "/api/v1/actions/:name",

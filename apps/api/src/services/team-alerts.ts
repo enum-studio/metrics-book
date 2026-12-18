@@ -3,14 +3,12 @@ import { z } from "zod";
 import { session, type Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
-import {
-  teamSuggestion,
-  alertCondition,
-  type CatalogAlertRule,
-} from "../access/page-catalog.js";
+import { teamSuggestion, alertCondition } from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
-import { describedAlertDatasets } from "./team-alert-visibility.js";
+import { alertWithholding } from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
+import { alertField, alertFilters } from "./alert-fields.js";
+import { checkAlertFields } from "./alert-field-access.js";
 import { authorizedAlertSource } from "./alert-source.js";
 import { notFound, ServiceError, unavailable } from "./query.js";
 
@@ -21,6 +19,10 @@ const fields = {
   when: alertCondition,
   grain: z.enum(["day", "week", "month"]),
   severity: z.enum(["info", "warning", "critical"]),
+  /** Each entry keeps the rows whose field is one of its values. */
+  filters: alertFilters.optional(),
+  /** One dimension: the rule is checked for each of its values; null removes it. */
+  by: alertField.nullable().optional(),
 };
 export const teamAlertInput = z.strictObject(fields);
 type TeamAlertInput = z.infer<typeof teamAlertInput>;
@@ -34,6 +36,9 @@ const snapshot = teamAlertInput.omit({ when: true }).extend({
   metric: z.string().nullable(),
   condition: alertCondition.nullable(),
   enabled: z.boolean(),
+  // A change from before filters existed has neither key.
+  filters: alertFilters.nullable().default([]),
+  by: alertField.nullable().default(null),
 });
 export const teamAlertHistory = z.object({
   withheld: z.boolean().default(false),
@@ -51,6 +56,9 @@ export const teamAlertShape = teamAlertInput.extend({
   label: z.string().nullable(),
   metric: z.string().nullable(),
   when: alertCondition.nullable(),
+  /** Null when the alert is withheld. */
+  filters: alertFilters.nullable(),
+  by: alertField.nullable(),
   id: z.uuid(),
   name: z.string(),
   team: z.string(),
@@ -105,7 +113,7 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
     coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by name,id) filter(where editor),'[]'::jsonb) as editors,
     bool_or(id=$1 and editor) as can_edit from members group by role),
   alerts as (select r.role,r.created_at,r.id,jsonb_build_object('id',r.id,'name','team_'||replace(r.id::text,'-',''),'team',r.role,
-    'label',r.label,'metric',r.metric,'when',r.condition,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
+    'label',r.label,'metric',r.metric,'when',r.condition,'filters',r.filters,'by',r.breakdown,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
     'muted',exists(select from team_alert_mute m where m.rule_id=r.id and m.user_id=$1),'can_edit',caller.editor,
     'created_by',jsonb_build_object('id',r.created_by,'name',(select name from "user" where id=r.created_by)),
     'latest_change',(select jsonb_build_object('actor',jsonb_build_object('id',h.actor,'name',u.name),'action',h.action,'at',h.at,'before',h.before,'after',h.after)
@@ -377,7 +385,7 @@ export function createTeamAlerts(deps: Deps) {
               field: error.constraint,
               rule: "team alert constraints",
               suggestion:
-                "Use a label of 1-120 characters and a valid metric, condition, grain and severity.",
+                "Use a label of 1-120 characters, a valid metric, condition, grain and severity, at most 5 filters of 1 to 20 values, and one model.field breakdown.",
             },
           );
         throw unavailable(cause);
@@ -388,17 +396,25 @@ export function createTeamAlerts(deps: Deps) {
       client.release(discard);
     }
   }
+  type Snapshot = z.infer<typeof snapshot>;
   function redactHistory(
     change: z.infer<typeof teamAlertHistory>,
-    described: Set<string>,
+    isWithheld: (rule: Snapshot) => boolean,
   ) {
-    const hide = (value: z.infer<typeof snapshot> | null) =>
-      value &&
-      (!value.metric || !described.has(value.metric.split(".")[0] ?? ""));
+    // Each snapshot is withheld on its own terms (alertWithholding), so an
+    // edit that dropped a masked filter redacts only the snapshot holding it.
+    const hide = (value: Snapshot | null) => value && isWithheld(value);
     const withheld = Boolean(hide(change.before) || hide(change.after));
-    const redact = (value: z.infer<typeof snapshot> | null) =>
+    const redact = (value: Snapshot | null) =>
       value && hide(value)
-        ? { ...value, label: null, metric: null, condition: null }
+        ? {
+            ...value,
+            label: null,
+            metric: null,
+            condition: null,
+            filters: null,
+            by: null,
+          }
         : value;
     return {
       ...change,
@@ -409,21 +425,25 @@ export function createTeamAlerts(deps: Deps) {
   }
   async function present(principal: Principal, values: unknown[]) {
     const alerts = values.map((value) => teamAlertShape.parse(value));
-    const described = await describedAlertDatasets(
-      principal,
-      alerts.flatMap((a) => (a.metric ? [a.metric] : [])),
-      deps.datasets,
-      deps.authorizer,
+    const snapshots = alerts.flatMap((alert) =>
+      [alert.latest_change?.before, alert.latest_change?.after].filter(
+        (value): value is Snapshot => Boolean(value),
+      ),
     );
+    const hidden = await alertWithholding(deps, principal, [
+      ...alerts,
+      ...snapshots,
+    ]);
     return alerts.map((alert) => {
-      const withheld =
-        !alert.metric || !described.has(alert.metric.split(".")[0] ?? "");
+      const withheld = hidden(alert);
       return {
         ...alert,
         withheld,
-        ...(withheld ? { label: null, metric: null, when: null } : {}),
+        ...(withheld
+          ? { label: null, metric: null, when: null, filters: null, by: null }
+          : {}),
         latest_change: alert.latest_change
-          ? redactHistory(alert.latest_change, described)
+          ? redactHistory(alert.latest_change, hidden)
           : null,
       };
     });
@@ -495,17 +515,18 @@ export function createTeamAlerts(deps: Deps) {
           [id],
         );
         const history = rows.rows.map((r) => teamAlertHistory.parse(r.change));
-        const described = await describedAlertDatasets(
+        const hidden = await alertWithholding(
+          deps,
           live,
           history.flatMap((h) =>
-            [h.before?.metric, h.after?.metric].filter(
-              (metric): metric is string => Boolean(metric),
+            [h.before, h.after].filter((value): value is Snapshot =>
+              Boolean(value),
             ),
           ),
-          deps.datasets,
-          deps.authorizer,
         );
-        return { history: history.map((h) => redactHistory(h, described)) };
+        return {
+          history: history.map((h) => redactHistory(h, hidden)),
+        };
       });
     },
     change(
@@ -558,16 +579,24 @@ export function createTeamAlerts(deps: Deps) {
             const prior = id
               ? (
                   await deps.pool.query<TeamAlertInput>(
-                    'select label,metric,condition as "when",grain,severity from team_alert_rule where id=$1',
+                    'select label,metric,condition as "when",grain,severity,filters,breakdown as "by" from team_alert_rule where id=$1',
                     [id],
                   )
                 ).rows[0]
-              : {};
+              : undefined;
+            const onlyEnabled = Object.keys(parsed.data).every(
+              (key) => key === "revision" || key === "enabled",
+            );
+            // Validate inherited values only after proving the editor may read them.
+            if (prior && !onlyEnabled) {
+              const withheld = await alertWithholding(deps, live, [prior]);
+              if (withheld(prior)) throw notFound("metric_not_found");
+            }
             const body = teamAlertInput
               .strip()
               .parse({ ...prior, ...parsed.data });
-            const rule: CatalogAlertRule = alertRule(
-              { ...body, condition: body.when },
+            const rule = alertRule(
+              { ...body, condition: body.when, breakdown: body.by ?? null },
               "team_alert_draft",
               [team],
             );
@@ -582,10 +611,10 @@ export function createTeamAlerts(deps: Deps) {
               ))
             )
               throw notFound("metric_not_found");
-            if (
-              !(await deps.catalog.getMetric(live, { name: body.metric }))
-                .values?.date
-            ) {
+            const definition = await deps.catalog.getMetric(live, {
+              name: body.metric,
+            });
+            if (!definition.values?.date) {
               if (operation === "create")
                 throw new ServiceError(
                   409,
@@ -594,6 +623,18 @@ export function createTeamAlerts(deps: Deps) {
                 );
               throw notFound("metric_not_found");
             }
+            // Every filter and breakdown field, stored or sent, needs this
+            // editor's query rights, unmasked, on every edit but a pause or
+            // resume alone: that changes no field, and a field masked for this
+            // editor since must not keep them from stopping the rule.
+            if (operation === "create" || !onlyEnabled)
+              await checkAlertFields(
+                deps,
+                live,
+                definition,
+                body.filters ?? [],
+                body.by,
+              );
           }
           return transaction(
             dryRun,

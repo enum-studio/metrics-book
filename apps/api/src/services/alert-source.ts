@@ -1,4 +1,4 @@
-import type pg from "pg";
+import type { Queryable } from "./freshness.js";
 import { createHash } from "node:crypto";
 import type { Principal } from "../access/principal.js";
 import type { CatalogAlertRule } from "../access/page-catalog.js";
@@ -10,7 +10,7 @@ export const CURRENT_CATALOG =
   "select id,git_sha from catalog_sync where status='passed' order by started_at desc,id desc limit 1";
 
 export async function metricResources(
-  pool: Pick<pg.Pool, "query">,
+  pool: Queryable,
   datasets: DatasetCatalog,
   metric: string,
   gitSha: string,
@@ -90,8 +90,36 @@ export async function metricResources(
   };
 }
 
+export async function readableAlertMetricSource(
+  pool: Queryable,
+  datasets: DatasetCatalog,
+  gitSha: string,
+  metric: string,
+  authorizer: Authorizer,
+  principal: Principal,
+) {
+  const source = await metricResources(pool, datasets, metric, gitSha);
+  const dataset = metric.split(".")[0];
+  const primary = source.resources.find((r) => r.id === dataset);
+  if (
+    !source.calculationDigest ||
+    !primary ||
+    !(await authorizer.authorize(principal, "describe", [primary]))[0]
+  )
+    return null;
+  const allowed = await authorizeInChunks(
+    authorizer,
+    principal,
+    "query",
+    source.resources,
+  );
+  if (allowed.length !== source.resources.length || !allowed.every(Boolean))
+    return null;
+  return { ...source, calculationDigest: source.calculationDigest };
+}
+
 export async function authorizedAlertSource(
-  pool: Pick<pg.Pool, "query">,
+  pool: Queryable,
   datasets: DatasetCatalog,
   gitSha: string,
   rule: CatalogAlertRule,
@@ -99,17 +127,15 @@ export async function authorizedAlertSource(
   principal: Principal,
 ) {
   const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
-  const source = await metricResources(pool, datasets, metric, gitSha);
-  const primary = source.resources.find((r) => r.id === rule.metric.dataset);
-  if (
-    !source.calculationDigest ||
-    !primary ||
-    !(await authorizer.authorize(principal, "describe", [primary]))[0] ||
-    !(
-      await authorizeInChunks(authorizer, principal, "query", source.resources)
-    ).every(Boolean)
-  )
-    return null;
+  const source = await readableAlertMetricSource(
+    pool,
+    datasets,
+    gitSha,
+    metric,
+    authorizer,
+    principal,
+  );
+  if (!source) return null;
   const receipt = createHash("sha256")
     .update(
       JSON.stringify([
