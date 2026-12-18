@@ -360,7 +360,8 @@ it("opens an alert with each country past the limit and lists only its follow-up
           {
             channel: "slack" as const,
             reason: "network",
-            message: "It is not known whether the message arrived.",
+            message:
+              "The send was not confirmed, so the message may still have arrived.",
           },
         ],
         notifications: [
@@ -419,7 +420,7 @@ it("opens an alert with each country past the limit and lists only its follow-up
   ).not.toBeNull();
   expect(sheet?.textContent).toContain("Edit alert");
   expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
-    "Slack: not delivered. It is not known whether the message arrived.",
+    "Slack: not delivered. The send was not confirmed, so the message may still have arrived.",
   );
 });
 

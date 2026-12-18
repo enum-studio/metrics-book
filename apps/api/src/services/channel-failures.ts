@@ -53,7 +53,7 @@ export const channelFailure = z.enum(
 );
 
 const NOT_REPEATED =
-  "It is not known whether the message arrived, and it is not sent again.";
+  "The send was not confirmed, so the message may still have arrived. It is not sent again.";
 /**
  * Why a person's own message of an alert did not arrive, as they read it. The
  * alert itself is in the inbox. A reason the person chose, such as a mute, is
@@ -65,7 +65,7 @@ export const PERSON_FAILURES: Readonly<Record<string, string>> = {
   slack_user_changed:
     "Another Slack account has the address you sign in with now. The next message goes there.",
   callback:
-    "The answer did not confirm the message, and it is not sent again. An admin can check the access token.",
+    "The send was not confirmed, so the message may still have arrived. It is not sent again. An admin can check the access token.",
   provider_refused: "The message was refused, and it is not sent again.",
   channel_disabled: "The project has turned this off.",
   no_longer_allowed: "Your access to the number changed before it was sent.",
