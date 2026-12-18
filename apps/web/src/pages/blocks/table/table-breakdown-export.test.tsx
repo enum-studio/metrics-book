@@ -137,6 +137,26 @@ it("writes a refusal into the file, and fails a file whose parts did not come", 
   expect(document.querySelector(".data-part")).toBeNull();
   expect(pageSettled(refused)).toBe("passed");
   act(() => root?.unmount());
+  // A row rule the parts could not prove is a refusal too; another is not.
+  for (const [field, state] of [
+    ["row_rules", "passed"],
+    ["dataset", "failed"],
+  ] as const) {
+    served.answer = () => ({
+      status: 403,
+      body: {
+        error: "forbidden",
+        message: "No.",
+        field,
+        value: null,
+        rule: null,
+        suggestion: null,
+      },
+    });
+    const ruled = await draw("pdf", { "table.0.0.openall": "1" });
+    expect(pageSettled(ruled)).toBe(state);
+    act(() => root?.unmount());
+  }
   served.answer = () => ({
     status: 503,
     body: { error: "busy", message: "Busy" },

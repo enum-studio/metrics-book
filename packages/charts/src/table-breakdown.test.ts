@@ -232,6 +232,9 @@ describe("the open rows in an address", () => {
     expect(offered({ "table.0.0.open": many })).toEqual({
       "table.0.0.open": many.slice(20),
     });
+    expect(
+      offered({ "table.0.0.openall": 1, "table.0.0.closed": many }),
+    ).toMatchObject({ "table.0.0.closed": many });
   });
 });
 

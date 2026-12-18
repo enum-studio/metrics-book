@@ -11635,10 +11635,13 @@ table that folds out, dropped for a table the renderer does not show, and stored
 under the place it gives the table otherwise. They add no dataset, date or
 filter to the grant: the parts are read under the table's own. The renderer
 fails on any refused query with one exception. Where the job's filters open a
-row, a 403 of `PART_REFUSALS` (a mask, a locked column, a row rule) is left to
-the page, and the file is finished only if the page's settled marker says that it
-drew the refusal. Every other status and code fails the render, an ended
-sign-in, a limit and an undeclared dataset among them. A step moves a window's
+row, a refused part read is left to the page, and the file is finished only if
+the page's settled marker says that it drew the refusal. The page marks its part
+reads with the `x-table-part-read` header, which the host gives no custom block a
+way to send. Only a 403 of `PART_REFUSALS` (a mask, a locked column) or of a row
+rule that the query's SQL could not prove (`forbidden` on `row_rules`) counts.
+Any other query, status or code fails the render, an ended sign-in, a limit and
+an undeclared dataset among them. A step moves a window's
 first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,

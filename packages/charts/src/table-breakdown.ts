@@ -74,7 +74,8 @@ const FILTER_VALUES = 100;
 /**
  * The filters that open the same rows in an export: only of a table, at the
  * split it shows, whose rows fold out. Over the values a filter holds, the rows
- * opened last stay, and the file says how many are closed.
+ * opened last stay, and the file says how many are closed. Rows closed one by one
+ * are all sent: the export refuses too many rather than open some of them again.
  */
 export const offeredOpenRows = (
   sections: readonly { blocks: readonly Inputs[] }[],
@@ -89,7 +90,7 @@ export const offeredOpenRows = (
       if (tableBreakdown(table ?? {}) === undefined) return [];
       const prefix = openRowsPrefix(place);
       const { all, named } = openRowsOf(prefix, search);
-      const keys = named.slice(-FILTER_VALUES);
+      const keys = all ? [...named] : named.slice(-FILTER_VALUES);
       return [
         ...(all ? [[`${prefix}openall`, ["1"]] as const] : []),
         ...(keys.length > 0

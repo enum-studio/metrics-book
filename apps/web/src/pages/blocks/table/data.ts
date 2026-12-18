@@ -223,6 +223,7 @@ const queryRows = (
     page_size,
   }: Pick<TableRead, "dataset" | "aql" | "fields" | "limit" | "page_size">,
   input: Input,
+  headers?: Record<string, string>,
 ) =>
   // The query and its pages are one page read. Nothing inside may call
   // pageRead again: nested reads could fill the allowance and stall.
@@ -232,6 +233,7 @@ const queryRows = (
       await read(
         api.POST("/api/v1/query", {
           signal,
+          ...(headers !== undefined && { headers }),
           body: {
             dataset,
             aql,
@@ -1008,8 +1010,11 @@ export const partsFailure = (error: Error) =>
 /**
  * The refusals a file can hold: each says what this reader may not see. A limit
  * or an ended sign-in is said on the screen and fails a file. The renderer
- * allows the same codes (PART_REFUSALS in report_previews.py).
+ * allows the same ones (PART_REFUSALS in report_previews.py), and only of a
+ * query that carries this header. No custom block can send it: the host builds
+ * a block's queries and gives it no say over their headers.
  */
+export const PART_READ_HEADER = "x-table-part-read";
 const PART_REFUSALS: readonly string[] = [
   "masked_field_denied",
   "masked_field_use",
@@ -1021,7 +1026,9 @@ const partsRefused = (error: Error) =>
   error instanceof TableJoinError ||
   (error instanceof ApiError &&
     error.status === 403 &&
-    PART_REFUSALS.includes(error.kind));
+    (PART_REFUSALS.includes(error.kind) ||
+      // A row rule the query's SQL could not prove, and no other `forbidden`.
+      (error.kind === "forbidden" && error.detail?.field === "row_rules")));
 
 /** What every row of a table folds out into, or that one read cannot hold it. */
 export type TableBreakdownAnswer =
@@ -1096,7 +1103,9 @@ export const tableBreakdownQuery = (
           metrics: query.metrics,
           cut: false,
           limit: query.limit,
-          ...(await queryRows(client, signal, query, input)),
+          ...(await queryRows(client, signal, query, input, {
+            [PART_READ_HEADER]: "1",
+          })),
         })),
       );
       const [now] = reads;

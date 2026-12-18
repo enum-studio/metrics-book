@@ -357,9 +357,14 @@ describe("the open rows of an export", () => {
       "| Row 58 |  | 58 | 1 |",
     ]);
     expect(partReads(asked)).toHaveLength(1);
-    // With every row closed the warehouse puts them in the same order.
+    // With every row closed they are the same rows, and no query sorts by a
+    // metric: a mask can allow a count and refuse a sort by it.
     const closed = await read({}, { rows });
-    expect(closed.asked[0]?.input.aql).toMatch(/sorts \{ \w+ desc \}/u);
+    expect(
+      closed.text.split("\n").filter((line) => line.startsWith("| Row"))[0],
+    ).toBe("| Row 59 | 59 | 1 |");
+    for (const { input } of [...asked, ...closed.asked])
+      expect(input.aql).not.toContain("sorts");
   });
 
   it("shows the first 50 parts and says how many more there are", async () => {

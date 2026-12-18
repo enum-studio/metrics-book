@@ -500,7 +500,10 @@ def query_failure_code(status: int, error: str | None = None) -> str:
 # get and still leave the file whole: the page writes why under the row
 # (partsRefused in apps/web/src/pages/blocks/table/data.ts, which a test keeps
 # equal). Each says what this reader may not see. A limit, an outage, an ended
-# sign-in or a query that did not run is none of them and fails the render.
+# sign-in or a query that did not run is none of them and fails the render. The
+# page marks its part reads with the header, which no custom block can send, so
+# every other query of the page fails the render as before.
+PART_READ_HEADER = "x-table-part-read"
 OPEN_ROWS_FILTER = re.compile(r"table\.[0-9]+\.[0-9]+\.open(?:all)?")
 PART_REFUSALS = frozenset(
     {
@@ -511,6 +514,17 @@ PART_REFUSALS = frozenset(
         "row_scoped_passthrough",
     }
 )
+
+
+def part_refused(status: int, body: bytes) -> bool:
+    """Whether a part read was refused for what this reader may see."""
+    error = api_error(body)
+    if status != 403 or error is None:
+        return False
+    # A row rule the query's SQL could not prove, and no other `forbidden`.
+    return error in PART_REFUSALS or (
+        error == "forbidden" and json.loads(body).get("field") == "row_rules"
+    )
 
 
 def opens_rows(filters: dict[str, object] | None) -> bool:
@@ -1389,8 +1403,8 @@ class BrowserRequests:
                 # The page's own marker must still say that it drew the refusal.
                 if not (
                     self.opens_rows
-                    and response.status == 403
-                    and error in PART_REFUSALS
+                    and PART_READ_HEADER in request.headers
+                    and part_refused(response.status, response.body())
                 ):
                     self.fail(
                         query_failure_code(response.status, error),
