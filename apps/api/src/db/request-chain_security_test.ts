@@ -242,6 +242,13 @@ it("asks for a rollback that died after its switch to be confirmed, until a late
     "insert into publish_intent(run_id,requested_at,requested_by) values($1,clock_timestamp(),$2)",
     [restored, died],
   );
+  // A chain that died before its own switch left a newer intent.
+  const later = randomUUID();
+  await hostChain("failed", "now()", later);
+  await as("migrator").query(
+    "insert into publish_intent(run_id,requested_at,requested_by) values($1,clock_timestamp(),$1)",
+    [later],
+  );
   await expect(start()).rejects.toMatchObject(
     refusedBy("request_chain_rollback_unconfirmed"),
   );
@@ -251,7 +258,18 @@ it("asks for a rollback that died after its switch to be confirmed, until a late
   await start();
 });
 
-it("refuses while a chain the host started runs, which has no request", async () => {
+it("refuses while a chain or a rollback the host started runs, which has no request", async () => {
+  const rollback = randomUUID();
+  await as("jobs_rw").query(
+    "insert into run(id,job,trigger,git_sha,status) values($1,'rollback','manual','test','running')",
+    [rollback],
+  );
+  await expect(start()).rejects.toMatchObject(
+    refusedBy("request_chain_rollback_pending"),
+  );
+  await as("jobs_rw").query("update run set status='passed' where id=$1", [
+    rollback,
+  ]);
   const id = randomUUID();
   await hostChain("running", "now()", id);
   await expect(start()).rejects.toMatchObject(

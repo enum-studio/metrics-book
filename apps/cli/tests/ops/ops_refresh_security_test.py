@@ -156,13 +156,31 @@ def test_a_dry_run_shows_the_body_and_sends_no_start(
         assert write_credential(origin) is not None
 
 
+def test_a_run_that_is_going_is_said_before_anything_is_confirmed_or_approved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for state in ("requested", "running", "stopped"):
+        with listener([status(state, replaces=PLANNED)] * 2) as (origin, calls):
+            transport_credential(origin, monkeypatch)
+            exit_code, document = run("refresh")
+            assert exit_code == 1
+            (refusal,) = refusals(document)
+            assert (refusal["code"], refusal["value"]) == ("ops.chain_pending", REQUEST)
+            assert f"mb ops refresh-status --id {REQUEST}" in refusal["suggestion"]
+            text = CliRunner().invoke(app, ["ops", "refresh-status"])
+            assert "To start one" not in text.stdout
+            assert calls == ["GET /api/v1/ops/chain"] * 2
+            assert write_credential(origin) is not None
+
+
 def test_a_dry_run_offers_no_start_that_would_be_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with listener([status("running"), status()]) as (origin, _):
         transport_credential(origin, monkeypatch)
         exit_code, document = run("refresh", "--dry-run")
-        assert (exit_code, document["command"]) == (0, None)
+        assert (exit_code, document["start_command"]) == (0, None)
+        assert document["command"] == "ops refresh"
         assert document["request"] == status("running")[1]["request"]  # type: ignore[index]
         exit_code, document = run("refresh", "--dry-run", "--confirm-replaces", PLANNED)
         assert exit_code == 1
@@ -228,6 +246,8 @@ def test_only_a_definite_refusal_gives_the_grant_back_and_nothing_is_sent_twice(
         (["requested", "running", "passed"], 0, None),
         (["running", "failed"], 1, "ops.request_failed"),
         (["running", "running", "running"], 1, "ops.pending"),
+        # Read as stopped while it ended: the next answer says how.
+        (["running", "stopped", "passed"], 0, None),
         # A restarting api and a lost connection say nothing about the run.
         (["503", "0", "passed"], 0, None),
         (["running", "404"], 1, "remote.not_found"),

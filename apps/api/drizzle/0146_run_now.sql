@@ -17,6 +17,8 @@ CREATE TABLE "chain_limit" (
 --> statement-breakpoint
 ALTER TABLE "query_rate" DROP CONSTRAINT "query_rate_bucket_check";--> statement-breakpoint
 CREATE INDEX "job_request_chain_requested_idx" ON "job_request" USING btree ("requested_at") WHERE "job_request"."job" = 'chain';--> statement-breakpoint
+CREATE INDEX "job_request_chain_run_idx" ON "job_request" USING btree ("run_id") WHERE "job_request"."job" = 'chain';--> statement-breakpoint
+CREATE INDEX "run_running_idx" ON "run" USING btree ("job") WHERE "run"."status" = 'running';--> statement-breakpoint
 ALTER TABLE "query_rate" ADD CONSTRAINT "query_rate_bucket_check" CHECK ("query_rate"."bucket" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start'));
 --> statement-breakpoint
 grant select on public.chain_limit to api_rw;
@@ -58,12 +60,13 @@ begin
   -- The clock and not now(), which is when the caller's transaction began: one
   -- held open since yesterday would count toward yesterday's limit.
   observed=clock_timestamp();
+  -- What the host started has a run and no request, here and below.
   if exists(select from public.job_request as queued
-      where queued.job='rollback' and queued.completed_at is null) then
+      where queued.job='rollback' and queued.completed_at is null)
+    or exists(select from public.run as going where going.job='rollback' and going.status='running') then
     raise exception 'A rollback is pending or running'
       using errcode='23514',constraint='request_chain_rollback_pending';
   end if;
-  -- One started on the host has a run and no request.
   if exists(select from public.run as going where going.job='chain' and going.status='running') then
     raise exception 'A chain is running'
       using errcode='23514',constraint='request_chain_running';
@@ -74,10 +77,11 @@ begin
     from public.run_step as step inner join public.run as source on source.id=step.run_id
     where source.trigger<>'bench' and step.status='passed' and step.kind in ('publish','rollback')
     order by step.started_at desc,step.id desc limit 1;
-  -- A rollback that died after it switched left its intent and no step.
-  select case when writer.job='rollback' then intent.run_id::text end into unfinished
-    from public.publish_intent as intent left join public.run as writer on writer.id=intent.requested_by
-    where served_at is null or intent.requested_at>served_at
+  -- A rollback that died after it switched left its intent and no step. A chain
+  -- that died since may have left a newer intent, and does not undo it.
+  select intent.run_id::text into unfinished
+    from public.publish_intent as intent inner join public.run as writer on writer.id=intent.requested_by
+    where writer.job='rollback' and (served_at is null or intent.requested_at>served_at)
     order by intent.requested_at desc limit 1;
   restored=coalesce(unfinished,restored);
   if restored is distinct from confirmed_rollback::text then
@@ -95,7 +99,8 @@ begin
     +(select count(*) from public.run as started
       where started.job='chain' and started.trigger='manual'
         and started.started_at>=date_trunc('day',observed,'UTC')
-        and not exists(select from public.job_request as asked where asked.run_id=started.id))>=allowed then
+        and not exists(select from public.job_request as asked
+          where asked.job='chain' and asked.run_id=started.id))>=allowed then
     raise exception 'The manual runs of the day are used up'
       using errcode='23514',constraint='request_chain_limit_reached';
   end if;

@@ -4022,6 +4022,22 @@
           "method": "btree",
           "with": {}
         },
+        "job_request_chain_run_idx": {
+          "name": "job_request_chain_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_request\".\"job\" = 'chain'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "job_request_pending_rollback_uidx": {
           "name": "job_request_pending_rollback_uidx",
           "columns": [
@@ -8040,6 +8056,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "run_running_idx": {
+          "name": "run_running_idx",
+          "columns": [
+            {
+              "expression": "job",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"run\".\"status\" = 'running'",
           "concurrently": false,
           "method": "btree",
           "with": {}

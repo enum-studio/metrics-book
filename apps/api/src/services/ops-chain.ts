@@ -35,16 +35,34 @@ export type OpsChain = {
 /** Until three chains have passed, a run is taken to last this long. */
 const UNMEASURED_SECONDS = 3600;
 
+/** How far back the host's runs and a run's usual length are looked for. */
+const RECENT = "now()-interval '30 days'";
+
+const REQUESTED = `select id, requested_at, run_id, completed_at is null as open from job_request
+    where job='chain' and (run_id is not null or completed_at is null)`;
 /** A chain started on the host has a run and no request, and goes by its run's id. */
-const NEWEST = `select q.id, q.requested_at, r.started_at, r.finished_at,
+const ON_HOST = `select id, started_at as requested_at, id as run_id, status='running' as open from run h
+    where job='chain' and not exists
+      (select 1 from job_request a where a.job='chain' and a.run_id=h.id)`;
+
+/**
+ * The run that is going, or else the newest one. Whether a run is going is
+ * RUNNER_GONE's to say, as on Data sources; `stopped` there reads as failed.
+ */
+const oneOf = (
+  ...found: string[]
+) => `select q.id, q.open, q.requested_at, r.started_at, r.finished_at,
     case when r.id is null then 'requested' when ${RUNNER_GONE} then 'stopped' else r.status end as state
-  from (select id, requested_at, run_id, completed_at is null as open from job_request
-         where job='chain' and (run_id is not null or completed_at is null)
-        union all
-        select id, started_at, id, status='running' from run h
-         where job='chain' and not exists (select 1 from job_request a where a.run_id=h.id)) q
+  from (${found.map((each) => `(${each})`).join(" union all ")}) q
   left join run r on r.id=q.run_id
- where true`;
+ order by q.open desc, q.requested_at desc limit 1`;
+const NEWEST = oneOf(
+  `${REQUESTED} and completed_at is null`,
+  `${REQUESTED} order by requested_at desc limit 1`,
+  `${ON_HOST} and status='running'`,
+  `${ON_HOST} and started_at>${RECENT} order by started_at desc limit 1`,
+);
+const BY_ID = oneOf(`${REQUESTED} and id=$1`, `${ON_HOST} and id=$1`);
 
 const FACTS = `with served as (
     select s.kind, s.detail->>'run_id' as run_id, s.started_at
@@ -52,11 +70,11 @@ const FACTS = `with served as (
      where r.trigger<>'bench' and s.status='passed' and s.kind in ('publish','rollback')
      order by s.started_at desc, s.id desc limit 1)
   select
-  exists(select from job_request where job='rollback' and completed_at is null) as rollback_pending,
+  (exists(select from job_request where job='rollback' and completed_at is null)
+    or exists(select from run where job='rollback' and status='running')) as rollback_pending,
   coalesce(
-    (select case when w.job='rollback' then i.run_id::text end
-       from publish_intent i left join run w on w.id=i.requested_by
-      where i.requested_at>coalesce((select started_at from served),'-infinity')
+    (select i.run_id::text from publish_intent i join run w on w.id=i.requested_by
+      where w.job='rollback' and i.requested_at>coalesce((select started_at from served),'-infinity')
       order by i.requested_at desc limit 1),
     (select run_id from served where kind='rollback')) as rollback_run,
   (select manual_runs from chain_limit) as allowed,
@@ -65,10 +83,11 @@ const FACTS = `with served as (
      and requested_at>=date_trunc('day',now(),'UTC'))
     +(select count(*)::int from run h where job='chain' and trigger='manual'
      and started_at>=date_trunc('day',now(),'UTC')
-     and not exists (select 1 from job_request a where a.run_id=h.id)) as used,
+     and not exists (select 1 from job_request a where a.job='chain' and a.run_id=h.id)) as used,
   (select case when count(*)>=3 then round(percentile_cont(0.5) within group (order by seconds))::int end
      from (select extract(epoch from finished_at-started_at) as seconds from run
             where job='chain' and status='passed' and trigger<>'bench' and finished_at is not null
+              and started_at>${RECENT}
             order by started_at desc limit 10) passed) as usual_seconds,
   (select attrs->'refresh_schedules' from catalog_node
     where kind='source' and attrs ? 'refresh_schedules' and id not like 'template:%'
@@ -89,6 +108,8 @@ type Row = {
 type Request = NonNullable<ChainStatus["request"]>;
 type Facts = Row & {
   start: ChainStatus["start"];
+  /** The chain that is pending or running, or else the last one. */
+  newest: Request | null;
   /** The chain that is pending or running. */
   open: Request | null;
 };
@@ -245,6 +266,11 @@ const limitReached = ({ allowed, setting, used }: Facts) => {
     setting === "max_chain_runs_per_day"
       ? "warehouse.settings.max_chain_runs_per_day"
       : "manual_runs_per_day";
+  // Past what the warehouse leaves free, the project's own limit holds.
+  const both =
+    setting === "max_chain_runs_per_day"
+      ? `, and manual_runs_per_day where it is ${String(allowed ?? 0)} or less,`
+      : "";
   return refuse(
     "chain_limit",
     allowed === 0
@@ -256,8 +282,8 @@ const limitReached = ({ allowed, setting, used }: Facts) => {
       rule: `At most ${String(allowed ?? 0)} runs by hand in one UTC day, by everyone together; ${String(used)} so far.`,
       suggestion:
         allowed === 0
-          ? `Raise ${raise} in stack.yml through a pull request.`
-          : `Wait until 00:00 UTC, or raise ${raise} in stack.yml through a pull request.`,
+          ? `Raise ${raise}${both} in stack.yml through a pull request.`
+          : `Wait until 00:00 UTC, or raise ${raise}${both} in stack.yml through a pull request.`,
     },
   );
 };
@@ -290,29 +316,32 @@ export function createOpsChain({
   const transaction = opsTransaction(pool, readPool);
   const newest = async (
     db: Queryable,
-    condition: string,
-    values: unknown[] = [],
-  ): Promise<Request | null> => {
+    id?: string,
+  ): Promise<{ open: boolean; request: Request } | null> => {
     const { rows } = await db.query<{
       id: string;
+      open: boolean;
       state: Request["state"];
       requested_at: Date;
       started_at: Date | null;
       finished_at: Date | null;
-    }>(`${NEWEST} ${condition} order by q.requested_at desc limit 1`, values);
+    }>(id === undefined ? NEWEST : BY_ID, id === undefined ? [] : [id]);
     const [row] = rows;
     return row === undefined
       ? null
       : {
-          id: row.id,
-          state: row.state,
-          requested_at: row.requested_at.toISOString(),
-          started_at: row.started_at?.toISOString() ?? null,
-          finished_at: row.finished_at?.toISOString() ?? null,
+          open: row.open,
+          request: {
+            id: row.id,
+            state: row.state,
+            requested_at: row.requested_at.toISOString(),
+            started_at: row.started_at?.toISOString() ?? null,
+            finished_at: row.finished_at?.toISOString() ?? null,
+          },
         };
   };
   const readFacts = async (db: Queryable): Promise<Facts> => {
-    const open = await newest(db, "and q.open");
+    const found = await newest(db);
     const [row] = (await db.query<Row>(FACTS)).rows;
     if (row === undefined) throw new Error("the facts of a start were empty");
     const usual = row.usual_seconds ?? UNMEASURED_SECONDS;
@@ -322,13 +351,14 @@ export function createOpsChain({
       .flatMap((schedule) => plannedIn(schedule, at, at + usual * 1000));
     return {
       ...row,
-      open,
+      newest: found?.request ?? null,
+      open: found?.open ? found.request : null,
       start: {
         replaces: planned.length
           ? new Date(Math.min(...planned)).toISOString()
           : null,
         rollback_run: row.rollback_run,
-        usual_seconds: usual,
+        usual_seconds: row.usual_seconds,
         alert_rules: declared.alertRules + row.alert_rules,
         syncs: declared.syncs,
       },
@@ -387,13 +417,12 @@ export function createOpsChain({
         id ?? "chain",
         () =>
           transaction(true, async (db) => {
-            const request =
-              id === undefined
-                ? await newest(db, "")
-                : await newest(db, "and q.id=$1", [id]);
-            if (id !== undefined && request === null)
-              throw notFound("ops_not_found");
-            return { request, start: (await readFacts(db)).start };
+            const found = await readFacts(db);
+            if (id === undefined)
+              return { request: found.newest, start: found.start };
+            const named = await newest(db, id);
+            if (named === null) throw notFound("ops_not_found");
+            return { request: named.request, start: found.start };
           }),
         { job: "chain", load: () => Promise.resolve(undefined) },
       ),

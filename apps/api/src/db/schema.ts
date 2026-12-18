@@ -233,6 +233,10 @@ export const run = pgTable(
     // The newest runs, read by Catalog > Data sources and the state of the
     // models, among every run ever recorded.
     index("run_started_at_idx").on(table.startedAt),
+    // The few runs that are going, whatever their age: what holds back a start.
+    index("run_running_idx")
+      .on(table.job)
+      .where(sql`${table.status} = 'running'`),
     check(
       "run_trigger_check",
       sql`${table.trigger} in ('schedule', 'manual', 'deploy', 'bench')`,
@@ -330,6 +334,10 @@ export const jobRequest = pgTable(
     // and the day's count in request_chain.
     index("job_request_chain_requested_idx")
       .on(table.requestedAt)
+      .where(sql`${table.job} = 'chain'`),
+    // Whether a chain's run was asked for, or started on the host.
+    index("job_request_chain_run_idx")
+      .on(table.runId)
       .where(sql`${table.job} = 'chain'`),
     uniqueIndex("job_request_pending_rollback_uidx")
       .on(table.job)

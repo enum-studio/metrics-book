@@ -165,7 +165,7 @@ const statuses = async (response: Response) =>
   );
 async function run(
   job: string,
-  status: "running" | "passed",
+  status: "running" | "passed" | "failed",
   more: { minutes?: number; request?: string } = {},
 ) {
   const id = randomUUID();
@@ -483,6 +483,11 @@ it("refuses a second run while one is pending, running or dead, and names its st
     error: "ops_busy",
     value: host,
   });
+  // Another waited for it in vain: the one that is going is still the one shown.
+  await jobs.query(
+    "insert into run(job,trigger,git_sha,status,started_at) values('chain','manual','test','skipped',now()+interval '1 second')",
+  );
+  expect((await read()).request).toMatchObject({ id: host });
   await jobs.query("update run set status='passed' where id=$1", [host]);
   // Asked for under the admin's id by the jobs lane: the audit knows no such start.
   await jobs.query(
@@ -506,11 +511,12 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
     replaces: null,
     usual_seconds: 600,
   });
+  // With no three to measure, an hour is assumed and not claimed.
   await migrator.query("delete from run");
   const planned = "2026-12-18T02:00:00.000Z";
   expect((await read()).start).toMatchObject({
     replaces: planned,
-    usual_seconds: 3600,
+    usual_seconds: null,
   });
   for (const payload of [
     {},
@@ -544,11 +550,32 @@ it("refuses while a rollback is open, and publishes over a served one only when 
   );
   expect((await body(await post())).error).toBe("rollback_pending");
   await migrator.query("delete from job_request");
+  // One started on the host has a run and no request.
+  const host = await run("rollback", "running");
+  expect((await body(await post())).error).toBe("rollback_pending");
+  await jobs.query("update run set status='failed' where id=$1", [host]);
   const restored = await rollbackServed();
   expect((await read()).start.rollback_run).toBe(restored);
   expect(await body(await post())).toMatchObject({
     error: "confirmation_required",
     field: "confirm.rollback_run",
+    value: restored,
+  });
+  expect(
+    (await post(app, { confirm: { rollback_run: restored } })).status,
+  ).toBe(202);
+});
+
+it("names the rollback that died after its switch, to be confirmed", async () => {
+  const restored = await run("chain", "passed");
+  const died = await run("rollback", "failed");
+  await migrator.query(
+    "insert into publish_intent(run_id,requested_at,requested_by) values($1,now(),$2)",
+    [restored, died],
+  );
+  expect((await read()).start.rollback_run).toBe(restored);
+  expect(await body(await post())).toMatchObject({
+    error: "confirmation_required",
     value: restored,
   });
   expect(

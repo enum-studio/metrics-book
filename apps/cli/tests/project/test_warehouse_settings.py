@@ -354,7 +354,9 @@ def test_query_deadline_refuses_an_unbounded_setting(deadline: object) -> None:
     [
         ("bigquery", "0 2,10,18 * * *", 4, None, (1, "max_chain_runs_per_day")),
         ("snowflake", "0 2,10,18 * * *", 3, None, (0, "max_chain_runs_per_day")),
-        # At a tie only the warehouse's setting can raise it.
+        # Turned off by the project, with nothing left free either.
+        ("bigquery", "0 2 * * *", 1, 0, (0, "manual_runs_per_day")),
+        # At a tie both hold it, and the warehouse's is named first.
         ("bigquery", "0 2 * * *", 11, None, (10, "max_chain_runs_per_day")),
         ("bigquery", "0 2 * * *", 24, 5, (5, "manual_runs_per_day")),
         ("bigquery", "0 2 * * *", 24, None, (10, "manual_runs_per_day")),

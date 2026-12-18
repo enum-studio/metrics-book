@@ -11,6 +11,8 @@ revoke all on schema public from chain_owner;
 --> statement-breakpoint
 drop table public.chain_limit;
 drop index public.job_request_chain_requested_idx;
+drop index public.job_request_chain_run_idx;
+drop index public.run_running_idx;
 --> statement-breakpoint
 -- Starting a run has no bucket of its own before 0146.
 delete from public.query_rate where bucket='chain_start';

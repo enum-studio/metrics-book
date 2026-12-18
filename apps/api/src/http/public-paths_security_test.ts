@@ -995,7 +995,10 @@ describe("every REST endpoint", () => {
     // 151: /api/v1/alerts/preview, an alert rule over its recent periods. The
     // walk above proves it refuses without a credential, and
     // rest/alert-preview_security_test.ts who may preview which rule.
-    expect(paths.size).toBe(151);
+    // 152: /api/v1/ops/chain, the newest run of the whole chain and its start.
+    // The walk above proves it refuses without a credential, and
+    // ops/chain-routes_security_test.ts who may read it and who may start one.
+    expect(paths.size).toBe(152);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",

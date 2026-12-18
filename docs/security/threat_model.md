@@ -3526,7 +3526,8 @@ time, replaces what every reader sees, and can set off alerts and syncs.
   decided through Cerbos and its own grants. The answers count the alert rules
   and syncs, so the person knows before they confirm.
 - Undoing a rollback: refused while one is open, and confirmed by run id while
-  one is served or left its publish intent without a recorded switch.
+  one is served or left its publish intent without a recorded switch. One the
+  host started counts as open too.
 
 Residual: `ops-write.json` is readable by any process that runs as that user. The
 CLI spends its copy at each start, but the server does not revoke the token. A

@@ -3213,7 +3213,7 @@ export interface components {
         replaces: string | null;
         rollback_run: string | null;
         syncs: number;
-        usual_seconds: number;
+        usual_seconds: number | null;
       };
     };
     ConnectionList: {

@@ -26,6 +26,7 @@ CHAIN_CODES = (
     *codes.REMOTE_CODES,
     *codes.SHARED,
     codes.ACCESS_PERSON_REQUIRED,
+    codes.OPS_CHAIN_PENDING,
     codes.OPS_CONFIRMATION_REQUIRED,
     codes.OPS_WRITE_REQUIRED,
     codes.OPS_WRITE_UNCERTAIN,
@@ -119,6 +120,20 @@ def _unconfirmed(
         if not _same(name, given.get(name), needed.get(name))
     ]
     return RefusalError(refusals, details={"origin": origin}) if refusals else None
+
+
+def _busy(status: JsonObject, origin: str) -> RefusalError | None:
+    """A start the api would refuse, before anyone confirms or approves anything."""
+    request = _part(status, "request")
+    if request.get("state") not in OPEN:
+        return None
+    return refuse(
+        codes.OPS_CHAIN_PENDING,
+        "One run is pending or running at a time, and none waits behind it.",
+        field="request_id",
+        value=str(request["id"]),
+        suggestion=_inspect(origin, str(request["id"])),
+    )
 
 
 def _sets_off(answer: JsonObject) -> str:
@@ -218,7 +233,8 @@ def _follow(client: ApiClient, request_id: str, seconds: int) -> JsonObject:
             raise
         if request["state"] == "passed":
             return request
-        if request["state"] in {"failed", "skipped", "stopped"}:
+        # One that stopped may have ended in between, and is closed in a minute.
+        if request["state"] in {"failed", "skipped"}:
             failed = refuse(
                 codes.OPS_REQUEST_FAILED,
                 f"The run ended as {request['state']}.",
@@ -296,9 +312,9 @@ def refresh(
         start = _part(status, "start")
         needed = _confirmations(start)
         if dry_run:
-            if given and (error := _unconfirmed(given, needed, origin)):
+            blocked = _busy(status, origin) is not None
+            if given and not blocked and (error := _unconfirmed(given, needed, origin)):
                 raise error
-            blocked = _part(status, "request").get("state") in OPEN
             command = None if blocked else _command(needed, origin)
             body = {"confirm": needed} if needed else {}
             emit(
@@ -311,7 +327,7 @@ def refresh(
                         "would_send": body,
                         "start": start,
                         "request": status["request"],
-                        "command": command,
+                        "start_command": command,
                     }
                 ),
                 json_output=json_output,
@@ -332,7 +348,7 @@ def refresh(
                     ]
                 ),
             )
-        if error := _unconfirmed(given, needed, origin):
+        if error := _busy(status, origin) or _unconfirmed(given, needed, origin):
             raise error
         started = _start(client, needed)
         request_id = started["request_id"]

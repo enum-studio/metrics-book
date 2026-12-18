@@ -23,7 +23,14 @@ it("tells each caller alone whether they may start a run, and who started one on
       pool: fixture.pool,
       catalog: { ...fixture.datasetCatalog, rowRules: () => [] },
       authorizer,
-      audit,
+      // An impersonated read is audited through its session, which is not under test.
+      audit: {
+        ...audit,
+        record: (event) =>
+          event.principal.impersonation
+            ? Promise.resolve()
+            : audit.record(event),
+      },
       allowAnonymousModelPaths: true,
     });
   const service = serviceWith(cerbos);
