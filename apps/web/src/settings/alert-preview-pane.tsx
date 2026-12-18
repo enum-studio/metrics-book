@@ -75,7 +75,7 @@ export function PreviewNow({
   const groupText = (group: PreviewGroup) =>
     "change" in rule.when
       ? group.change === null
-        ? "No change"
+        ? "No comparison"
         : format.change(group.change)
       : group.value === null
         ? "No value"
@@ -188,7 +188,7 @@ export function PreviewMessage({
     const figure = latestFigure(preview, rule.when, noun, format);
     title =
       "change" in rule.when
-        ? `${metric} ${figure?.text ?? ""} on the period before`
+        ? `${metric} ${figure?.text ?? ""} ${"against" in rule.when && rule.when.against === "prior_year" ? "on the same period last year" : "on the period before"}`
         : `${metric} is ${figure?.text ?? ""}`;
     body = `${pastWord(rule.when).charAt(0).toUpperCase()}${pastWord(rule.when).slice(1)} ${limit} in ${period}`;
   }
@@ -223,6 +223,7 @@ export function PreviewPane({
   facts,
   filtersText,
   waiting,
+  audience = "you",
 }: {
   input: AlertPreviewInput | null;
   rule: RuleShape | null;
@@ -230,6 +231,8 @@ export function PreviewPane({
   filtersText?: string;
   /** Why nothing is read yet, in words. */
   waiting: string;
+  /** Who the alert tells: the person, or a team's members. */
+  audience?: string;
 }) {
   const preview = usePreview(input);
   const card = "grid gap-3 rounded-card border border-border bg-surface p-4";
@@ -262,6 +265,13 @@ export function PreviewPane({
       </div>
     );
   const data = preview.data;
+  // The rule the numbers were read for, not the form's newer one: while a
+  // change waits for its own answer, the old answer keeps its own words.
+  const drawn: RuleShape = {
+    metric: data.rule.metric,
+    when: data.rule.when as RuleShape["when"],
+    grain: data.rule.grain,
+  };
   if (data.masked)
     return (
       <div className={card}>
@@ -272,27 +282,29 @@ export function PreviewPane({
     );
   const shown = Math.min(6, data.periods.length);
   const fired = data.periods.slice(-6).filter((each) => each.fired).length;
-  const grainWord = { day: "days", week: "weeks", month: "months" }[rule.grain];
+  const grainWord = { day: "days", week: "weeks", month: "months" }[
+    drawn.grain
+  ];
   return (
     <div className="grid gap-4">
       <section className={card} aria-label="Now">
         <PreviewNow
           preview={data}
-          rule={rule}
+          rule={drawn}
           facts={facts}
           filtersText={filtersText}
         />
       </section>
       <section className={card} aria-label="The last periods">
         <p className="font-semibold">
-          Would have alerted you in {String(fired)} of {String(shown)}{" "}
+          Would have alerted {audience} in {String(fired)} of {String(shown)}{" "}
           {grainWord}
         </p>
-        <Backtest preview={data} grain={rule.grain} />
+        <Backtest preview={data} grain={drawn.grain} />
       </section>
       <section className={card} aria-label="What you get">
         <p className="text-meta text-ink-secondary">What you get</p>
-        <PreviewMessage preview={data} rule={rule} facts={facts} />
+        <PreviewMessage preview={data} rule={drawn} facts={facts} />
       </section>
     </div>
   );

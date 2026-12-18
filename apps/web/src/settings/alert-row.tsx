@@ -71,7 +71,7 @@ export function AlertGroup({
         <h2 className="section-title text-ink-secondary">{title}</h2>
         {hint !== undefined && <Hint about={title}>{hint}</Hint>}
       </div>
-      <ul className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+      <ul className="alert-list min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
         {children}
       </ul>
     </section>

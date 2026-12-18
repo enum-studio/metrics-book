@@ -29,7 +29,8 @@ export function trendPoints(preview: AlertPreview, when: Condition) {
     if (period.compared === null) return null;
     const compared = Number(period.compared);
     if (!Number.isFinite(compared) || compared === 0) return null;
-    return value / compared - 1;
+    // As the API counts a change: against the size of the earlier value.
+    return (value - compared) / Math.abs(compared);
   });
 }
 
@@ -195,7 +196,7 @@ export function LimitLine({
   const up = overIsUp(when);
   const ticks = [0, Math.floor((points.length - 1) / 2), points.length - 1];
   return (
-    <figure className="grid gap-1" data-mb-chart aria-label={label}>
+    <figure className="grid gap-1" data-mb-chart>
       <div className="relative">
         <svg
           role="img"

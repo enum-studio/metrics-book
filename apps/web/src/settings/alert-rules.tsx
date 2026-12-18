@@ -206,7 +206,7 @@ function ProjectAlerts({
             channels={channels}
             quiet={quiet}
             onOpen={
-              onOpen
+              onOpen && shape
                 ? (opener) => {
                     onOpen(rule, opener);
                   }
@@ -352,15 +352,23 @@ export default function AlertRules() {
   const personalAlerts = personal.data?.alerts ?? [];
   const teamAlerts = personal.data?.team_alerts ?? [];
   const teams = personal.data?.teams ?? [];
+  // Only the rules that still reach the reader count, as only their rows are red.
+  const reaching = (name: string, own?: readonly string[] | null) =>
+    notify.channels(name, own).length > 0;
   const inputs = [
     ...personalAlerts
-      .filter((alert) => alert.enabled)
+      .filter((alert) => alert.enabled && reaching(alert.name, alert.channels))
       .map(personalPreviewInput),
-    ...teamAlerts.filter((alert) => alert.enabled).map(teamPreviewInput),
-    ...projectRules.map(projectPreviewInput),
+    ...teamAlerts
+      .filter((alert) => alert.enabled && !alert.muted && reaching(alert.name))
+      .map(teamPreviewInput),
+    ...projectRules
+      .filter((rule) => reaching(rule.name))
+      .map(projectPreviewInput),
   ].filter((input): input is AlertPreviewInput => input !== null);
   const over = useOverCount(inputs);
   const empty =
+    personal.isSuccess &&
     settings.data?.rules.length === 0 &&
     personalAlerts.length === 0 &&
     teamAlerts.length === 0;

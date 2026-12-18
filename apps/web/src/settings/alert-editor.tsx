@@ -8,10 +8,13 @@ import { SideSheet } from "../shell/side-sheet";
 import { EmptyState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
 import { changeSentence } from "./alert-change";
+import { useThresholdFormat } from "./alert-rule-summary";
 import { AlertFilters, useFilterWords } from "./alert-filters";
 import { AlertMetricInput } from "./alert-metric-input";
 import {
+  alertPreviewQuery,
   DRAFT_PERIODS,
+  savedPreviewInput,
   type AlertCondition,
   type AlertFilter,
   type AlertPreviewInput,
@@ -141,6 +144,7 @@ function useSettled<T>(value: T, delay = 450): T {
 
 function TeamHistory({ alert }: { alert: VisibleTeamAlert }) {
   const history = useQuery(teamHistoryQuery(alert));
+  const format = useThresholdFormat(alert.metric);
   if (history.isPending) return <Loading what="alert history" />;
   if (history.isError) return <AlertFailure error={history.error} />;
   if (!history.data.history.length)
@@ -151,7 +155,7 @@ function TeamHistory({ alert }: { alert: VisibleTeamAlert }) {
     <ol className="grid gap-2">
       {history.data.history.map((entry, index) => (
         <li key={`${entry.at}:${String(index)}`}>
-          {changeSentence(entry, Date.now())}{" "}
+          {changeSentence(entry, Date.now(), format)}{" "}
           <time className="text-ink-secondary" dateTime={entry.at}>
             {stamp(entry.at)}
           </time>
@@ -348,7 +352,17 @@ export function AlertEditor({
       client.invalidateQueries({
         queryKey: notificationSettingsQuery.queryKey,
       }),
-      client.invalidateQueries({ queryKey: ["alert-preview"] }),
+      // Only an edited team alert keeps its id; every other save makes a new
+      // rule whose preview is read fresh, so the list's others stay as read.
+      ...(subject.kind === "team"
+        ? [
+            client.invalidateQueries({
+              queryKey: alertPreviewQuery(
+                savedPreviewInput({ kind: "team", id: subject.alert.id }),
+              ).queryKey,
+            }),
+          ]
+        : []),
     ]);
   const personalInput = (): PersonalAlertInput | null =>
     when && !("outside" in when)
@@ -397,7 +411,13 @@ export function AlertEditor({
       // A personal alert has no edit of its own: the new one replaces it.
       await createPersonalAlert(input);
       if (subject.kind === "personal") {
-        await removePersonalAlert(subject.alert.id);
+        // The new alert exists now: a failed removal must not leave the sheet
+        // open, or each retry would make one more copy.
+        try {
+          await removePersonalAlert(subject.alert.id);
+        } catch {
+          return `Saved ${input.label} as a new alert, but the old one could not be removed. Remove it from Made by you.`;
+        }
         return `Saved ${input.label}.`;
       }
       return `${input.label} is on. Only you get it.`;
@@ -667,6 +687,9 @@ export function AlertEditor({
                     <input
                       className="field w-full pr-7 text-right tabular-nums"
                       inputMode="decimal"
+                      aria-label={
+                        effectiveKind === "above" ? "At most" : "At least"
+                      }
                       value={shownFar}
                       onChange={(event) => {
                         setFar(event.target.value);
@@ -835,6 +858,13 @@ export function AlertEditor({
             facts={facts}
             filtersText={filtersText}
             waiting={waiting}
+            audience={
+              team
+                ? sentence(team.role)
+                : subject.kind === "team"
+                  ? sentence(subject.team.role)
+                  : "you"
+            }
           />
         </aside>
       </div>

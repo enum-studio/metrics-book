@@ -206,7 +206,7 @@ export function AlertView({
   const groupText = (group: PreviewGroup) =>
     "change" in rule.shape.when
       ? group.change === null
-        ? "No change"
+        ? "No comparison"
         : format.change(group.change)
       : group.value === null
         ? "No value"
@@ -284,7 +284,7 @@ export function AlertView({
               <section aria-label="Over the limit" className="grid gap-2">
                 <h3 className="section-title text-ink-secondary">
                   {counted(
-                    over.length,
+                    preview.data.periods.at(-1)?.over ?? over.length,
                     facts?.fieldName(preview.data.rule.by) ?? "value",
                   )}{" "}
                   past the limit

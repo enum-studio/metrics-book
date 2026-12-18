@@ -4,13 +4,8 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { metricQuery } from "../catalog/values/queries";
 import { brandQuery } from "../shell/brand";
-import { sentence } from "../shell/text";
-import type { NotificationSettings } from "./notification-data";
-type AlertRule = NotificationSettings["rules"][number];
-export const PERIOD_LABELS = { day: "Daily", week: "Weekly", month: "Monthly" };
 
 /** Writes a threshold the way the metric's own numbers are written. */
 export type ThresholdFormat = (value: number | string) => string;
@@ -48,58 +43,4 @@ export function useThresholdFormat(metric: string | null): ThresholdFormat {
   if (format === undefined || brand.data === undefined)
     return (value) => threshold(value, null, numbers);
   return (value) => threshold(value, format, numbers);
-}
-
-export function ConditionText({
-  metric,
-  when,
-}: {
-  metric: string | null;
-  when: NonNullable<AlertRule["when"]>;
-}) {
-  // Only a threshold has a number to write, so only it reads the metric.
-  const numeric = "above" in when || "below" in when;
-  return (
-    <>{conditionSummary(when, useThresholdFormat(numeric ? metric : null))}</>
-  );
-}
-
-export function conditionSummary(
-  condition: NonNullable<AlertRule["when"]>,
-  format: ThresholdFormat = plainThreshold,
-) {
-  if ("change" in condition) {
-    const directions = { "-": "Drops", "+": "Rises", "±": "Changes by" };
-    const sign = condition.change[0];
-    const direction =
-      sign === "-" || sign === "+" || sign === "±"
-        ? directions[sign]
-        : "Changes by";
-    const change = condition.change.replace(/^[+\-±]/u, "");
-    const comparison =
-      condition.against === "prior_period"
-        ? "the previous period"
-        : "last year";
-    return `${direction} ${change} or more compared with ${comparison}`;
-  }
-  if ("above" in condition)
-    return `Above ${format(condition.above)}${condition.at_most === undefined ? "" : ` and at most ${format(condition.at_most)}`}`;
-  if ("below" in condition)
-    return `Below ${format(condition.below)}${condition.at_least === undefined ? "" : ` and at least ${format(condition.at_least)}`}`;
-  return "Outside the expected range";
-}
-
-export function RuleMetric({ name, label }: { name: string; label?: string }) {
-  const [dataset, metric] = name.split(".");
-  if (!dataset || !metric) return <span title={name}>{sentence(name)}</span>;
-  return (
-    <Link
-      className="link"
-      to="/catalog/metrics/$dataset/$metric"
-      params={{ dataset, metric }}
-      title={name}
-    >
-      {label ?? sentence(metric)}
-    </Link>
-  );
 }

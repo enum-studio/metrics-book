@@ -238,7 +238,7 @@ export function latestFigure(
   if ("change" in when) {
     const change = preview.latest.groups[0]?.change ?? null;
     return change === null
-      ? { text: "No change", over }
+      ? { text: "No comparison", over }
       : { text: format.change(change), over };
   }
   if (period.value === null) return { text: "No value", over };

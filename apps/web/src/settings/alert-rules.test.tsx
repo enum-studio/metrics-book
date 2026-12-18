@@ -355,7 +355,7 @@ it("opens an alert with each country past the limit and its follow-up", async ()
   act(() => {
     button(MINE.label).click();
   });
-  const sheet = document.querySelector("dialog");
+  const sheet = document.querySelector("dialog[open]");
   expect(sheet?.textContent).toContain("2 countries are over 100 now");
   expect(sheet?.textContent).toContain("November. 0 handled, 1 to go");
   const rows = Array.from(sheet?.querySelectorAll("li") ?? []);
@@ -384,7 +384,7 @@ it("creates a personal alert from a metric link, beside its preview", async () =
   await openAt("/settings/alerts?metric=shop.sales", (client) => {
     seed(client, { alerts: [], teams: [], team_alerts: [] });
   });
-  const sheet = document.querySelector("dialog");
+  const sheet = document.querySelector("dialog[open]");
   expect(sheet?.textContent).toContain("New alert");
   const name = sheet?.querySelector<HTMLInputElement>('input[name="label"]');
   const limit = sheet?.querySelector<HTMLInputElement>(
@@ -401,7 +401,7 @@ it("creates a personal alert from a metric link, beside its preview", async () =
     await new Promise((resolve) => setTimeout(resolve, 500));
   });
   await vi.waitFor(() => {
-    expect(document.querySelector("dialog")?.textContent).toContain(
+    expect(document.querySelector("dialog[open]")?.textContent).toContain(
       "Would have alerted you in 2 of 3 months",
     );
   });
@@ -507,12 +507,13 @@ it("saves a team edit with its revision and keeps its metric fixed", async () =>
   );
   if (!limit) throw new Error("Missing limit");
   type(limit, "40");
+  expect(button("Save changes").disabled).toBe(false);
   await act(async () => {
     button("Save changes").click();
     await vi.waitFor(() => {
-      expect(
-        traffic.requests.some((request) => request.method === "PATCH"),
-      ).toBe(true);
+      expect(traffic.requests.map((request) => request.method)).toContain(
+        "PATCH",
+      );
     });
   });
   traffic.done();
@@ -549,9 +550,11 @@ it("hides a withheld team alert's metric, condition and numbers", async () => {
       ],
     });
   });
-  const text = main()?.textContent ?? "";
+  const text =
+    main()?.querySelector('[aria-label="Finance team"]')?.textContent ?? "";
   expect(text).toContain("An alert on a metric you can't see");
   expect(text).not.toContain("Net sales");
+  expect(text).not.toContain("Sales under 50");
   expect(main()?.querySelector(".alert-open")).toBeNull();
 });
 
@@ -568,7 +571,13 @@ it("mutes a team alert for this person alone and says so", async () => {
         'input[aria-label="Notify me: Sales under 50"]',
       )
       ?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => {
+      expect(
+        traffic.requests.map(
+          (request) => `${request.method} ${new URL(request.url).pathname}`,
+        ),
+      ).toContain(`PUT /api/v1/me/team-alerts/${TEAM_ALERT.id}/mute`);
+    });
   });
   traffic.done();
   const mute = traffic.requests.find((request) => request.method === "PUT");

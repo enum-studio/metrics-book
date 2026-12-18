@@ -37,7 +37,12 @@ export function AlertMetricInput({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") setOpen(false);
+        // Escape closes the open list alone, not the sheet around it.
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }
       }}
     >
       <label htmlFor={id} className="grid gap-1.5 font-semibold">
