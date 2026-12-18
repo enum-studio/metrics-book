@@ -311,7 +311,7 @@ it("asks for run in the shipped policy, which a project that has not synced it d
     expect(response.status, method).toBe(403);
   }
   // ops_reader reads the status, and cannot start.
-  expect((await read("", reader.cookie)).request).not.toBeNull();
+  expect((await read("", reader.cookie)).start.usual_seconds).toBe(600);
 
   const directory = await mkdtemp(join(tmpdir(), "mb-run-policy-"));
   const policies = join(directory, "policies");
@@ -562,8 +562,8 @@ it("audits the first attempt over a person's hour and no later one", async () =>
   }
   expect(await statuses(first)).toEqual(["deny rate_limited"]);
   expect(await statuses(second)).toEqual([]);
-  // The status read draws on another allowance, and so does another person.
-  expect((await read()).request).not.toBeNull();
+  // The status read draws on another allowance.
+  expect((await read()).start.usual_seconds).toBe(600);
 });
 
 it("inserts nothing without its decision row, and never loses a start it cannot confirm", async () => {
