@@ -134,6 +134,11 @@
   min-inline-size: min(100%, 16rem);
 }
 
+/* Buttons the layout puts in the title's row end it, after the tabs. */
+.page-head[data-tabs-beside] > .page-actions {
+  order: 1;
+}
+
 .page-title-line > .hinted {
   gap: var(--space-2);
 }
