@@ -98,6 +98,7 @@ function rowsOf(
     lists = [],
     open = true,
     direction = "two_way",
+    uncounted = false,
   }: {
     type?: "number" | "date";
     /** Every masked tag on a model the plan touches; none is behind the value. */
@@ -114,6 +115,8 @@ function rowsOf(
     /** Whether the reader may open the entity page. */
     open?: boolean;
     direction?: "one_way" | "two_way";
+    /** Whether a count of the rows is refused beside the number. */
+    uncounted?: boolean;
   } = {},
 ) {
   const ran: Ran[] = [];
@@ -145,6 +148,8 @@ function rowsOf(
   ) => {
     ran.push({ aql });
     options?.onMasking?.({ masked, unmasked: [], catalog: "" }, () => []);
+    if (uncounted && aql.includes("rows: "))
+      return Promise.reject(new ServiceError(403, "masked_field_use", "No."));
     if (options?.tally === undefined) return Promise.resolve(answered(figures));
     const next = lists.shift() ?? {};
     if (next instanceof ServiceError) return Promise.reject(next);
@@ -376,6 +381,18 @@ describe("a column of another model", () => {
       rows: { dropped_columns: [], unchecked_columns: ["Place"] },
     });
     expect(ran).toHaveLength(2);
+  });
+
+  it("stays and is said to be unchecked where a tag refuses the count", async () => {
+    const { read, ran } = rowsOf({ value: "2" }, { uncounted: true });
+    expect(await read("units")).toMatchObject({
+      status: "adds_up",
+      value: "2",
+      rows: { dropped_columns: [], unchecked_columns: ["Place"] },
+    });
+    expect(ran[0]?.aql).toContain("rows: ");
+    expect(ran[1]?.aql).toBe("explore { measures { value: units } }");
+    expect(ran).toHaveLength(3);
   });
 
   it("is not counted over a one-way join, which loses nothing", async () => {

@@ -763,9 +763,19 @@ behind one number of a metric; `get_metric_rows` does the same over MCP. Add
 the number's filters with `--filter`. `status` says whether the rows add up to
 it: never show the rows of `differs` or `none` as the number's, and give the
 reader `reason` instead. `--part` picks one side of a ratio and `--csv FILE`
-saves up to 50,000 rows. Pages open the same list on a click. Its columns come
-from the model: the key, the date, the value, then the visible dimensions in
-the order the model file lists them, so write the useful ones first.
+saves up to 50,000 rows. Pages open the same list on a click. Choose its columns
+in `semantic/metric_values.yml`, by the model one row stands for:
+`rows: {fct_order_lines: [fct_orders.order_number, dim_products.product_title]}`,
+one to seven in the order they are shown. What the row adds follows on its own,
+and the ids stay in the CSV. A column may come from a model each row finds one
+of; `mb metric columns MODEL --json` shows which, over which joins, and what a
+reader without a policy tag gets. `mb check` refuses a column that would repeat
+rows (`metric_values.rows_repeat`). It notes one over a two-way join
+(`metric_values.rows_two_way`): that join drops a row that finds nothing, and
+the list is then made again without the column, named in `dropped_columns`.
+Without a choice the list shows the key, the date, the value, then the model's
+visible dimensions, with an entity page's label in the place of an id over a
+`one_way` join.
 
 `mb query` reads the first page with `--page-size` and `--sort`.
 For every row, use `mb query --csv result.csv` with the query's dataset and

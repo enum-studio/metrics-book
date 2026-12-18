@@ -262,6 +262,11 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_names_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
+| `metric_values.rows_unknown_model` | current |
+| `metric_values.rows_no_key` | current |
+| `metric_values.rows_repeat` | current |
+| `metric_values.rows_unreachable` | current |
+| `metric_values.rows_two_way` | current |
 | `records.drop_required` | current |
 | `records.key_not_unique` | current |
 | `records.key_other_model` | current |
@@ -1141,6 +1146,15 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-18: `metric_values.rows_unknown_model`, `metric_values.rows_no_key`,
+  `metric_values.rows_repeat` and `metric_values.rows_unreachable` added.
+  `mb check` refuses a choice of `rows` in `semantic/metric_values.yml` for a
+  model no dataset holds or that has no one key, and a column whose model a row
+  may find several rows of or that no active join leads to. `mb metric columns`
+  returns the first two.
+- 2026-12-18: `metric_values.rows_two_way` added, a note from `mb check` that
+  fails nothing. A chosen column comes over a two-way join, which drops a row
+  that finds nothing; the list is then made again without the column.
 - 2026-12-18: `pages.table_dataset` accepts three more forms in a table with
   several `rows` or a `change`: a value under `with_relationships` inside a
   wrapper such as `coalesce`, a balance on a calendar's last day kept with

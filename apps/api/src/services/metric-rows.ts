@@ -236,32 +236,30 @@ export function createMetricRows(deps: {
           taken,
         );
       const layout = laid("all");
-      const counting = layout && countFor(part, layout, schema, fields);
+      let counting = layout && countFor(part, layout, schema, fields);
       const numbers = [
         `value: ${metric.name}`,
         ...(whole ? [] : [`part: ${part.number}`]),
         ...part.pins.map((pin, index) => `pin_${String(index)}: ${pin.aql}`),
-        ...(counting && counting !== part.number ? [`rows: ${counting}`] : []),
       ];
-      const numberAql = fitting(
-        `explore { measures { ${numbers.join(", ")} }${filtersOf(clauses)} }`,
-      );
+      const asking = (measures: readonly string[]) =>
+        `explore { measures { ${measures.join(", ")} }${filtersOf(clauses)} }`;
+      const numberAql = fitting(asking(numbers));
+      const countedAql =
+        counting && counting !== part.number
+          ? asking([...numbers, `rows: ${counting}`])
+          : numberAql;
+      const firstAql = countedAql.length > AQL_MAX ? numberAql : countedAql;
       // One click is one read, whatever it takes to answer it.
       const prepaid = await openRead(principal);
       const options = { responseSignal, requestId, prepaid, rowsBehind };
       const shownAs = whole ? "value" : "part";
       let masked: readonly string[] = [];
       let behind: readonly string[] | undefined;
-      let figures: QueryAnswer;
-      try {
-        figures = await queries.queryDataset(
+      const numbersOf = (aql: string) =>
+        queries.queryDataset(
           principal,
-          {
-            dataset,
-            aql: numberAql,
-            limit: 2,
-            page_size: 2,
-          },
+          { dataset, aql, limit: 2, page_size: 2 },
           {
             ...options,
             onMasking: (decision, behindOf) => {
@@ -270,6 +268,19 @@ export function createMetricRows(deps: {
             },
           },
         );
+      let figures: QueryAnswer;
+      try {
+        figures = await numbersOf(firstAql).catch((error: unknown) => {
+          // A tag that denies every total refuses a count of its model too. The
+          // number is then asked for alone, and its rows go uncounted.
+          if (
+            firstAql === numberAql ||
+            refusedFor(error, filters, fields) === null
+          )
+            throw error;
+          counting = null;
+          return numbersOf(numberAql);
+        });
       } catch (error) {
         const refused = refusedFor(error, filters, fields);
         if (refused === null) throw error;
@@ -447,24 +458,24 @@ export function createMetricRows(deps: {
         if (fewer === null) throw new Error("A list of rows lost its key");
         return list(fewer);
       };
-      let read = await list(layout);
+      let found = await list(layout);
       // A join the proof of this reader's query does not accept is no reason to
       // keep the rows from them: the same rows are asked for without it, and
       // are refused again where they are not theirs.
       const refusedJoins =
-        "refused" in read &&
-        read.query &&
+        "refused" in found &&
+        found.query &&
         layout.columns.some(
           ({ field, role }) =>
             role === "other" && !field?.startsWith(`${part.model}.`),
         );
-      if (refusedJoins) read = await again("own");
-      if ("refused" in read) return none(read.refused);
-      const lossy = read.layout.columns.some((column) => column.loses);
+      if (refusedJoins) found = await again("own");
+      if ("refused" in found) return none(found.refused);
+      const lossy = found.layout.columns.some((column) => column.loses);
       const counted =
         counting === part.number ? partValue : counting && figure("rows");
       const before =
-        lossy && counted !== null && !read.listed.has_more
+        lossy && counted !== null && !found.listed.has_more
           ? Number(counted)
           : null;
       const rowsOf = (tally: ResultTally) =>
@@ -472,14 +483,14 @@ export function createMetricRows(deps: {
       // A column only describes a row, so one whose join took a row away goes.
       // A number that counts a row twice is larger too, and loses none.
       let lost = false;
-      if (before !== null && rowsOf(read.tally) < before) {
+      if (before !== null && rowsOf(found.tally) < before) {
         const fuller = await again("lossless");
         if ("refused" in fuller) return none(fuller.refused);
-        lost = rowsOf(fuller.tally) > rowsOf(read.tally);
-        if (lost) read = fuller;
+        lost = rowsOf(fuller.tally) > rowsOf(found.tally);
+        if (lost) found = fuller;
       }
-      const { listed, tally, aql } = read;
-      const { columns } = read.layout;
+      const { listed, tally, aql } = found;
+      const { columns } = found.layout;
       const capped = listed.has_more;
       const verdict = judge(part.how, partValue, tally, {
         capped,
@@ -537,10 +548,10 @@ export function createMetricRows(deps: {
                 : null,
           })),
           hidden_columns: [
-            ...read.layout.hidden,
-            ...(refusedJoins ? read.layout.dropped : []),
+            ...found.layout.hidden,
+            ...(refusedJoins ? found.layout.dropped : []),
           ],
-          dropped_columns: lost ? read.layout.dropped : [],
+          dropped_columns: lost ? found.layout.dropped : [],
           unchecked_columns:
             lossy && before === null
               ? columns.flatMap(({ loses, label }) => (loses ? [label] : []))

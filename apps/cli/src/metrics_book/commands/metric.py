@@ -1,6 +1,7 @@
 import io
 import os
 from contextlib import nullcontext
+from difflib import get_close_matches
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated, Any
@@ -10,10 +11,23 @@ from typer._click.core import Context  # typer bundles click
 from typer.core import TyperGroup
 from typer.main import get_command
 
+from metrics_book.checks.policy_tags import tagged_fields
+from metrics_book.commands import project_unusable
 from metrics_book.commands.records import note_text
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 from metrics_book.output.result import Result, emit, refusing
+from metrics_book.project import ProjectError, load_project
+from metrics_book.project.metric_values import read_metric_values
+from metrics_book.project.policy_tags import dbt_columns, load_policy_tags
+from metrics_book.project.row_columns import (
+    MOST,
+    choices,
+    chosen_rows,
+    holding,
+    key_of,
+    lists,
+)
 from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.authentication import resolve_credential
 from metrics_book.remote.catalog_display import emit_detail, metric_text
@@ -28,6 +42,8 @@ from metrics_book.remote.display import cell, literal
 from metrics_book.remote.options import JsonOption, UrlOption
 from metrics_book.remote.query_results import csv_destination, download_csv
 from metrics_book.remote.results import remote_refusal, remote_result
+from metrics_book.semantic_roots import SEMANTIC_FOLDER
+from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 
 VALUES = "get_metric_values"
 ROWS = "list_metric_rows"
@@ -60,7 +76,7 @@ _read.command()(read)
 
 
 class MetricGroup(TyperGroup):
-    """Read by name, with list, values and rows leaves."""
+    """Read by name, with list, values, rows and columns leaves."""
 
     leaf = get_command(_read)
 
@@ -71,7 +87,7 @@ class MetricGroup(TyperGroup):
         parent: Context | None = None,
         **extra: Any,
     ) -> Context:
-        if args[:1] in (["values"], ["rows"], ["list"], ["mine"]):
+        if args[:1] in (["values"], ["rows"], ["columns"], ["list"], ["mine"]):
             return super().make_context(info_name, args, parent, **extra)
         return self.leaf.make_context(info_name, args, parent, **extra)
 
@@ -359,16 +375,21 @@ def _rows_text(data: JsonValue) -> str:
     columns, records = rows["columns"], rows["records"]
     assert isinstance(columns, list) and isinstance(records, list)
     lines += [f"{key}: {literal(rows[key])}" for key in ("total", "listed", "sum")]
-    lines.append(
-        " | ".join(
-            cell(column["name"], table=True)
-            for column in columns
-            if isinstance(column, dict)
-        )
-    )
+    for key in ("hidden_columns", "dropped_columns", "unchecked_columns"):
+        if isinstance(named := rows.get(key), list) and named:
+            lines.append(f"{key}: {', '.join(cell(each) for each in named)}")
+    # What a person sees. --json and the CSV hold the ids and the rest too.
+    shown = [
+        (at, column)
+        for at, column in enumerate(columns)
+        if isinstance(column, dict) and column.get("shown", True)
+    ]
+    lines.append(" | ".join(cell(column["name"], table=True) for _, column in shown))
     for record in records:
         assert isinstance(record, list)
-        lines.append(" | ".join(cell(literal(each), table=True) for each in record))
+        lines.append(
+            " | ".join(cell(literal(record[at]), table=True) for at, _ in shown)
+        )
     lines += [f"{key}: {literal(rows[key])}" for key in ("result_id", "next_cursor")]
     return "\n".join(lines)
 
@@ -417,6 +438,12 @@ def rows(
     lowest or highest), capped (more than 50,000 rows), differs or none. The
     last two carry a reason, and their rows must not be shown as the number's.
     Rows come largest first. Read later pages with mb query-results show.
+
+    Text prints the columns a person sees. --json and the CSV hold the ids and the
+    others too. A project chooses the columns under rows: in
+    semantic/metric_values.yml; mb metric columns shows what it can take.
+    dropped_columns were left out because joining them lost rows, and
+    unchecked_columns may have lost some.
 
     Example: mb metric rows sales.revenue --from 2026-08-01 --to 2026-08-31 --json
 
@@ -474,6 +501,148 @@ def rows(
             json_output=json_output,
             text="" if json_output else _rows_text(data),
         )
+
+
+@app.command("columns")
+@refusing(
+    "metric columns",
+    (
+        codes.PROJECT_UNUSABLE,
+        codes.METRIC_VALUES_ROWS_UNKNOWN_MODEL,
+        codes.METRIC_VALUES_ROWS_NO_KEY,
+    ),
+)
+def columns(
+    model: Annotated[
+        str | None,
+        typer.Argument(help="The model one row stands for. Without one, every model."),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show which columns a list of rows can take, from the project's files.
+
+    Choose them in semantic/metric_values.yml, as rows: {<model>: [model.field]},
+    one to seven in the order they are shown; what each row adds follows on its
+    own. The columns come by the model they are of, with the joins each dataset
+    has there and whether every row keeps its place (keeps_rows). without_the_tag
+    is what a reader who may not see a column's policy tags gets: shown, hash or
+    left_out. A two-way join drops a row that finds nothing, and
+    the list is then made again without that column. Models whose columns a list
+    cannot take come last, with the reason.
+
+    Example: mb metric columns fct_orders_base__order_lines --json
+
+    Refusal codes: project.unusable outside a project;
+    metric_values.rows_unknown_model for a model no dataset holds;
+    metric_values.rows_no_key for one without a primary_key dimension.
+    """
+    try:
+        root = load_project().root
+        blocks = read_repo(root / SEMANTIC_FOLDER)
+        document = read_metric_values(root / SEMANTIC_FOLDER)
+        if model is None:
+            listed = lists(blocks, document)
+            emit(
+                "metric columns",
+                Result(details={"models": listed}),
+                json_output=json_output,
+                text="\n".join(
+                    f"{each['model']}: {_chosen_text(each['chosen'])}"
+                    for each in listed
+                ),
+            )
+        tags = load_policy_tags(root)
+        fields = tagged_fields(tags, dbt_columns(root)[0], blocks, None)
+    except (ProjectError, AmlReadError) as error:
+        raise project_unusable(error) from error
+    names = [str(each["model"]) for each in lists(blocks, document)]
+    block = next((b for b in blocks if b.kind == "model" and b.name == model), None)
+    if block is None or not holding(blocks, model):
+        raise refuse(
+            codes.METRIC_VALUES_ROWS_UNKNOWN_MODEL,
+            "Rows are those of a model that a dataset holds.",
+            field="MODEL",
+            value=model,
+            suggestion=", ".join(get_close_matches(model, names, n=3))
+            or "Run mb metric columns for every model.",
+        )
+    key = key_of(block)
+    if key is None:
+        raise refuse(
+            codes.METRIC_VALUES_ROWS_NO_KEY,
+            "A row is named by the model's one primary_key dimension.",
+            field="MODEL",
+            value=model,
+            suggestion=f"Set primary_key: true on the dimension that names a row of "
+            f"{model}.",
+        )
+    found, refused = choices(
+        blocks,
+        document,
+        block,
+        fields.dimension_tags,
+        {name: tag.mask for name, tag in tags.items()},
+    )
+    emit(
+        "metric columns",
+        Result(
+            details={
+                "model": model,
+                "key": f"{model}.{key.name}",
+                "chosen": chosen_rows(document).get(model),
+                "most": MOST,
+                "models": found,
+                "not_possible": refused,
+            }
+        ),
+        json_output=json_output,
+        text="\n".join(
+            [
+                f"chosen: {_chosen_text(chosen_rows(document).get(model))}",
+                *_columns_lines(found),
+                *(
+                    f"{each['model']}: not possible ({REASONS[str(each['reason'])]})"
+                    for each in refused
+                ),
+            ]
+        ),
+    )
+
+
+REASONS = {
+    "rows_repeat": "a row may find several of its rows",
+    "rows_unreachable": "no active join leads there",
+}
+
+
+def _chosen_text(chosen: object) -> str:
+    return ", ".join(map(str, chosen)) if isinstance(chosen, list) else "the default"
+
+
+def _columns_lines(found: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for each in found:
+        # Datasets that join the same way are one line.
+        ways: dict[str, list[str]] = {}
+        for way in each["datasets"]:
+            told = [", ".join(way["joins"])] if way["joins"] else []
+            if not way["keeps_rows"]:
+                told.append("left out where a row finds nothing")
+            if way["row_rules_leave_it_out"]:
+                told.append("left out under the dataset's row rules")
+            ways.setdefault("; ".join(told), []).append(way["dataset"])
+        lines.append(f"{each['model']}:")
+        lines += [
+            f"  in {', '.join(names)}: {way}" for way, names in ways.items() if way
+        ]
+        for column in each["columns"]:
+            told = [str(column["label"] or ""), str(column["type"] or "")]
+            if column["tags"]:
+                names = ", ".join(tag["tag"] for tag in column["tags"])
+                gets = column["without_the_tag"].replace("_", " ")
+                told.append(f"{gets} without {names}")
+            lines.append(f"  {column['column']}: {'; '.join(filter(None, told))}")
+    return lines
 
 
 @app.command("mine")

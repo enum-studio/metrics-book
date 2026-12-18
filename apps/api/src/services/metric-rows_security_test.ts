@@ -963,6 +963,13 @@ describe("a column of another model", () => {
       const answer = await read(viewer(), NET_SALES);
       expect(answer).toMatchObject({ status: "adds_up", reason: null });
       expect(shown(answer)).toEqual([NUMBER, CHANNEL, null]);
+      // A tag that denies every total refuses the count beside the number. The
+      // number and its rows stay, and the answer says what was not counted.
+      const uncounted = asked.length === 3;
+      expect(answer.rows?.unchecked_columns).toEqual(
+        uncounted ? [column(clear, NUMBER)?.label] : [],
+      );
+      if (aggregates !== "deny") expect(uncounted).toBe(false);
       expect(answer.rows?.hidden_columns).toContain(
         column(clear, TITLE)?.label,
       );
@@ -1016,7 +1023,7 @@ describe("a column of another model", () => {
     });
     const limited = (value: string) =>
       caller(["viewer"], "person", { allowed: [value] });
-    beforeEach(async () => {
+    const scope = async () => {
       await patch(`dataset:${dataset}`, {
         row_scoped: true,
         semantic_source_digest: fixtureSemanticDigest(),
@@ -1028,10 +1035,11 @@ describe("a column of another model", () => {
       await patch(`metric:${NET_SALES}`, {
         values: { ...rows[0]?.values, date: `${LINES}.order_created_date` },
       });
-    });
+    };
 
     it("is listed where its model leads to the rule's, and left out where not", async () => {
       const clear = await withChoice().read(viewer(), NET_SALES);
+      await scope();
       for (const [rule, value, kept, left] of [
         [ruleOn(ORDERS, "shipping_country_code"), "DK", NUMBER, TITLE],
         [
@@ -1063,6 +1071,7 @@ describe("a column of another model", () => {
     });
 
     it("lists nothing again without it that the rule keeps from them", async () => {
+      await scope();
       const rule = ruleOn(ORDERS, "shipping_country_code");
       const rules = (name: string) => (name === dataset ? [rule] : []);
       const whole = await withChoice({}, rules).read(limited("DK"), NET_SALES);

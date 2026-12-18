@@ -391,9 +391,11 @@ export function layOut(
     for (const at of chosen)
       if (at === keyField || at === thing) add(keyField, true, "key");
       else add(at, true, at === date ? "date" : "other");
+    // None of them is this reader's: what names the row stands alone.
+    if (columns.length === 0) add(keyField, true, "key");
     addValue();
   }
-  add(keyField, chosen === undefined || columns.length === 1, "key");
+  add(keyField, chosen === undefined, "key");
   if (thing !== undefined) listed.add(thing);
   if (date !== undefined) add(date, chosen === undefined, "date");
   if (chosen === undefined) addValue();
