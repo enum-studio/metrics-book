@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from metrics_book.cli import app
 from metrics_book.project import ProjectError, parse_stack, parse_yaml
+from metrics_book.project.warehouse_spend import manual_run_limit
 
 SETTINGS = {
     "bigquery": {
@@ -346,3 +347,34 @@ def test_query_deadline_refuses_an_unbounded_setting(deadline: object) -> None:
                 "bigquery", SETTINGS["bigquery"] | {"job_timeout_seconds": deadline}
             )
         )
+
+
+@pytest.mark.parametrize(
+    ("kind", "cron", "runs", "own", "expected"),
+    [
+        ("bigquery", "0 2,10,18 * * *", 4, None, (1, "max_chain_runs_per_day")),
+        ("snowflake", "0 2,10,18 * * *", 3, None, (0, "max_chain_runs_per_day")),
+        ("bigquery", "0 2 * * *", 24, 5, (5, "manual_runs_per_day")),
+        ("bigquery", "0 2 * * *", 24, None, (10, "manual_runs_per_day")),
+    ],
+)
+def test_manual_runs_take_what_the_busiest_scheduled_day_leaves(
+    kind: str, cron: str, runs: int, own: int | None, expected: tuple[int, str]
+) -> None:
+    document = parse_yaml(
+        "stack.yml",
+        stack_text(kind, SETTINGS[kind] | {"max_chain_runs_per_day": runs}, cron),
+    )
+    if own is not None:
+        document["manual_runs_per_day"] = own
+    assert manual_run_limit(parse_stack(yaml.safe_dump(document))) == expected
+
+
+@pytest.mark.parametrize("value", [-1, 101, 1.5, "10", True])
+def test_manual_runs_per_day_is_a_whole_number_to_100(value: object) -> None:
+    document = parse_yaml("stack.yml", stack_text("bigquery", SETTINGS["bigquery"]))
+    document["manual_runs_per_day"] = value
+    with pytest.raises(ProjectError) as caught:
+        parse_stack(yaml.safe_dump(document))
+    assert caught.value.field == "stack.yml:manual_runs_per_day"
+    assert caught.value.suggestion == "Use a whole number from 0 to 100, such as 10."

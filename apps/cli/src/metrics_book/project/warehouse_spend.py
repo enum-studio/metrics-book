@@ -19,10 +19,20 @@ class WarehouseSpendError(ProjectError, RefusalError):
         self.field, self.value, self.suggestion = refusals[0].field, None, None
 
 
-def refuse_unbudgeted_schedule(stack: StackConfig) -> None:
+def manual_run_limit(stack: StackConfig) -> tuple[int, str]:
+    """How many chains people may start by hand in one UTC day, and the setting
+    that decides it: manual_runs_per_day, or on a warehouse that bills by the run
+    what its busiest scheduled day leaves of max_chain_runs_per_day, if less."""
     limit = stack.warehouse.settings.get("max_chain_runs_per_day")
-    if not isinstance(limit, int):
-        return
+    if isinstance(limit, int):
+        left = max(0, limit - busiest_day_runs(stack))
+        if left < stack.manual_runs_per_day:
+            return left, "max_chain_runs_per_day"
+    return stack.manual_runs_per_day, "manual_runs_per_day"
+
+
+def busiest_day_runs(stack: StackConfig) -> int:
+    """The billable runs the schedules plan on their busiest UTC day."""
     runs_by_day: Counter[date] = Counter()
     for index, schedule in enumerate(stack.schedules):
         if schedule.job in NON_BILLING_JOBS:
@@ -42,7 +52,14 @@ def refuse_unbudgeted_schedule(stack: StackConfig) -> None:
                     )
                 ]
             ) from error
-    daily_runs = max(runs_by_day.values(), default=0)
+    return max(runs_by_day.values(), default=0)
+
+
+def refuse_unbudgeted_schedule(stack: StackConfig) -> None:
+    limit = stack.warehouse.settings.get("max_chain_runs_per_day")
+    if not isinstance(limit, int):
+        return
+    daily_runs = busiest_day_runs(stack)
     if daily_runs > limit:
         field = "warehouse.settings.max_chain_runs_per_day"
         rule = (

@@ -60,6 +60,14 @@
       "pattern": "^[a-z][a-z0-9_]{0,39}$",
       "patternErrorMessage": "a project name is snake_case: a lowercase letter, then up to 39 lowercase letters, digits or underscores, like acme_shop"
     },
+    "manual_runs_per_day": {
+      "description": "Runs people may start by hand in one UTC day, all of them together: the button on Data sources, mb ops refresh and mbr run chain. 0 turns starting a run off. On BigQuery and Snowflake, max_chain_runs_per_day may allow fewer. Defaults to 10.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 10,
+      "suggestion": "Use a whole number from 0 to 100, such as 10."
+    },
     "publish_compiled_model_sql": {
       "description": "Permit individually reviewed model meta.publish_compiled_sql requests for verified static SQL. Defaults to false.",
       "type": "boolean",
