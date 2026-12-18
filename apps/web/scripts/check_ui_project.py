@@ -208,6 +208,14 @@ def seed_records(
         )
 
 
+# Channel, net sales, change, hours since it fired, and whether it was read.
+CHANNELS_DOWN = (
+    ("web", "64210.50", "-0.184", 1, False),
+    ("app", "21877.25", "-0.227", 1, False),
+    ("store", "18344.00", "-0.151", 25, True),
+)
+
+
 def seed_inbox(owner: psycopg.Connection[tuple[object, ...]], person: str) -> None:
     now = datetime.now(UTC)
     owner.execute(
@@ -227,6 +235,27 @@ def seed_inbox(owner: psycopg.Connection[tuple[object, ...]], person: str) -> No
         "created_at=excluded.created_at,read_at=excluded.read_at",
         (person, now, person, now, person, now - timedelta(days=1), now),
     )
+    # One alert watched by sales channel: its values are one entry of the inbox.
+    for number, (channel, value, change, hours, read_at) in enumerate(CHANNELS_DOWN):
+        owner.execute(
+            "insert into notification(id,recipient_user_id,rule,severity,"
+            'metric,period,"group",value,change,withheld,link,created_at,read_at) '
+            "values (%s,%s,'channel_sales_down','warning',"
+            "'ecommerce_sales.total_net_sales_excl_vat','2026-11-16',%s,%s,%s,false,"
+            "'/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat',%s,%s) "
+            "on conflict(id) do update set "
+            "recipient_user_id=excluded.recipient_user_id,"
+            "created_at=excluded.created_at,read_at=excluded.read_at",
+            (
+                f"d3a75321-6483-42cf-8eb1-41dc930d6c1{number}",
+                person,
+                Jsonb({"fct_orders_base__orders.sales_channel": channel}),
+                value,
+                change,
+                now - timedelta(hours=hours),
+                now if read_at else None,
+            ),
+        )
     stamp_current_catalog(owner, person)
 
 
