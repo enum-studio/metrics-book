@@ -7,6 +7,9 @@ import { anonymousPrincipal } from "../access/anonymous.js";
 import { createAuthorizer } from "../access/authorize.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
+import { addSourceActivity } from "./source-activity.js";
+import { resolvePeriod } from "./source-period.js";
+import type { SourceCatalog } from "./pipeline-catalog.js";
 
 // The sources read takes a period and returns runs, stages and freshness. What
 // it returns is the pipeline's history, so it follows the history's rule.
@@ -38,13 +41,16 @@ async function seeded() {
        from catalog_node where id=$2`,
     [runId, fixture.id.source],
   );
-  const serviceFor = (allowAnonymousModelPaths?: boolean) =>
+  const serviceFor = (
+    allowAnonymousModelPaths?: boolean,
+    log: typeof audit = audit,
+  ) =>
     createCatalogService({
       commit: "0000000000000000000000000000000000000000",
       pool: fixture.pool,
       catalog: { ...fixture.datasetCatalog, rowRules: () => [] },
       authorizer,
-      audit,
+      audit: log,
       ...(allowAnonymousModelPaths === undefined
         ? {}
         : { allowAnonymousModelPaths }),
@@ -104,6 +110,100 @@ it("gives the anonymous demo no more of a period than it had before", async () =
       expect(JSON.stringify(read)).not.toContain(runId);
     }
   } finally {
+    await fixture.remove();
+  }
+});
+
+it("gives an impersonated admin no run history, as it gives a viewer none", async () => {
+  const { fixture, serviceFor, runId } = await seeded();
+  const impersonated = {
+    ...person(["admin"]),
+    impersonation: {
+      id: randomUUID(),
+      actor_person_id: randomUUID(),
+      actor_session_id: randomUUID(),
+      expires_at: "2026-12-19T09:15:00Z",
+    },
+  };
+  // The access audit path of an impersonated read has its own tests; this one
+  // is about the gate, so the log only has to accept the row.
+  const accepting = {
+    ...audit,
+    record: () => Promise.resolve(),
+    recordAll: () => Promise.resolve(),
+  } as typeof audit;
+  try {
+    const read = await serviceFor(undefined, accepting).catalogSources(
+      impersonated,
+      { since: "2026-12-17", until: "2026-12-18", tz: "Europe/Copenhagen" },
+    );
+    expect(read.sources).toHaveLength(1);
+    expect(read.sources[0]?.activity).toBeUndefined();
+    expect(read.sources[0]?.freshness).toBeUndefined();
+    expect(read.sources[0]?.history_visible).toBeFalsy();
+    expect(JSON.stringify(read)).not.toContain(runId);
+  } finally {
+    await fixture.remove();
+  }
+});
+
+it("reads the demo's runs for the one sample pipeline and no other", async () => {
+  const { fixture } = await seeded();
+  try {
+    await fixture.db.query(
+      `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs)
+       select 'source:sample_ecommerce',kind,layer,'sample_ecommerce',dataset,datasets,attrs
+         from catalog_node where id=$1`,
+      [fixture.id.source],
+    );
+    const own = await fixture.db.query<{ name: string; datasets: string[] }>(
+      "select name, datasets from catalog_node where id=$1",
+      [fixture.id.source],
+    );
+    const other = own.rows[0];
+    if (!other) throw new Error("Missing fixture source");
+    const runId = randomUUID();
+    await fixture.db.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'passed','2026-12-18T04:00:00Z','2026-12-18T04:10:00Z')",
+      [runId, fixture.gitSha],
+    );
+    await fixture.db.query(
+      `insert into run_step(run_id,kind,name,started_at,wall_ms,status)
+       values($1,'dlt_pipeline','sample_ecommerce','2026-12-18T04:00:00Z',60000,'passed')`,
+      [runId],
+    );
+    const entry = (id: string, name: string) => ({
+      id,
+      name,
+      resources: [],
+    });
+    const answer = {
+      sources: [
+        entry("source:sample_ecommerce", "sample_ecommerce"),
+        entry(fixture.id.source, other.name),
+      ],
+      truncated: false,
+    } as unknown as SourceCatalog;
+    await addSourceActivity(
+      fixture.db,
+      answer,
+      other.datasets,
+      true,
+      resolvePeriod(
+        { day: "2026-12-18", tz: "UTC" },
+        Date.parse("2026-12-19T09:00:00Z"),
+      ),
+      Date.parse("2026-12-19T09:00:00Z"),
+    );
+    expect(answer.sources[0]?.activity?.runs.map((run) => run.run_id)).toEqual([
+      runId,
+    ]);
+    expect(answer.sources[1]?.activity).toBeUndefined();
+    expect(answer.sources[1]?.freshness).toBeUndefined();
+  } finally {
+    await fixture.db.query(
+      "delete from catalog_node where id='source:sample_ecommerce'",
+    );
     await fixture.remove();
   }
 });

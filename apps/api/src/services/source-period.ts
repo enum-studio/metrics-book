@@ -406,6 +406,12 @@ export type Freshness = {
   failed_run_id: string | null;
 };
 
+/** The grace for a planned load whose nearest planned times are known. */
+function graceAround(before: number, planned: number, after: number): number {
+  const gap = Math.min(planned - before, after - planned);
+  return Math.min(2 * 60 * MINUTE, Math.max(15 * MINUTE, gap / 4));
+}
+
 /** The wait after a planned load before a pipeline counts as behind. */
 export function graceFor(schedules: Schedule[], planned: number): number {
   const loads = schedules.filter((schedule) => loadsPipelines(schedule.job));
@@ -514,25 +520,56 @@ export function dayCounts(
       })),
     )
     .sort((left, right) => left.at - right.at);
+  // Each planned time's grace comes from its neighbours in this plan, found
+  // once; only the first and last time look outside the period. A month of
+  // every-minute loads stays one sort and one pass, not one plan per load.
+  const distinct = [...new Set(planned.map((entry) => entry.at))];
+  const neighbours = new Map<number, number>();
+  distinct.forEach((at, index) => {
+    const before = distinct[index - 1];
+    const after = distinct[index + 1];
+    neighbours.set(
+      at,
+      before === undefined || after === undefined
+        ? graceFor(loads, at)
+        : graceAround(before, at, after),
+    );
+  });
+  // Scheduled runs by job, oldest first, so a planned time finds its run by
+  // bisection instead of scanning every run.
+  const scheduled = new Map<string, LeanRun[]>();
+  for (const run of [...runs].sort((a, b) => a.started_at - b.started_at))
+    if (run.trigger === "schedule")
+      scheduled.set(run.job, [...(scheduled.get(run.job) ?? []), run]);
   const used = new Set<LeanRun>();
   const checked = planned.map((entry, index) => {
     // A run belongs to this planned time until the next one, at most two
     // hours on; a run that starts a little late is still this run.
     const next = planned[index + 1]?.at ?? Number.POSITIVE_INFINITY;
     const until = Math.min(next, entry.at + LATEST_MATCH_MS);
-    const run = runs.find(
-      (candidate) =>
-        !used.has(candidate) &&
-        candidate.trigger === "schedule" &&
-        candidate.job === entry.job &&
-        candidate.started_at >= entry.at - EARLY_MS &&
-        candidate.started_at < until,
-    );
+    const candidates = scheduled.get(entry.job) ?? [];
+    let low = 0;
+    let high = candidates.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((candidates[middle]?.started_at ?? 0) < entry.at - EARLY_MS)
+        low = middle + 1;
+      else high = middle;
+    }
+    let run: LeanRun | undefined;
+    for (let at = low; at < candidates.length; at += 1) {
+      const candidate = candidates[at];
+      if (!candidate || candidate.started_at >= until) break;
+      if (!used.has(candidate)) {
+        run = candidate;
+        break;
+      }
+    }
     if (run) used.add(run);
     return {
       ...entry,
       ran: Boolean(run),
-      missed: !run && now >= entry.at + graceFor(loads, entry.at),
+      missed: !run && now >= entry.at + (neighbours.get(entry.at) ?? 0),
     };
   });
   const days = period.days.map((day) => {

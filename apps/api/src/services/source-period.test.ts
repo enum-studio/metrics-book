@@ -343,6 +343,24 @@ describe("day counts", () => {
       missed: 1,
     });
   });
+  it("counts a month of every-minute loads without a plan per load", () => {
+    const period = resolvePeriod(
+      { since: "2026-11-18", until: "2026-12-18" },
+      at("2026-12-19T00:00:00Z"),
+    );
+    const everyMinute = Array.from({ length: 1440 }, (_, minute) => minute);
+    const started = Date.now();
+    const { days } = dayCounts(
+      period,
+      [],
+      [daily("* * * * *", everyMinute)],
+      at("2026-12-19T00:00:00Z"),
+    );
+    expect(days).toHaveLength(31);
+    expect(days[0]).toMatchObject({ planned: 1440, missed: 1440 });
+    // Every planned minute with no run is missed; the work is one pass.
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
   it("lists no planned instants for a long period", () => {
     const period = resolvePeriod(
       { since: "2026-11-20", until: "2026-12-18" },
