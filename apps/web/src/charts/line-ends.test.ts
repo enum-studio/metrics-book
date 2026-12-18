@@ -1,8 +1,16 @@
 import { expect, it } from "vitest";
-import { lastValueAt, placeEnds, zoomWindow } from "./line-ends";
+import { crossesBox, lastValueAt, placeEnds, zoomWindow } from "./line-ends";
 
 const room = { top: 0, bottom: 288 };
-const end = (y: number, quiet = false, shown = true) => ({ y, quiet, shown });
+// Every end here is a line that ends at the right edge: its label from 300 to
+// 360 px, so labels are in each other's way unless a test moves them.
+const end = (y: number, quiet = false, shown = true, left = 300) => ({
+  y,
+  left,
+  right: left + 60,
+  quiet,
+  shown,
+});
 
 it("finds the last point that holds a value", () => {
   expect(lastValueAt([1, 2, 3])).toBe(2);
@@ -95,4 +103,73 @@ it("keeps a label inside the chart", () => {
 
 it("returns nothing for no lines", () => {
   expect(placeEnds([], 15, 15, room)).toEqual([]);
+});
+
+it("drops the label of the block that is furthest out, not the last one overall", () => {
+  // Three at one height need the outer two a line away: the third is too far
+  // for a reach of 7, and goes. The label at 200 collides with nothing, so it stays.
+  expect(
+    placeEnds([end(100), end(100), end(100), end(200)], 15, 7, room),
+  ).toEqual([0, null, null, 0]);
+  // Where it is the last line that has the far label, a close pair still loses its own.
+  expect(placeEnds([end(200), end(100), end(100)], 15, 7, room)).toEqual([
+    0,
+    0,
+    null,
+  ]);
+});
+
+it("separates only labels whose boxes overlap sideways", () => {
+  // A line that ends in the middle of the plot and one at the right edge are
+  // at one height but nowhere near each other: neither moves.
+  expect(
+    placeEnds([end(100), end(100, true, true, 120)], 15, 15, room),
+  ).toEqual([0, 0]);
+  // Overlapping by a pixel is still in the way.
+  expect(
+    placeEnds([end(100), end(100, true, true, 359)], 15, 15, room),
+  ).toEqual([-7.5, 7.5]);
+  // The overlap may be through a third label.
+  expect(
+    placeEnds(
+      [end(100), end(100, true, true, 250), end(100, true, true, 200)],
+      15,
+      15,
+      room,
+    ),
+  ).toEqual([-15, 0, 15]);
+});
+
+it("writes no label for an end that would cover another line's stroke", () => {
+  expect(
+    placeEnds(
+      [end(100), { ...end(100, true, true, 120), blocked: true }],
+      15,
+      15,
+      room,
+    ),
+  ).toEqual([0, null]);
+});
+
+it("finds a stroke that crosses a label's box", () => {
+  const box = { left: 100, right: 160, top: 90, bottom: 110 };
+  // Through it, across a corner, along its edge, and inside it.
+  expect(crossesBox([[90, 100, 170, 100]], box)).toBe(true);
+  expect(crossesBox([[90, 120, 120, 80]], box)).toBe(true);
+  expect(crossesBox([[100, 50, 100, 150]], box)).toBe(true);
+  expect(crossesBox([[110, 95, 120, 105]], box)).toBe(true);
+  // Beside it, above it, and short of it.
+  expect(crossesBox([[170, 0, 170, 200]], box)).toBe(false);
+  expect(crossesBox([[90, 80, 170, 80]], box)).toBe(false);
+  expect(crossesBox([[0, 100, 99, 100]], box)).toBe(false);
+  expect(crossesBox([], box)).toBe(false);
+});
+
+it("leaves the event's own batch as it was", () => {
+  const batch = [
+    { startValue: 1, endValue: 3 },
+    { startValue: 2, endValue: 5 },
+  ];
+  expect(zoomWindow({ batch }, 10)).toEqual({ first: 2, last: 5 });
+  expect(batch[0]).toEqual({ startValue: 1, endValue: 3 });
 });

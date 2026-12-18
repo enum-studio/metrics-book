@@ -484,11 +484,15 @@ Reports, the Values page and Operations follow the same rules:
   surface to stay apart from it), and the last point of a full chart's line
   carries its value in the chart's own number format: a solid dot and the value
   in `ink` for the current line, a ring and the value in `chart-text` for a
-  comparison or plan; sparklines have neither.
-- End labels get room on the right for the widest, move a line of text at most
-  to stay apart, and are dropped rather than overlapped, comparisons and plans
-  first, then later lines, never the first; a zoom that cuts a line off before
-  its end drops that line's dot and label.
+  comparison, a plan or an unfinished last step; sparklines have neither. The
+  charts that draw their own lines (the Usage and data quality screens) have no
+  end labels yet.
+- End labels get room on the right for the widest. Labels whose boxes overlap
+  sideways move a line of text at most to stay apart and are dropped rather than
+  overlapped, from the group furthest out: comparisons and plans first, then
+  later lines, never the first. A label that would cover another line's stroke
+  is left out and its dot stays. A zoom that cuts a line off before its end
+  drops that line's dot and label.
 - Every chart has its numbers as a table or a CSV.
 - A palette that fails the colour checks (CVD separation, contrast,
   lightness band) is refused by `mb check`, as `palettes.md` specifies.

@@ -24,8 +24,9 @@ export function zoomWindow(event: unknown, points: number): ZoomWindow | null {
     typeof event === "object" && event !== null
       ? Reflect.get(event, "batch")
       : undefined;
+  // A copy: the event is ECharts', and the reading is from the last entry.
   const entries: unknown[] = Array.isArray(batch)
-    ? (batch as unknown[])
+    ? [...(batch as unknown[])]
     : [event];
   const last = points - 1;
   for (const each of entries.reverse()) {
@@ -56,20 +57,61 @@ export function zoomWindow(event: unknown, points: number): ZoomWindow | null {
 export type End = {
   /** The dot's height in px from the top of the chart. */
   y: number;
+  /** Where the label's box starts and ends, in px from the chart's left edge. */
+  left: number;
+  right: number;
   /** The words beside it, for a comparison or a plan: the quieter ones. */
   quiet: boolean;
   /** Whether the line is shown: a line the legend hides takes no room. */
   shown: boolean;
+  /** Whether the label would cover another line's stroke: the dot stays. */
+  blocked?: boolean;
 };
+
+/** A piece of line as the plot draws it: its two points, in px. */
+export type Segment = readonly [number, number, number, number];
+
+/** Whether any of `segments` passes through the box, edges included. */
+export function crossesBox(
+  segments: readonly Segment[],
+  box: { left: number; right: number; top: number; bottom: number },
+): boolean {
+  return segments.some(([x1, y1, x2, y2]) => {
+    // Liang-Barsky: the part of the segment that is inside each side in turn.
+    let from = 0;
+    let to = 1;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const sides: [number, number][] = [
+      [-dx, x1 - box.left],
+      [dx, box.right - x1],
+      [-dy, y1 - box.top],
+      [dy, box.bottom - y1],
+    ];
+    for (const [step, room] of sides) {
+      if (step === 0) {
+        if (room < 0) return false;
+        continue;
+      }
+      const at = room / step;
+      if (step < 0) from = Math.max(from, at);
+      else to = Math.min(to, at);
+      if (from > to) return false;
+    }
+    return true;
+  });
+}
 
 /**
  * How far, in px, each end's label sits from its dot's height, or null where
- * the label is not written. A label is one `lineHeight` tall and two must be
- * at least that far apart. Labels that are too close spread out from their
- * mean, and a label moves at most `reach` from its dot, so it still reads
- * against it. When the spread would go further, the quietest label goes: the
- * comparisons and plans first, then the later lines; the first line is never
- * dropped. A label also stays inside the chart, between `top` and `bottom`.
+ * the label is not written. A label is one `lineHeight` tall, and two labels
+ * whose boxes overlap sideways must be at least that far apart; labels that
+ * share no width never touch, whatever their heights. Labels that are too
+ * close spread out from their mean, and a label moves at most `reach` from
+ * its dot, so it still reads against it. When the spread would go further,
+ * the quietest label of the group that is furthest out goes: the comparisons
+ * and plans first, then the later lines; the first line is never dropped. A
+ * label also stays inside the plot, between `top` and `bottom`.
  */
 export function placeEnds(
   ends: readonly End[],
@@ -81,7 +123,7 @@ export function placeEnds(
   // quiet ones, each group in the order it was given.
   const keepOrder = ends
     .map((end, index) => ({ end, index }))
-    .filter(({ end }) => end.shown)
+    .filter(({ end }) => end.shown && end.blocked !== true)
     .sort(
       (a, b) =>
         Number(a.index !== 0) - Number(b.index !== 0) ||
@@ -89,41 +131,71 @@ export function placeEnds(
         a.index - b.index,
     )
     .map(({ index }) => index);
-  const dropped = new Set<number>();
-  for (;;) {
-    const kept = keepOrder.filter((index) => !dropped.has(index));
-    const offsets = spread(
-      kept.map((index) => ends[index]?.y ?? 0),
-      lineHeight,
-      top + lineHeight / 2,
-      bottom - lineHeight / 2,
-    );
-    const worst = offsets.reduce(
-      (most, offset, at) =>
-        Math.abs(offset) > Math.abs(offsets[most] ?? 0) ? at : most,
-      0,
-    );
-    const lost = kept.length > 1 ? kept.at(-1) : undefined;
-    if (Math.abs(offsets[worst] ?? 0) <= reach || lost === undefined)
-      return ends.map((_, index) => {
-        const at = kept.indexOf(index);
-        return at < 0 ? null : (offsets[at] ?? 0);
-      });
-    dropped.add(lost);
+  // Labels that overlap in width share a group, whether directly or through
+  // another label.
+  const group = new Map<number, number>();
+  const root = (index: number): number => {
+    const parent = group.get(index) ?? index;
+    return parent === index ? index : root(parent);
+  };
+  for (const a of keepOrder)
+    for (const b of keepOrder) {
+      const one = ends[a];
+      const other = ends[b];
+      if (
+        a < b &&
+        one !== undefined &&
+        other !== undefined &&
+        one.left < other.right &&
+        other.left < one.right
+      )
+        group.set(root(b), root(a));
+    }
+  const result: (number | null)[] = ends.map(() => null);
+  for (const head of new Set(keepOrder.map(root))) {
+    const members = keepOrder.filter((index) => root(index) === head);
+    const dropped = new Set<number>();
+    for (;;) {
+      const kept = members.filter((index) => !dropped.has(index));
+      const { offsets, block } = spread(
+        kept.map((index) => ends[index]?.y ?? 0),
+        lineHeight,
+        top + lineHeight / 2,
+        bottom - lineHeight / 2,
+      );
+      const worst = offsets.reduce(
+        (most, offset, at) =>
+          Math.abs(offset) > Math.abs(offsets[most] ?? 0) ? at : most,
+        0,
+      );
+      // The last of its block in the order kept, the first line apart.
+      const lost = kept.findLast(
+        (index, at) => block[at] === block[worst] && index !== 0,
+      );
+      if (Math.abs(offsets[worst] ?? 0) <= reach || lost === undefined) {
+        kept.forEach((index, at) => {
+          result[index] = offsets[at] ?? 0;
+        });
+        break;
+      }
+      dropped.add(lost);
+    }
   }
+  return result;
 }
 
 /**
  * The offsets that put labels at `ys` at least `gap` apart: clusters of
  * labels that are too close take the arrangement that keeps their mean, and a
- * cluster pushed against `low` or `high` stays inside them.
+ * cluster pushed against `low` or `high` stays inside them. `block` numbers
+ * the cluster each label belongs to.
  */
 function spread(
   ys: readonly number[],
   gap: number,
   low: number,
   high: number,
-): number[] {
+): { offsets: number[]; block: number[] } {
   const order = ys
     .map((_, index) => index)
     .sort((a, b) => (ys[a] ?? 0) - (ys[b] ?? 0));
@@ -149,11 +221,15 @@ function spread(
     }
   }
   const offsets = new Array<number>(ys.length).fill(0);
-  for (const block of blocks)
-    for (let k = 0; k < block.count; k += 1) {
-      const index = order[block.from + k];
-      if (index !== undefined)
-        offsets[index] = block.at + k * gap - (ys[index] ?? 0);
+  const block = new Array<number>(ys.length).fill(0);
+  blocks.forEach((each, number) => {
+    for (let k = 0; k < each.count; k += 1) {
+      const index = order[each.from + k];
+      if (index !== undefined) {
+        offsets[index] = each.at + k * gap - (ys[index] ?? 0);
+        block[index] = number;
+      }
     }
-  return offsets;
+  });
+  return { offsets, block };
 }

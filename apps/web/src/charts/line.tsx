@@ -13,9 +13,11 @@ import { LEGEND, legendRows } from "./legend-rows";
 import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
 import {
+  crossesBox,
   lastValueAt,
   placeEnds,
   zoomWindow,
+  type Segment,
   type ZoomWindow,
 } from "./line-ends";
 import { onPoint, touched } from "./select-point";
@@ -94,6 +96,43 @@ function parted(
     values.map((value, index) => (index === at ? null : value)),
     values.map((value, index) => (Math.abs(index - at) <= 1 ? value : null)),
   ];
+}
+
+/** The plot's own rectangle in px, inside its axes and legend, where it is known. */
+function plotRect(
+  chart: object,
+): { x: number; y: number; width: number; height: number } | null {
+  // ECharts keeps its model private; the grid's rectangle is read from it.
+  const getModel: unknown = Reflect.get(chart, "getModel");
+  const model: unknown =
+    typeof getModel === "function" ? getModel.call(chart) : undefined;
+  const getComponent: unknown =
+    typeof model === "object" && model !== null
+      ? Reflect.get(model, "getComponent")
+      : undefined;
+  const grid: unknown =
+    typeof getComponent === "function"
+      ? getComponent.call(model, "grid")
+      : undefined;
+  const system: unknown =
+    typeof grid === "object" && grid !== null
+      ? Reflect.get(grid, "coordinateSystem")
+      : undefined;
+  const getRect: unknown =
+    typeof system === "object" && system !== null
+      ? Reflect.get(system, "getRect")
+      : undefined;
+  if (typeof getRect !== "function") return null;
+  const rect: unknown = getRect.call(system);
+  if (typeof rect !== "object" || rect === null) return null;
+  const number = (key: string) => {
+    const value: unknown = Reflect.get(rect, key);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+  const [x, y, width, height] = ["x", "y", "width", "height"].map(number);
+  return x == null || y == null || width == null || height == null
+    ? null
+    : { x, y, width, height };
 }
 
 /** What the legend calls the dashed step of a line that is not yet whole. */
@@ -315,6 +354,12 @@ export function LineView({
                   at,
                   value,
                   quiet: line.previous === true || line.plan === true,
+                  // Hollow, for a comparison, a plan, or a figure that is
+                  // only so far: it is not where the line stands yet.
+                  hollow:
+                    line.previous === true ||
+                    line.plan === true ||
+                    at === unfinished,
                 },
               ];
         });
@@ -340,20 +385,17 @@ export function LineView({
           ),
         );
       for (const texts of [wording(false), wording(true)]) {
-        const widest = Math.max(
-          0,
-          ...texts.map(
-            (text, at) =>
-              echarts.format.getTextRect(
-                text,
-                `${ends[at]?.quiet === true ? "400" : "500"} ${String(END_TEXT)}px ${theme.font}`,
-              ).width,
-          ),
+        const widths = texts.map(
+          (text, at) =>
+            echarts.format.getTextRect(
+              text,
+              `${ends[at]?.hollow === true ? "400" : "500"} ${String(END_TEXT)}px ${theme.font}`,
+            ).width,
         );
-        const room = END_DOT / 2 + END_GAP + Math.ceil(widest);
-        if (room <= width * END_SHARE) return { texts, room };
+        const room = END_DOT / 2 + END_GAP + Math.ceil(Math.max(0, ...widths));
+        if (room <= width * END_SHARE) return { texts, widths, room };
       }
-      return { texts: [], room: 0 };
+      return { texts: [], widths: [], room: 0 };
     };
     let labels = labelsFor(element.clientWidth);
     const gridRight = () => (labels.room === 0 ? 16 : labels.room + 4);
@@ -378,7 +420,7 @@ export function LineView({
           symbol: "circle",
           symbolSize: END_DOT,
           lineStyle: { color: own },
-          itemStyle: end.quiet
+          itemStyle: end.hollow
             ? { color: roles.surface, borderColor: own, borderWidth: 2 }
             : { color: own },
           label: {
@@ -388,19 +430,22 @@ export function LineView({
             offset: [0, offset ?? 0],
             formatter: text ?? "",
             fontSize: END_TEXT,
-            fontWeight: end.quiet ? 400 : 500,
-            color: end.quiet ? roles["chart-text"] : roles.ink,
+            fontWeight: end.hollow ? 400 : 500,
+            color: end.hollow ? roles["chart-text"] : roles.ink,
           },
         };
       });
     // A dashed step is explained in the legend by an entry of its own: a
     // series with no points, in the colour of the line it dashes.
     const partialLine = lines.find((_, index) => parts[index]?.[1] != null);
-    const showPartial = !sparkline && partialLine !== undefined;
+    // Only where the chart has a legend already: one line has none, and the
+    // tooltip says "to date" for it.
+    const showPartial =
+      !sparkline && partialLine !== undefined && lines.length > 1;
     const series = [
       ...drawn,
       ...endSeries(ends.map(() => null)),
-      ...(partialLine === undefined || sparkline
+      ...(partialLine === undefined || !showPartial
         ? []
         : [
             {
@@ -611,7 +656,34 @@ export function LineView({
       const legend = chart.getOption().legend as
         { selected?: Record<string, boolean> }[] | undefined;
       const selected = legend?.[0]?.selected;
-      const found = ends.map((end) => {
+      // Every shown line's pieces in px, to see what a label would cover.
+      const toPixel = (index: number, at: number, value: number) => {
+        const pixel: unknown = chart.convertToPixel(
+          { seriesId: `line-${String(index)}` },
+          [at, value],
+        );
+        const x = Array.isArray(pixel) ? Number(pixel[0]) : Number.NaN;
+        const y = Array.isArray(pixel) ? Number(pixel[1]) : Number.NaN;
+        return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+      };
+      const strokes: Segment[][] =
+        ends.length < 2
+          ? []
+          : lines.map((line, index) => {
+              if (selected?.[line.name] === false) return [];
+              const points = line.values
+                .slice(0, categories.length)
+                .map((value, at) =>
+                  value === null ? null : toPixel(index, at, value),
+                );
+              return points.flatMap((point, at) => {
+                const next = points[at + 1];
+                return point == null || next == null
+                  ? []
+                  : [[point.x, point.y, next.x, next.y] as const];
+              });
+            });
+      const found = ends.map((end, at) => {
         const name = lines[end.index]?.name ?? "";
         const cut =
           inView !== null && (end.at < inView.first || end.at > inView.last);
@@ -619,16 +691,37 @@ export function LineView({
           { seriesId: `end-${String(end.index)}` },
           [end.at, end.value],
         );
+        const x = Array.isArray(pixel) ? Number(pixel[0]) : Number.NaN;
         const y = Array.isArray(pixel) ? Number(pixel[1]) : Number.NaN;
+        const left = x + END_DOT / 2 + END_GAP;
+        const right = left + (labels.widths[at] ?? 0);
+        const covers =
+          Number.isFinite(x) &&
+          Number.isFinite(y) &&
+          crossesBox(strokes.filter((_, index) => index !== end.index).flat(), {
+            left,
+            right,
+            top: y - END_TEXT / 2,
+            bottom: y + END_TEXT / 2,
+          });
         return {
           y: Number.isFinite(y) ? y : 0,
+          left: Number.isFinite(x) ? left : 0,
+          right: Number.isFinite(x) ? right : 0,
           quiet: end.quiet,
-          shown: !cut && selected?.[name] !== false && Number.isFinite(y),
+          blocked: covers,
+          shown:
+            !cut &&
+            selected?.[name] !== false &&
+            Number.isFinite(y) &&
+            Number.isFinite(x),
         };
       });
+      // A label stays inside the plot, not over the legend or the axis.
+      const rect = plotRect(chart);
       const offsets = placeEnds(found, END_LINE, END_LINE, {
-        top: 0,
-        bottom: chart.getHeight(),
+        top: rect?.y ?? 0,
+        bottom: rect === null ? chart.getHeight() : rect.y + rect.height,
       });
       const key = JSON.stringify([offsets, labels.texts]);
       if (key === placed) return;

@@ -16,6 +16,7 @@ const chart = vi.hoisted(() => ({
   dispatchAction: vi.fn<(action: Record<string, unknown>) => void>(),
   getOption: vi.fn<() => unknown>(() => ({ dataZoom: [] })),
   convertToPixel: vi.fn<(finder: unknown, value: unknown) => unknown>(),
+  getModel: vi.fn<() => unknown>(),
 }));
 vi.mock("./echarts", () => ({
   echarts: {
@@ -53,6 +54,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   chart.getHeight.mockReturnValue(0);
+  chart.getModel.mockReturnValue(undefined);
 });
 
 function renderedAxis(format: string, dateGrain?: "day" | "week" | "month") {
@@ -757,7 +759,16 @@ type EndSeries = {
 function renderEnds(
   lines: React.ComponentProps<typeof LineView>["lines"],
   dots: Record<string, number>,
-  options: { width?: number; format?: string; categories?: string[] } = {},
+  options: {
+    width?: number;
+    format?: string;
+    categories?: string[];
+    /** Where each end is across, by series id; a line's own points sit 100 px apart. */
+    xs?: Record<string, number>;
+    toDate?: ToDate;
+    /** The plot's rectangle, as ECharts' grid reports it. */
+    plot?: { x: number; y: number; width: number; height: number };
+  } = {},
 ) {
   vi.stubGlobal(
     "ResizeObserver",
@@ -772,8 +783,16 @@ function renderEnds(
   chart.getHeight.mockReturnValue(288);
   chart.convertToPixel.mockImplementation((finder, value) => {
     const id = (finder as { seriesId: string }).seriesId;
-    return [0, dots[id] ?? (value as number[])[1]];
+    const [at = 0, height = 0] = value as number[];
+    return id.startsWith("end-")
+      ? [options.xs?.[id] ?? 0, dots[id] ?? height]
+      : [at * 100, height];
   });
+  const plot = options.plot;
+  if (plot !== undefined)
+    chart.getModel.mockReturnValue({
+      getComponent: () => ({ coordinateSystem: { getRect: () => plot } }),
+    });
   act(() => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
     root.render(
@@ -784,6 +803,7 @@ function renderEnds(
         format={options.format ?? "#,##0"}
         brand={{ locale: "en-US", currency: "GBP" }}
         label="Lines"
+        toDate={options.toDate}
       />,
     );
   });
@@ -1005,7 +1025,7 @@ it("ends a line that holds more values than the axis has categories on the last 
   ]);
 });
 
-it("explains a dashed unfinished step in the legend, which a line without one does not need", () => {
+it("explains a dashed unfinished step in the legend of a chart that has one, and adds none to a single line", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -1013,7 +1033,10 @@ it("explains a dashed unfinished step in the legend, which a line without one do
       disconnect = vi.fn();
     },
   );
-  const render = (toDate?: ToDate) => {
+  const render = (
+    lines: { name: string; values: number[]; previous?: true }[],
+    toDate?: ToDate,
+  ) => {
     act(() => {
       root = createRoot(
         document.body.appendChild(document.createElement("div")),
@@ -1021,7 +1044,7 @@ it("explains a dashed unfinished step in the legend, which a line without one do
       root.render(
         <LineView
           categories={["Jan", "Feb"]}
-          lines={[{ name: "Actual", values: [1, 2] }]}
+          lines={lines}
           format="#,##0"
           brand={{ locale: "en-US", currency: "GBP" }}
           label="Actual"
@@ -1031,10 +1054,20 @@ it("explains a dashed unfinished step in the legend, which a line without one do
     });
     return chart.setOption.mock.calls.at(-1)?.[0];
   };
-  const open = render({ category: "Feb", words: "to date" });
-  // A dashed swatch in the line's own colour, beside the line's name.
+  const open = render(
+    [
+      { name: "Actual", values: [1, 2] },
+      { name: "Last year", values: [1, 2], previous: true },
+    ],
+    { category: "Feb", words: "to date" },
+  );
+  // A dashed swatch in the line's own colour, after the lines' names.
   expect(open?.legend).toMatchObject({
-    data: [{ name: "Actual" }, { name: "Partial period" }],
+    data: [
+      { name: "Actual" },
+      { name: "Last year" },
+      { name: "Partial period" },
+    ],
   });
   const series = open?.series;
   if (!Array.isArray(series)) throw new Error("No series");
@@ -1053,5 +1086,86 @@ it("explains a dashed unfinished step in the legend, which a line without one do
     type: "legendSelect",
     name: "Partial period",
   });
-  expect(render()?.legend).toBeUndefined();
+  // One line has no legend, so its dashed step is left to its tooltip.
+  const single = render([{ name: "Actual", values: [1, 2] }], {
+    category: "Feb",
+    words: "to date",
+  });
+  expect(single?.legend).toBeUndefined();
+  expect(
+    (Array.isArray(single?.series) ? single.series : []).some(
+      (each) => (each as { id?: string }).id === "partial",
+    ),
+  ).toBe(false);
+  expect(render([{ name: "Actual", values: [1, 2] }])?.legend).toBeUndefined();
+});
+
+it("ends an unfinished step in a ring and a quiet label, on the last point", async () => {
+  const { finish, ends } = renderEnds(
+    [{ name: "Sales", values: [10, 20, 30] }],
+    { "end-0": 100 },
+    { toDate: { category: "Mar", words: "to date" } },
+  );
+  expect(ends(await finish())).toMatchObject([
+    {
+      data: [null, null, 30],
+      itemStyle: {
+        color: "surface-role",
+        borderColor: "current-role",
+        borderWidth: 2,
+      },
+      label: {
+        show: true,
+        formatter: "30",
+        color: "text-role",
+        fontWeight: 400,
+      },
+    },
+  ]);
+});
+
+it("keeps the label of a line that ends mid-plot where it is, beside labels it is nowhere near", async () => {
+  // The actual stops in Feb, the plan runs on to Mar, both at one height.
+  const { finish, ends } = renderEnds(
+    [
+      { name: "Actual", values: [5, 6, null] },
+      { name: "Plan", values: [5, 5, 5], plan: true },
+    ],
+    { "end-0": 100, "end-1": 100 },
+    { xs: { "end-0": 100, "end-1": 200 } },
+  );
+  expect(ends(await finish())).toMatchObject([
+    { label: { show: true, formatter: "6", offset: [0, 0] } },
+    { label: { show: true, formatter: "5", offset: [0, 0] } },
+  ]);
+});
+
+it("leaves out the label of an end that would sit on another line's stroke, and keeps its dot", async () => {
+  // The plan runs level at height 100 across the plot, through the box where
+  // the actual's label would go.
+  const { finish, ends } = renderEnds(
+    [
+      { name: "Actual", values: [100, 100, null] },
+      { name: "Plan", values: [100, 100, 100], plan: true },
+    ],
+    { "end-0": 100, "end-1": 100 },
+    { xs: { "end-0": 100, "end-1": 200 } },
+  );
+  expect(ends(await finish())).toMatchObject([
+    { data: [null, 100, null], label: { show: false } },
+    { label: { show: true, formatter: "100" } },
+  ]);
+});
+
+it("keeps a pushed label inside the plot, not over the legend rows or the axis", async () => {
+  // The plot spans 40 to 240 px: a dot at 42 puts its label's middle 7.5 down
+  // from the plot's top, and its offset is the difference.
+  const { finish, ends } = renderEnds(
+    [{ name: "Sales", values: [1, 2, 3] }],
+    { "end-0": 42 },
+    { plot: { x: 40, y: 40, width: 400, height: 200 } },
+  );
+  expect(ends(await finish())).toMatchObject([
+    { label: { show: true, offset: [0, 5.5] } },
+  ]);
 });
