@@ -335,7 +335,8 @@ it("refuses a preview whose whole cost does not fit, before it reads and without
   expect(await body(refused)).toMatchObject({
     error: "rate_limited",
     field: "periods",
-    value: 12,
+    // A named rule reserves its most, two queries a period.
+    value: previewCost({ change: "-10%" }, 12),
   });
   expect(evaluated).toHaveLength(before.evaluated);
   expect(await counted("query")).toBe(QUERY_RATE_LIMIT.limit - 4);

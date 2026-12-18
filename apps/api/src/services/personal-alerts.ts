@@ -100,9 +100,9 @@ type PersonalAlert = z.infer<typeof personalAlertShape>;
 
 /**
  * The surface a person manages their own alerts from: their own sign-in, in
- * the browser, the Metrics Book CLI or MCP, and a change over MCP or another
- * OAuth client needs the alerts:write scope. A draft alert's preview is
- * admitted the same way as making one (alert-preview.ts).
+ * the browser, the Metrics Book CLI or MCP; any other OAuth client is
+ * refused. A change over MCP needs the alerts:write scope. A draft alert's
+ * preview is admitted the same way as making one (alert-preview.ts).
  */
 export function requireOwnAlertAccount(principal: Principal, changes: boolean) {
   if (

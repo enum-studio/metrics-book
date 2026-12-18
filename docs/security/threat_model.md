@@ -12753,7 +12753,7 @@ query is.
   or AQL: a draft carries only the personal rule's fields.
 - Admission before data. A draft is admitted on the surface that makes a
   personal rule (`requireOwnAlertAccount`: the browser, the `mb` CLI, or MCP
-  and other OAuth clients with `alerts:write`) and with its checks
+  with `alerts:write`; any other OAuth client is refused) and with its checks
   (`checkAlertFields`: every filter and breakdown field readable unmasked, and
   in the metric's `split_by`). A personal rule is found through its owner's own
   list, a team rule through the caller's team list, so a withheld team rule is
