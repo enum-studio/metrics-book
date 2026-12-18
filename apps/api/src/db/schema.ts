@@ -230,6 +230,11 @@ export const run = pgTable(
     error: text("error"),
   },
   (table) => [
+    // The newest loads, read by Catalog > Data sources and the state of the
+    // models: a few runs of two jobs, among every run ever recorded.
+    index("run_load_started_idx")
+      .on(table.startedAt)
+      .where(sql`${table.job} in ('load', 'chain')`),
     check(
       "run_trigger_check",
       sql`${table.trigger} in ('schedule', 'manual', 'deploy', 'bench')`,
