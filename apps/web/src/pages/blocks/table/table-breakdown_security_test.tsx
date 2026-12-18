@@ -1,18 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { meQuery } from "../../../shell/theme";
-import {
-  answer,
-  notes,
-  open,
-  parts,
-  PARTS,
-  rows,
-  served,
-  TABLE,
-} from "./test-breakdown";
+import { notes, open, rows, TABLE } from "./test-breakdown";
+import { answer, parts, PARTS, served } from "./test-breakdown-client";
 
 vi.mock("../../../api/client", async (importOriginal) =>
-  (await import("./test-breakdown")).breakdownClient(
+  (await import("./test-breakdown-client")).breakdownClient(
     await importOriginal<typeof import("../../../api/client")>(),
   ),
 );

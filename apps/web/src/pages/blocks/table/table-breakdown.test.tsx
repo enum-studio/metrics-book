@@ -1,20 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { close } from "../../test-open";
-import {
-  answer,
-  button,
-  notes,
-  open,
-  parts,
-  PARTS,
-  press,
-  rows,
-  served,
-  TABLE,
-} from "./test-breakdown";
+import { button, notes, open, press, rows, TABLE } from "./test-breakdown";
+import { answer, parts, PARTS, served } from "./test-breakdown-client";
 
 vi.mock("../../../api/client", async (importOriginal) =>
-  (await import("./test-breakdown")).breakdownClient(
+  (await import("./test-breakdown-client")).breakdownClient(
     await importOriginal<typeof import("../../../api/client")>(),
   ),
 );
