@@ -10,6 +10,7 @@ import {
   credentialState,
 } from "../../test/cli/cli-stack.js";
 import type { PageCatalog } from "../access/page-catalog.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const pages: PageCatalog = {
   shell: {
@@ -34,6 +35,7 @@ const pages: PageCatalog = {
     subpages: ["hidden", "group-hidden"].includes(path) ? [`${path}/tab`] : [],
     tab: path,
     kind: "dashboard",
+    layout_definition: STANDARD_LAYOUT,
     parameter: null,
     dimension: null,
     filters: [],

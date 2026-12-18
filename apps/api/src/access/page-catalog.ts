@@ -368,6 +368,64 @@ const block = z
 const audience = z.union([z.literal("everyone"), z.array(name).min(1)]);
 /** A dimension as a query writes it. */
 const fieldName = z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
+const layoutPart = z.enum([
+  "title",
+  "tabs",
+  "filters",
+  "views",
+  "freshness",
+  "actions",
+  "questions",
+]);
+const layoutRow = z.strictObject({
+  row: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u),
+  sticky: z.boolean(),
+  scroll: z.enum(["wrap", "sideways"]),
+  class: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/u)).max(8),
+  start: z.array(layoutPart).max(8),
+  middle: z.array(layoutPart).max(8),
+  end: z.array(layoutPart).max(8),
+});
+const layoutWidth = z.strictObject({
+  top: z.array(layoutRow).max(6),
+  body: z.strictObject({ scroll: z.enum(["page", "block"]) }),
+  below: z.array(z.literal("questions")).max(8),
+  top_bar: z.array(z.literal("actions.save")).max(1),
+  parts: z.strictObject({
+    title: z.strictObject({
+      size: z.enum(["title", "heading"]),
+      subtitle: z.enum(["hint", "line"]),
+      crumb: z.enum(["above", "inline"]),
+      facts: z.enum(["line", "inline"]),
+    }),
+    tabs: z.strictObject({}),
+    filters: z.strictObject({
+      order: z.enum(["period_first", "as_listed"]),
+      name_when_stuck: z.boolean(),
+    }),
+    views: z.strictObject({}),
+    freshness: z.strictObject({ size: z.enum(["chip", "icon"]) }),
+    actions: z.strictObject({
+      labels: z.enum(["words", "icons", "auto"]),
+      counts: z.enum(["shown", "hidden"]),
+    }),
+    questions: z.strictObject({}),
+  }),
+});
+/**
+ * A page's layout resolved by mb build from the core's layout files
+ * (packages/layouts/README.md): every width complete, every option filled.
+ */
+export const layoutDefinition = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u),
+  widths: z.strictObject({
+    desktop: layoutWidth,
+    tablet: layoutWidth,
+    phone: layoutWidth,
+  }),
+});
+export type LayoutDefinition = z.infer<typeof layoutDefinition>;
+
 const page = z
   .strictObject({
     path: name.refine(validPagePath),
@@ -383,6 +441,8 @@ const page = z
     kind: z.enum(["dashboard", "guide"]),
     /** The page's one block fills the window; mb check holds it to that. */
     layout: z.literal("fill").optional(),
+    /** The page's layout at desktop, tablet and phone widths, resolved by mb build. */
+    layout_definition: layoutDefinition,
     parameter: name.nullable(),
     dimension: name.nullable(),
     entity_datasets: z.array(name).optional(),

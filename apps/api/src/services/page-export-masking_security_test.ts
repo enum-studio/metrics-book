@@ -37,6 +37,7 @@ import { createRecordService } from "./records.js";
 import { createRecordStore } from "./record-store.js";
 import type { RowJoin, RowRule } from "./row-scope.js";
 import type { ServiceError } from "./service-error.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // Spec decision 5, page exports, on real Postgres, Cerbos and anfra: one page
 // exported by a person who may not unmask `pii` shows keyed hashes, and by a
@@ -104,6 +105,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Customers",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -120,6 +122,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Pivot",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -150,6 +153,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Alerts",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -166,6 +170,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Places",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -222,6 +227,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Heat",
       kind: "dashboard" as const,
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone" as const,
       parameter: null,
       dimension: null,

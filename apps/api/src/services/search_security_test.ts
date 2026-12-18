@@ -27,6 +27,7 @@ import { searchPages } from "./search-pages.js";
 import { SEARCH_SQL } from "./search.js";
 import { VISIBLE } from "./lineage.js";
 import { fakeEmbedder } from "../../test/fake-embedder.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const api = new pg.Pool({ connectionString: roleUrl("api_rw") });
@@ -449,6 +450,7 @@ describe("reports in search", () => {
     tab: path,
     subtitle: "",
     kind: "dashboard",
+    layout_definition: STANDARD_LAYOUT,
     parameter: null,
     dimension: null,
     filters: [],

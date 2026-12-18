@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import {
   alertCondition,
   alertConditionError,
@@ -78,6 +79,7 @@ it("takes a custom block's settings as pairs of plain values, never as a map", (
       tab: "Overview",
       subtitle: "",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -241,6 +243,7 @@ it.each([
               subpages: [],
               tab: "Orders",
               kind: "dashboard",
+              layout_definition: STANDARD_LAYOUT,
               audience: "everyone",
               parameter: null,
               dimension: null,
@@ -352,6 +355,7 @@ const familyPage = (
   subpages: family.subpages ?? [],
   tab: path,
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   audience: "everyone",
   parameter: family.parameter ?? null,
   dimension: family.parameter === undefined ? null : "customers.customer",
@@ -396,6 +400,7 @@ const guide = {
   tab: "Start",
   subtitle: "The one sum.",
   kind: "guide",
+  layout_definition: STANDARD_LAYOUT,
   parameter: null,
   dimension: null,
   filters: [],
@@ -869,4 +874,37 @@ it("does not offer outside: expected in a personal alert's refusal", () => {
   expect(personalAlertConditionError({ input: { above: 5, below: 9 } })).toBe(
     alertConditionError({ input: { above: 5, below: 9 } }),
   );
+});
+
+it("keeps a page's resolved layout whole, and refuses one that is missing or off the contract", () => {
+  const bare: Partial<ReturnType<typeof familyPage>> = familyPage(profit);
+  delete bare.layout_definition;
+  expect(
+    loadPages([
+      { ...familyPage(profit), layout: "fill", layout_definition: FILL_LAYOUT },
+    ]).pages[0]?.layout_definition,
+  ).toEqual(FILL_LAYOUT);
+  expect(() => loadPages([bare])).toThrow();
+  const { desktop, ...widths } = STANDARD_LAYOUT.widths;
+  expect(() =>
+    loadPages([
+      {
+        ...familyPage(profit),
+        layout_definition: { name: "standard", widths },
+      },
+    ]),
+  ).toThrow();
+  const wide = structuredClone(desktop);
+  wide.parts.freshness = { size: "huge" } as never;
+  expect(() =>
+    loadPages([
+      {
+        ...familyPage(profit),
+        layout_definition: {
+          name: "standard",
+          widths: { ...widths, desktop: wide },
+        },
+      },
+    ]),
+  ).toThrow();
 });

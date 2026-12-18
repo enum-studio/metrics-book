@@ -21,6 +21,7 @@ import { pivotPartQuery } from "./pivot/data";
 import { statementQuery } from "./profit-and-loss/data";
 import { tableQuery } from "./table/data";
 import "../../styles.css";
+import { STANDARD_LAYOUT } from "../test-layouts";
 
 /*
  * A page of every block with a large view, in the widths a page gives them,
@@ -143,6 +144,7 @@ const PAGE: Page = {
   family: null,
   subtitle: "How the shops sell.",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   filters: ["period", "compare"],
   parameter: null,
   sections: [

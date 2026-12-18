@@ -18,6 +18,7 @@ import { tileQuery, trendQuery } from "../data";
 import { mapQuery } from "./data";
 import { streetsQuery } from "./streets";
 import "../../../styles.css";
+import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test-layouts";
 
 /*
  * A page with a street map, and the page each place opens,
@@ -90,6 +91,7 @@ const PAGE: Page = {
   family: null,
   subtitle: "Where members go, and how often.",
   kind: "dashboard",
+  layout_definition: FILL ? FILL_LAYOUT : STANDARD_LAYOUT,
   ...(FILL && { layout: "fill" as const }),
   filters: ["period", "compare"],
   parameter: null,
