@@ -143,10 +143,12 @@ it.each([
     Array.from(
       main?.querySelectorAll('button:not(:disabled):not([role="tab"])') ?? [],
     )
-      // A copy button puts text for an agent on the clipboard, and a tab
-      // shows another part of the page; neither changes anything.
+      // A copy button puts text for an agent on the clipboard, a hint shows
+      // what a heading means and a tab shows another part of the page; none
+      // changes anything.
       .filter(
-        (button) => !button.getAttribute("aria-label")?.startsWith("Copy"),
+        (button) =>
+          !/^(?:Copy|About )/u.test(button.getAttribute("aria-label") ?? ""),
       )
       .map((button) => button.textContent.trim())
       .filter(
@@ -157,9 +159,7 @@ it.each([
       ),
   ).toEqual([]);
   if (path === "/settings/alerts") {
-    expect(
-      main?.querySelector("#draft-alert form button[type=submit]:disabled"),
-    ).not.toBeNull();
+    expect(main?.textContent).not.toContain("New alert");
   }
   if (path === "/settings/notifications") {
     expect(
@@ -212,6 +212,8 @@ it("says what is true on each settings page, in amber when it needs action", asy
       metric: "ecommerce_sales.total_net_sales_excl_vat",
       name,
       severity: "warning" as const,
+      filters: [],
+      by: null,
       when: { above: 1 },
     });
     client.setQueryData(personalAlertsQuery.queryKey, {

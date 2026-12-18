@@ -45,6 +45,7 @@ from metrics_book.project import Project
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.restore import (
     ACCESS_PREDICATES,
+    ALERT_FILTER_PREDICATES,
     POLICY_TAG_PREDICATES,
     SYNC_PREDICATES,
 )
@@ -114,6 +115,21 @@ def test_restore_policy_tag_predicates_match_migrated_functions(
             public.catalog_policy_tag_maps(jsonb),
             public.catalog_policy_tag_keys(jsonb) cascade""")
         connection.execute(POLICY_TAG_PREDICATES)
+        assert connection.execute(query).fetchall() == migrated
+        connection.rollback()
+
+
+def test_restore_alert_filter_predicates_match_migrated_functions(
+    database: Database,
+) -> None:
+    query = """select proname, pg_get_functiondef(p.oid) from pg_proc p
+        join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
+        and proname in ('alert_filters_valid','alert_field_valid') order by proname"""
+    with psycopg.connect(database.url("migrator")) as connection:
+        assert len(migrated := connection.execute(query).fetchall()) == 2
+        connection.execute("""drop function public.alert_filters_valid(jsonb),
+            public.alert_field_valid(text) cascade""")
+        connection.execute(ALERT_FILTER_PREDICATES)
         assert connection.execute(query).fetchall() == migrated
         connection.rollback()
 

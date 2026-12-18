@@ -1,27 +1,33 @@
-import { PERIOD_LABELS, ConditionText, RuleMetric } from "./alert-rule-summary";
-import { TeamAlerts, AlertFailure } from "./team-alerts";
-import { AlertGroup, AlertRow } from "./alert-row";
-import { Building2, Settings2 } from "lucide-react";
-import { api, read } from "../api/client";
 import {
-  createTeamAlert,
-  type Alerts,
-  type AlertTeam,
-  type TeamInput,
-} from "./team-alert-data";
-import { EmptyState } from "../shell/states";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { alertRecipientDirectoryQuery } from "../admin/data";
-import { ConfirmButton } from "../admin/ui";
+import { Building2, Plus, Settings2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Loading } from "../shell/states";
-import { meQuery } from "../shell/theme";
+import { api, read } from "../api/client";
+import { EmptyState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
-import type { AlertRecipientContext } from "./alert-recipients";
-import { AlertRuleBuilder } from "./alert-rule-builder";
+import { meQuery } from "../shell/theme";
+import { AlertEditor, type EditorSubject } from "./alert-editor";
+import {
+  alertPreviewQuery,
+  isOver,
+  savedPreviewInput,
+  type AlertPreviewInput,
+} from "./alert-preview-data";
+import {
+  AlertGroup,
+  AlertRow,
+  RuleNumbers,
+  RuleSentence,
+  type RuleShape,
+} from "./alert-row";
 import { AlertStarterList } from "./alert-starter-list";
-import type { AlertRuleStarter } from "./alert-rule-starters";
+import { AlertView, type OpenRule } from "./alert-view";
+import { useFilterWords } from "./alert-filters";
 import {
   DEMO_ALERT_RULES,
   DEMO_PERSONAL_ALERT,
@@ -29,16 +35,18 @@ import {
   notificationSettingsQuery,
   type NotificationSettings,
 } from "./notification-data";
-
+import { personalAlertsQuery, type PersonalAlert } from "./personal-alert-data";
 import {
-  createPersonalAlert,
-  personalAlertsQuery,
-  removePersonalAlert,
-  type PersonalAlert,
-  type PersonalAlertInput,
-} from "./personal-alert-data";
+  AlertFailure,
+  TeamAlerts,
+  teamPreviewInput,
+  teamShape,
+  type OpenTeamAlert,
+} from "./team-alerts";
 
 const alertRulesRoute = getRouteApi("/shell/notree/settings/alerts");
+
+type ProjectRule = NotificationSettings["rules"][number];
 
 /** Turns one alert's delivery to the reader off or back on. */
 type Notify = {
@@ -48,45 +56,96 @@ type Notify = {
   pending?: boolean;
 };
 
+/** What the sheet holds: an alert to edit, or one opened to read. */
+type Sheet =
+  | { kind: "edit"; subject: EditorSubject; opener: HTMLElement | null }
+  | { kind: "open"; rule: OpenRule; opener: HTMLElement | null };
+
+const personalShape = (alert: PersonalAlert): RuleShape => ({
+  metric: alert.metric,
+  when: alert.when,
+  grain: alert.grain,
+});
+
+export const personalPreviewInput = (alert: PersonalAlert) =>
+  savedPreviewInput({ kind: "personal", id: alert.id });
+
+/** A project rule's shape, where it names one the screen can draw. */
+function projectShape(rule: ProjectRule): RuleShape | null {
+  if (!rule.metric || !rule.when || !rule.grain) return null;
+  return { metric: rule.metric, when: rule.when, grain: rule.grain };
+}
+
+export const projectPreviewInput = (rule: ProjectRule) => {
+  const shape = projectShape(rule);
+  return shape && !("outside" in shape.when)
+    ? savedPreviewInput({ kind: "project", name: rule.name })
+    : null;
+};
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/u)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word.slice(0, 1).toUpperCase())
+    .join("") || "You";
+
 function PersonalAlerts({
   alerts,
   notify,
   owner,
-  remove,
-  removing = false,
+  onOpen,
+  previews = true,
 }: {
   alerts: PersonalAlert[];
   notify: Notify;
   /** The reader's initials. */
   owner: string;
-  remove?: (id: string) => void;
-  removing?: boolean;
+  onOpen?: (alert: PersonalAlert, opener: HTMLElement) => void;
+  /** The demo reads no numbers. */
+  previews?: boolean;
 }) {
   if (alerts.length === 0) return null;
   return (
-    <AlertGroup
-      title="Made by you"
-      // The demo offers nothing to press.
-      hint={remove ? "Only you get these." : undefined}
-    >
+    <AlertGroup title="Made by you" hint="Only you get these.">
       {alerts.map((alert) => {
         const channels = notify.channels(alert.name, alert.channels);
+        const quiet = !alert.enabled || channels.length === 0;
         return (
           <AlertRow
             key={alert.id}
             title={alert.label}
             detail={
-              <>
-                <RuleMetric name={alert.metric} /> ·{" "}
-                {PERIOD_LABELS[alert.grain]} ·{" "}
-                <ConditionText metric={alert.metric} when={alert.when} />
-              </>
+              <RuleSentence
+                rule={{
+                  ...personalShape(alert),
+                  filters: alert.filters,
+                  by: alert.by,
+                }}
+              />
             }
             meta={alert.enabled ? undefined : "Paused"}
-            mark={owner}
+            numbers={
+              previews ? (
+                <RuleNumbers
+                  input={personalPreviewInput(alert)}
+                  rule={personalShape(alert)}
+                  quiet={quiet}
+                />
+              ) : undefined
+            }
+            marks={[owner]}
             reaches="You"
             channels={channels}
-            quiet={!alert.enabled || channels.length === 0}
+            quiet={quiet}
+            onOpen={
+              onOpen
+                ? (opener) => {
+                    onOpen(alert, opener);
+                  }
+                : undefined
+            }
             notify={{
               label: `Notify me: ${alert.label}`,
               checked: channels.length > 0,
@@ -95,24 +154,6 @@ function PersonalAlerts({
                 notify.toggle?.(alert.name, alert.channels);
               },
             }}
-            actions={
-              remove ? (
-                <ConfirmButton
-                  label="Remove"
-                  name={`Remove ${alert.label}`}
-                  question={`Remove ${alert.label}? Future checks will stop sending it.`}
-                  confirm="Remove alert"
-                  disabled={removing}
-                  onConfirm={() => {
-                    remove(alert.id);
-                  }}
-                />
-              ) : (
-                <a className="mb-button" href="#draft-alert">
-                  View example rule
-                </a>
-              )
-            }
           />
         );
       })}
@@ -120,159 +161,105 @@ function PersonalAlerts({
   );
 }
 
-export function DemoAlertRules() {
-  const { metric, starter } = alertRulesRoute.useSearch();
+function ProjectAlerts({
+  rules,
+  notify,
+  onOpen,
+  demo = false,
+}: {
+  rules: ProjectRule[];
+  notify: Notify;
+  onOpen?: (rule: ProjectRule, opener: HTMLElement) => void;
+  demo?: boolean;
+}) {
+  if (rules.length === 0) return null;
   return (
-    <AlertRulesContent
-      rules={DEMO_ALERT_RULES}
-      personal={
-        <PersonalAlerts
-          alerts={[DEMO_PERSONAL_ALERT]}
-          owner="You"
-          notify={{
-            channels: (_name, chosen) => [...(chosen ?? ["inbox"])],
-          }}
-        />
+    <AlertGroup
+      title={demo ? "Example shared rules" : "From your company"}
+      hint={
+        demo
+          ? undefined
+          : "Your company set these up. One reaches you only if it names you. The switch turns it off for you alone."
       }
-      delivery={{
-        available: ["inbox", "email", "slack"],
-        defaults: ["inbox", "email"],
-      }}
-      demo
-      open
-      metric={metric}
-      starter={starter}
-    />
+    >
+      {rules.map((rule) => {
+        const channels = notify.channels(rule.name);
+        const shape = projectShape(rule);
+        const quiet = channels.length === 0;
+        return (
+          <AlertRow
+            key={rule.name}
+            title={sentence(rule.name)}
+            titleName={rule.name}
+            detail={shape ? <RuleSentence rule={shape} /> : undefined}
+            numbers={
+              shape && !demo ? (
+                <RuleNumbers
+                  input={projectPreviewInput(rule)}
+                  rule={shape}
+                  quiet={quiet}
+                />
+              ) : undefined
+            }
+            marks={[<Building2 key="company" size={14} />]}
+            reaches="Selected people"
+            channels={channels}
+            quiet={quiet}
+            onOpen={
+              onOpen && shape
+                ? (opener) => {
+                    onOpen(rule, opener);
+                  }
+                : undefined
+            }
+            notify={{
+              label: `Notify me: ${sentence(rule.name)}`,
+              checked: channels.length > 0,
+              disabled: !notify.toggle || notify.pending,
+              onChange: () => {
+                notify.toggle?.(rule.name);
+              },
+            }}
+          />
+        );
+      })}
+    </AlertGroup>
   );
 }
 
-function AlertRulesContent({
-  rules,
-  demo = false,
-  open = false,
-  onClose,
-  metric,
-  starter,
-  personal,
-  delivery,
-  recipients,
-  savePersonal,
-  saving = false,
-  revision = 0,
-  feedback,
-  teams = [],
-  teamGroups,
-  saveTeam,
-  notify = { channels: () => [] },
-  empty = false,
-}: {
-  rules: NotificationSettings["rules"];
-  demo?: boolean;
-  open?: boolean;
-  onClose?: () => void;
-  metric?: string;
-  starter?: AlertRuleStarter;
-  personal: ReactNode;
-  delivery: { available: string[]; defaults: string[] };
-  recipients?: AlertRecipientContext;
-  savePersonal?: (input: PersonalAlertInput) => void;
-  saving?: boolean;
-  revision?: number;
-  feedback?: ReactNode;
-  teams?: AlertTeam[];
-  teamGroups?: ReactNode;
-  saveTeam?: (role: string, input: TeamInput) => void;
-  notify?: Notify;
-  /** The reader has no alert yet, so the templates show without the form. */
-  empty?: boolean;
-}) {
-  const setup = (
-    <div className="grid max-w-[46rem] gap-4">
-      <AlertRuleBuilder
-        onCancel={demo ? undefined : onClose}
-        key={`${metric ?? ""}:${starter ?? ""}:${String(revision)}`}
-        demo={demo}
-        teams={teams}
-        saveTeam={saveTeam}
-        metric={metric}
-        starter={starter}
-        delivery={delivery}
-        recipients={recipients}
-        savePersonal={savePersonal}
-        saving={saving}
-      />
-    </div>
-  );
+/** The public demo: the example rules, with no numbers and nothing to save. */
+export function DemoAlertRules() {
+  const defaults = ["inbox", "email"];
+  const notify: Notify = {
+    channels: (_name, chosen) => [...(chosen ?? defaults)],
+  };
   return (
     <div className="grid min-w-0 gap-6">
-      {open && setup}
-      {feedback}
-      {personal}
-      {teamGroups}
-      {(rules.length > 0 || demo) && (
-        <AlertGroup
-          title={demo ? "Example shared rules" : "From your company"}
-          hint={
-            demo
-              ? undefined
-              : "Your company set these up. One reaches you only if it names you. The switch turns it off for you alone."
-          }
-        >
-          {rules.map((rule) => {
-            const channels = demo
-              ? delivery.defaults
-              : notify.channels(rule.name);
-            return (
-              <AlertRow
-                key={rule.name}
-                title={sentence(rule.name)}
-                titleName={rule.name}
-                detail={
-                  <>
-                    <RuleMetric name={rule.metric ?? rule.name} />
-                    {rule.grain && ` · ${PERIOD_LABELS[rule.grain]}`}
-                    {rule.when && (
-                      <>
-                        {" · "}
-                        <ConditionText
-                          metric={rule.metric ?? rule.name}
-                          when={rule.when}
-                        />
-                      </>
-                    )}
-                  </>
-                }
-                mark={<Building2 size={15} />}
-                reaches="Selected people"
-                channels={channels.length ? undefined : channels}
-                quiet={channels.length === 0}
-                notify={{
-                  label: `Notify me: ${sentence(rule.name)}`,
-                  checked: channels.length > 0,
-                  disabled: !notify.toggle || notify.pending,
-                  onChange: () => {
-                    notify.toggle?.(rule.name);
-                  },
-                }}
-              />
-            );
-          })}
-        </AlertGroup>
-      )}
-      {demo && (
-        <p className="text-ink-secondary">
-          Choose where alerts are sent in{" "}
-          <Link className="link" to="/settings/notifications">
-            Notification settings
-          </Link>
-          .
-        </p>
-      )}
-      {(open || empty) && (
-        <AlertStarterList metric={metric} selected={starter} />
-      )}
+      <PersonalAlerts
+        alerts={[DEMO_PERSONAL_ALERT]}
+        owner="You"
+        notify={notify}
+        previews={false}
+      />
+      <ProjectAlerts rules={DEMO_ALERT_RULES} notify={notify} demo />
+      <p className="text-ink-secondary">
+        Choose where alerts are sent in{" "}
+        <Link className="link" to="/settings/notifications">
+          Notification settings
+        </Link>
+        .
+      </p>
     </div>
   );
+}
+
+/** How many of the reader's alerts are over their limit in the latest period. */
+function useOverCount(inputs: readonly AlertPreviewInput[]) {
+  return useQueries({
+    queries: inputs.map((input) => alertPreviewQuery(input)),
+    combine: (results) =>
+      results.filter((result) => isOver(result.data)).length,
+  });
 }
 
 export default function AlertRules() {
@@ -280,21 +267,25 @@ export default function AlertRules() {
   const settings = useQuery(notificationSettingsQuery);
   const personal = useQuery(personalAlertsQuery);
   const { data: me } = useQuery(meQuery);
-  const [showDirectory, setShowDirectory] = useState(false);
-  const directory = useQuery({
-    ...alertRecipientDirectoryQuery,
-    enabled: showDirectory && me?.kind === "person",
-  });
-  const [revision, setRevision] = useState(0);
+  const filterWords = useFilterWords();
   const [notice, setNotice] = useState<string>();
-  const [openNew, setOpenNew] = useState(false);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
   /** What a rule had before its switch turned it off; null is the defaults. */
   const [silenced, setSilenced] = useState<Record<string, string[] | null>>({});
   const navigate = useNavigate();
   const { metric, starter } = alertRulesRoute.useSearch();
-  const open = openNew || Boolean(metric || starter);
-  const closeForm = () => {
-    setOpenNew(false);
+  // A link to a metric or a template opens a new alert on it.
+  const linked: Sheet | null =
+    metric || starter
+      ? {
+          kind: "edit",
+          subject: { kind: "new", metric, starter },
+          opener: null,
+        }
+      : null;
+  const shown = sheet ?? linked;
+  const closeSheet = () => {
+    setSheet(null);
     if (metric || starter)
       void navigate({ to: "/settings/alerts", search: {}, replace: true });
   };
@@ -305,48 +296,6 @@ export default function AlertRules() {
         queryKey: notificationSettingsQuery.queryKey,
       }),
     ]);
-  const save = useMutation({
-    mutationFn: createPersonalAlert,
-    onSuccess: async (created) => {
-      client.setQueryData<Alerts>(personalAlertsQuery.queryKey, (data) =>
-        data ? { ...data, alerts: [created, ...data.alerts] } : undefined,
-      );
-      setNotice("Personal alert is active.");
-      closeForm();
-      setRevision((value) => value + 1);
-      await refresh();
-    },
-  });
-  const teamSave = useMutation({
-    mutationFn: ({ role, input }: { role: string; input: TeamInput }) =>
-      createTeamAlert(role, {
-        label: input.label,
-        metric: input.metric,
-        when: input.when,
-        grain: input.grain,
-        severity: input.severity,
-      }),
-    onSuccess: async ({ alert }) => {
-      setNotice(
-        `Created ${alert.label ?? "the alert"}. All ${String(alert.recipient_count)} people in ${sentence(alert.team)} get it.`,
-      );
-      setRevision((value) => value + 1);
-      closeForm();
-      await refresh();
-    },
-  });
-  const remove = useMutation({
-    mutationFn: removePersonalAlert,
-    onSuccess: async (_result, id) => {
-      client.setQueryData<Alerts>(personalAlertsQuery.queryKey, (data) =>
-        data
-          ? { ...data, alerts: data.alerts.filter((alert) => alert.id !== id) }
-          : undefined,
-      );
-      setNotice("Personal alert removed.");
-      await refresh();
-    },
-  });
   const mute = useMutation({
     mutationFn: ({
       name,
@@ -399,19 +348,142 @@ export default function AlertRules() {
       });
     },
   };
+  const projectRules = settings.data?.rules.filter(isProjectRule) ?? [];
+  const personalAlerts = personal.data?.alerts ?? [];
+  const teamAlerts = personal.data?.team_alerts ?? [];
+  const teams = personal.data?.teams ?? [];
+  // Only the rules that still reach the reader count, as only their rows are red.
+  const reaching = (name: string, own?: readonly string[] | null) =>
+    notify.channels(name, own).length > 0;
+  const inputs = [
+    ...personalAlerts
+      .filter((alert) => alert.enabled && reaching(alert.name, alert.channels))
+      .map(personalPreviewInput),
+    ...teamAlerts
+      .filter((alert) => alert.enabled && !alert.muted && reaching(alert.name))
+      .map(teamPreviewInput),
+    ...projectRules
+      .filter((rule) => reaching(rule.name))
+      .map(projectPreviewInput),
+  ].filter((input): input is AlertPreviewInput => input !== null);
+  const over = useOverCount(inputs);
   const empty =
+    personal.isSuccess &&
     settings.data?.rules.length === 0 &&
-    personal.data?.alerts.length === 0 &&
-    personal.data.team_alerts.length === 0;
-  const initials = (me?.name ?? "")
-    .split(/\s+/u)
-    .slice(0, 2)
-    .map((word) => word.slice(0, 1).toUpperCase())
-    .join("");
+    personalAlerts.length === 0 &&
+    teamAlerts.length === 0;
+  const myName = me?.kind === "person" ? me.name : "";
+  const initials = initialsOf(myName);
+  const edit = (subject: EditorSubject, opener: HTMLElement | null) => {
+    setNotice(undefined);
+    setSheet({ kind: "edit", subject, opener });
+  };
+  const openPersonal = (alert: PersonalAlert, opener: HTMLElement) => {
+    setSheet({
+      kind: "open",
+      opener,
+      rule: {
+        title: alert.label,
+        name: alert.name,
+        shape: personalShape(alert),
+        input: personalPreviewInput(alert),
+        filtersText: alert.filters.map(filterWords).join(", ").toLowerCase(),
+        onEdit: () => {
+          edit({ kind: "personal", alert }, opener);
+        },
+      },
+    });
+  };
+  const openTeam: OpenTeamAlert = (alert, team, opener) => {
+    setSheet({
+      kind: "open",
+      opener,
+      rule: {
+        title: alert.label,
+        name: alert.name,
+        shape: teamShape(alert),
+        input: teamPreviewInput(alert),
+        filtersText: (alert.filters ?? [])
+          .map(filterWords)
+          .join(", ")
+          .toLowerCase(),
+        onEdit: alert.can_edit
+          ? () => {
+              edit({ kind: "team", alert, team }, opener);
+            }
+          : undefined,
+      },
+    });
+  };
+  const openProject = (rule: ProjectRule, opener: HTMLElement) => {
+    const shape = projectShape(rule);
+    if (!shape) return;
+    setSheet({
+      kind: "open",
+      opener,
+      rule: {
+        title: sentence(rule.name),
+        name: rule.name,
+        shape,
+        input: projectPreviewInput(rule),
+      },
+    });
+  };
+  let content: ReactNode;
+  if (settings.isPending) content = <Loading what="alert rules" />;
+  else if (settings.isError) content = <AlertFailure error={settings.error} />;
+  else
+    content = (
+      <div className="grid min-w-0 gap-6">
+        <AlertFailure error={mute.error} />
+        {notice && <p role="status">{notice}</p>}
+        {personal.isPending ? (
+          <Loading what="alerts" />
+        ) : personal.isError ? (
+          <AlertFailure error={personal.error} />
+        ) : (
+          <>
+            <PersonalAlerts
+              alerts={personalAlerts}
+              owner={initials}
+              notify={notify}
+              onOpen={openPersonal}
+            />
+            <TeamAlerts
+              teams={teams}
+              alerts={teamAlerts}
+              notice={setNotice}
+              notify={notify}
+              onOpen={openTeam}
+            />
+          </>
+        )}
+        <ProjectAlerts
+          rules={projectRules}
+          notify={notify}
+          onOpen={openProject}
+        />
+        {empty && (
+          <>
+            <EmptyState title="No alerts yet">
+              Create an alert to hear when a metric goes past a limit.
+            </EmptyState>
+            <AlertStarterList />
+          </>
+        )}
+      </div>
+    );
   return (
     <div className="flex w-full max-w-[82rem] min-w-0 flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="page-title">Alert rules</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="page-title">Alert rules</h1>
+          {over > 0 && (
+            <span className="rounded-full bg-worse-soft px-2.5 py-0.5 text-meta font-semibold text-worse">
+              {String(over)} over the limit
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <Link
             className="icon-button"
@@ -421,104 +493,48 @@ export default function AlertRules() {
           >
             <Settings2 size={18} aria-hidden="true" />
           </Link>
-          {settings.data && (
+          {settings.data && me?.kind === "person" && (
             <button
               className="mb-button primary"
               type="button"
-              onClick={() => {
-                setOpenNew(true);
+              onClick={(event) => {
+                edit({ kind: "new" }, event.currentTarget);
               }}
             >
+              <Plus size={16} aria-hidden="true" />
               New alert
             </button>
           )}
         </div>
       </header>
-      {settings.isPending ? (
-        <Loading what="alert rules" />
-      ) : settings.isError ? (
-        <AlertFailure error={settings.error} />
-      ) : (
-        <AlertRulesContent
-          open={open}
-          onClose={closeForm}
-          teams={personal.data?.teams}
-          saveTeam={(role, input) => {
-            teamSave.mutate({ role, input });
-          }}
-          notify={notify}
-          empty={empty}
-          teamGroups={
-            personal.data && (
-              <TeamAlerts
-                teams={personal.data.teams}
-                alerts={personal.data.team_alerts}
-                notice={setNotice}
-                notify={notify}
-              />
-            )
-          }
-          rules={settings.data.rules.filter(isProjectRule)}
-          metric={metric}
-          starter={starter}
-          personal={
-            <>
-              {personal.isPending ? (
-                <Loading what="alerts" />
-              ) : personal.isError ? (
-                <AlertFailure error={personal.error} />
-              ) : (
-                <>
-                  <PersonalAlerts
-                    alerts={personal.data.alerts}
-                    owner={initials}
-                    notify={notify}
-                    removing={remove.isPending}
-                    remove={(id) => {
-                      setNotice(undefined);
-                      remove.mutate(id);
-                    }}
-                  />
-                  {empty && (
-                    <EmptyState title="No alerts yet">
-                      Create an alert to watch a metric.
-                    </EmptyState>
-                  )}
-                  <AlertFailure error={remove.error} />
-                </>
-              )}
-            </>
-          }
+      {content}
+      {shown?.kind === "edit" && settings.data && (
+        <AlertEditor
+          key={JSON.stringify(
+            shown.subject.kind === "new"
+              ? shown.subject
+              : shown.subject.alert.id,
+          )}
+          subject={shown.subject}
+          teams={teams}
+          me={{ name: myName, initials }}
           delivery={{
             available: settings.data.available_channels,
             defaults: settings.data.channels,
           }}
-          recipients={{
-            me: me?.kind === "person" ? me : undefined,
-            people: directory.data?.people,
-            roles: directory.data?.roles,
-            status:
-              showDirectory && me?.kind === "person"
-                ? directory.status
-                : undefined,
-            load: () => {
-              setShowDirectory(true);
-            },
+          opener={shown.opener}
+          onClose={closeSheet}
+          onDone={(text) => {
+            setNotice(text);
+            closeSheet();
           }}
-          savePersonal={(input) => {
-            setNotice(undefined);
-            save.mutate(input);
-          }}
-          saving={save.isPending || teamSave.isPending}
-          revision={revision}
-          feedback={
-            <>
-              <AlertFailure
-                error={save.error ?? teamSave.error ?? mute.error}
-              />
-              {notice && <p role="status">{notice}</p>}
-            </>
-          }
+        />
+      )}
+      {shown?.kind === "open" && (
+        <AlertView
+          rule={shown.rule}
+          opener={shown.opener}
+          onClose={closeSheet}
         />
       )}
     </div>

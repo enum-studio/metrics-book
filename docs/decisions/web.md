@@ -87,9 +87,38 @@ filter values included, so each page and filter combination is kept on its
 own. A project sets how long an answer is shown again without asking the api
 in `shell.yml` (`cache.fresh_seconds`, 0 to 3600, default 300), which also
 replaces the 30 s default in memory. `GET /api/v1/cache` returns that window
-and a version: a digest of the served run, the catalog sync, the api process
-and the reader's own access. The tab checks it on load, every minute while
-visible and on returning; another version asks every answer again at once.
+and a version: a digest of the served run, the catalog sync, the api process,
+the page catalog (the menu and every page) and the reader's own access. The tab
+checks it on load, every minute while visible and on returning, and every 5 s
+after a check failed (an api restarting in a deploy); another version asks every
+answer again at once.
+
+The menu is the shell's, read once and never stale on its own (`staleTime:
+Infinity`), so it is the answer most likely to outlive a deploy. Three rules
+keep it from naming a page the api does not serve:
+- The api computes the menu against the same catalog its page routes read, so
+  an entry or sub page with no page is left out and logged once at start
+  (`unresolvedMenuEntries`).
+- Every `/api/v1` answer, a 401 or 404 included, carries `x-mb-generation`: a
+  digest of a random id made at start and of the page catalog. It is the api
+  process and its pages, so it needs no database read and exists where the
+  cache version cannot (no reader on a refusal). It names no build, host, run
+  or reader. The tab remembers the ones it has seen; one it has not seen on a
+  later answer reads the menu and the version again at once
+  (`apps/web/src/api/stale-menu.ts`), and the new version asks every answer once
+  (`watchVersion`), so the first request a stale tab makes after a deploy
+  corrects it, and two api processes answering in turn cost one read each.
+  A reload across a deploy reads the version before it puts answers back
+  (`restoreKept`): the kept menu is stale then, drawn at once and asked again. The header is not exposed to a declared app's
+  origin (no `access-control-expose-headers`): it serves this SPA, which is
+  same origin, and nothing in the contract depends on it.
+- A page read or definition answering `page_not_found` (not an export, a
+  preview, or an unknown entity key) reads the menu and the version again at once, at
+  most once in 10 s, and forgets the early read recorded for that address: the
+  generation cannot say a page is gone for this reader (an access change).
+The version poll stays for an idle tab. This stops being right if two api
+generations can answer at once; the compose file has one `api` service on one
+bound port, so a recreate stops the old container before the new one answers.
 
 Why these choices:
 - `sessionStorage` rather than `localStorage` or IndexedDB: it answers the

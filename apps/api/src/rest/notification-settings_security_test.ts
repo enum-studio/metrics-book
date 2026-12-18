@@ -68,12 +68,6 @@ const authorizer = createAuthorizer(policy.url);
 const built = build([]);
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const audit = createAuditLog(auditPool, pool);
-const settingsService = createNotificationSettings(
-  pool,
-  audit,
-  ["inbox", "email"],
-  { rules: [firstRule, secondRule, privateRule], gitSha, datasets, authorizer },
-);
 const reports = createReportService({
   ui: DEFAULT_UI,
   pool,
@@ -91,6 +85,18 @@ const catalog = createCatalogService({
   catalog: datasets,
   reports,
 });
+const settingsService = createNotificationSettings(
+  pool,
+  audit,
+  ["inbox", "email"],
+  {
+    rules: [firstRule, secondRule, privateRule],
+    gitSha,
+    datasets,
+    authorizer,
+    catalog,
+  },
+);
 const personal = createPersonalAlerts({
   pool,
   authorizer,

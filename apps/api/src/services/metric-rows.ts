@@ -1,4 +1,3 @@
-import { aqlLiteral } from "@metrics-book/charts/page-queries";
 import type { Principal } from "../access/principal.js";
 import type { CatalogService } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
@@ -31,6 +30,7 @@ import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import type { QueryResultLinks } from "./query-result-links.js";
 import type { ResultTally } from "./query-results-store.js";
 import type { PrepaidRead, QueryAnswer, QueryService } from "./query.js";
+import { literalOf } from "./filter-literal.js";
 import { ServiceError } from "./service-error.js";
 import type { z } from "zod";
 
@@ -542,24 +542,6 @@ function ownPeriod(
       "Send the period as a filter with between on a date field.",
     );
   return [{ field: date, operator: "between", values: [from, to] }];
-}
-
-/** A filter value as the AQL literal its field's type takes. */
-function literalOf(
-  value: string | number | boolean,
-  type: string | null,
-): string | null {
-  if (typeof value !== "string") return String(value);
-  if (type === "date")
-    return /^\d{4}-\d{2}-\d{2}(?:[T ]00:00:00(?:\.0+)?Z?)?$/u.test(value)
-      ? `@${value.slice(0, 10)}`
-      : null;
-  if (type === "number") return /^-?\d+(?:\.\d+)?$/u.test(value) ? value : null;
-  if (type === "truefalse")
-    return value === "true" || value === "false" ? value : null;
-  // A moment has no literal this can write exactly.
-  if (type === "datetime") return null;
-  return aqlLiteral(value);
 }
 
 function clausesOf(filter: RowsFilter, field: Field | undefined): string[] {

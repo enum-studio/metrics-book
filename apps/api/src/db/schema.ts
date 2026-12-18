@@ -487,7 +487,7 @@ export const queryRate = pgTable(
     }),
     check(
       "query_rate_bucket_check",
-      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read')`,
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview')`,
     ),
     check("query_rate_count_check", sql`${table.count} >= 1`),
     // The sweep deletes windows a day old; without this it reads the whole table.
@@ -2429,6 +2429,18 @@ const alertConditionCheck = (condition: SQL | AnyPgColumn) => {
     ) is true`;
 };
 
+/**
+ * A personal or team alert's filters: at most 5 entries of exactly `field`, a
+ * `model.field` of at most 200 characters, named once, and `values`, 1 to 20
+ * distinct scalars, strings of 1 to 200 characters with no control character.
+ * `alert_filters_valid` (migration 0143) refuses every row the API cannot read.
+ */
+const alertFiltersCheck = (filters: AnyPgColumn) =>
+  sql`public.alert_filters_valid(${filters})`;
+/** A personal or team alert's one breakdown, a `model.field`, or none. */
+const alertBreakdownCheck = (breakdown: AnyPgColumn) =>
+  sql`${breakdown} is null or public.alert_field_valid(${breakdown})`;
+
 export const personalAlertRule = pgTable(
   "personal_alert_rule",
   {
@@ -2441,6 +2453,8 @@ export const personalAlertRule = pgTable(
     condition: jsonb("condition").notNull(),
     grain: text("grain").notNull(),
     severity: text("severity").notNull(),
+    filters: jsonb("filters").notNull().default([]),
+    breakdown: text("breakdown"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -2468,6 +2482,11 @@ export const personalAlertRule = pgTable(
     check(
       "personal_alert_rule_condition",
       alertConditionCheck(table.condition),
+    ),
+    check("personal_alert_rule_filters", alertFiltersCheck(table.filters)),
+    check(
+      "personal_alert_rule_breakdown",
+      alertBreakdownCheck(table.breakdown),
     ),
   ],
 );
@@ -2526,6 +2545,8 @@ export const teamAlertRule = pgTable(
     condition: jsonb("condition").notNull(),
     grain: text("grain").notNull(),
     severity: text("severity").notNull(),
+    filters: jsonb("filters").notNull().default([]),
+    breakdown: text("breakdown"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -2552,6 +2573,8 @@ export const teamAlertRule = pgTable(
       sql`${table.severity} in ('info','warning','critical')`,
     ),
     check("team_alert_rule_condition", alertConditionCheck(table.condition)),
+    check("team_alert_rule_filters", alertFiltersCheck(table.filters)),
+    check("team_alert_rule_breakdown", alertBreakdownCheck(table.breakdown)),
   ],
 );
 
@@ -2629,7 +2652,7 @@ export const teamAlertChange = pgTable(
     ),
     check(
       "team_alert_change_snapshots",
-      sql`(${table.before} is null or octet_length(${table.before}::text)<=2048) and (${table.after} is null or octet_length(${table.after}::text)<=2048)`,
+      sql`(${table.before} is null or octet_length(${table.before}::text)<=8192) and (${table.after} is null or octet_length(${table.after}::text)<=8192)`,
     ),
   ],
 );
