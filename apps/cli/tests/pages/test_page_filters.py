@@ -39,6 +39,22 @@ def test_plain_names_compile_as_they_did(page_project: Path) -> None:
     assert "filter_options" not in page
 
 
+def test_only_a_dimension_filter_may_switch_narrowing_off(page_project: Path) -> None:
+    path = page_project / "shell.yml"
+    shell = yaml.safe_load(path.read_text())
+    named = {entry["name"]: entry for entry in shell["filters"]}
+    named["country"]["narrowed"] = False
+    path.write_text(yaml.safe_dump(shell))
+    assert problems(page_project) == []
+    compiled_shell = json.loads(page_catalog_json(page_project))["shell"]
+    kept = {entry["name"]: entry for entry in compiled_shell["filters"]}
+    assert kept["country"]["narrowed"] is False
+
+    named["period"]["narrowed"] = False
+    path.write_text(yaml.safe_dump(shell))
+    assert [field for _, field, _ in problems(page_project)] != []
+
+
 def test_shown_and_needed_filters_compile_beside_the_names(page_project: Path) -> None:
     write(page_project, ["period", {"name": "country", "show": "always"}])
     assert problems(page_project) == []
