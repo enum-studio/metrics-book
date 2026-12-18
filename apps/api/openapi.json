@@ -41449,16 +41449,6 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChainStarted"
-                }
-              }
-            },
-            "description": "The authorized result."
-          },
           "202": {
             "content": {
               "application/json": {

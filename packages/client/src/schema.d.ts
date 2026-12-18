@@ -22043,15 +22043,6 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The authorized result. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ChainStarted"];
-        };
-      };
       /** @description Queued for the isolated jobs lane. */
       202: {
         headers: {

@@ -75,7 +75,7 @@ export function opsChainRoutes(
     describeAdmin(
       "ops_start_chain",
       "Start a run of the whole chain",
-      200,
+      202,
       (c) =>
         answer(c, async () => {
           const unknown = credentialRefusal(c, c.get("principal"));
@@ -100,7 +100,6 @@ export function opsChainRoutes(
         response: chainStarted,
         body: chainStartBody,
         scope: OPS_WRITE_SCOPE,
-        accepted: true,
         description:
           "Loads every source, rebuilds the models and publishes the reports, which checks the alert rules and starts the syncs that follow a publish. Answers 202 before it runs. One run is pending or running at a time, and the project limits the runs of a day.",
       },
