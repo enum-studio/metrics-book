@@ -47,6 +47,13 @@ carry a link the project did not declare. Spec:
   template while it is off, nothing otherwise. A withheld item without a link
   says "The details are not included in this message." instead of "open
   Metrics Book to see it".
+- **An alert message links to its alert.** Release answers two stored forms:
+  `/settings/alerts?alert=<rule>&period=<date>`, and the metric's path. The
+  lane decodes and checks the rule name and the date, encodes the name again
+  itself, and uses the alert while the `settings` section is served. While it
+  is off, the message links to the metric by the rule above. There is no
+  `alert` kind in `shell.yml`: a frontend that replaces our settings has no
+  alert screen of ours to point at.
 - **Every answer link goes through `linkTo`.** Questions, pins, saved items,
   Home and recents, team curation, reports, the page list and export, the
   query answer, My Metrics and the page Markdown all resolve the same way. A
