@@ -6,10 +6,12 @@ it("places a standard page's filters above its title, with the buttons at their 
   const { parts, ...placed } = placement(STANDARD_LAYOUT);
   expect(placed).toEqual({
     fills: false,
+    order: ["filters", "head", "tabs"],
+    bar: false,
     filtersFirst: true,
-    oneBar: false,
+    filtersInHead: false,
     actionsWithFilters: true,
-    tabsWithTitle: true,
+    tabs: "beside",
     questionsBelow: true,
   });
   expect(parts.filters).toEqual({
@@ -22,12 +24,54 @@ it("puts a fill page's title, filters and buttons in one bar over a block that s
   const { parts, ...placed } = placement(FILL_LAYOUT);
   expect(placed).toEqual({
     fills: true,
+    order: ["head", "tabs", "filters"],
+    bar: true,
     filtersFirst: false,
-    oneBar: true,
+    filtersInHead: true,
     actionsWithFilters: false,
-    tabsWithTitle: true,
+    tabs: "beside",
     questionsBelow: false,
   });
   expect(parts.filters.order).toBe("as_listed");
   expect(parts.title.facts).toBe("inline");
+});
+
+it("puts the tabs of a narrow standard page on the line under the title", () => {
+  for (const width of ["tablet", "phone"] as const) {
+    const placed = placement(STANDARD_LAYOUT, width);
+    expect([placed.tabs, placed.filtersFirst]).toEqual(["under", true]);
+  }
+});
+
+it("keeps a narrow fill page's tabs and filters in its one bar", () => {
+  const placed = placement(FILL_LAYOUT, "phone");
+  expect(placed.tabs).toBe("under");
+  expect([placed.bar, placed.filtersInHead]).toEqual([true, true]);
+  expect(placed.actionsWithFilters).toBe(false);
+});
+
+it("follows a layout that moves the filters under the title and the tabs apart", () => {
+  const moved = structuredClone(STANDARD_LAYOUT);
+  const [controls, heading] = moved.widths.desktop.top;
+  if (controls === undefined || heading === undefined) throw new Error("rows");
+  heading.start = ["title"];
+  heading.end = ["actions"];
+  controls.end = ["freshness"];
+  moved.widths.desktop.top = [
+    heading,
+    controls,
+    { ...heading, row: "tabs", start: ["tabs"], end: [] },
+  ];
+  const placed = placement(moved);
+  expect(placed.order).toEqual(["head", "filters", "tabs"]);
+  expect(placed.tabs).toBe("apart");
+  expect(placed.filtersFirst).toBe(false);
+  expect(placed.actionsWithFilters).toBe(false);
+});
+
+it("draws one bar for the rows of class mb-bar, and no bar without it", () => {
+  const plain = structuredClone(FILL_LAYOUT);
+  for (const row of plain.widths.phone.top) row.class = [];
+  const placed = placement(plain, "phone");
+  expect([placed.bar, placed.filtersInHead]).toEqual([false, false]);
 });

@@ -58,6 +58,8 @@ BACKUP_IN = frozenset(
         "notification",
         "notification_delivery",
         "notification_setting",
+        "alert_message",
+        "alert_message_event",
         "delivery_configuration",
         "sync_admission",
         "sync_authorization_request",

@@ -396,10 +396,19 @@ file and grants no read or write operation.
   datasets only. Neither response reads source code, credentials, destination
   URLs, or warehouse rows.
   Authorized operators can inspect field mappings and delivery receipts scoped
-  to the current definition digest. Source load counts are limited to the
-  current catalog revision and require access to every contributing dataset,
-  with no row policies. The anonymous demo can display load history only for
-  its checked sample ecommerce source and never returns live delivery receipts.
+  to the current definition digest. Source load counts cover runs of every
+  catalog revision and require access to every contributing dataset, with no
+  row policies. A caller who may read one source's loads is also told whether
+  the newest runs built and published the models, with the id and start of the
+  run that did not. That run may have stopped at a source the caller cannot
+  see: the answer names no source, but a failed run is visible. A source's
+  `failed_run_id` and `failed_at` can likewise name a `load` run that a source
+  the caller cannot see stopped before it reached this one. An impersonated
+  caller is told neither. The anonymous demo can display load history
+  only for its checked sample ecommerce source: its loads, and the transform
+  and publish stages recorded by the runs that reached it, a failed one
+  included. It is not told how such a run ended otherwise, nor of any other
+  run, and never gets live delivery receipts.
 
 - Metrics, datasets and lineage can return refresh evidence for the current
   serving generation. Reading timestamps requires describe and query on every
@@ -7923,6 +7932,61 @@ errors never reach a result, only closed reasons. No retry follows an uncertain
 send. The queue marks abandoned sends failed. Daily digests fold queued rows;
 quiet hours use the recipient's IANA zone and postpone delivery to their end.
 
+Alerts leave as one message per person, channel, rule and period, from a queue
+of their own (`alert_message`, `alert_message_event`,
+[notification delivery decision](../decisions/notification_delivery.md)).
+Daily digests and question events stay on the queue above.
+
+- No role writes either table. `api_rw` queues and approves, and
+  `sync_grant_consumer` takes, releases and finishes, each through a
+  security-definer function. The lane reads no table: it sees one event at a
+  time, after approval and once.
+- Every event that shows a number, and every event of a personal or team alert,
+  is decided again when it is sent, a later change like the first message.
+  Cerbos decides the recipient's datasets and unmasked tags, and for a personal
+  or team alert whether they may still know of the metric. The audit rows are
+  written before the api approves it. A project alert the check itself withheld
+  shows nothing to decide: it is approved without a new decision or audit row,
+  as on the queue above. Release ends the event
+  when the access revision, the ban, the rule, the team, the mute, the channel
+  or quiet hours changed since, or when ten seconds passed.
+- The api renders the text. Names and numbers stand only in Slack
+  `plain_text` objects and entity-escaped email text. The lane rechecks the
+  payload against a whitelist of five Slack block forms and nine email tags
+  without attributes, and sends nothing when anything else is in it. It adds
+  the address, a fixed fallback line and the link, the one `mrkdwn` object, and
+  encodes the rule name in that link itself.
+- A later Slack change is a reply in the first message's thread. The thread
+  comes from the reference the database stored after Slack's answer, never
+  from a payload.
+- A person who may no longer see the numbers gets nothing more for that
+  period. For a project rule's first message they get the line without
+  numbers. The reviewer refuses a personal or team alert outright, because the
+  line alone would tell that a limit was crossed. It goes out only when the
+  metric has row rules and the same review still let that person query every
+  dataset. Release refuses it too when a newer catalog or source was published
+  after the approval; a project alert's first message then loses its numbers.
+- A message without numbers links to the metric, not to the alert: the rule's
+  name, which can say what it watches, stays out of the provider's hands.
+- A message already delivered is not taken back. Rewriting it needs
+  `chat.update`, which this lane does not have yet.
+- A reply goes only to a thread of its own metric and severity. Release checks
+  it again, so a critical value cannot arrive under a warning's headline.
+- A value counts as told once the database released an event that showed it,
+  whatever the provider answered, and is never sent again at that metric and
+  severity that period. An event the lane never got to send, or one sent without
+  its numbers, has told nobody a value, so a later check may queue it.
+  `alert_message_finish` refuses a success for an event that was not released.
+  After a restore, a pending or sending event counts as released.
+- The rendered text exists only while its send is under way. A constraint allows
+  it on a sending event alone, and whatever ends the event clears it. The values
+  a message showed stay on the message, so that later checks can compare with
+  them, and go with it 90 days after the message was created. Backups keep both
+  for as long as a backup is kept.
+- `delivery_reconcile` runs in the api every ten seconds, also without a lane. It
+  ends what waits on a channel the project turned off and a send abandoned for
+  more than a minute, and deletes expired messages, at most 100 of each a pass.
+
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`
 with `used_by: [jobs]`. The API holds neither secret. The uid1003 dispatcher
@@ -11329,6 +11393,10 @@ in one transaction. Unique keys suppress rerun duplicates and return no new ID.
 A separate `notification_attach_follow_up` definer links a record only when
 this check inserted the notification and the record matches its rule, period
 and group. It audits `attach_follow_up` in the same transaction.
+For email and Slack the check hands `alert_message_queue` one snapshot per
+recipient, rule and period: the values over the limit as that recipient's own
+evaluation answered them. The definer checks its shape, the pending check, the
+rule's revision and membership, and the catalog generation again.
 Inbox routes authenticate independently, require a person and filter by that
 person's id. A read of another person's notification answers like a missing
 id. Inbox reads check current dataset permissions and redact stored values,
@@ -11439,7 +11507,7 @@ identity and declaration digest, never cancellation lists. A mismatched or
 stale identity does nothing. Migrator deployment writes this row atomically
 with record declarations and refuses a different project name. Renaming
 requires an explicit operator identity migration with the old API/jobs stopped.
-Each pass locks at most 100 action and 100 notification rows with SKIP LOCKED,
+Each pass locks at most 100 rows of each queue with SKIP LOCKED,
 cancels removed action bindings and disabled channels, expires pending grants,
 and terminalizes sends abandoned beyond one minute. Fresh sending rows and
 consumed grants are preserved. No grant is recreated or released for retry.

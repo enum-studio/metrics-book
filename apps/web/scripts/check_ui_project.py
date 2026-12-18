@@ -3,6 +3,7 @@
 stage <dir>: copies examples/ecommerce to <dir> and adds the brand/ and
 catalog/*.json that mb build bakes into the api image, made by the CLI's own code.
 
+runs: a week of hourly runs for Data sources, called by check:ui alone.
 inbox <person>: fills the signed-in screenshot reader's inbox with numeric,
 withheld and read notifications after the reader's first sign-in.
 
@@ -464,6 +465,81 @@ def seed_team_alerts(
     stamp_current_catalog(owner, person)
 
 
+def seed_runs(owner: psycopg.Connection[tuple[object, ...]]) -> None:
+    """A week of hourly runs, so Data sources is shot with something on it:
+    one failed and was run again by hand, and two planned loads did not run.
+    No run has a publish step: the newest one names the served build, which
+    the catalog job set."""
+    sources = owner.execute(
+        "select s.name, array_agg(r.name order by r.name) from catalog_node s "
+        "join catalog_edge e on e.parent_id=s.id and e.edge_type='contains' "
+        "join catalog_node r on r.id=e.child_id and r.kind='resource' "
+        "where s.kind='source' and s.id not like 'template:%' group by s.name "
+        "order by s.name"
+    ).fetchall()
+    now = datetime.now(UTC)
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    starts = [(hour - timedelta(hours=back), back) for back in range(7 * 24, -1, -1)]
+    runs = [(at, "schedule", back) for at, back in starts if back not in (7, 8)]
+    runs.append((hour - timedelta(hours=4, minutes=-25), "manual", -1))
+    for at, trigger, back in sorted(runs):
+        begun = at + timedelta(seconds=9)
+        ended = begun + timedelta(minutes=4, seconds=(back * 37) % 90)
+        if ended > now:
+            continue
+        failed = back == 4
+        row = owner.execute(
+            "insert into run(job,trigger,git_sha,status,started_at,finished_at) "
+            "values('chain',%s,%s,%s,%s,%s) returning id",
+            (
+                trigger,
+                os.environ["GIT_SHA"],
+                "failed" if failed else "passed",
+                begun,
+                ended,
+            ),
+        ).fetchone()
+        assert row is not None
+        steps: list[tuple[str, str, datetime, int, str, int | None]] = []
+        for index, (name, resources) in enumerate(sources):
+            broke = failed and index == len(sources) - 1
+            loaded = begun + timedelta(seconds=20 * index)
+            assert isinstance(resources, list)
+            for place, resource in enumerate(resources):
+                state = "failed" if broke and place == 0 else "passed"
+                rows = None if state == "failed" else 40 + (back * 13 + place * 7) % 60
+                steps.append(
+                    ("dlt_resource", f"{name}.{resource}", loaded, 900, state, rows)
+                )
+            steps.append(
+                (
+                    "dlt_pipeline",
+                    str(name),
+                    loaded,
+                    18_000,
+                    "failed" if broke else "passed",
+                    None,
+                )
+            )
+        if not failed:
+            steps.append(
+                (
+                    "dbt_build",
+                    "dbt build",
+                    begun + timedelta(seconds=60),
+                    170_000,
+                    "passed",
+                    None,
+                )
+            )
+        for step in steps:
+            owner.execute(
+                "insert into run_step(run_id,kind,name,started_at,wall_ms,status,rows) "
+                "values(%s,%s,%s,%s,%s,%s,%s)",
+                (row[0], *step),
+            )
+
+
 def seed_key(inputs: tuple[Path, ...] = SEED_INPUTS) -> str:
     testkit_on_path()
     from testkit.semantic import visible_key
@@ -619,6 +695,10 @@ if __name__ == "__main__":
                 seed_records(owner, Path(target), entity_key)
         case ["seed", target, cache, client]:
             seed(Path(target), Path(cache), client)
+        case ["runs"]:
+            require_loopback()
+            with psycopg.connect(os.environ["MIGRATOR_DATABASE_URL"]) as owner:
+                seed_runs(owner)
         case ["inbox", person]:
             require_loopback("API_DATABASE_URL")
             with (
@@ -631,5 +711,5 @@ if __name__ == "__main__":
             raise SystemExit(
                 "usage: check_ui_project.py api-semantic | stage <dir> | "
                 "seed <dir> <cache> <client> | seed-records <dir> <entity-key> | "
-                "inbox <person> (inbox and team alerts)"
+                "inbox <person> (inbox and team alerts) | runs"
             )

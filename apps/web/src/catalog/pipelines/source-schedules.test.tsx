@@ -1,18 +1,12 @@
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  SourceScheduleSummary,
+  nextRun,
+  plannedWithin,
   SourceSchedules,
-  TodaysRefreshes,
+  useScheduleClock,
 } from "./source-schedules";
 import type { Sources } from "./queries";
 
@@ -27,6 +21,10 @@ const hourly: Schedule = {
   daily_minutes: Array.from({ length: 24 }, (_, hour) => hour * 60),
   example: true,
 };
+
+function Next() {
+  return <time dateTime={nextRun([hourly], useScheduleClock())} />;
+}
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 afterEach(() => {
@@ -78,94 +76,19 @@ it("reports an empty or expired calendar without guessing its next date", () => 
   );
 });
 
-it("puts every pipeline on one day track with the next run outlined and the stages in a legend", async () => {
-  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T12:10:00Z"));
-  const source = (name: string, ...schedules: Schedule[]): Source => ({
-    id: `source:${name.toLowerCase()}`,
-    label: name,
-    name: name.toLowerCase(),
-    description: null,
-    resources: [],
-    refresh_schedules: schedules,
-  });
-  const early: Schedule = {
-    ...hourly,
-    cron: "0 5 * * *",
-    daily_minutes: [300],
-    job: "chain",
-    example: false,
-  };
-  const late: Schedule = {
-    ...early,
-    cron: "0 18 * * *",
-    daily_minutes: [1080],
-  };
-  const sources = [
-    source("Orders", early, late),
-    source("Inventory", hourly),
-    { ...source("Rates"), refresh_schedules: undefined },
-  ];
-  const base = createRootRoute();
-  const list = createRoute({
-    getParentRoute: () => base,
-    path: "/",
-    component: () => <TodaysRefreshes sources={sources} />,
-  });
-  const detail = createRoute({
-    getParentRoute: () => base,
-    path: "catalog/data-sources/$source",
-  });
-  const router = createRouter({
-    routeTree: base.addChildren([list, detail]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  try {
-    await act(async () => {
-      root.render(<RouterProvider router={router} />);
-      await router.load();
-    });
-    expect(host.querySelector("h2")?.textContent).toBe("Today's refreshes");
-    expect(host.textContent).toMatch(/Load.*Transform.*Publish/u);
-    const orders = host.querySelector('[data-refresh-track="Orders"]');
-    const marks = orders?.querySelectorAll(".refresh-run");
-    expect(marks).toHaveLength(2);
-    expect(marks?.[0]?.classList.contains("refresh-run-past")).toBe(true);
-    expect(marks?.[1]?.getAttribute("data-next")).toBe("true");
-    expect(
-      [...(marks?.[1]?.children ?? [])].map((stage) => stage.className),
-    ).toEqual(["refresh-load", "refresh-transform", "refresh-publish"]);
-    expect(
-      (marks?.[1] as HTMLElement | undefined)?.style.getPropertyValue("--x"),
-    ).toBe("75%");
-    expect(orders?.getAttribute("aria-label")).toContain(
-      "Orders refreshes 2 schedules; 2 runs today, next",
+it("lists a day's planned loads from the schedules that load, once each", () => {
+  const start = Date.parse("2026-12-31T23:00:00Z");
+  const daily: Schedule = { ...hourly, daily_minutes: [300] };
+  const iso = (schedules: Schedule[]) =>
+    plannedWithin(schedules, start, start + 86_400_000).map((at) =>
+      new Date(at).toISOString(),
     );
-    expect(
-      (
-        orders?.querySelector(".refresh-now") as HTMLElement | null
-      )?.style.getPropertyValue("--x"),
-    ).toMatch(/^50\.69/u);
-    const inventory = host.querySelector('[data-refresh-track="Inventory"]');
-    expect(inventory?.querySelectorAll(".refresh-run")).toHaveLength(24);
-    expect(inventory?.querySelector("[data-next]")?.getAttribute("title")).toBe(
-      "13:00 UTC: load, then transform, then publish",
-    );
-    expect(
-      host.querySelector('a[href="/catalog/data-sources/source%3Arates"]')
-        ?.nextElementSibling?.textContent,
-    ).toBe("No schedule published");
-    expect(
-      host
-        .querySelector('[data-refresh-track="Rates"]')
-        ?.getAttribute("aria-label"),
-    ).toContain("no run today");
-  } finally {
-    act(() => {
-      root.unmount();
-    });
-  }
+  expect(iso([daily, { ...daily, cron: "0 5 * * 5" }])).toEqual([
+    "2027-01-01T05:00:00.000Z",
+  ]);
+  expect(iso([hourly])).toHaveLength(24);
+  expect(iso([{ ...daily, loads_pipelines: false }])).toEqual([]);
+  expect(iso([{ ...daily, active_dates: ["2026-12-31"] }])).toEqual([]);
 });
 
 it("updates open schedules together at the next minute boundary and cleans up the clock", async () => {
@@ -177,7 +100,7 @@ it("updates open schedules together at the next minute boundary and cleans up th
     act(() => {
       root.render(
         <>
-          <SourceScheduleSummary schedules={[hourly]} />
+          <Next />
           <SourceSchedules schedules={[hourly]} />
         </>,
       );

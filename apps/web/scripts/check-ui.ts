@@ -254,7 +254,7 @@ if (!existsSync(join(WEB, "dist/index.html"))) {
 // The stack imports the api's sources, whose .js paths only tsx resolves. Only
 // it goes through tsx: tsx's renaming helper would break the functions this
 // file hands page.evaluate.
-const { startStack } = (await tsImport(
+const { seedRuns, startStack } = (await tsImport(
   "./check-ui-stack.ts",
   import.meta.url,
 )) as typeof StackModule;
@@ -292,6 +292,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     });
   });
 const stack = await startingStack;
+if (routes.some((path) => path.startsWith("/catalog/data-sources"))) seedRuns();
 if (
   anonymous &&
   (await readFile(stack.apiLog, "utf8")).split(

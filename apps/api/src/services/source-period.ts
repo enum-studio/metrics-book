@@ -395,15 +395,19 @@ export function describeSchedule(
 }
 
 export type Freshness = {
-  state: "fresh" | "late" | "never" | "unscheduled" | "failed";
+  state: "fresh" | "late" | "loading" | "never" | "unscheduled" | "failed";
   last_success_at: string | null;
   age_seconds: number | null;
-  /** The planned load the newest good load should have reached. */
+  /** The newest planned load whose grace has passed: the newest good load should have reached it. */
   expected_after: string | null;
   /** How long after a planned load a pipeline may stay behind. */
   grace_seconds: number | null;
   /** The run whose load of this pipeline failed last, while that is its latest. */
   failed_run_id: string | null;
+  /** When that run started. */
+  failed_at: string | null;
+  /** When the run that is loading the pipeline now started. */
+  loading_since: string | null;
 };
 
 /** The grace for a planned load whose nearest planned times are known. */
@@ -434,7 +438,8 @@ export function freshnessOf(
   schedules: Schedule[] | undefined,
   lastSuccess: string | null,
   now: number,
-  latest: { status: string; run_id: string } | null = null,
+  latest: { status: string; run_id: string; at: string } | null = null,
+  loadingSince: string | null = null,
 ): Freshness {
   const age =
     lastSuccess === null
@@ -446,29 +451,40 @@ export function freshnessOf(
     expected_after: null,
     grace_seconds: null,
     failed_run_id: null,
+    failed_at: null,
+    loading_since: loadingSince,
   };
   // A load that failed is the news, whatever the schedule says: Late is for a
   // pipeline nothing loaded.
   if (latest?.status === "failed")
-    return { ...base, state: "failed", failed_run_id: latest.run_id };
-  if (lastSuccess === null) return { ...base, state: "never" };
+    return {
+      ...base,
+      state: "failed",
+      failed_run_id: latest.run_id,
+      failed_at: latest.at,
+    };
+  if (lastSuccess === null)
+    return { ...base, state: loadingSince ? "loading" : "never" };
   const loads = (schedules ?? []).filter(
     (schedule) => !schedule.example && loadsPipelines(schedule.job),
   );
   if (!loads.length) return { ...base, state: "unscheduled" };
-  const newest = Math.max(
-    ...loads.flatMap((schedule) =>
+  // Judged by the newest planned load whose own grace has passed. The newest of
+  // all would give every new one a fresh grace, so a pipeline planned each hour
+  // would look on time for the first minutes of every hour, however long dead.
+  const past = loads
+    .flatMap((schedule) =>
       plannedIn(schedule, now - LOOKBACK_DAYS * DAY, now + 1),
-    ),
-    Number.NEGATIVE_INFINITY,
-  );
-  if (!Number.isFinite(newest)) return { ...base, state: "fresh" };
-  const grace = graceFor(loads, newest);
-  const late = now > newest + grace && Date.parse(lastSuccess) < newest;
+    )
+    .sort((left, right) => right - left);
+  const due = past.find((time) => now > time + graceFor(loads, time));
+  if (due === undefined) return { ...base, state: "fresh" };
+  const grace = graceFor(loads, due);
+  const late = Date.parse(lastSuccess) < due;
   return {
     ...base,
-    state: late ? "late" : "fresh",
-    expected_after: new Date(newest).toISOString(),
+    state: !late ? "fresh" : loadingSince ? "loading" : "late",
+    expected_after: new Date(due).toISOString(),
     grace_seconds: Math.round(grace / 1000),
   };
 }
@@ -500,7 +516,13 @@ export type DayCounts = {
  * until the next planned time, at most two hours), once the same grace that
  * makes a pipeline Late has passed. `countsSince` is the oldest run's start
  * when the runs were cut there: a load planned before it is not called missed,
- * since its run may be among those left out.
+ * since its run may be among those left out. `firstRun` is the start of the
+ * pipeline's first run ever, null when it has none: a past time before it is no
+ * planned load, unless that run is the one it planned, since nothing was set up
+ * to miss it.
+ *
+ * Known limit: the schedules are today's, for past days too. After a change
+ * from nightly to hourly, earlier days show hourly loads that did not run.
  */
 export function dayCounts(
   period: Period,
@@ -508,6 +530,7 @@ export function dayCounts(
   schedules: Schedule[],
   now: number,
   countsSince: number | null = null,
+  firstRun: number | null = Number.NEGATIVE_INFINITY,
 ): {
   days: DayCounts[];
   planned: { at: string; job: string; missed: boolean; ran: boolean }[];
@@ -545,7 +568,7 @@ export function dayCounts(
     if (run.trigger === "schedule")
       scheduled.set(run.job, [...(scheduled.get(run.job) ?? []), run]);
   const used = new Set<LeanRun>();
-  const checked = planned.map((entry, index) => {
+  const matched = planned.map((entry, index) => {
     // A run belongs to this planned time until the next one, at most two
     // hours on; a run that starts a little late is still this run.
     const next = planned[index + 1]?.at ?? Number.POSITIVE_INFINITY;
@@ -578,6 +601,9 @@ export function dayCounts(
         now >= entry.at + (neighbours.get(entry.at) ?? 0),
     };
   });
+  const checked = matched.filter(
+    (entry) => entry.ran || entry.at >= (firstRun ?? now),
+  );
   const days = period.days.map((day) => {
     const inDay = runs.filter(
       (run) => run.started_at >= day.start && run.started_at < day.end,
