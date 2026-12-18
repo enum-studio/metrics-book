@@ -305,10 +305,17 @@ export function LimitBars({
   const percent = (value: number) =>
     Math.min(100, (Math.abs(value) / (widest * 1.05)) * 100);
   const share = (value: number) => `${String(percent(value))}%`;
-  // The label sits under the line, shifted by as much of its own width as
-  // the line is along the track: centred in the middle, starting at the line
-  // near 0 and ending at it near the widest bar, so it never leaves the track.
+  // The label is centred under the line, and near either end of the track it
+  // slides to start at the line (near 0) or end at it (near the widest bar),
+  // so it never leaves the track.
   const along = limit === null ? 0 : percent(limit);
+  const EDGE = 20;
+  const shift =
+    along < EDGE
+      ? (along / EDGE) * 50
+      : along > 100 - EDGE
+        ? 50 + ((along - (100 - EDGE)) / EDGE) * 50
+        : 50;
   return (
     // One set of columns for the bars and the caption, so the caption's track
     // is the bars' track whatever width the values take.
@@ -357,7 +364,7 @@ export function LimitBars({
               className="absolute whitespace-nowrap"
               style={{
                 left: `${String(along)}%`,
-                transform: `translateX(-${String(along)}%)`,
+                transform: `translateX(-${String(shift)}%)`,
               }}
             >
               Limit {limitText}
