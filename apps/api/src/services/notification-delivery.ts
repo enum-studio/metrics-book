@@ -380,10 +380,12 @@ export function createNotificationDelivery(deps: {
           e.state,coalesce((select jsonb_agg(distinct t.g) from (
               select v->'group' as g from alert_message_event r
                 cross join lateral jsonb_array_elements(r.state->'over') v
-                where r.message_id=e.message_id and r.released_at is not null
+                where r.message_id=e.message_id and r.released_at is not null and r.outcome='send'
+                  and r.state->'metric'=e.state->'metric' and r.state->'severity'=e.state->'severity'
               union all
               select n."group" from notification n join notification_delivery d on d.notification_id=n.id
-                where n.recipient_user_id=e.recipient_user_id and n.rule=e.rule and n.period=m.period
+                where n.recipient_user_id=e.recipient_user_id and n.rule=e.rule and n.period=m.period and not n.withheld
+                  and n.metric=e.state->>'metric' and n.severity=e.state->>'severity'
                   and d.channel=e.channel and d.status in ('pending','sending','done')) t),'[]'::jsonb) as told
         from alert_message_event e join alert_message m on m.id=e.message_id
         where e.review_pending and e.status='sending' and e.kind in ('fired','changed')

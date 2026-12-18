@@ -94,16 +94,19 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
             connection.execute(
                 """insert into alert_message_event(message_id,sequence,
                 recipient_user_id,channel,rule,kind,status,reason,due_at,
-                attempted_at,handle,state)
+                attempted_at,handle,state,outcome,payload)
                 values (%s,1,%s,'slack',%s,'fired',%s,case when %s='done' then 'ok'
                     when %s='failed' then 'network' end,now(),
                   case when %s<>'pending' then now() end,
-                  case when %s='sending' then gen_random_uuid() end,'{}')""",
-                (message, user, state, state, state, state, state, state),
+                  case when %s='sending' then gen_random_uuid() end,'{}',
+                  case when %s='sending' then 'send' end,
+                  case when %s='sending'
+                    then '{"message":[],"reply":null}'::jsonb end)""",
+                (message, user, *[state] * 8),
             )
         action_query = "select * from action_send order by id"
         event_query = (
-            "select status,reason,kind,state,released_at is not null "
+            "select status,reason,kind,state,released_at is not null,outcome "
             "from alert_message_event "
             "where recipient_user_id=%s order by rule"
         )
@@ -118,10 +121,10 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
         # so no later check sends it again. One that ended keeps its result.
         after_events = connection.execute(event_query, (user,)).fetchall()
         assert after_events == [
-            ("done", "ok", "fired", {}, False),
-            ("failed", "network", "fired", {}, False),
-            ("failed", "sender_failed", "fired", {}, True),
-            ("failed", "sender_failed", "fired", {}, True),
+            ("done", "ok", "fired", {}, False, None),
+            ("failed", "network", "fired", {}, False, None),
+            ("failed", "sender_failed", "fired", {}, True, "send"),
+            ("failed", "sender_failed", "fired", {}, True, "send"),
         ]
         assert connection.execute("select public.alert_message_take()").fetchone() == (
             None,

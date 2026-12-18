@@ -995,7 +995,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "alert_message_period": {
+          "name": "alert_message_period",
+          "columns": [
+            {
+              "expression": "period",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "alert_message_recipient_user_id_user_id_fk": {
           "name": "alert_message_recipient_user_id_user_id_fk",
@@ -1334,7 +1350,7 @@
         },
         "alert_message_event_kind": {
           "name": "alert_message_event_kind",
-          "value": "\"alert_message_event\".\"kind\" in ('fired','changed','withdrawn')"
+          "value": "\"alert_message_event\".\"kind\" in ('fired','changed')"
         },
         "alert_message_event_status": {
           "name": "alert_message_event_status",
@@ -1350,7 +1366,7 @@
         },
         "alert_message_event_outcome": {
           "name": "alert_message_event_outcome",
-          "value": "\"alert_message_event\".\"outcome\" is null or \"alert_message_event\".\"outcome\" in ('send','withheld','withdraw')"
+          "value": "\"alert_message_event\".\"outcome\" is null or \"alert_message_event\".\"outcome\" in ('send','withheld')"
         },
         "alert_message_event_state": {
           "name": "alert_message_event_state",
@@ -1358,7 +1374,7 @@
         },
         "alert_message_event_payload": {
           "name": "alert_message_event_payload",
-          "value": "\"alert_message_event\".\"payload\" is null or (\"alert_message_event\".\"outcome\" is not null and \"alert_message_event\".\"outcome\"='send' and jsonb_typeof(\"alert_message_event\".\"payload\")='object' and octet_length(\"alert_message_event\".\"payload\"::text) <= 24000 and ((\"alert_message_event\".\"channel\"='slack' and \"alert_message_event\".\"payload\" ?& array['message','reply'] and \"alert_message_event\".\"payload\" - array['message','reply'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'message') in ('array','null') and jsonb_typeof(\"alert_message_event\".\"payload\"->'reply') in ('array','null')) or (\"alert_message_event\".\"channel\"='email' and \"alert_message_event\".\"payload\" ?& array['subject','text','html'] and \"alert_message_event\".\"payload\" - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'subject')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'text')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'html')='string')))"
+          "value": "\"alert_message_event\".\"payload\" is null or (\"alert_message_event\".\"status\"='sending' and \"alert_message_event\".\"outcome\" is not null and \"alert_message_event\".\"outcome\"='send' and jsonb_typeof(\"alert_message_event\".\"payload\")='object' and octet_length(\"alert_message_event\".\"payload\"::text) <= 24000 and ((\"alert_message_event\".\"channel\"='slack' and \"alert_message_event\".\"payload\" ?& array['message','reply'] and \"alert_message_event\".\"payload\" - array['message','reply'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'message') in ('array','null') and jsonb_typeof(\"alert_message_event\".\"payload\"->'reply') in ('array','null')) or (\"alert_message_event\".\"channel\"='email' and \"alert_message_event\".\"payload\" ?& array['subject','text','html'] and \"alert_message_event\".\"payload\" - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(\"alert_message_event\".\"payload\"->'subject')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'text')='string' and jsonb_typeof(\"alert_message_event\".\"payload\"->'html')='string')))"
         },
         "alert_message_event_email_day": {
           "name": "alert_message_event_email_day",

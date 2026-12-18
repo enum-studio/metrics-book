@@ -3650,10 +3650,14 @@ export const alertMessage = pgTable(
       "alert_message_state",
       sql`${table.state} is null or (jsonb_typeof(${table.state})='object' and octet_length(${table.state}::text) <= 262144)`,
     ),
+    index("alert_message_period").on(table.period),
   ],
 );
 
-/** One step of an alert message: its first send, a change, or C's withdrawal. */
+/**
+ * One send of an alert message: its first, or a change after it. `payload` is
+ * the rendered text, and exists only while the send is under way.
+ */
 export const alertMessageEvent = pgTable(
   "alert_message_event",
   {
@@ -3702,7 +3706,7 @@ export const alertMessageEvent = pgTable(
     check("alert_message_event_sequence", sql`${table.sequence} >= 1`),
     check(
       "alert_message_event_kind",
-      sql`${table.kind} in ('fired','changed','withdrawn')`,
+      sql`${table.kind} in ('fired','changed')`,
     ),
     check(
       "alert_message_event_status",
@@ -3718,7 +3722,7 @@ export const alertMessageEvent = pgTable(
     ),
     check(
       "alert_message_event_outcome",
-      sql`${table.outcome} is null or ${table.outcome} in ('send','withheld','withdraw')`,
+      sql`${table.outcome} is null or ${table.outcome} in ('send','withheld')`,
     ),
     check(
       "alert_message_event_state",
@@ -3726,7 +3730,7 @@ export const alertMessageEvent = pgTable(
     ),
     check(
       "alert_message_event_payload",
-      sql`${table.payload} is null or (${table.outcome} is not null and ${table.outcome}='send' and jsonb_typeof(${table.payload})='object' and octet_length(${table.payload}::text) <= 24000 and ((${table.channel}='slack' and ${table.payload} ?& array['message','reply'] and ${table.payload} - array['message','reply'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'message') in ('array','null') and jsonb_typeof(${table.payload}->'reply') in ('array','null')) or (${table.channel}='email' and ${table.payload} ?& array['subject','text','html'] and ${table.payload} - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'subject')='string' and jsonb_typeof(${table.payload}->'text')='string' and jsonb_typeof(${table.payload}->'html')='string')))`,
+      sql`${table.payload} is null or (${table.status}='sending' and ${table.outcome} is not null and ${table.outcome}='send' and jsonb_typeof(${table.payload})='object' and octet_length(${table.payload}::text) <= 24000 and ((${table.channel}='slack' and ${table.payload} ?& array['message','reply'] and ${table.payload} - array['message','reply'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'message') in ('array','null') and jsonb_typeof(${table.payload}->'reply') in ('array','null')) or (${table.channel}='email' and ${table.payload} ?& array['subject','text','html'] and ${table.payload} - array['subject','text','html'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'subject')='string' and jsonb_typeof(${table.payload}->'text')='string' and jsonb_typeof(${table.payload}->'html')='string')))`,
     ),
     check(
       "alert_message_event_email_day",

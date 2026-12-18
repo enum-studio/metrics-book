@@ -683,7 +683,6 @@ export function createAlertChecks(deps: {
       withheld: true,
       over_count: 0,
       over: [],
-      back: [],
       unmasked_tags: [],
       catalog_sync_id: catalogSyncId,
       semantic_source_digest: calculationDigest,
@@ -1012,7 +1011,7 @@ export function createAlertChecks(deps: {
                   // Called without a new value too: a message still waiting
                   // then sends this evaluation instead of an older one.
                   await client.query(
-                    "select alert_message_queue($1,$2,$3,$4,$5,$6,$7,'gain')",
+                    "select alert_message_queue($1,$2,$3,$4,$5,$6,$7)",
                     [
                       check.id,
                       recipient,

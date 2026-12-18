@@ -34,7 +34,6 @@ function state(groups: Group[], extra: Partial<AlertMessageState> = {}) {
       value: String((index + 1) / 1000),
       change: null,
     })),
-    back: [],
     unmasked_tags: [],
     catalog_sync_id: "00000000-0000-4000-8000-000000000000",
     semantic_source_digest: "a".repeat(64),
@@ -252,8 +251,21 @@ it("replies with the gained groups only, whatever order their fields are in, and
   const mail = email({ state: now, kind: "changed", told });
   expect(mail.subject).toBe("Margin: 1 Nov 2026");
   expect(mail.text).toContain(
-    "(blank), South: 0.1%\nWest, No: 0.2%\nYes, North: 0.3%",
+    "West, No: 0.2%\n(blank), South: 0.1%\nYes, North: 0.3%",
   );
+  // A new value ranked past the twenty a message lists is still in it.
+  const many = state(
+    Array.from({ length: 25 }, (_, index) => ({
+      [FIELD]: `r-${String(index)}`,
+    })),
+  );
+  const long = email({
+    state: many,
+    kind: "changed",
+    told: many.over.slice(0, 24).map(({ group }) => group),
+  });
+  expect(long.text).toMatch(/\n\nR-24: [^\n]+\nR-0: /i);
+  expect(long.text).toMatch(/\nand 5 more over the limit\.$/);
   for (const channel of ["slack", "email"] as const)
     expect(
       render({

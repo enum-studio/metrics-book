@@ -32,7 +32,6 @@ export const alertMessageState = z.strictObject({
       change: z.string().nullable(),
     }),
   ),
-  back: z.array(z.unknown()),
   unmasked_tags: z.array(z.string()),
   catalog_sync_id: z.string(),
   semantic_source_digest: z.string(),
@@ -133,9 +132,10 @@ const groupKey = (group: Group) =>
  * from data stands only in `plain_text` objects, in an email's plain text or
  * entity-escaped in its html, so nothing in it can become a link, a mention
  * or formatting. Every number is the evaluation's own, through the metric's
- * format. Null when earlier messages of the period, `told`, listed every value
- * already, a first message that may not have arrived included: there is
- * nothing to say.
+ * format. `told` holds the groups earlier messages of the period carried,
+ * whether or not they arrived. With nothing over the limit beside those there
+ * is nothing to say, and the answer is null. Otherwise the new values come
+ * first, because a message lists twenty at most.
  */
 export function renderAlertMessage({
   channel,
@@ -164,7 +164,8 @@ export function renderAlertMessage({
     return null;
   const reply = channel === "slack" && kind === "changed";
   const total = reply ? gained.length : state.over_count;
-  const values = (reply ? gained : state.over)
+  const again = state.over.filter(({ group }) => known.has(groupKey(group)));
+  const values = (reply ? gained : [...gained, ...again])
     .slice(0, LISTED)
     .map(({ group, value, change }) => ({
       name: line(

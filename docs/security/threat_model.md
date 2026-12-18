@@ -7961,10 +7961,22 @@ Daily digests and question events stay on the queue above.
   name, which can say what it watches, stays out of the provider's hands.
 - A message already delivered is not taken back. Rewriting it needs
   `chat.update`, which this lane does not have yet.
-- A value counts as told once the database released an event that held it,
-  whatever the provider answered, and is never sent again that period. An event
-  the lane never got to send has told nobody, so the next check may queue it
-  again. After a restore, a pending or sending event counts as released.
+- A reply goes only to a thread of its own metric and severity. Release checks
+  it again, so a critical value cannot arrive under a warning's headline.
+- A value counts as told once the database released an event that showed it,
+  whatever the provider answered, and is never sent again at that metric and
+  severity that period. An event the lane never got to send, or one sent without
+  its numbers, has told nobody a value, so a later check may queue it.
+  `alert_message_finish` refuses a success for an event that was not released.
+  After a restore, a pending or sending event counts as released.
+- The rendered text exists only while its send is under way. A constraint allows
+  it on a sending event alone, and whatever ends the event clears it. The values
+  a message showed stay on the message, so that later checks can compare with
+  them, and go with it 90 days after the period's first day. Backups keep both
+  for as long as a backup is kept.
+- `delivery_reconcile` runs in the api every ten seconds, also without a lane. It
+  ends what waits on a channel the project turned off and a send abandoned for
+  more than a minute, and deletes expired messages, at most 100 of each a pass.
 
 The project enables channels in `stack.yml`. Their names
 `NOTIFY__EMAIL__API_KEY` and `NOTIFY__SLACK__TOKEN` must appear in `secrets.yml`
@@ -11486,7 +11498,7 @@ identity and declaration digest, never cancellation lists. A mismatched or
 stale identity does nothing. Migrator deployment writes this row atomically
 with record declarations and refuses a different project name. Renaming
 requires an explicit operator identity migration with the old API/jobs stopped.
-Each pass locks at most 100 action and 100 notification rows with SKIP LOCKED,
+Each pass locks at most 100 rows of each queue with SKIP LOCKED,
 cancels removed action bindings and disabled channels, expires pending grants,
 and terminalizes sends abandoned beyond one minute. Fresh sending rows and
 consumed grants are preserved. No grant is recreated or released for retry.

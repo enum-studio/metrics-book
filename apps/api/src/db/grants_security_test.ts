@@ -3242,7 +3242,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
   ],
   [
     "alert_message_queue",
-    ["uuid", "text", "text", "date", "uuid[]", "jsonb", "text[]", "text"],
+    ["uuid", "text", "text", "date", "uuid[]", "jsonb", "text[]"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],

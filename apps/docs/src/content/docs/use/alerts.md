@@ -33,7 +33,7 @@ In Settings, under Notifications, pick your default channels: the inbox, email o
 
 The delivery schedule sends each alert as it fires, or one daily digest at the hour you choose. Quiet hours hold them back at night.
 
-Without the digest, an alert that watches several values, such as each country, sends you one message for the period, not one for each value. When another value goes over later, Slack replies under the first message. Email sends at most one more that day, with every value over the limit.
+Without the digest, an alert that watches several values, such as each country, sends you one message for the period, not one for each value. When another value goes over later, Slack replies under the first message. Email sends at most one more that day, with the new values first. A message lists up to 20 values and counts the rest.
 
 ## Turn an alert off for yourself
 

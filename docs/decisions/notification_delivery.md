@@ -11,14 +11,20 @@ and it lists the values. Spec:
   person, channel, rule and period, with the state last sent and the
   provider's reference. `alert_message_event` is one row per send. The older
   `notification_delivery` queue keeps daily digests and question events and did
-  not change, so the migration only creates objects.
+  not change. Beside the new objects, the migration only extends
+  `delivery_reconcile`.
 - **A later check compares sets, not numbers.** An alert that finds the same
   values over the limit, with other numbers, sends nothing. A value that was
   not over it before is one reply in the Slack thread. On email it is one more
-  message with the same subject and the full list, at most one per person, rule
-  and local day, counted on the day it is due. A unique index keeps that limit.
-  A value that went back within its limit and returns the same period sends
-  nothing: the inbox adds no row for it either.
+  message with the same subject, the new values first, at most one per person,
+  rule and local day, counted on the day it is due. A unique index keeps that
+  limit. A value that went back within its limit and returns the same period
+  sends nothing: the inbox adds no row for it either.
+- **A thread is one metric and one severity.** An alert edited from warning to
+  critical, or to another metric, starts a new first message when a value is new
+  to the inbox. It never replies under the old headline. The inbox groups its
+  entries the same way. Values told at the old severity or metric do not count
+  as told at the new one.
 - **The api renders, the lane checks.** The api holds the formats, the value
   names and the decision about what this person may see. The lane holds the
   credential. The lane accepts a closed list of block forms and tags, so a
@@ -34,9 +40,10 @@ and it lists the values. Spec:
   period.
 - **An uncertain send is never repeated, an unsent one is.** The values of an
   event the database released to the lane count as told, whatever the provider
-  answered. An event that ended before its release told nobody, also when the
-  api could not decide it: the next check queues its values again, and it uses
-  up no day's email. An alert with more than 500 values over its limit is the
+  answered. A message sent without its numbers told nobody a value, so the
+  values follow once the person may see them. An event that ended before its
+  release told nobody, also when the api could not decide it: the next check
+  queues its values again, and it uses up no day's email. An alert with more than 500 values over its limit is the
   exception: only 500 are stored, so a later message also needs a new inbox
   row.
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
@@ -48,6 +55,16 @@ and it lists the values. Spec:
 - **One extra email a day follows the day it is due.** A change to quiet hours
   moves an email that waits to another day. Around that moment two can leave on
   one day, or a later one can wait a day longer.
+- **Content has an end.** The rendered text is kept only while its send is under
+  way; a constraint refuses it on any other event. The message and the values it
+  showed are deleted 90 days after the period's first day. A period is a day, a
+  week or a month, so no check still compares with them by then. The api does
+  this every ten seconds with the rest of reconciliation, because a project that
+  turned its last channel off runs no lane. The same pass ends what waits on a
+  channel the project turned off.
+- **A check during a send waits for the next check.** While a first message is
+  being sent, a check that finds another value queues nothing. The value goes
+  out with the check after it, usually the next data run.
 - **The two queues take turns.** Each child of the lane sends one thing and
   picks at random which queue it asks first, so a long line of alerts holds up
   no question or digest.
@@ -58,8 +75,8 @@ and it lists the values. Spec:
 
 - The first Slack message is not updated in place and not rewritten when its
   reader loses access. Both need `chat.update`, a new outbound operation with
-  its own security review. The tables already hold what it needs. The function
-  that withdraws a message comes with it.
+  its own security review. The columns and function that withdraw a message come
+  with it.
 - A value back within its limit sends nothing.
 - A daily digest is still a count from the old queue, not a list of values.
 

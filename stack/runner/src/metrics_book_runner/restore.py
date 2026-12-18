@@ -1279,6 +1279,7 @@ INDEXES = frozenset(
         "team_alert_change_rule",
         "notification_delivery_batch",
         "notification_delivery_review",
+        "alert_message_period",
         "alert_message_event_due",
         "alert_message_event_review",
         "alert_message_event_handle",

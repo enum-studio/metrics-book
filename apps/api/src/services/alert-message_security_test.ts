@@ -427,6 +427,17 @@ it("says only that a project alert fired, or nothing more, once its reader lost 
     false,
   ]);
 
+  // Once the dataset is theirs again, the values that message left out follow.
+  await setRoles(before, ["sales_viewer", role]);
+  await check(rules, ["dk"]);
+  const shown = await sendAll();
+  expect(shown).toHaveLength(2);
+  for (const { release: released } of shown)
+    expect(released).toMatchObject({ kind: "changed", outcome: "send" });
+  expect(on(shown, "email").release.payload?.text).toContain("Denmark: 10,5");
+  await check(rules, ["dk"]);
+  expect(await sendAll()).toEqual([]);
+
   await check([projectRule(later)], ["dk"]);
   expect(await sendAll()).toHaveLength(2);
   await check([projectRule(later)], ["dk", "sweden"]);
