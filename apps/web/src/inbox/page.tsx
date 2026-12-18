@@ -13,7 +13,7 @@ import { brandQuery } from "../shell/brand";
 import { calendarDate, dayHeading, localDay } from "../shell/dates";
 import { EmptyState, Loading } from "../shell/states";
 import { BlockFailure } from "../pages/blocks/state";
-import { readable, sentence } from "../shell/text";
+import { choiceWords, readable, sentence } from "../shell/text";
 import { AnswerLink } from "../shell/ui";
 import { inboxQuery } from "./data";
 import { useNameOf } from "../pages/value-names";
@@ -53,20 +53,53 @@ function QuestionCells({ item }: { item: QuestionEvent }) {
   );
 }
 
-function NumberValue({ item }: { item: Alert }) {
+/** The breakdown values of a row as a reader says them, "(blank)" when empty. */
+function useGroupNames() {
+  const nameOf = useNameOf();
+  return (item: Alert) =>
+    Object.entries(item.group)
+      .map(([key, value]) =>
+        value === null ? "(blank)" : nameOf(String(value), key),
+      )
+      .join(", ");
+}
+
+function NumberValue({ item, lead }: { item: Alert; lead?: boolean }) {
   const metric = useQuery(metricQuery(item.metric));
   const brand = useQuery(brandQuery);
   const nameOf = useNameOf();
   const error = metric.error ?? brand.error;
   if (error) return <BlockFailure error={error} />;
   if (!metric.data || !brand.data) return <Loading what="the metric format" />;
-  return (
-    <span className="look-numbers tabular-nums">
+  const entries = Object.entries(item.group);
+  const number = (
+    <>
       {formatValue(item.value, metric.data.format, brand.data)}
       {item.change === null
         ? ""
         : ` (${Number(item.change) > 0 ? "+" : ""}${formatValue(item.change, "0.00%", brand.data)})`}
-      {Object.entries(item.group).map(([key, value]) => (
+    </>
+  );
+  // Inside a group the value's name leads: the headline names the breakdown.
+  if (lead)
+    return (
+      <span className="look-numbers tabular-nums">
+        <span data-inbox-value-name>
+          {entries
+            .map(([key, value]) => {
+              const name =
+                value === null ? "(blank)" : nameOf(String(value), key);
+              return entries.length > 1 ? `${readable(key)}: ${name}` : name;
+            })
+            .join(", ")}
+        </span>{" "}
+        {number}
+      </span>
+    );
+  return (
+    <span className="look-numbers tabular-nums">
+      {number}
+      {entries.map(([key, value]) => (
         <span key={key}>
           {" "}
           {readable(key)}:{" "}
@@ -95,10 +128,13 @@ function MarkRead({
   item,
   pending,
   onRead,
+  label,
 }: {
   item: Notification;
   pending: boolean;
   onRead: (id: string) => void;
+  /** What the button clears, when "Mark read" alone would not say. */
+  label?: string;
 }) {
   return (
     <div
@@ -110,6 +146,7 @@ function MarkRead({
           type="button"
           className="mb-button w-full"
           disabled={pending}
+          aria-label={label}
           onClick={() => {
             onRead(item.id);
           }}
@@ -137,13 +174,13 @@ function AlertMeta({ item }: { item: Alert }) {
   );
 }
 
-function AlertNumber({ item }: { item: Alert }) {
+function AlertNumber({ item, lead }: { item: Alert; lead?: boolean }) {
   return item.withheld ? (
     <p className="text-ink-secondary">
       Number not shown here. Open the metric to see it, or to ask for access.
     </p>
   ) : (
-    <NumberValue item={item} />
+    <NumberValue item={item} lead={lead} />
   );
 }
 
@@ -205,7 +242,10 @@ function plural(word: string) {
  * How many values an entry lists, named by the breakdown when every row that
  * shows its group splits by the same single field, else just "values".
  */
-export function valuesHeadline(rows: readonly Alert[]): string {
+export function valuesHeadline(
+  rows: readonly Alert[],
+  partial = false,
+): string {
   const keys = new Set(
     rows
       .filter((row) => !row.withheld)
@@ -214,21 +254,25 @@ export function valuesHeadline(rows: readonly Alert[]): string {
   const [only] = keys.size === 1 ? keys : [];
   const name =
     only !== undefined && only !== "" && !only.includes("\u0000")
-      ? plural(readable(only).toLowerCase())
+      ? plural(choiceWords(only))
       : "values";
-  return `${String(rows.length)} ${name}`;
+  return `${String(rows.length)} ${name}${partial ? " on this page" : ""}`;
 }
 
 /** The rows of one alert and period: one headline, then each value on its own. */
 function GroupedEntry({
   rows,
+  partial,
   pending,
   onRead,
 }: {
   rows: Alert[];
+  /** The breakdown may continue on another page, so the count is not a total. */
+  partial: boolean;
   pending: boolean;
   onRead: (id: string) => void;
 }) {
+  const names = useGroupNames();
   const [first] = rows;
   if (!first) return null;
   const unread = rows.some((row) => row.read_at === null);
@@ -237,21 +281,21 @@ function GroupedEntry({
       data-inbox-message={`${first.rule}:${first.period}`}
       className={`border-b border-border py-4 ${unread ? "text-ink" : "text-ink-secondary"}`}
     >
-      <div className="space-y-1">
+      <div className={ROW_GRID}>
         <AnswerLink
           href={first.link}
           title={first.metric}
-          className={`block min-w-0 ${first.link === null ? "" : "underline "}${unread ? "font-medium text-ink" : "text-ink-secondary"}`}
+          className={`col-start-1 row-start-1 min-w-0 ${first.link === null ? "" : "underline "}${unread ? "font-medium text-ink" : "text-ink-secondary"}`}
         >
           {readable(first.metric.split(".").slice(1).join("."))}
         </AnswerLink>
-        <AlertMeta item={first} />
-        <p data-inbox-count-values className="text-ui">
-          {valuesHeadline(rows)}
-        </p>
+        <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
+          <AlertMeta item={first} />
+          <p data-inbox-count-values>{valuesHeadline(rows, partial)}</p>
+        </div>
       </div>
       <ul className="mt-2 divide-y divide-border">
-        {rows.map((row) => (
+        {rows.map((row, index) => (
           <li
             key={row.id}
             data-notification={row.id}
@@ -259,10 +303,15 @@ function GroupedEntry({
             className={`${ROW_GRID} py-2 ${row.read_at === null ? "text-ink" : "text-ink-secondary"}`}
           >
             <div className="col-start-1 row-start-1 min-w-0 space-y-1 text-ui lg:col-span-2">
-              <AlertNumber item={row} />
+              <AlertNumber item={row} lead />
               <FollowUpOf item={row} />
             </div>
-            <MarkRead item={row} pending={pending} onRead={onRead} />
+            <MarkRead
+              item={row}
+              pending={pending}
+              onRead={onRead}
+              label={`Mark ${row.withheld || names(row) === "" ? `value ${String(index + 1)}` : names(row)} read`}
+            />
           </li>
         ))}
       </ul>
@@ -320,23 +369,34 @@ export default function Alerts() {
     [unread, marking, markAll],
   );
   // The api groups the rows of this page into one entry per alert and period.
-  const byId = new Map(
-    (data?.notifications ?? []).map((item) => [item.id, item]),
-  );
+  // A row no item lists, or an answer without `messages`, stands on its own.
+  const all = data?.notifications ?? [];
+  const byId = new Map(all.map((item) => [item.id, item]));
+  const place = new Map(all.map((item, index) => [item.id, index]));
+  const claimed = new Set<string>();
+  const entries: Notification[][] = [];
+  for (const message of data?.messages ?? []) {
+    const rows = message.ids.flatMap((id) => {
+      const row = byId.get(id);
+      if (!row || claimed.has(id)) return [];
+      claimed.add(id);
+      return [row];
+    });
+    if (rows.length > 0) entries.push(rows);
+  }
+  for (const item of all) if (!claimed.has(item.id)) entries.push([item]);
+  const at = (rows: Notification[]) => place.get(rows[0]?.id ?? "") ?? 0;
+  entries.sort((a, b) => at(a) - at(b));
   const days = new Map<string, Notification[][]>();
-  // An answer without `messages` (an older api) lists each row on its own.
-  const messages =
-    data?.messages ??
-    (data?.notifications ?? []).map((item) => ({ ids: [item.id] }));
-  for (const message of messages) {
-    const rows = message.ids.flatMap((id) => byId.get(id) ?? []);
+  for (const rows of entries) {
     const first = rows[0];
     if (!first) continue;
     const key = localDay(first.created_at);
-    const entries = days.get(key);
-    if (entries) entries.push(rows);
+    const list = days.get(key);
+    if (list) list.push(rows);
     else days.set(key, [rows]);
   }
+  const partial = cursor !== undefined || Boolean(data?.next_cursor);
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -386,6 +446,7 @@ export default function Alerts() {
                   <GroupedEntry
                     key={only.id}
                     rows={alerts}
+                    partial={partial}
                     pending={mark.isPending}
                     onRead={mark.mutate}
                   />

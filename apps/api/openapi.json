@@ -31040,7 +31040,9 @@
                             "type": ["string", "null"]
                           },
                           "unread": {
-                            "type": "number"
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
                           }
                         },
                         "required": ["rule", "period", "ids", "unread"],

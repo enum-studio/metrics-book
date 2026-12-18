@@ -616,3 +616,123 @@ it("routes each alert independently and exposes only inbox deliveries in inbox r
     { rule: "inherited" },
   ]);
 });
+
+it("groups the rows of one rule and period into one message per page, in order, and recounts unread", async () => {
+  const cookie = await signIn(built, ["viewer"]);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing person");
+  const recipient = session.user.id;
+  const {
+    rows: [question],
+  } = await migrator.query<{ id: string }>(
+    "insert into question(resource_kind,resource_key,title,asked_via,assignee_kind) values('metric','shop.sales','Why?','web','admins') returning id",
+  );
+  if (!question) throw new Error("Missing question");
+  // Newest first: three rows of one rule and period, a row of another rule, a
+  // question notice, a withheld row of the first rule, two more of the first
+  // rule, then 47 rows of a filler rule so the page ends inside it.
+  const alert = async (
+    n: number,
+    rule: string,
+    period: string,
+    group: object,
+    withheld = false,
+  ) =>
+    (
+      await migrator.query<{ id: string }>(
+        `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link,created_at)
+         values($1,$2,'warning','shop.sales',$3,$4,$5,'/catalog/metrics/shop/sales',timestamptz '2026-11-25 12:00:00+00' - $6 * interval '1 second') returning id`,
+        [recipient, rule, period, group, withheld, n],
+      )
+    ).rows[0]?.id ?? "";
+  const ids: string[] = [];
+  for (const [n, group] of [
+    [0, { country: "DK" }],
+    [1, { country: "SE" }],
+    [2, { country: "NO" }],
+  ] as const)
+    ids[n] = await alert(n, "sales_down", "2026-11-16", group);
+  ids[3] = await alert(3, "orders_down", "2026-11-16", {});
+  ids[4] =
+    (
+      await migrator.query<{ id: string }>(
+        `insert into notification(recipient_user_id,kind,rule,question_id,question_event,question_label,question_routed_to,"group",withheld,link,created_at)
+       values($1,'question','question:asked',$2,'asked','Sales','the admins','{}',false,'/questions/'||$2::text,timestamptz '2026-11-25 12:00:00+00' - interval '4 seconds') returning id`,
+        [recipient, question.id],
+      )
+    ).rows[0]?.id ?? "";
+  ids[5] = await alert(5, "sales_down", "2026-11-16", {}, true);
+  ids[6] = await alert(6, "sales_down", "2026-11-16", { country: "FI" });
+  ids[7] = await alert(7, "sales_down", "2026-11-16", { country: "DE" });
+  for (let n = 8; n < 55; n++)
+    ids[n] = await alert(n, "filler", "2026-10-01", { n });
+  const headers = { cookie, origin: BASE };
+  const page = async (cursor?: string) =>
+    inboxAnswer.parse(
+      await (
+        await from(
+          app,
+          `/api/v1/me/notifications${cursor === undefined ? "" : `?cursor=${cursor}`}`,
+          { headers },
+        )
+      ).json(),
+    );
+  const claims = (answer: Awaited<ReturnType<typeof page>>) =>
+    answer.messages?.map(({ rule, period, ids, unread }) => ({
+      rule,
+      period,
+      ids,
+      unread,
+    }));
+  const first = await page();
+  expect(first.notifications.map(({ id }) => id)).toEqual(ids.slice(0, 50));
+  expect(claims(first)).toEqual([
+    {
+      rule: "sales_down",
+      period: "2026-11-16",
+      ids: [ids[0], ids[1], ids[2], ids[5], ids[6], ids[7]],
+      unread: 6,
+    },
+    { rule: "orders_down", period: "2026-11-16", ids: [ids[3]], unread: 1 },
+    { rule: null, period: null, ids: [ids[4]], unread: 1 },
+    {
+      rule: "filler",
+      period: "2026-10-01",
+      ids: ids.slice(8, 50),
+      unread: 42,
+    },
+  ]);
+  // Marking one row read lowers only its message's unread count.
+  expect(
+    (
+      await from(app, `/api/v1/me/notifications/${ids[1] ?? ""}/read`, {
+        method: "POST",
+        headers,
+      })
+    ).status,
+  ).toBe(200);
+  const marked = await page();
+  expect(
+    claims(marked)?.map(({ ids, unread }) => [ids.length, unread]),
+  ).toEqual([
+    [6, 5],
+    [1, 1],
+    [1, 1],
+    [42, 42],
+  ]);
+  // The next page claims only its own rows, though the filler rule continues.
+  expect(first.next_cursor).toBe(ids[49]);
+  const second = await page(first.next_cursor ?? undefined);
+  expect(second.notifications.map(({ id }) => id)).toEqual(ids.slice(50));
+  expect(claims(second)).toEqual([
+    {
+      rule: "filler",
+      period: "2026-10-01",
+      ids: ids.slice(50),
+      unread: 5,
+    },
+  ]);
+  expect(second.next_cursor).toBeNull();
+});

@@ -107,7 +107,7 @@ export const inboxMessage = z.object({
   rule: z.string().nullable(),
   period: z.string().nullable(),
   ids: z.array(z.uuid()),
-  unread: z.number(),
+  unread: z.number().int().nonnegative(),
 });
 export const inboxAnswer = z.object({
   notifications: z.array(

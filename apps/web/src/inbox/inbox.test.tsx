@@ -569,9 +569,9 @@ const breakdownRow = (id: string, country: string, readAt: string | null) => ({
   severity: "warning" as const,
   metric: "shop.sales",
   period: "2026-11-16",
-  group: { country },
-  value: "10.25",
-  change: null,
+  group: { "dim_markets.country": country },
+  value: "1234",
+  change: "-0.12",
   withheld: false,
   link: "/catalog/metrics/shop/sales",
   link_target: {
@@ -583,6 +583,13 @@ const breakdownRow = (id: string, country: string, readAt: string | null) => ({
   created_at: "2026-11-25T12:00:00Z",
   read_at: readAt,
 });
+const withheldRow = (id: string) => ({
+  ...breakdownRow(id, "", null),
+  group: {},
+  withheld: true,
+  value: null,
+  change: null,
+});
 const seedMetric = (client: QueryClient) =>
   client.setQueryData(metricQuery("shop.sales").queryKey, {
     name: "sales",
@@ -593,16 +600,29 @@ const seedMetric = (client: QueryClient) =>
     values: null,
     from_template: false,
   });
+const message = (ids: string[], unread = ids.length) => ({
+  rule: "sales_down",
+  period: "2026-11-16",
+  ids,
+  unread,
+});
+const seedGrouped = (
+  client: QueryClient,
+  answer: Omit<Inbox, "messages"> & { messages?: Inbox["messages"] },
+) => {
+  seedMetric(client);
+  return client.setQueryData(inboxQuery().queryKey, answer);
+};
 
-it("shows the rows of one alert and period as one entry with a value row each", async () => {
+it("shows the rows of one alert and period as one entry, naming the breakdown once and each value first", async () => {
   await openAt("/inbox", (client) => {
-    seedMetric(client);
-    putInbox(client, {
+    seedGrouped(client, {
       notifications: [
-        breakdownRow("dk", "DK", null),
-        breakdownRow("se", "SE", null),
-        breakdownRow("no", "NO", "2026-11-25T13:00:00Z"),
+        breakdownRow("dk", "Denmark", null),
+        withheldRow("hidden"),
+        breakdownRow("no", "Norway", "2026-11-25T13:00:00Z"),
       ],
+      messages: [message(["dk", "hidden", "no"], 2)],
       unread_count: 2,
       next_cursor: null,
     });
@@ -616,26 +636,92 @@ it("shows the rows of one alert and period as one entry with a value row each", 
     [...document.querySelectorAll("[data-notification]")].map((node) =>
       node.getAttribute("data-notification"),
     ),
-  ).toEqual(["dk", "se", "no"]);
+  ).toEqual(["dk", "hidden", "no"]);
+  const dk = document.querySelector('[data-notification="dk"]');
+  expect(dk?.querySelector("[data-inbox-value-name]")?.textContent).toBe(
+    "Denmark",
+  );
+  expect(dk?.textContent).toContain("Denmark 1,234.00 (-12.00%)");
+  expect(dk?.textContent).not.toContain("Country");
+  const button = (id: string) =>
+    document.querySelector(`[data-notification="${id}"] button`);
+  expect(button("dk")?.textContent).toBe("Mark read");
+  expect(button("dk")?.getAttribute("aria-label")).toBe("Mark Denmark read");
+  expect(button("hidden")?.getAttribute("aria-label")).toBe(
+    "Mark value 2 read",
+  );
+  expect(button("no")).toBeNull();
+});
+
+it("says the count is for this page when the breakdown can continue", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+      ],
+      messages: [message(["dk", "se"])],
+      unread_count: 2,
+      next_cursor: "se",
+    });
+  });
+  expect(document.querySelector("[data-inbox-count-values]")?.textContent).toBe(
+    "2 countries on this page",
+  );
+});
+
+it("lists each row on its own when the answer has no messages", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+      ],
+      unread_count: 2,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelector("[data-inbox-message]")).toBeNull();
+  expect(document.querySelectorAll("[data-notification]").length).toBe(2);
   expect(
-    document.querySelector('[data-notification="dk"]')?.textContent,
-  ).toContain("Country: DK");
-  expect(document.querySelector('[data-notification="no"] button')).toBeNull();
+    document.querySelector('[data-notification="dk"] button')?.textContent,
+  ).toBe("Mark read");
+});
+
+it("still shows a row that no message lists, as a single entry in order", async () => {
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
+        breakdownRow("no", "Norway", null),
+      ],
+      messages: [message(["dk", "se"])],
+      unread_count: 3,
+      next_cursor: null,
+    });
+  });
+  expect(document.querySelectorAll("[data-inbox-message]").length).toBe(1);
+  const no = document.querySelector('[data-notification="no"]');
+  expect(no).not.toBeNull();
+  expect(no?.closest("[data-inbox-message]")).toBeNull();
+  expect(no?.textContent).toContain("Country: Norway");
 });
 
 it("shows a single row as it always did, with no headline of values", async () => {
   await openAt("/inbox", (client) => {
     seedMetric(client);
     putInbox(client, {
-      notifications: [breakdownRow("dk", "DK", null)],
+      notifications: [breakdownRow("dk", "Denmark", null)],
       unread_count: 1,
       next_cursor: null,
     });
   });
   expect(document.querySelector("[data-inbox-message]")).toBeNull();
-  expect(
-    document.querySelector('[data-notification="dk"] button')?.textContent,
-  ).toBe("Mark read");
+  const row = document.querySelector('[data-notification="dk"]');
+  expect(row?.querySelector("button")?.textContent).toBe("Mark read");
+  expect(row?.querySelector("button")?.getAttribute("aria-label")).toBeNull();
+  expect(row?.textContent).toContain("1,234.00 (-12.00%)");
 });
 
 it("marks one value read without touching the others", async () => {
@@ -646,12 +732,12 @@ it("marks one value read without touching the others", async () => {
     return Promise.resolve(new Response(null, { status: 204 }));
   });
   await openAt("/inbox", (client) => {
-    seedMetric(client);
-    putInbox(client, {
+    seedGrouped(client, {
       notifications: [
-        breakdownRow("dk", "DK", null),
-        breakdownRow("se", "SE", null),
+        breakdownRow("dk", "Denmark", null),
+        breakdownRow("se", "Sweden", null),
       ],
+      messages: [message(["dk", "se"])],
       unread_count: 2,
       next_cursor: null,
     });
