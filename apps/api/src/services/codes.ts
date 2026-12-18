@@ -203,6 +203,7 @@ export const SERVICE_CODES = [
   "alert_editors.not_member",
   "alert_editors.unknown_team",
   "alerts.no_change",
+  "goals.direction_without_sort",
   "goals.invalid_period",
   "goals.plan_unavailable",
   "goals.split_not_offered",

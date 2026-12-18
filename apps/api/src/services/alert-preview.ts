@@ -13,10 +13,10 @@ import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import type { AlertRead, AlertService } from "./alerts.js";
 import { auditedRead } from "./audited-read.js";
 import { invalidName } from "./audit-name.js";
-import { ALERT_PREVIEW_RATE_LIMIT } from "./rate-limit.js";
 import type { CatalogService } from "./catalog.js";
 import {
   personalAlertInput,
+  requireOwnAlertAccount,
   type createPersonalAlerts,
 } from "./personal-alerts.js";
 import { linkTo } from "./links.js";
@@ -259,12 +259,16 @@ export function previewOf(
  * Preview and trend of an alert rule (spec 2026-12-16, step 3): its last
  * periods as the caller, through the alert service's own evaluation, so the
  * condition, filters, breakdown, source check, row rules, masking, Cerbos
- * decisions and audit are the alert check's. A draft is admitted as a
- * personal rule's creation is; a saved rule through the list its owner or
+ * decisions and audit are the alert check's. A draft is admitted on the
+ * surface that makes a personal rule (requireOwnAlertAccount: the browser, the
+ * CLI, or MCP with alerts:write); a saved rule through the list its owner or
  * team member reads it from, so a withheld team rule stays withheld. A field
- * masked for the caller refuses the rule like a hidden metric. The whole
- * request is recorded once in audit_event as `alert_preview`, besides each
- * period's own `alert_rule` read.
+ * masked for the caller refuses the rule like a hidden metric. The preview's
+ * cost is reserved before any of that: a draft's and a project rule's exact
+ * cost, a saved rule's most, so a refused or hidden preview does no catalog,
+ * list or Cerbos work it has not paid for. The whole request is recorded once
+ * in audit_event as `alert_preview`, besides each period's own `alert_rule`
+ * read.
  */
 export function createAlertPreview(deps: {
   alerts: Pick<
@@ -364,7 +368,6 @@ export function createAlertPreview(deps: {
     input: AlertPreviewInput,
   ): Promise<{ rule: string | EvaluatedAlertRule; described: Described }> {
     if (input.draft) {
-      person(principal);
       const asked = input.draft;
       const filters = asked.filters ?? [];
       const by = asked.by ?? null;
@@ -486,6 +489,26 @@ export function createAlertPreview(deps: {
       },
     };
   }
+  /**
+   * What a preview costs before it is admitted, from what needs no read: a
+   * draft's own condition, and for a named rule the most a rule of that many
+   * periods can cost, whether it exists or not, so neither the reservation
+   * nor its refusal tells a caller which rules there are or what they check.
+   * The caller's own surface is checked first, so a credential that may not
+   * preview spends nothing.
+   */
+  const costBeforeAdmission = (
+    principal: Principal,
+    input: AlertPreviewInput,
+  ): number => {
+    if (input.draft) {
+      person(principal);
+      requireOwnAlertAccount(principal, true);
+      return previewCost(input.draft.when, input.periods);
+    }
+    if (input.personal || input.team) person(principal);
+    return previewCost({ change: "" }, input.periods);
+  };
   const subject = (input: AlertPreviewInput): string => {
     if (input.draft) return `draft:${input.draft.metric}`;
     const named = input.personal ?? input.team ?? input.rule ?? "";
@@ -506,14 +529,13 @@ export function createAlertPreview(deps: {
         principal,
         subject(input),
         async () => {
-          const { rule, described } = await admit(principal, requestId, input);
-          const tokens = previewCost(described.when, input.periods);
           const query = await deps.reserve?.(principal, {
-            tokens,
+            tokens: costBeforeAdmission(principal, input),
             field: "periods",
-            rule: `a preview reserves one query a period, two for a change rule, from the ${String(ALERT_PREVIEW_RATE_LIMIT.limit)} the caller's previews may read in ${String(ALERT_PREVIEW_RATE_LIMIT.windowSeconds)} s`,
+            rule: "a preview reserves its whole cost before it reads, one query a period and two for a change rule (a saved rule reserves two), from a browser session's alert preview allowance or any other caller's query allowance",
             suggestion: "Retry after the time given, or preview fewer periods.",
           });
+          const { rule, described } = await admit(principal, requestId, input);
           const answers = await deps.alerts.evaluatePeriods(
             principal,
             rule,

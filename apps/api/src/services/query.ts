@@ -693,20 +693,23 @@ export type ReservedQuery = NonNullable<QueryService["queryPageDataset"]>;
 
 /**
  * Reserves a read's whole cost before any of its queries runs: `cost` tokens
- * of the bucket in one take, or none and a 429 that names the cost, so a read
- * is never refused partway after spending. An alert preview's read only
- * (alert-preview.ts, through main.ts). The receipt stays in this module: the
- * caller gets a query bound to it, which runs without a token of its own for
- * this principal alone (another principal pays as usual), and every query is
- * still decided by Cerbos, masked and audited.
+ * in one take, or none and a 429 that names the cost, so a read is never
+ * refused partway after spending. An alert preview's read only
+ * (alert-preview.ts, through main.ts). A browser session reserves from its
+ * alert_preview bucket; every other caller (an API key, a service account,
+ * OAuth for `mb` and MCP) from its own query bucket, so a credential outside
+ * the browser reads no more than its query limit. The receipt stays in this
+ * module: the caller gets a query bound to it, which runs without a token of
+ * its own for this principal alone (another principal pays as usual), and
+ * every query is still decided by Cerbos, masked and audited.
  */
 export async function openReservedRead(
   limiter: RateLimiter,
   principal: Principal,
-  bucket: "alert_preview",
   cost: { tokens: number; field: string; rule: string; suggestion: string },
   queries: Pick<QueryService, "queryDataset" | "queryPageDataset">,
 ): Promise<ReservedQuery> {
+  const bucket = readsInBrowser(principal) ? "alert_preview" : "query";
   let taken: Awaited<ReturnType<NonNullable<RateLimiter["reserve"]>>>;
   try {
     if (limiter.reserve === undefined)

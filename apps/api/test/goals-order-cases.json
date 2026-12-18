@@ -1,0 +1,828 @@
+{
+  "about": "Rows and the order each must come back in. The API (apps/api/src/services/goals-order.ts) and the Goals page (apps/web/src/goals/order.ts) apply the same rule; both test files run every case, so one drifting fails. A goals case orders sibling goals, a split case the rows of one split of a parent goal. Numbers are the decimal text the answer carries; a key left out is null.",
+  "cases": [
+    {
+      "name": "a split by so far, largest first",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "so_far",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]
+    },
+    {
+      "name": "a split by so far, smallest first, rows without a value last",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "so_far",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["Oman", "Bahrain", "Qatar", "UAE", "Unknown"]
+    },
+    {
+      "name": "a split by target to date",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "target",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["Oman", "Bahrain", "Qatar", "UAE", "Unknown"]
+    },
+    {
+      "name": "a split by landing, largest first",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "landing",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]
+    },
+    {
+      "name": "progress on the percent gap reads the pace",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "progress",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["Qatar", "UAE", "Bahrain", "Oman", "Unknown"]
+    },
+    {
+      "name": "progress on the absolute gap reads the gap in the metric's unit",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "progress",
+        "direction": "asc",
+        "gap": "absolute"
+      },
+      "expect": ["UAE", "Qatar", "Bahrain", "Oman", "Unknown"]
+    },
+    {
+      "name": "a split by name",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "name",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["Bahrain", "Oman", "Qatar", "UAE", "Unknown"]
+    },
+    {
+      "name": "a split by name, reversed",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "Bahrain",
+          "so_far": "144",
+          "target_to_date": "114",
+          "pace": "1.26",
+          "gap": "30",
+          "landing": "150"
+        },
+        {
+          "name": "Oman",
+          "so_far": "76",
+          "target_to_date": "25",
+          "pace": "3.1",
+          "gap": "51",
+          "landing": "90"
+        },
+        {
+          "name": "Qatar",
+          "so_far": "800",
+          "target_to_date": "1075",
+          "pace": "0.74",
+          "gap": "-275",
+          "landing": "900"
+        },
+        {
+          "name": "UAE",
+          "so_far": "4845",
+          "target_to_date": "6252",
+          "pace": "0.77",
+          "gap": "-1407",
+          "landing": "5000"
+        },
+        {
+          "name": "Unknown"
+        }
+      ],
+      "order": {
+        "by": "name",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["Unknown", "UAE", "Qatar", "Oman", "Bahrain"]
+    },
+    {
+      "name": "ties keep the plan's order, both ways",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "b",
+          "so_far": "10"
+        },
+        {
+          "name": "a",
+          "so_far": "10"
+        },
+        {
+          "name": "c",
+          "so_far": "5"
+        }
+      ],
+      "order": {
+        "by": "so_far",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["b", "a", "c"]
+    },
+    {
+      "name": "ties keep the plan's order when ascending",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "b",
+          "so_far": "10"
+        },
+        {
+          "name": "a",
+          "so_far": "10"
+        },
+        {
+          "name": "c",
+          "so_far": "5"
+        }
+      ],
+      "order": {
+        "by": "so_far",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["c", "b", "a"]
+    },
+    {
+      "name": "a plan's gap order, lower is better, percent: the largest overshoot first",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "lower_is_better"
+      },
+      "rows": [
+        {
+          "name": "X",
+          "pace": "1.2"
+        },
+        {
+          "name": "Y",
+          "pace": "0.9"
+        },
+        {
+          "name": "Z",
+          "pace": "1.05"
+        }
+      ],
+      "order": {
+        "by": "gap",
+        "direction": "worst_first",
+        "gap": "percent"
+      },
+      "expect": ["X", "Z", "Y"]
+    },
+    {
+      "name": "a plan's gap order, in band: the furthest from the band's centre first",
+      "kind": "split",
+      "parent": {
+        "unit": "percent",
+        "format": null,
+        "direction": "in_band"
+      },
+      "rows": [
+        {
+          "name": "first",
+          "pace": "0.8"
+        },
+        {
+          "name": "second",
+          "pace": "1.1"
+        },
+        {
+          "name": "third",
+          "pace": "1"
+        }
+      ],
+      "order": {
+        "by": "gap",
+        "direction": "worst_first",
+        "gap": "percent"
+      },
+      "expect": ["first", "second", "third"]
+    },
+    {
+      "name": "a plan's gap order, higher is better, absolute: the biggest shortfall first",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "P",
+          "gap": "-5"
+        },
+        {
+          "name": "Q",
+          "gap": "3"
+        },
+        {
+          "name": "R",
+          "gap": "-20"
+        },
+        {
+          "name": "S"
+        }
+      ],
+      "order": {
+        "by": "gap",
+        "direction": "worst_first",
+        "gap": "absolute"
+      },
+      "expect": ["R", "P", "Q", "S"]
+    },
+    {
+      "name": "a split sorts by the name the reader is shown for the value",
+      "kind": "split",
+      "parent": {
+        "unit": "money",
+        "format": null,
+        "direction": "higher_is_better"
+      },
+      "rows": [
+        {
+          "name": "x1"
+        },
+        {
+          "name": "x2"
+        },
+        {
+          "name": "x3"
+        }
+      ],
+      "order": {
+        "by": "name",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["x2", "x3", "x1"],
+      "names": {
+        "x1": "Sweden",
+        "x2": "Denmark",
+        "x3": "Norway"
+      }
+    },
+    {
+      "name": "sibling goals in different units keep the plan's order for a number",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "a",
+          "so_far": "5",
+          "unit": "count"
+        },
+        {
+          "name": "b",
+          "so_far": "1",
+          "unit": "money"
+        },
+        {
+          "name": "c",
+          "so_far": "3",
+          "unit": "count"
+        }
+      ],
+      "order": {
+        "by": "so_far",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["a", "b", "c"]
+    },
+    {
+      "name": "sibling goals in different units still sort by percent progress",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "a",
+          "pace": "0.5",
+          "unit": "count"
+        },
+        {
+          "name": "b",
+          "pace": "1.5",
+          "unit": "money"
+        },
+        {
+          "name": "c",
+          "pace": "1",
+          "unit": "count"
+        }
+      ],
+      "order": {
+        "by": "progress",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["b", "c", "a"]
+    },
+    {
+      "name": "sibling goals in different units keep the plan's order for the absolute gap",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "a",
+          "gap": "5",
+          "unit": "count"
+        },
+        {
+          "name": "b",
+          "gap": "1",
+          "unit": "money"
+        },
+        {
+          "name": "c",
+          "gap": "3",
+          "unit": "count"
+        }
+      ],
+      "order": {
+        "by": "progress",
+        "direction": "asc",
+        "gap": "absolute"
+      },
+      "expect": ["a", "b", "c"]
+    },
+    {
+      "name": "sibling goals in different units still sort by name",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "a",
+          "unit": "count"
+        },
+        {
+          "name": "c",
+          "unit": "money"
+        },
+        {
+          "name": "b",
+          "unit": "count"
+        }
+      ],
+      "order": {
+        "by": "name",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["c", "b", "a"]
+    },
+    {
+      "name": "a level goal's target is its level",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "lvl",
+          "level": "50"
+        },
+        {
+          "name": "bud",
+          "target_to_date": "30"
+        },
+        {
+          "name": "none"
+        }
+      ],
+      "order": {
+        "by": "target",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["bud", "lvl", "none"]
+    },
+    {
+      "name": "a level goal's target is its level, largest first",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "lvl",
+          "level": "50"
+        },
+        {
+          "name": "bud",
+          "target_to_date": "30"
+        },
+        {
+          "name": "none"
+        }
+      ],
+      "order": {
+        "by": "target",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["lvl", "bud", "none"]
+    },
+    {
+      "name": "a withheld goal sorts as absent by target, smallest first",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "open",
+          "target_to_date": "30"
+        },
+        {
+          "name": "hidden",
+          "so_far": "1",
+          "level": "10",
+          "unavailable": true
+        },
+        {
+          "name": "plain",
+          "target_to_date": "60"
+        }
+      ],
+      "order": {
+        "by": "target",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["open", "plain", "hidden"]
+    },
+    {
+      "name": "a withheld goal sorts as absent by target, largest first",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "open",
+          "target_to_date": "30"
+        },
+        {
+          "name": "hidden",
+          "so_far": "1",
+          "level": "10",
+          "unavailable": true
+        },
+        {
+          "name": "plain",
+          "target_to_date": "60"
+        }
+      ],
+      "order": {
+        "by": "target",
+        "direction": "desc",
+        "gap": "percent"
+      },
+      "expect": ["plain", "open", "hidden"]
+    },
+    {
+      "name": "a withheld goal sorts as absent by so far",
+      "kind": "goals",
+      "rows": [
+        {
+          "name": "open",
+          "so_far": "20"
+        },
+        {
+          "name": "hidden",
+          "so_far": "1",
+          "unavailable": true
+        },
+        {
+          "name": "plain",
+          "so_far": "40"
+        }
+      ],
+      "order": {
+        "by": "so_far",
+        "direction": "asc",
+        "gap": "percent"
+      },
+      "expect": ["open", "plain", "hidden"]
+    }
+  ]
+}

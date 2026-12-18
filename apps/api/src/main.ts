@@ -332,6 +332,7 @@ const audit = timeMethods(createAuditLog(auditPool, limiterPool), "audit", [
 const limiter = timeService(
   createRateLimiter(limiterPool, QUERY_RATE_LIMIT, {
     warmUncounted: true,
+    alertPreviewMultiple: config.alertPreviewMultiple,
     onSweepError: (error) => {
       logger.error("old query rate windows could not be swept", {
         error: String(error),
@@ -884,7 +885,7 @@ const app = createApp({
     fields: { pool: limiterPool, authorizer },
     audit,
     reserve: (principal, cost) =>
-      openReservedRead(limiter, principal, "alert_preview", cost, queries),
+      openReservedRead(limiter, principal, cost, queries),
   }),
   savedViews: createSavedViews({ pool: limiterPool, audit }),
   resourceUsage: createResourceUsage({

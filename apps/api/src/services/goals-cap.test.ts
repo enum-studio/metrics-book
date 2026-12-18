@@ -232,3 +232,32 @@ it("lets no concurrent query of an unpaid batch run, and charges it again after 
   await payPrepaidBatch(receipt, caller, "b");
   expect(takes).toBe(3);
 });
+
+it("refuses a direction without a sort with the usual five fields, before any query", async () => {
+  const { goals, aqls } = service(1000, slowLimiter().limiter);
+  await expect(
+    goals(caller, { year: 2026, direction: "desc" }),
+  ).rejects.toMatchObject({
+    status: 400,
+    code: "goals.direction_without_sort",
+    field: "direction",
+    value: "desc",
+    rule: "Send direction only with sort.",
+    suggestion: expect.stringContaining("Add sort") as string,
+  });
+  expect(aqls).toHaveLength(0);
+});
+
+it("orders the sibling goals by the sort asked for and says which it applied", async () => {
+  const { goals } = service(1000, slowLimiter().limiter);
+  const answer = await goals(caller, {
+    year: 2026,
+    sort: "name",
+    direction: "desc",
+  });
+  expect(answer.sort).toMatchObject({ by: "name", direction: "desc" });
+  expect(answer.tree[0]?.children.map((child) => child.metric.key)).toEqual([
+    RIGHT,
+    LEFT,
+  ]);
+});

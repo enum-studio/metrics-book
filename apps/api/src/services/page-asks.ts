@@ -21,6 +21,8 @@ import {
   headerOf,
   headerQuery,
   mapDataset,
+  mapHeatOf,
+  mapHeatQuery,
   mapMetricPlanned,
   mapQuery,
   partNames,
@@ -616,8 +618,16 @@ export async function pageAsks(
       const planned = await refusing(partNames.table, tableAsks(inputs));
       for (const { part, ...ask } of planned) asks.push(own(part, ask));
     } else if (kind === "map") {
+      // The heat layer is refused alone, so the points still read without it.
+      const heat = await heatAsk(inputs);
       for (const { part, ...ask } of await mapAsks(inputs))
         asks.push(own(part, ask));
+      if (heat !== null && "error" in heat)
+        refused.push({ ...at, part: heat.part, error: heat.error });
+      else if (heat !== null) {
+        const { part, ...ask } = heat;
+        asks.push(own(part, ask));
+      }
     } else if (kind === "pivot") {
       let planned;
       try {
@@ -780,6 +790,48 @@ export async function pageAsks(
       }
     }
     return planned;
+  }
+
+  /**
+   * A map's heat layer over the page's period: one more query, on the heat's
+   * own dataset, whatever metric the points show. A script draws the points
+   * alone, so a drawn map plans none. Its metric's refusal, a withheld
+   * metric's included, refuses the heat alone.
+   */
+  async function heatAsk(inputs: Readonly<Record<string, unknown>>): Promise<
+    | { part: string; error: ServiceError }
+    | {
+        part: string;
+        dataset: string;
+        aql: string;
+        limit: number;
+        page_size: number;
+      }
+    | null
+  > {
+    const heat = mapHeatOf(inputs);
+    if (heat === null || drawnByScript(inputs)) return null;
+    const part = partNames.period(partNames.mapHeat, "current");
+    let date: string | null;
+    try {
+      date = await metricDate(heat.metric);
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      return { part, error };
+    }
+    const built = mapHeatQuery(heat, {
+      date,
+      range,
+      anonymous: context.anonymous,
+    });
+    if (built === null) return null;
+    return {
+      part,
+      dataset: heat.dataset,
+      aql: built.aql,
+      limit: built.limit,
+      page_size: built.page_size,
+    };
   }
 
   /**

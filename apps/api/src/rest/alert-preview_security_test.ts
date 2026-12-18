@@ -28,11 +28,15 @@ import {
   createAlertPreview,
   PREVIEW_PERIODS,
   previewCost,
+  type AlertPreviewInput,
 } from "../services/alert-preview.js";
 import { openReservedRead } from "../services/query.js";
 import {
+  ALERT_PREVIEW_MULTIPLE,
   ALERT_PREVIEW_RATE_LIMIT,
+  alertPreviewLimit,
   createRateLimiter,
+  QUERY_RATE_LIMIT,
 } from "../services/rate-limit.js";
 import { DEFAULT_UI } from "../services/ui.js";
 
@@ -42,7 +46,9 @@ import { DEFAULT_UI } from "../services/ui.js";
 // team preview needs a person signed in as themselves, so a service account
 // is refused those, and may preview a project rule as GET /alerts lets it read
 // one. A preview reserves its whole cost before it reads, and one that does
-// not fit is refused whole with a 429 that says why, having read nothing.
+// not fit is refused whole with a 429 that says why, having read nothing. Only
+// a browser session draws on the alert_preview allowance, which follows the
+// query limit; every other caller pays its own query bucket.
 
 const RULE = "preview_route_total";
 const account = declaration({
@@ -123,7 +129,7 @@ const alertPreview = createAlertPreview({
   audit,
   reserve: (principal, cost) => {
     reserved.push(cost.tokens);
-    return openReservedRead(limiter, principal, "alert_preview", cost, {
+    return openReservedRead(limiter, principal, cost, {
       queryDataset: refuse("queryDataset"),
     });
   },
@@ -152,7 +158,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => {
   await migrator.query(
-    "delete from query_rate where principal_id=$1 and bucket='alert_preview'",
+    "delete from query_rate where principal_id=$1 and bucket in ('alert_preview','query')",
     [account.name],
   );
   await auditPool.end();
@@ -283,7 +289,9 @@ it("lets a service account preview a project rule, its reads filed under the req
     rule: { kind: "project", name: RULE },
     fired_periods: 3,
   });
-  expect(reserved.slice(before.reserved)).toEqual([3]);
+  // A named rule reserves the most its periods can cost, two a period, so
+  // the reservation tells nothing of the rule.
+  expect(reserved.slice(before.reserved)).toEqual([6]);
   const [run] = evaluated.slice(before.evaluated);
   expect(run?.principal).toMatchObject({
     kind: "service_account",
@@ -308,29 +316,151 @@ it("refuses a preview whose whole cost does not fit, before it reads and without
     await new Promise((resolve) => setTimeout(resolve, left + 1000));
   const ask = () => preview(bearer(apiKey), { rule: RULE, periods: 12 });
   expect((await ask()).status).toBe(200);
-  await migrator.query(
-    "update query_rate set count=$2 where principal_kind='service_account' and principal_id=$1 and bucket='alert_preview' and window_start=(select max(window_start) from query_rate where principal_id=$1 and bucket='alert_preview')",
-    [account.name, ALERT_PREVIEW_RATE_LIMIT.limit - 5],
-  );
-  const counted = async () =>
+  // A service account is no browser session: it pays its own query bucket.
+  const counted = async (bucket: string) =>
     (
       await migrator.query<{ count: number }>(
-        "select count from query_rate where principal_kind='service_account' and principal_id=$1 and bucket='alert_preview' order by window_start desc limit 1",
-        [account.name],
+        "select count from query_rate where principal_kind='service_account' and principal_id=$1 and bucket=$2 order by window_start desc limit 1",
+        [account.name, bucket],
       )
     ).rows[0]?.count;
+  expect(await counted("alert_preview")).toBeUndefined();
+  await migrator.query(
+    "update query_rate set count=$2 where principal_kind='service_account' and principal_id=$1 and bucket='query' and window_start=(select max(window_start) from query_rate where principal_id=$1 and bucket='query')",
+    [account.name, QUERY_RATE_LIMIT.limit - 4],
+  );
   const before = mark();
   const refused = await ask();
   expect(refused.status).toBe(429);
   expect(await body(refused)).toMatchObject({
     error: "rate_limited",
     field: "periods",
-    value: 12,
+    // A named rule reserves its most, two queries a period.
+    value: previewCost({ change: "-10%" }, 12),
   });
   expect(evaluated).toHaveLength(before.evaluated);
-  expect(await counted()).toBe(ALERT_PREVIEW_RATE_LIMIT.limit - 5);
+  expect(await counted("query")).toBe(QUERY_RATE_LIMIT.limit - 4);
   expect(
-    (await preview(bearer(apiKey), { rule: RULE, periods: 5 })).status,
+    (await preview(bearer(apiKey), { rule: RULE, periods: 2 })).status,
   ).toBe(200);
-  expect(await counted()).toBe(ALERT_PREVIEW_RATE_LIMIT.limit);
+  expect(await counted("query")).toBe(QUERY_RATE_LIMIT.limit);
+  expect(await counted("alert_preview")).toBeUndefined();
+});
+
+it("lowers the preview allowance with the query limit, within its bounds", async () => {
+  expect(ALERT_PREVIEW_RATE_LIMIT).toEqual({
+    limit: QUERY_RATE_LIMIT.limit * ALERT_PREVIEW_MULTIPLE.default,
+    windowSeconds: QUERY_RATE_LIMIT.windowSeconds,
+  });
+  for (const multiple of [0, 17, 1.5])
+    expect(() => alertPreviewLimit(QUERY_RATE_LIMIT, multiple)).toThrow(
+      /from 1 to 16/u,
+    );
+  const lowered = createRateLimiter(pool, { limit: 10, windowSeconds: 60 });
+  const person: Principal = {
+    kind: "person",
+    id: `preview-lowered-${randomUUID()}`,
+    client_id: null,
+    via: "browser",
+    roles: ["viewer"],
+    attributes: {},
+    connection: { kind: "session", id: randomUUID() },
+  };
+  const reserve = (
+    principal: Principal,
+    bucket: "alert_preview",
+    cost: number,
+  ) => {
+    if (!lowered.reserve) throw new Error("Missing reserve");
+    return lowered.reserve(principal, bucket, cost);
+  };
+  // 10 queries a minute give previews 80, not the default limit's 480.
+  expect(
+    await reserve(
+      person,
+      "alert_preview",
+      10 * ALERT_PREVIEW_MULTIPLE.default + 1,
+    ),
+  ).toMatchObject({ allowed: false });
+  expect(
+    await reserve(person, "alert_preview", 10 * ALERT_PREVIEW_MULTIPLE.default),
+  ).toEqual({ allowed: true });
+  await migrator.query("delete from query_rate where principal_id=$1", [
+    person.id,
+  ]);
+});
+
+it("does no list, catalog or Cerbos work for a preview it refuses for its cost", async () => {
+  const work: string[] = [];
+  const noted = (what: string) => () => {
+    work.push(what);
+    return Promise.reject(new Error(`${what} is not reached`));
+  };
+  const cerbos = new Proxy(
+    {},
+    {
+      get: (_target, key) =>
+        typeof key === "string" ? noted(`authorizer.${key}`) : undefined,
+    },
+  ) as typeof authorizer;
+  // One query a minute: no preview fits, so each is refused at its reservation.
+  const empty = createRateLimiter(
+    pool,
+    { limit: 1, windowSeconds: 60 },
+    { alertPreviewMultiple: 1 },
+  );
+  const refusing = createAlertPreview({
+    ui: DEFAULT_UI,
+    baseUrl: new URL(BASE),
+    alerts: {
+      projectRule: (name: string) => (name === RULE ? declared : undefined),
+      authorizeSource: noted("authorizeSource"),
+      evaluatePeriods: noted("evaluatePeriods"),
+    } as unknown as Parameters<typeof createAlertPreview>[0]["alerts"],
+    personal: { list: noted("personal.list") },
+    teams: { list: noted("teams.list") },
+    catalog: { getMetric: noted("catalog.getMetric") },
+    fields: { pool, authorizer: cerbos },
+    audit,
+    reserve: (principal, cost) =>
+      openReservedRead(empty, principal, cost, {
+        queryDataset: noted("queryDataset"),
+      }),
+  });
+  const person: Principal = {
+    kind: "person",
+    id: `preview-refused-${randomUUID()}`,
+    client_id: null,
+    via: "browser",
+    roles: ["viewer"],
+    attributes: {},
+    connection: { kind: "session", id: randomUUID() },
+  };
+  const refused = async (input: unknown) => {
+    const error: unknown = await refusing
+      .preview(person, randomUUID(), input as AlertPreviewInput)
+      .then(
+        () => undefined,
+        (cause: unknown) => cause,
+      );
+    expect(error, JSON.stringify(input)).toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    return (error as { value?: unknown }).value;
+  };
+  expect(await refused({ ...DRAFT, periods: 6 })).toBe(6);
+  // A named rule, there or not, reserves the same most: the refusal tells
+  // nothing of which rules exist or what they check.
+  for (const input of [
+    { personal: randomUUID(), periods: 6 },
+    { team: randomUUID(), periods: 6 },
+    { rule: RULE, periods: 6 },
+    { rule: "no_such_rule", periods: 6 },
+  ])
+    expect(await refused(input)).toBe(12);
+  expect(work).toEqual([]);
+  await migrator.query("delete from query_rate where principal_id=$1", [
+    person.id,
+  ]);
 });

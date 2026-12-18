@@ -10,23 +10,24 @@ It counts what it can be sure of, never more: each tile and notice number
 merges with others of its dataset and date field as the planner merges them (by
 first screen or not), each trend metric is one query (its comparison window
 merges into it when no bucket holds dates of both, or every bucket that does
-lies wholly inside both), a sparkline is one query and its previous sparkline a
-second unless the page's default comparison is a prior year less than a year
-back (a week bucket never holds dates of both then), an entity page's top reads
-the entity in one query and its header's metrics as tile numbers of the first
-block, each statement label is its own query, a table is one query per dataset
-it reads and one more per dataset its Total row covers (a Total of the shown
-rows, `totals: rows`, needs their keys, so the browser reads it after the read
-and the read plans none of it), a profit and loss statement's line totals merge
-like tile numbers and its columns are one query per dataset and date field, and
-guide figures are left out. A dataset with row rules merges only within one
-period on the server, a trend's comparison that shares part of a bucket with
-its period is its own query, and a year to date read in the last days of a year
-keeps its sparkline windows apart, so a page can need more queries than counted
-here; `mb pages plan` against a running stack gives the exact plan.
-`apps/api/src/services/page-plan-cases.json` holds the cases both sides must
-count alike.
-"""
+lies wholly inside both), a map is one query for its first metric, one more for
+that metric's comparison when the map and the page compare and the metric has a
+date, and one more for its heat layer, a sparkline is one query and its
+previous sparkline a second unless the page's default comparison is a prior
+year less than a year back (a week bucket never holds dates of both then), an
+entity page's top reads the entity in one query and its header's metrics as
+tile numbers of the first block, each statement label is its own query, a table
+is one query per dataset it reads and one more per dataset its Total row covers
+(a Total of the shown rows, `totals: rows`, needs their keys, so the browser
+reads it after the read and the read plans none of it), a profit and loss
+statement's line totals merge like tile numbers and its columns are one query
+per dataset and date field, and guide figures are left out. A dataset with row
+rules merges only within one period on the server, a trend's comparison that
+shares part of a bucket with its period is its own query, and a year to date
+read in the last days of a year keeps its sparkline windows apart, so a page
+can need more queries than counted here; `mb pages plan` against a running
+stack gives the exact plan. `apps/api/src/services/page-plan-cases.json` holds
+the cases both sides must count alike."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -151,6 +152,13 @@ def plan_page(
                     )
                 elif kind == "statement" and entity and "label" in inputs:
                     own.append(PlannedQuery(at, (block,)))
+                elif kind == "map":
+                    own.extend(
+                        PlannedQuery(at, (block,))
+                        for _ in range(
+                            map_queries(inputs, ref, date, comparing=compare != "none")
+                        )
+                    )
     merged = [
         PlannedQuery(
             min(at for at, _ in asks),
@@ -159,6 +167,45 @@ def plan_page(
         for asks in groups.values()
     ]
     return sorted([*own, *merged], key=lambda query: query.priority)
+
+
+def map_queries(
+    inputs: Mapping[str, Any],
+    ref: Callable[[object], MetricRef | None],
+    date: Callable[[MetricRef], str | None],
+    *,
+    comparing: bool,
+) -> int:
+    """A map's first metric over the period, and over the comparison when the
+    map compares, the page compares and the metric has a date; its heat layer
+    over the period, unless a script draws the map."""
+    fields = ("points", "latitude", "longitude")
+    count = 0
+    metrics = inputs.get("metrics")
+    first = ref(metrics[0]) if isinstance(metrics, list) and metrics else None
+    if first is not None and all(isinstance(inputs.get(f), str) for f in fields):
+        count += 1
+        if inputs.get("compare") is True and comparing and date(first) is not None:
+            count += 1
+    heat = inputs.get("heat")
+    if (
+        isinstance(heat, Mapping)
+        and "draw" not in inputs
+        and all(isinstance(heat.get(f), str) for f in fields)
+        and ref(heat_metric(heat)) is not None
+    ):
+        count += 1
+    return count
+
+
+def heat_metric(heat: Mapping[str, Any]) -> object:
+    """A heat layer's metric as a block's metric reads: with its dataset when
+    the heat names one and the metric does not."""
+    metric = heat.get("metric")
+    dataset = heat.get("dataset")
+    if isinstance(metric, str) and "." not in metric and isinstance(dataset, str):
+        return {"metric": metric, "dataset": dataset}
+    return metric
 
 
 def sparkline_queries(compare: str, period: str) -> int:

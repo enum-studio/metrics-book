@@ -16,6 +16,7 @@ import {
   mapDataset,
   mapMetricPlanned,
   mapQuery,
+  mapHeatOf,
   mapViews,
   partNames,
   pivotDataset,
@@ -942,6 +943,42 @@ describe("map queries", () => {
       "points",
     ]);
     expect(mapViews({ views: ["globe"] })).toEqual(["points"]);
+  });
+
+  it("draws a heat under the points, whose views switch the points alone", () => {
+    const heat = {
+      points: "areas.area_id",
+      latitude: "areas.latitude",
+      longitude: "areas.longitude",
+      metric: { dataset: "customers", metric: "number_of_customers" },
+    };
+    // No views: the points over the heat, with no picker.
+    expect(mapViews({ heat })).toEqual(["points"]);
+    // A heatmap of the points would hide the heat, so it is left out.
+    expect(
+      mapViews({ heat, views: ["points", "heatmap", "clusters"] }),
+    ).toEqual(["points", "clusters"]);
+    expect(mapHeatOf({ heat })).toEqual({ ...heat, dataset: "customers" });
+    expect(
+      mapHeatOf({ heat: { ...heat, metric: "customers.number_of_customers" } }),
+    ).toEqual({ ...heat, dataset: "customers" });
+    // A name that is not a plain name never reaches AQL.
+    for (const metric of [
+      "customers.number_of_customers }",
+      { dataset: "customers", metric: "x) | y" },
+      "",
+    ])
+      expect(mapHeatOf({ heat: { ...heat, metric } })).toBeNull();
+    expect(mapHeatOf({ heat: { ...heat, latitude: "latitude" } })).toBeNull();
+    // A dataset that is not the metric's own draws no heat, however written.
+    expect(mapHeatOf({ heat: { ...heat, dataset: "customers" } })).toEqual({
+      ...heat,
+      dataset: "customers",
+    });
+    for (const metric of [heat.metric, "customers.number_of_customers"])
+      expect(
+        mapHeatOf({ heat: { ...heat, metric, dataset: "finance" } }),
+      ).toBeNull();
   });
 
   it("plans the first metric and reads its dataset or the map's", () => {
