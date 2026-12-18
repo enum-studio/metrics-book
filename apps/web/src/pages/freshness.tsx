@@ -100,7 +100,7 @@ function useMinuteClock(): number {
 }
 
 /**
- * The page's data trust as a small chip: a warning with "Behind" when an input
+ * The page's data trust as a small chip: a warning icon when an input
  * has not loaded on time, a quiet clock otherwise. Hovering or focusing it
  * says in full what it means, as a tip that takes no focus; pressing or
  * tapping opens the list of every input.
@@ -203,7 +203,6 @@ export function FreshnessPill({
         }}
       >
         <Icon size={16} aria-hidden="true" />
-        {late && <span className="fresh-text">Behind</span>}
       </button>
       {showTip &&
         createPortal(

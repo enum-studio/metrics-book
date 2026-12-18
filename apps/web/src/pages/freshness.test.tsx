@@ -77,7 +77,7 @@ it("turns to the warning role and says which input is behind, not by colour alon
     inputs: [ORDERS, ADS],
   });
   expect(pill()?.dataset.fresh).toBe("behind");
-  expect(pill()?.textContent).toBe("Behind");
+  expect(pill()?.textContent).toBe("");
   expect(pill()?.getAttribute("aria-label")).toBe(
     "Meta ads spend is behind · through 22 Nov",
   );
@@ -93,7 +93,7 @@ it("counts the inputs behind when there are several", async () => {
       { ...ADS, node_id: "dlt_source:google_ads", label: "Google" },
     ],
   });
-  expect(pill()?.textContent).toBe("Behind");
+  expect(pill()?.textContent).toBe("");
   expect(pill()?.getAttribute("aria-label")).toBe(
     "2 inputs are behind · through 22 Nov",
   );
