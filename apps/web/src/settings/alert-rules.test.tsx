@@ -443,6 +443,33 @@ it("reads a linked alert's notifications by its rule and period, every page", as
   traffic.done();
 });
 
+it("says that a linked alert's follow-ups could not be read", async () => {
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/me/notifications"
+      ? Response.json(
+          { error: "unavailable", message: "The inbox cannot be read now." },
+          { status: 503 },
+        )
+      : undefined,
+  );
+  await openAt("/settings/alerts", (client) => {
+    seed(client);
+    client.removeQueries({ queryKey: ["notifications", "alert"] });
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  await vi.waitFor(
+    () => {
+      expect(document.querySelector("dialog[open]")?.textContent).toContain(
+        "The inbox cannot be read now.",
+      );
+    },
+    { timeout: 5_000 },
+  );
+  traffic.done();
+});
+
 it("opens the alert a notification links to, on the period it was sent for", async () => {
   const at = {
     ...savedPreviewInput({ kind: "personal", id: MINE.id }),

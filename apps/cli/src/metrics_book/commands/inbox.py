@@ -24,18 +24,27 @@ def inbox(
     cursor: Annotated[
         str | None, typer.Option(help="Read the next page from next_cursor.")
     ] = None,
+    rule: Annotated[
+        str | None, typer.Option(help="Show only this rule's, by its name.")
+    ] = None,
+    period: Annotated[
+        str | None,
+        typer.Option(help="Show only the period that starts on YYYY-MM-DD."),
+    ] = None,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """List your inbox, 50 notifications at a time.
 
-    Example: mb inbox --unread --json
+    Examples: mb inbox --unread --json
+    mb inbox --rule net_sales_down --period 2026-11-01 --json
     """
     if ctx.invoked_subcommand is not None:
         return
     query = {"unread": "true" if unread else "false"}
-    if cursor is not None:
-        query["cursor"] = cursor
+    for name, value in (("cursor", cursor), ("rule", rule), ("period", period)):
+        if value is not None:
+            query[name] = value
     reply = remote_client(url).call("list_notifications", parameters=query)
     answer(
         "inbox",

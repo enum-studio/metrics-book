@@ -31391,7 +31391,7 @@
             }
           },
           {
-            "description": "Only alerts of this rule, by its name.",
+            "description": "Only notifications of this rule, by its name.",
             "in": "query",
             "name": "rule",
             "schema": {
@@ -31401,7 +31401,7 @@
             }
           },
           {
-            "description": "Only alerts of the period that starts on this day.",
+            "description": "Only notifications of the period that starts on this day.",
             "in": "query",
             "name": "period",
             "schema": {

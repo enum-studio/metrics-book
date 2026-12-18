@@ -46,14 +46,22 @@ function scale(values: readonly number[], limit: number | null) {
   return { low: low - pad, high: high + pad };
 }
 
-/** Round numbers that cover the values, about five steps apart. */
-export function axisTicks(values: readonly number[]): number[] {
+/**
+ * Round numbers that cover the values, about five steps apart. `whole` keeps
+ * the steps whole, as a count has no half.
+ */
+export function axisTicks(values: readonly number[], whole = false): number[] {
   const low = Math.min(...values);
   const high = Math.max(...values);
   const rough = (high - low || Math.abs(high) || 1) / 5;
   const power = 10 ** Math.floor(Math.log10(rough));
-  const step =
-    power * ([1, 2, 2.5, 5].find((each) => each * power >= rough) ?? 10);
+  const nice =
+    power *
+    ([1, 2, 2.5, 5].find(
+      (each) =>
+        each * power >= rough && (!whole || Number.isInteger(each * power)),
+    ) ?? 10);
+  const step = whole ? Math.max(1, nice) : nice;
   const first = Math.floor(low / step);
   const last = Math.max(Math.ceil(high / step), first + 1);
   return Array.from({ length: last - first + 1 }, (_, index) =>
@@ -61,6 +69,8 @@ export function axisTicks(values: readonly number[]): number[] {
   );
 }
 
+/** The height the limit's label takes, in the line chart's own units. */
+const LABEL_ROOM = 24;
 const GRID = "var(--mb-chart-grid)";
 const AXIS = "var(--mb-chart-axis)";
 
@@ -186,6 +196,7 @@ export function LimitLine({
   grain,
   limitText,
   tickText,
+  countable,
   label,
 }: {
   preview: AlertPreview;
@@ -194,6 +205,8 @@ export function LimitLine({
   limitText: string;
   /** A number as the value axis writes it. */
   tickText: (value: number) => string;
+  /** Whether numbers that are all whole here are a count of something. */
+  countable: boolean;
   label: string;
 }) {
   const points = trendPoints(preview, when);
@@ -203,9 +216,15 @@ export function LimitLine({
   const height = 180;
   const limit = limitOf(when);
   const spread = scale(known, limit);
-  // The padding never takes the axis below zero when no number is.
-  const floor = Math.min(...known, limit ?? 0) >= 0 ? 0 : spread.low;
-  const ticks = axisTicks([Math.max(spread.low, floor), spread.high]);
+  const up = overIsUp(when);
+  // The padding never takes the axis below zero when no number is, except
+  // under a limit of zero, whose zone lies there.
+  const floor =
+    Math.min(...known, limit ?? 0) >= 0 && (up || limit !== 0) ? 0 : spread.low;
+  const ticks = axisTicks(
+    [Math.max(spread.low, floor), spread.high],
+    countable && [...known, limit ?? 0].every(Number.isInteger),
+  );
   const low = ticks[0] as number;
   const high = ticks.at(-1) as number;
   const x = (index: number) => (index / (points.length - 1)) * (width - 16) + 8;
@@ -219,7 +238,11 @@ export function LimitLine({
     .join(" ");
   const last = points.at(-1);
   const fired = preview.periods.at(-1)?.fired === true;
-  const up = overIsUp(when);
+  // The label sits in the zone, and on the other side of the line where the
+  // zone has no room for it.
+  const under =
+    limit !== null &&
+    (up ? y(limit) < LABEL_ROOM : y(limit) < height - LABEL_ROOM);
   const dated = [0, Math.floor((points.length - 1) / 2), points.length - 1];
   return (
     <figure
@@ -306,7 +329,7 @@ export function LimitLine({
           <span
             className="absolute left-1 text-meta text-ink-secondary"
             style={{
-              top: `calc(${String((y(limit) / height) * 100)}% ${up ? "- 1.4rem" : "+ 0.2rem"})`,
+              top: `calc(${String((y(limit) / height) * 100)}% ${under ? "+ 0.2rem" : "- 1.4rem"})`,
             }}
           >
             Limit {limitText}
@@ -345,6 +368,7 @@ export function LimitBars({
   text,
   limitText,
   tickText,
+  countable,
   label,
 }: {
   groups: readonly PreviewGroup[];
@@ -356,16 +380,19 @@ export function LimitBars({
   limitText: string;
   /** A number as the value axis writes it. */
   tickText: (value: number) => string;
+  /** Whether numbers that are all whole here are a count of something. */
+  countable: boolean;
   label: string;
 }) {
   const limit = limitOf(when);
   const values = groups.map((group) => groupPoint(group, when));
   // From zero, both ways: a change past a rule that watches a fall may rise.
-  const ticks = axisTicks([
+  const shown = [
     0,
     ...values.filter((value): value is number => value !== null),
     ...(limit === null ? [] : [limit]),
-  ]);
+  ];
+  const ticks = axisTicks(shown, countable && shown.every(Number.isInteger));
   const low = ticks[0] as number;
   const high = ticks.at(-1) as number;
   const percent = (value: number) => ((value - low) / (high - low)) * 100;

@@ -646,12 +646,10 @@ it("narrows by rule and period within the person's own notifications only", asyn
   expect(await ids("rule=returns&period=2026-11-16")).toEqual([wanted]);
   expect(await ids("rule=returns")).toEqual([wanted, earlier].sort());
   expect(await ids("period=2026-11-16")).toEqual([wanted, another].sort());
-  const refused = await from(
-    app,
-    "/api/v1/me/notifications?period=0000-01-01",
-    {
+  for (const query of ["period=0000-01-01", "rule=%00"]) {
+    const refused = await from(app, `/api/v1/me/notifications?${query}`, {
       headers: { cookie: own, origin: BASE },
-    },
-  );
-  expect(refused.status).toBe(400);
+    });
+    expect(refused.status, query).toBe(400);
+  }
 });

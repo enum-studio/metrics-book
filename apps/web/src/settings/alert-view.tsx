@@ -12,7 +12,7 @@ import { api, ApiError, read } from "../api/client";
 import { followUpQuery } from "../inbox/follow-up";
 import { alertNotificationsQuery } from "../inbox/data";
 import { SideSheet } from "../shell/side-sheet";
-import { RequestFailure } from "../shell/states";
+import { ErrorState, RequestFailure } from "../shell/states";
 import { meQuery } from "../shell/theme";
 import { valueText } from "../shell/text";
 import type { AlertPreviewInput, PreviewGroup } from "./alert-preview-data";
@@ -311,6 +311,13 @@ export function AlertView({
               filtersText={rule.filtersText}
               past={rule.period !== undefined}
             />
+            {sent.isError && (
+              // Not the same as none: the follow-ups could not be read.
+              <ErrorState
+                error={sent.error}
+                retry={() => void sent.refetch()}
+              />
+            )}
             {notifications.length > 0 && handled !== undefined && (
               <p className="text-ink-secondary">
                 {period.charAt(0).toUpperCase() + period.slice(1)}.{" "}

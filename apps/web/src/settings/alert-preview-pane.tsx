@@ -20,6 +20,7 @@ import {
   limitText,
   type MetricFacts,
   useNumbers,
+  isPercent,
 } from "./alert-words";
 
 /** Shown values of a breakdown at most, the rest counted. */
@@ -86,7 +87,10 @@ export function PreviewNow({
       : group.value === null
         ? "No value"
         : format.value(group.value);
-  const tickText = "change" in rule.when ? format.change : format.tick;
+  const changes = "change" in rule.when;
+  const tickText = changes ? format.changeTick : format.tick;
+  const countable =
+    !changes && !isPercent(preview.format ?? facts?.format ?? null);
   if (by !== null) {
     const over = latest?.over ?? 0;
     const groups = preview.latest.groups.slice(0, SHOWN_GROUPS);
@@ -115,6 +119,7 @@ export function PreviewNow({
             text={groupText}
             limitText={limit}
             tickText={tickText}
+            countable={countable}
             label={`${metric} for each ${noun} ${inPeriod(period)}, against the limit of ${limit}`}
           />
         ) : (
@@ -151,6 +156,7 @@ export function PreviewNow({
         grain={rule.grain}
         limitText={limit}
         tickText={tickText}
+        countable={countable}
         label={`${metric} in each of the last ${String(preview.periods.length)} periods, against the limit of ${limit}`}
       />
     </div>

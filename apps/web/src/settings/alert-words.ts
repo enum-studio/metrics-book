@@ -5,7 +5,7 @@ import {
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { metricQuery } from "../catalog/values/queries";
-import { compactValue } from "../charts/compact-value";
+import { significantDigits } from "../charts/compact-value";
 import { brandQuery } from "../shell/brand";
 import { sentence, spelled } from "../shell/text";
 import type {
@@ -84,10 +84,21 @@ export function numbers(format: string | null, brand: NumberBrand) {
       signDisplay: "exceptZero",
       maximumFractionDigits: Math.abs(fraction) < 0.1 ? 1 : 0,
     }).format(fraction);
+  // An axis's labels keep the digits of their step, or two ticks read alike.
   /** A value as an axis writes it: short once it is long. */
   const tick = (number: number) =>
-    compactValue(number, format, brand) ?? value(number);
-  return { value, change, tick };
+    formatValue(number, format, {
+      ...brand,
+      ...(Math.abs(number) >= 10_000 && { notation: "compact" as const }),
+      maximumSignificantDigits: significantDigits(number),
+    });
+  const changeTick = (fraction: number) =>
+    new Intl.NumberFormat(brand.locale, {
+      style: "percent",
+      signDisplay: "exceptZero",
+      maximumSignificantDigits: significantDigits(fraction),
+    }).format(fraction);
+  return { value, change, tick, changeTick };
 }
 
 /** An English plural for a dimension's name: "country" is "countries". */
