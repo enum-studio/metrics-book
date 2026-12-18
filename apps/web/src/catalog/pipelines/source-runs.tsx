@@ -14,7 +14,7 @@ import {
 } from "./period";
 import type { Sources } from "./queries";
 import { plannedWithin } from "./source-schedules";
-import { everRan, latestFailed, sourceState } from "./source-state";
+import { latestFailed, sourceState } from "./source-state";
 import { count, StatusPill } from "./status";
 
 type Source = Sources["sources"][number];
@@ -101,14 +101,12 @@ function placedOn(
   const within = (at: number) => at >= start && at < end;
   const clocks = (at: number) => `${clockIn(at, zone)} (${utcClock(at)})`;
   const activity = source.activity;
-  // Before a source's first run, a planned time nobody ran is no alarm.
-  const alarms = everRan(source);
   const planned = activity
     ? activity.planned
         .filter((entry) => entry.missed || !entry.ran)
         .map((entry) => ({
           at: Date.parse(entry.at),
-          missed: entry.missed && alarms,
+          missed: entry.missed,
         }))
     : plannedWithin(source.refresh_schedules ?? [], start, end).map((at) => ({
         at,
@@ -269,13 +267,10 @@ function DayAxis({ day, now, zone }: { day: Day; now: number; zone: string }) {
 }
 
 /** What a day held, worst first, with how many of each. */
-function dayParts(
-  day: Activity["days"][number] | undefined,
-  alarms: boolean,
-): [Mark, number][] {
+function dayParts(day: Activity["days"][number] | undefined): [Mark, number][] {
   if (!day) return [];
   const parts: [Mark, number][] = [
-    ["missed", alarms ? day.missed : 0],
+    ["missed", day.missed],
     ["failed", day.failed],
     ["skipped", day.skipped],
     ["loaded", day.passed],
@@ -293,7 +288,6 @@ const dayWords = (day: Activity["days"][number] | undefined) =>
 function DaysTrack({ source, days }: { source: Source; days: readonly Day[] }) {
   // Thirty cells have no room for a thumb on a phone: the day picker drills in.
   const tappable = !(usePhone() && days.length > 14);
-  const alarms = everRan(source);
   return (
     <div
       className="source-days"
@@ -306,7 +300,7 @@ function DaysTrack({ source, days }: { source: Source; days: readonly Day[] }) {
         const entry = source.activity?.days.find(
           (item) => item.date === day.date,
         );
-        const parts = dayParts(entry, alarms).map(([mark, number]) => (
+        const parts = dayParts(entry).map(([mark, number]) => (
           <i
             key={mark}
             className={`source-part source-mark-${mark}`}
@@ -408,7 +402,7 @@ export function SourcesPanel({ data, now }: { data: Sources; now: number }) {
       ? rows.flatMap(({ marks }) => marks.map(({ mark }) => mark))
       : rows.flatMap(({ source }) =>
           (source.activity?.days ?? []).flatMap((day) =>
-            dayParts(day, everRan(source)).map(([mark]) => mark),
+            dayParts(day).map(([mark]) => mark),
           ),
         ),
   );

@@ -343,6 +343,37 @@ describe("day counts", () => {
       missed: 1,
     });
   });
+  it("keeps the planned time a first run served and the times ahead, and drops the past before it", () => {
+    const period = resolvePeriod(
+      { day: "2026-12-18" },
+      at("2026-12-18T12:00:00Z"),
+    );
+    const schedule = [daily("0 2,8,20 * * *", [120, 480, 1200])];
+    const planned = (first: string | null) =>
+      dayCounts(
+        period,
+        first
+          ? [
+              {
+                job: "chain",
+                trigger: "schedule",
+                started_at: at(first),
+                status: "passed",
+                rows: 1,
+              },
+            ]
+          : [],
+        schedule,
+        at("2026-12-18T12:00:00Z"),
+        null,
+        first ? at(first) : null,
+      ).planned.map((entry) => [entry.at.slice(11, 16), entry.missed]);
+    expect(planned("2026-12-18T08:00:09Z")).toEqual([
+      ["08:00", false],
+      ["20:00", false],
+    ]);
+    expect(planned(null)).toEqual([["20:00", false]]);
+  });
   it("counts a month of every-minute loads without a plan per load", () => {
     const period = resolvePeriod(
       { since: "2026-11-18", until: "2026-12-18" },

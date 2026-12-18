@@ -47,7 +47,8 @@ type Run = NonNullable<Source["activity"]>["runs"][number];
  * has happened since. Only pipelines whose history the caller may read.
  *
  * A run counts for the pipelines it reached. One that failed on the first
- * pipeline says nothing about the next: there the planned load is missed. A
+ * pipeline says nothing about the next: there the planned load is missed, from
+ * the first run that ever reached it on. A
  * run that reached none at all (skipped in the queue, or failed before its
  * first load) is listed and counted in `without_load`.
  *
@@ -149,16 +150,21 @@ export async function addSourceActivity(
     finished_at: string | null;
     latest_status: string | null;
     latest_run_id: string | null;
+    first_run: Date | null;
   }>(
     `select n.id, to_char(max(s.started_at + s.wall_ms * interval '1 millisecond') at time zone 'UTC',
               'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
-            max(l.status) as latest_status, max(l.run_id::text) as latest_run_id
+            max(l.status) as latest_status, max(l.run_id::text) as latest_run_id,
+            min(f.started_at) as first_run
        from catalog_node n
        left join run_step s on s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
        left join lateral (
          select x.status, x.run_id from run_step x join run xr on xr.id=x.run_id
           where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
           order by x.started_at desc, x.id desc limit 1) l on true
+       left join lateral (
+         select min(xr.started_at) as started_at from run_step x join run xr on xr.id=x.run_id
+          where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')) f on true
       ${visible} group by n.id`,
     visibleArguments.slice(0, 2),
   );
@@ -184,6 +190,7 @@ export async function addSourceActivity(
       schedules,
       now,
       countsSince,
+      good.get(id)?.first_run?.getTime() ?? null,
     );
     const shown = period.days.length === 1 ? rows.slice(0, RUNS_LISTED) : [];
     source.activity = {

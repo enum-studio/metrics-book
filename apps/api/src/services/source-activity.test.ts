@@ -392,6 +392,13 @@ it("counts a failed or skipped run only for the pipelines it reached", async () 
   const { admin, service, run, step, source, schedule, done } = await world();
   try {
     await schedule(120);
+    const set = await run(
+      "chain",
+      "schedule",
+      "2026-12-16T02:00:10Z",
+      "passed",
+    );
+    await step(set, "dlt_pipeline", source, "2026-12-16T02:00:10Z", "passed");
     // On the 17th the chain stopped at another pipeline, before this one.
     const stopped = await run(
       "chain",
@@ -491,7 +498,8 @@ it("counts a failed or skipped run only for the pipelines it reached", async () 
 it("says from when its counts are complete when a period holds more runs than one read takes", async () => {
   const { fixture, run, step, source, done } = await world();
   try {
-    for (const day of ["16", "17", "18"]) {
+    // The 14th is before the period: the pipeline was set up by the 15th.
+    for (const day of ["14", "16", "17", "18"]) {
       const at = `2026-12-${day}T02:00:10Z`;
       const id = await run("chain", "schedule", at, "passed");
       await step(id, "dlt_pipeline", source, at, "passed");
@@ -548,6 +556,65 @@ it("says from when its counts are complete when a period holds more runs than on
       since: "2026-12-17T02:00:10.000Z",
       runs: 2,
       missed: [0, 0, 0, 0],
+    });
+  } finally {
+    await done();
+  }
+});
+
+it("misses no planned load before a pipeline's first run, and every one after it", async () => {
+  const { admin, service, run, step, source, schedule, done } = await world();
+  const load = async (trigger: string, at: string) => {
+    const id = await run("chain", trigger, at, "passed");
+    await step(id, "dlt_pipeline", source, at, "passed");
+  };
+  const read = async () => {
+    const { sources } = await service.catalogSources(admin, {
+      since: "2026-12-13",
+      until: "2026-12-18",
+    });
+    const days = sources[0]?.activity?.days ?? [];
+    return {
+      planned: days.map((day) => day.planned),
+      missed: days.map((day) => day.missed),
+    };
+  };
+  try {
+    await schedule(120);
+    // Never run: nothing was missed, and the next load is still planned.
+    expect(await read()).toEqual({
+      planned: [0, 0, 0, 0, 0, 0],
+      missed: [0, 0, 0, 0, 0, 0],
+    });
+    const today = await service.catalogSources(admin, { day: "2026-12-19" });
+    expect(today.sources[0]?.activity?.planned).toEqual([]);
+    // Another pipeline's run does not set this one up.
+    const other = await run(
+      "chain",
+      "schedule",
+      "2026-12-13T02:00:10Z",
+      "passed",
+    );
+    await step(
+      other,
+      "dlt_pipeline",
+      "another_pipeline",
+      "2026-12-13T02:00:10Z",
+      "passed",
+    );
+    // Its first run is by hand on the 15th, after that day's planned time.
+    await load("manual", "2026-12-15T09:00:00Z");
+    await load("schedule", "2026-12-16T02:00:10Z");
+    // Then an outage: the 17th and the 18th did not run.
+    expect(await read()).toEqual({
+      planned: [0, 0, 0, 1, 1, 1],
+      missed: [0, 0, 0, 0, 1, 1],
+    });
+    // A run before the period makes the same quiet days an outage.
+    await load("schedule", "2026-12-10T02:00:10Z");
+    expect(await read()).toEqual({
+      planned: [1, 1, 1, 1, 1, 1],
+      missed: [1, 1, 1, 0, 1, 1],
     });
   } finally {
     await done();

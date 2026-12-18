@@ -276,7 +276,7 @@ it("shows what ran by hand when nothing is scheduled, with no planned mark", asy
 });
 
 it("draws a cell per day for several days and opens a day from its cell", async () => {
-  const days = ["2026-12-15", "2026-12-16", "2026-12-17"];
+  const days = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"];
   const period: Period = {
     ...yesterday,
     days: days.map((date) =>
@@ -288,6 +288,8 @@ it("draws a cell per day for several days and opens a day from its cell", async 
     [nightly],
     [],
     [
+      // Before its first run nothing was planned, so the day stays empty.
+      counts("2026-12-14", { planned: 0 }),
       counts("2026-12-15", { runs: 1, passed: 1 }),
       counts("2026-12-16", { runs: 2, passed: 1, failed: 1 }),
       counts("2026-12-17", { missed: 1 }),
@@ -303,11 +305,11 @@ it("draws a cell per day for several days and opens a day from its cell", async 
           part.className.replace("source-part source-mark-", ""),
         ),
       ),
-    ).toEqual([["loaded"], ["failed", "loaded"], ["missed"]]);
-    expect(cells[1]?.getAttribute("href")).toBe(
+    ).toEqual([[], ["loaded"], ["failed", "loaded"], ["missed"]]);
+    expect(cells[2]?.getAttribute("href")).toBe(
       "/catalog/data-sources?period=day&day=2026-12-16",
     );
-    expect(cells[1]?.getAttribute("aria-label")).toContain("2 runs, 1 failed");
+    expect(cells[2]?.getAttribute("aria-label")).toContain("2 runs, 1 failed");
     expect(host.querySelector("[data-run]")).toBeNull();
   } finally {
     close();

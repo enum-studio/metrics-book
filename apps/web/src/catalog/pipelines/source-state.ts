@@ -101,13 +101,3 @@ export function sourceState(
     at: good,
   };
 }
-
-/** Whether a source has ever loaded or tried to, so a planned time without a load means something. */
-export const everRan = (source: Source) =>
-  Boolean(
-    source.activity?.run_count ||
-    source.freshness?.last_success_at ||
-    latestFailed(source) ||
-    source.execution?.latest_status ||
-    source.recent_runs?.[0],
-  );

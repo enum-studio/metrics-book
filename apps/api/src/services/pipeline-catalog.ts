@@ -105,7 +105,7 @@ const sourceActivity = z.object({
   runs: z.array(periodRun),
   runs_truncated: z.boolean(),
   days: z.array(dayCounts),
-  /** Planned loads, listed for a period of up to two days. */
+  /** Planned loads from this pipeline's first run on, listed for a period of up to two days. */
   planned: z.array(
     z.object({
       at: z.string(),

@@ -40,8 +40,9 @@ def list_sources(
 
     Each source carries its schedule in words (`refresh_schedules`, in --tz
     first and UTC second), per-day counts including planned loads that did not
-    happen (`activity.days`), and `freshness`: `failed` when its latest load
-    failed, `late` when nothing loaded since the schedule asked, else `fresh`.
+    happen, from its first run on (`activity.days`), and `freshness`: `failed`
+    when its latest load failed, `late` when nothing loaded since the schedule
+    asked, else `fresh`.
     The runs themselves (`activity.runs`, with trigger, stages, `loaded` and
     `partial`) come back for one day only. A run started by hand has trigger
     `manual`; one with `loaded: false` loaded no source. A run counts only for

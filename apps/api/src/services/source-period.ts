@@ -500,7 +500,10 @@ export type DayCounts = {
  * until the next planned time, at most two hours), once the same grace that
  * makes a pipeline Late has passed. `countsSince` is the oldest run's start
  * when the runs were cut there: a load planned before it is not called missed,
- * since its run may be among those left out.
+ * since its run may be among those left out. `firstRun` is the start of the
+ * pipeline's first run ever, null when it has none: a past time before it is no
+ * planned load, unless that run is the one it planned, since nothing was set up
+ * to miss it.
  */
 export function dayCounts(
   period: Period,
@@ -508,6 +511,7 @@ export function dayCounts(
   schedules: Schedule[],
   now: number,
   countsSince: number | null = null,
+  firstRun: number | null = Number.NEGATIVE_INFINITY,
 ): {
   days: DayCounts[];
   planned: { at: string; job: string; missed: boolean; ran: boolean }[];
@@ -545,7 +549,7 @@ export function dayCounts(
     if (run.trigger === "schedule")
       scheduled.set(run.job, [...(scheduled.get(run.job) ?? []), run]);
   const used = new Set<LeanRun>();
-  const checked = planned.map((entry, index) => {
+  const matched = planned.map((entry, index) => {
     // A run belongs to this planned time until the next one, at most two
     // hours on; a run that starts a little late is still this run.
     const next = planned[index + 1]?.at ?? Number.POSITIVE_INFINITY;
@@ -578,6 +582,9 @@ export function dayCounts(
         now >= entry.at + (neighbours.get(entry.at) ?? 0),
     };
   });
+  const checked = matched.filter(
+    (entry) => entry.ran || entry.at >= (firstRun ?? now),
+  );
   const days = period.days.map((day) => {
     const inDay = runs.filter(
       (run) => run.started_at >= day.start && run.started_at < day.end,
