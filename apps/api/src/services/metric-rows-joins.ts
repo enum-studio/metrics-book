@@ -1,4 +1,5 @@
 import type { RowSchema } from "./catalog.js";
+import type { ModelPair } from "./metric-rows-plan.js";
 
 /**
  * The joins a list of rows may take to another model
@@ -18,13 +19,21 @@ export type Joins = {
   /**
    * Every step on any way from one model to another, or null when there is no
    * way. anfra picks the way, so what holds for a list has to hold for all.
+   * `only` is false too where a join of `unsure` may lead there.
    */
   way: (from: string, to: string) => { steps: Step[]; only: boolean } | null;
   /** The one join each field of a model is the key of. */
   from: (field: string) => Step[];
 };
 
-export function joinsOf(relationships: RowSchema["relationships"]): Joins {
+/**
+ * `unsure` are the models of joins anfra may take that the relationships do not
+ * tell of, or not as this number takes them. Each may lead both ways.
+ */
+export function joinsOf(
+  relationships: RowSchema["relationships"],
+  unsure: readonly ModelPair[] = [],
+): Joins {
   const steps = relationships.flatMap(
     ({ from, to, active, cardinality, direction }): Step[] => {
       if (!active) return [];
@@ -38,24 +47,59 @@ export function joinsOf(relationships: RowSchema["relationships"]): Joins {
     },
   );
   const bySource = Map.groupBy(steps, (step) => step.from.model);
+  const beside = Map.groupBy(
+    unsure.flatMap(([a, b]) => [
+      { from: a, to: b },
+      { from: b, to: a },
+    ]),
+    (pair) => pair.from,
+  );
+  /** Whether a way over a join of `unsure` leads from one model to another. */
+  const strays = (from: string, to: string): boolean => {
+    if (unsure.length === 0) return false;
+    const walk = (
+      model: string,
+      strayed: boolean,
+      seen: ReadonlySet<string>,
+    ): boolean => {
+      if (model === to) return strayed;
+      const on = (next: string, off: boolean) =>
+        !seen.has(next) && walk(next, strayed || off, new Set([...seen, next]));
+      return (
+        (beside.get(model) ?? []).some((pair) => on(pair.to, true)) ||
+        (bySource.get(model) ?? []).some((step) => on(step.to.model, false))
+      );
+    };
+    return walk(from, false, new Set([from]));
+  };
   return {
     from: (field) =>
       steps.filter(({ from }) => `${from.model}.${from.field}` === field),
     way(from, to) {
       const found = new Set<Step>();
       let ways = 0;
-      const walk = (model: string, taken: readonly Step[]) => {
+      const walk = (
+        model: string,
+        taken: readonly Step[],
+        seen: ReadonlySet<string>,
+      ) => {
         if (model === to) {
           ways++;
           for (const step of taken) found.add(step);
           return;
         }
-        const seen = new Set([from, ...taken.map((step) => step.to.model)]);
         for (const step of bySource.get(model) ?? [])
-          if (!seen.has(step.to.model)) walk(step.to.model, [...taken, step]);
+          if (!seen.has(step.to.model))
+            walk(
+              step.to.model,
+              [...taken, step],
+              new Set([...seen, step.to.model]),
+            );
       };
-      walk(from, []);
-      return ways === 0 ? null : { steps: [...found], only: ways === 1 };
+      walk(from, [], new Set([from]));
+      return ways === 0
+        ? null
+        : { steps: [...found], only: ways === 1 && !strays(from, to) };
     },
   };
 }

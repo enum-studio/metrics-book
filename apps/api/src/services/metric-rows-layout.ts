@@ -3,7 +3,7 @@ import type { RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import type { RowsChoice } from "./metric-rows-choice.js";
-import { joinsOf, type Step } from "./metric-rows-joins.js";
+import { type Joins, joinsOf, type Step } from "./metric-rows-joins.js";
 import type { How, Part, RowList } from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
@@ -242,7 +242,13 @@ export function layOut(
   },
   taken: Taken = "all",
 ): Layout | null {
-  const joins = joinsOf(schema.relationships);
+  // What is not told of every join leaves no way that is surely the only one.
+  const told =
+    !schema.truncated && schema.unsure_joins !== null && part.switches !== null;
+  const joins = joinsOf(schema.relationships, [
+    ...(schema.unsure_joins ?? []),
+    ...(part.switches ?? []),
+  ]);
   const keyOf = (model: string) =>
     schema.models
       .find((each) => each.name === model)
@@ -283,12 +289,13 @@ export function layOut(
    * The joins from a row to a field, or null where there is no one way. A list
    * of things counted joins from the rows that name them, so its columns are
    * theirs only through that join: an order has a country of its own, which is
-   * not its customer's.
+   * not its customer's. A number may take other joins than its dataset's, such
+   * as to an order's recipient and not its buyer, and the list takes the same.
    */
   const wayTo = (at: string): readonly Step[] | null => {
     if (part.counted === null && modelOf(at) === part.model) return [];
     const way = joins.way(part.model, modelOf(at));
-    if (!way?.only) return null;
+    if (!told || !way?.only) return null;
     return part.counted === null ||
       (toCounted !== undefined && way.steps.includes(toCounted))
       ? way.steps
@@ -402,7 +409,7 @@ export function layOut(
       ? filters.find((filter) => filter.operator === "between")
       : undefined;
   const dated =
-    period && periodField(period.field, part.model, schema.relationships);
+    period && periodField(period.field, part, schema.relationships, joins);
   const datedField = dated ? fields.get(dated) : undefined;
   const date = dated && datedField && listable(datedField) ? dated : undefined;
   // The counted field and the key it points at are one value.
@@ -502,14 +509,19 @@ export function layOut(
  * The field that dates a row: the filtered one when it is the row's own, the
  * row's own field that points at it, or the filtered one again when each row
  * finds one value of it. A date reached the other way round, as a month's days
- * are from the month, would repeat the row, so there is none.
+ * are from the month, would repeat the row, so there is none. Nor is there one
+ * where the number sets a join on the way: its date may be another of the row's.
  */
 function periodField(
   filtered: string,
-  model: string,
+  { model, switches }: Pick<RowList, "model" | "switches">,
   relationships: RowSchema["relationships"],
+  joins: Joins,
 ): string | null {
   if (filtered.startsWith(`${model}.`)) return filtered;
+  const of = filtered.slice(0, filtered.indexOf("."));
+  if (switches?.length !== 0 && !(switches && joins.way(model, of)?.only))
+    return null;
   const active = relationships.filter((each) => each.active);
   const joined = active.find(
     ({ from, to }) =>
@@ -524,7 +536,5 @@ function periodField(
       if (to.model === each && cardinality === "one_to_one")
         reached.add(from.model);
     }
-  return reached.has(filtered.slice(0, filtered.indexOf(".")))
-    ? filtered
-    : null;
+  return reached.has(of) ? filtered : null;
 }

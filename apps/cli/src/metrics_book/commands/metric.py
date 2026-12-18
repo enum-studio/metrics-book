@@ -540,7 +540,9 @@ def columns(
     made again without that column. only_way is false where more than one way leads
     there, which mb check refuses. left_out_of_counts names the counted fields
     whose lists of this model leave the columns out, as they cannot be told to be
-    those of the thing counted. Models whose columns a list cannot take come last,
+    those of the thing counted. left_out_of_metrics names the metrics whose lists
+    leave them out, as with_relationships sets a join that may lead to another
+    row there. Models whose columns a list cannot take come last,
     with the reason.
 
     Example: mb metric columns fct_orders_base__order_lines --json
@@ -660,6 +662,10 @@ def _columns_lines(found: list[dict[str, Any]]) -> list[str]:
             if way["left_out_of_counts"]:
                 counts = ", ".join(way["left_out_of_counts"])
                 told.append(f"left out of a list of what {counts} counts")
+            if way["left_out_of_metrics"]:
+                told.append(
+                    f"left out of the lists of {', '.join(way['left_out_of_metrics'])}"
+                )
             if way["row_rules_leave_it_out"]:
                 told.append("left out under the dataset's row rules")
             ways.setdefault("; ".join(told), []).append(way["dataset"])

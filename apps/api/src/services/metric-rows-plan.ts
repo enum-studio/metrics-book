@@ -26,6 +26,7 @@ export type How =
 
 /** A `where(field == max(field))`, whose value the list must be held to. */
 export type Pin = { field: string; aql: string };
+export type ModelPair = readonly [string, string];
 
 export type RowList = {
   kind: "list";
@@ -55,6 +56,11 @@ export type RowList = {
   /** Every field the value reads: the field a count counts is left out. */
   reads: string[];
   pins: Pin[];
+  /**
+   * The two models of every join the value sets for itself (with_relationships),
+   * on or off; null where one is written in a way this reading cannot place.
+   */
+  switches: ModelPair[] | null;
   /**
    * The steps that pick the rows, in order, to count them by
    * (countOf); null where no one set of steps picks them.
@@ -477,8 +483,32 @@ export function planRows(
       of: counts ? field : null,
       reads: counts ? [] : fields,
       pins: [],
+      switches: [],
       steps: [],
     };
+  };
+
+  /** The joins a with_relationships sets: `a.x > b.y`, or relationship(a.x > b.y, true). */
+  const switchesOf = (call: Call): ModelPair[] | null => {
+    const found: ModelPair[] = [];
+    for (const { label, node } of call.args) {
+      const join =
+        node.kind === "call" && node.name === "relationship"
+          ? node.args[0]?.node
+          : node;
+      const ends =
+        label === null && join?.kind === "operation"
+          ? join.sides.flatMap((side) =>
+              side.kind === "name" ? [side.name.split(".")] : [],
+            )
+          : [];
+      const [from, to] = ends;
+      // A relationship named as a text does not say its models.
+      if (from?.length !== 2 || to?.length !== 2 || ends.length !== 2)
+        return null;
+      found.push([from[0] ?? "", to[0] ?? ""]);
+    }
+    return found;
   };
 
   /** The `field == max(field)` conditions of a `where`. */
@@ -560,6 +590,10 @@ export function planRows(
       name: null,
       reads,
       conditions,
+      switches:
+        call.name === "with_relationships"
+          ? bothOf([part.switches, switchesOf(call)])
+          : part.switches,
       steps: part.steps && [
         ...part.steps,
         where
@@ -612,6 +646,9 @@ export function planRows(
               ? [...shape.reads, ...(shape.of === null ? [] : [shape.of])]
               : [],
           ),
+        ),
+        switches: bothOf(
+          lists.map((shape) => (additive(shape) ? shape.switches : null)),
         ),
         steps: eitherOf(
           lists.map((shape) => (additive(shape) ? shape.steps : null)),
@@ -761,6 +798,10 @@ export function planRows(
     };
   return { kind: "parts", parts, metrics };
 }
+
+/** Every join one of these sets, or null where one of them cannot be read. */
+const bothOf = (lists: readonly (ModelPair[] | null)[]): ModelPair[] | null =>
+  lists.reduce((all, each) => all && each && [...all, ...each], []);
 
 /** The steps that pick every row one of these picks, or null where none can be written. */
 function eitherOf(lists: readonly (Step[] | null)[]): Step[] | null {

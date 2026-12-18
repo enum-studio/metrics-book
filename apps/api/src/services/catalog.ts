@@ -27,6 +27,7 @@ import {
   type PageMetricDescriptor,
   type ModelField,
   isOneDatasetsDimension,
+  modelPair,
   nodeAttrs,
   shortName,
   type RelationshipAnswer,
@@ -35,6 +36,7 @@ import {
   summaryOf,
   type TermAnswer,
   termAnswer,
+  uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
 import { invalidName } from "./audit-name.js";
@@ -330,6 +332,11 @@ export const CATALOG_STATEMENTS = {
      limit $4`,
 };
 
+/** $1 dataset. Every join in force, shown to the reader or not. */
+const ACTIVE_JOINS_STATEMENT = `select id, jsonb_build_array(attrs->'from'->>'model', attrs->'to'->>'model') as pair
+     from catalog_node where kind = 'relationship' and dataset = $1 and attrs->>'active' <> 'false'
+    order by id`;
+
 /**
  * The statements a snapshot answers from the kept catalog graph's rows: each
  * reads only catalog_node and catalog_edge, whose writes the catalog change
@@ -342,6 +349,7 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   TREE_MODELS_STATEMENT,
   TAG_POLICIES_STATEMENT,
   MODELS_STATEMENT,
+  ACTIVE_JOINS_STATEMENT,
   SHOWN_COLUMNS_STATEMENT,
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
@@ -469,6 +477,12 @@ export type RowSchema = {
     }[];
   }[];
   relationships: RelationshipAnswer[];
+  /**
+   * The two models of each join that `relationships` leaves out and anfra may
+   * still take: one the catalog does not hold, or one this reader is not shown.
+   * Null where the catalog does not say. It plans a list and is in no answer.
+   */
+  unsure_joins: [string, string][] | null;
   /** Whether row rules narrow the dataset: only a declared false says they do not. */
   row_scoped: boolean;
   truncated: boolean;
@@ -1392,6 +1406,18 @@ function catalogService(
             return { answer, id: row.id, dataset: name, rows: 1 };
           }
           if (mode === "rows") {
+            const inForce = await db.query<{ id: string; pair: unknown }>(
+              ACTIVE_JOINS_STATEMENT,
+              [name],
+            );
+            const told = new Set(
+              joins.rows
+                .slice(0, LIST_LIMIT)
+                .flatMap(({ id, ends }) =>
+                  ends.every((end) => located.has(end)) ? [id] : [],
+                ),
+            );
+            const uncatalogued = uncataloguedJoins.parse(row.attrs);
             const answer: RowSchema = {
               models: shown.map((model) => ({
                 name: model.name,
@@ -1418,6 +1444,15 @@ function catalogService(
                 ),
               })),
               relationships,
+              unsure_joins:
+                uncatalogued.uncatalogued_joins === null
+                  ? null
+                  : [
+                      ...uncatalogued.uncatalogued_joins,
+                      ...inForce.rows
+                        .filter(({ id }) => !told.has(id))
+                        .map(({ pair }) => modelPair.parse(pair)),
+                    ],
               row_scoped: !(
                 typeof row.attrs === "object" &&
                 row.attrs !== null &&

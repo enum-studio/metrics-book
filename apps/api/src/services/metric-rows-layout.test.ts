@@ -94,6 +94,10 @@ function lay(
   choice: Partial<Parameters<typeof layOut>[5]> = {},
   taken: Taken = "all",
   relationships = joins,
+  told: Pick<RowSchema, "truncated" | "unsure_joins"> = {
+    truncated: false,
+    unsure_joins: [],
+  },
 ) {
   const schema = {
     models: Object.entries(models).map(([name, fields]) => ({
@@ -103,7 +107,7 @@ function lay(
     })),
     relationships,
     row_scoped,
-    truncated: false,
+    ...told,
   } as unknown as RowSchema;
   const definition = {
     models: schema.models.map(({ name, fields }) => ({
@@ -146,6 +150,7 @@ const SUM: RowList = {
   of: null,
   reads: [],
   pins: [],
+  switches: [],
   ignores: [],
   conditions: [],
   steps: [],
@@ -560,6 +565,78 @@ describe("the columns a project chooses", () => {
         ),
       ).toEqual(expected);
       expect(laid?.hidden).toEqual([]);
+    });
+  });
+
+  describe("where another join may lead to the model", () => {
+    const shownOver = (
+      part: Partial<RowList>,
+      told?: Parameters<typeof lay>[7],
+      chosen: string[] = ["customers.name"],
+    ) =>
+      lay(
+        { model: "orders", ...part },
+        PEOPLE,
+        "days.day",
+        false,
+        choosing(...chosen),
+        "all",
+        joins,
+        told,
+      );
+    const sure = { truncated: false, unsure_joins: [] };
+    const BUYERS = { how: "distinct", counted: "orders.customer_id" } as const;
+    const over = (a: string, b: string): [string, string][] => [[a, b]];
+    it.each<
+      [string, Partial<RowList>, Parameters<typeof lay>[7] | undefined, boolean]
+    >([
+      ["none does", {}, sure, true],
+      [
+        "the number sets one",
+        { switches: over("orders", "customers") },
+        sure,
+        false,
+      ],
+      ["the number sets one unread", { switches: null }, sure, false],
+      [
+        "the number sets one elsewhere",
+        { switches: over("orders", "days") },
+        sure,
+        true,
+      ],
+      [
+        "the catalog holds it not",
+        {},
+        { ...sure, unsure_joins: over("customers", "orders") },
+        false,
+      ],
+      [
+        "it leads on from another model",
+        {},
+        {
+          ...sure,
+          unsure_joins: [
+            ["orders", "days"],
+            ["days", "customers"],
+          ],
+        },
+        false,
+      ],
+      ["the catalog does not say", {}, { ...sure, unsure_joins: null }, false],
+      ["the catalog is cut short", {}, { ...sure, truncated: true }, false],
+    ])("names no one else: %s", (_, part, told, named) => {
+      for (const each of [part, { ...BUYERS, ...part }])
+        for (const chosen of [["customers.name"], []]) {
+          const laid = shownOver(each, told, chosen);
+          const at = laid?.columns.find(
+            ({ field }) => field === "customers.name",
+          );
+          // A count of customers with no choice has their own columns.
+          expect(at !== undefined, JSON.stringify([each, chosen])).toBe(named);
+          if (!named)
+            expect(laid?.columns.every(({ link }) => link === null)).toBe(true);
+          expect(fieldsOf(laid)).toContain("orders.customer_id");
+        }
     });
   });
 

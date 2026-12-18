@@ -301,12 +301,20 @@ SHIPS = "relationship(buys.country_id > countries.country_id, true)"
 LIVES = "relationship(buyers.country_id > countries.country_id, true, 'one_way')"
 
 
-def shaped(project: Path, *joins: str) -> Path:
+TO_PAYER = (
+    "| with_relationships(relationship(buys.buyer_id > buyers.buyer_id, false), "
+    "relationship(buys.payer_id > buyers.buyer_id, true))"
+)
+
+
+def shaped(project: Path, *joins: str, counts: str = "") -> Path:
     (project / "semantic/shop.aml").write_text(
         model("buys", "buy_id", "buyer_id", "payer_id", "country_id", "status")
         + model("buyers", "buyer_id", "name", "country_id")
         + model("countries", "country_id", "country")
-        + SHAPES.format(joins=", ".join(joins))
+        + SHAPES.format(joins=", ".join(joins)).replace(
+            "where(buys.status == 'paid')", f"where(buys.status == 'paid') {counts}"
+        )
     )
     return choose(project, buyers=["buyers.name", "countries.country"])
 
@@ -398,6 +406,54 @@ def test_refuses_a_model_reached_two_ways(
     } == {"buyers": (True, []), "countries": (True, ["buys.buyer_id"])}
 
 
+@pytest.mark.parametrize("operator", ["<", "=", "==", ">=", "<=", "!="])
+@pytest.mark.parametrize("active", ["true", "false"])
+def test_counts_a_join_with_another_operator_as_a_way(
+    project: Path, monkeypatch: pytest.MonkeyPatch, operator: str, active: str
+) -> None:
+    other = f"relationship(buyers.buyer_id {operator} buys.payer_id, {active})"
+    shaped(project, BUYER, other)
+    semantic = choose(project, buys=["buyers.name"])
+    answering(monkeypatch)
+    [finding] = check_root(semantic)
+    assert (finding.code, finding.field, finding.value) == (
+        "metric_values.unreachable_field",
+        "rows.buys",
+        "buyers.name",
+    )
+    assert f"buyers.buyer_id {operator} buys.payer_id" in finding.rule
+    assert f"Write each {operator} of them with > or -" in finding.suggestion
+    assert columns(project, "buys")["not_possible"] == [
+        {"model": "buyers", "reason": "unreachable_field"},
+        {"model": "countries", "reason": "rows_unreachable"},
+    ]
+
+
+@pytest.mark.parametrize("counts", [TO_PAYER, "| with_relationships('buys_to_payer')"])
+def test_notes_the_metrics_that_set_a_join_for_themselves(
+    project: Path, monkeypatch: pytest.MonkeyPatch, counts: str
+) -> None:
+    inactive = PAYER.replace("true", "false")
+    shaped(project, BUYER, inactive, counts=counts)
+    semantic = choose(project, buyers=["buyers.name"])
+    answering(monkeypatch)
+    assert check_root(semantic) == []
+    [note] = row_notes(semantic)
+    assert (note.code, note.field, note.value) == (
+        "metric_values.rows_unused",
+        "rows.buyers",
+        "buyers.name",
+    )
+    assert "shop.buyer_count" in note.rule and "known_buyers" not in note.rule
+    [own] = row_notes(choose_for(project, "shop.buyer_count", buyers=["buyers.name"]))
+    assert own.field == "metrics.shop.buyer_count.rows.buyers"
+    [models] = [columns(project, "buyers")["models"]]
+    assert isinstance(models, list)
+    assert models[0]["datasets"][0]["left_out_of_metrics"] == ["shop.buyer_count"]
+    # A metric that takes the dataset's joins says nothing.
+    assert row_notes(shaped(project, BUYER, inactive)) == []
+
+
 def test_notes_a_metrics_choice_for_rows_it_never_lists(project: Path) -> None:
     semantic = choose_for(project, "sales.order_count", lines=["lines.channel"])
     [note] = row_notes(semantic)
@@ -409,6 +465,18 @@ def test_notes_a_metrics_choice_for_rows_it_never_lists(project: Path) -> None:
     assert "Choose columns for" in note.suggestion and "orders" in note.suggestion
     own = choose_for(project, "sales.line_count", lines=["lines.channel"])
     assert row_notes(own) == []
+    # Nor does one it only filters by.
+    path = project / "semantic/all.aml"
+    path.write_text(
+        path.read_text().replace(
+            "count(orders.order_id) ;;",
+            "count(orders.order_id) | where(lines.channel == 'web') ;;",
+        )
+    )
+    [filtered] = row_notes(
+        choose_for(project, "sales.order_count", lines=["lines.channel"])
+    )
+    assert filtered.value == "lines"
     # The things a distinct count counts are another model's rows.
     shaped(project, BUYER, LIVES)
     counted = choose_for(project, "shop.buyer_count", buyers=["buyers.name"])

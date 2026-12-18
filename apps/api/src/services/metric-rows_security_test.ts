@@ -7,11 +7,19 @@ import {
   expect,
   it,
 } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { alertFixture } from "../../test/alerts-fixture.js";
 import {
+  type AnfraFixture,
   fixtureSemanticDigest,
+  startAnfraFixtureWithSemantics,
   warmAnfraFixture,
 } from "../../test/anfra-fixture.js";
 import { eachRun } from "../../test/engine-runs.js";
@@ -1284,6 +1292,59 @@ describe("a column of another model", () => {
       });
       expect(asked).toHaveLength(2);
     });
+
+    it("keeps the rows where the proof refuses a column, and says so in the audit", async () => {
+      const moment = `${ORDERS}.order_created_timestamp`;
+      // A time of day is read with a function the proof does not know. One the
+      // catalog does not call a time reaches the proof.
+      await patch(`dimension:${moment}`, { type: "text" });
+      await scope();
+      const rule = ruleOn(ORDERS, "shipping_country_code");
+      const rules = (name: string) => (name === dataset ? [rule] : []);
+      const plain = await service(rules).read(limited("DK"), NET_SALES);
+      const { read, asked, queries } = withChoice(
+        { chosen: { [LINES]: [moment, CHANNEL] } },
+        rules,
+      );
+      const principal = limited("DK");
+      const answer = await read(principal, NET_SALES, {
+        ...AUGUST,
+        page_size: 1000,
+      });
+      expect(answer).toMatchObject({ status: "adds_up", reason: null });
+      expect(shown(answer)).toEqual([CHANNEL, null]);
+      expect(answer.rows?.listed).toBe(plain.rows?.listed);
+      expect(asked.filter((aql) => aql.includes(moment))).toEqual([]);
+      const { rows: audited } = await migrator.query<{
+        decision: string;
+        behind: object | null;
+      }>(
+        "select decision, after->'rows_behind' as behind from audit_event where principal_id = $1 and action = 'query' order by id",
+        [principal.id],
+      );
+      // The number, the list that is refused, and the list without the column.
+      expect(audited.map(({ decision }) => decision)).toEqual([
+        "allow",
+        "deny",
+        "allow",
+      ]);
+      for (const { behind } of audited) expect(behind).not.toBeNull();
+      // Every line listed is of an order the rule lets them read.
+      const danish = await queries.queryDataset(principal, {
+        dataset,
+        aql: `explore { dimensions { ${LINES}.order_id, ${rule.field} } measures { m: count(${LINES}.order_line_id) } }`,
+        limit: 50_000,
+        page_size: 1000,
+      });
+      const countries = new Map(
+        danish.result.records.map(([order, country]) => [order, country]),
+      );
+      const orders = valuesOf(answer, `${LINES}.order_id`) ?? [];
+      expect(orders.length).toBeGreaterThan(0);
+      for (const order of orders.filter((each) => countries.has(each)))
+        expect(countries.get(order)).toBe("DK");
+      expect(new Set(countries.values())).toEqual(new Set(["DK"]));
+    });
   });
 
   it("never says rows add up where its join repeats them", async () => {
@@ -1379,3 +1440,158 @@ it("takes field filters and never an expression", async () => {
   expect(asked.join("\n")).not.toContain("sql_text");
 });
 const COUNT_INJECTION = `${ORDERS}.order_id } filters { true`;
+
+// A project whose orders name two cities. The dataset joins the one they ship
+// to; a metric may join the one they are billed to, which here is always the
+// same city, so a name taken over the other join is plainly wrong.
+describe("a join the dataset's own ways do not tell of", () => {
+  const CITIES = "dim_orders_base__shipping_cities";
+  const SHIPPED = `${ORDERS}.shipping_city_id`;
+  const BILLED = "DK-Aarhus";
+  const operations = "ecommerce_operations";
+  const page = {
+    path: "cities/[city]",
+    key: `${CITIES}.shipping_city_id`,
+    label: CITY,
+    audience: "everyone",
+  };
+  let own: AnfraFixture;
+  let project: string;
+  let before: SemanticEngine;
+  const added: string[] = [];
+  beforeAll(async () => {
+    project = mkdtempSync(
+      join(resolve("../../.metrics_book/state"), "metric-rows-joins-"),
+    );
+    const template = resolve("../../templates/ecommerce");
+    cpSync(template, project, { recursive: true });
+    const change = (root: string) => {
+      const edit = (path: string, from: string, to: string) => {
+        const file = join(root, path);
+        const text = readFileSync(file, "utf8");
+        if (!text.includes(from)) throw new Error(`${path} lacks ${from}`);
+        writeFileSync(file, text.replace(from, to));
+      };
+      const other = (name: string, column: string, value: string) =>
+        `  dimension ${name} {
+    label: 'Other'
+    type: 'text'
+    definition: @sql case when {{ #SOURCE.${column} }} is null then null else '${value}' end;;
+  }
+`;
+      edit(
+        `models/orders_base/${ORDERS}.model.aml`,
+        "  dimension financial_status {",
+        `${other("billing_city_id", "shipping_city_id", BILLED)}  dimension financial_status {`,
+      );
+      edit(
+        `models/orders_base/${LINES}.model.aml`,
+        "  dimension variant_id {",
+        `${other("gift_product_id", "product_id", "none")}  dimension variant_id {`,
+      );
+      edit(
+        "datasets/ecommerce_sales.dataset.aml",
+        "relationships: [",
+        `relationships: [
+    relationship(${LINES}.gift_product_id == ${PRODUCTS}.product_id, true),`,
+      );
+      const billed = `with_relationships(relationship(${SHIPPED} > ${CITIES}.shipping_city_id, false), relationship(${ORDERS}.billing_city_id > ${CITIES}.shipping_city_id, true))`;
+      const metric = (name: string, value: string) => `  metric ${name} {
+    label: '${name}'
+    type: 'number'
+    definition: @aql ${value} | ${billed} ;;
+  }
+`;
+      edit(
+        `datasets/${operations}.dataset.aml`,
+        "relationships: [",
+        `relationships: [
+    relationship(${ORDERS}.billing_city_id > ${CITIES}.shipping_city_id, false),`,
+      );
+      const file = join(root, `datasets/${operations}.dataset.aml`);
+      writeFileSync(
+        file,
+        `${readFileSync(file, "utf8").trimEnd().slice(0, -1)}
+${metric("billed_value", `sum(${ORDERS}.order_total_incl_vat_eur)`)}
+${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
+`,
+      );
+    };
+    change(join(project, "semantic"));
+    own = await startAnfraFixtureWithSemantics(change);
+    before = engine;
+    engine = own.engine;
+    added.push(
+      ...(await seedTemplateGraph(migrator, fixtureSemanticDigest(), project)),
+    );
+  }, 240_000);
+  afterAll(async () => {
+    engine = before;
+    own.close();
+    rmSync(project, { recursive: true, force: true });
+    await migrator.query(
+      "delete from catalog_node where id = any($1::text[])",
+      [added],
+    );
+    seeded = await seedTemplateGraph(migrator, fixtureSemanticDigest());
+  });
+
+  const reading = (chosen?: Record<string, string[]>) =>
+    service(undefined, undefined, undefined, {
+      ...(chosen && { chosen }),
+      pages: [page],
+    });
+  const fieldsOf = ({
+    rows,
+  }: Awaited<ReturnType<ReturnType<typeof service>["read"]>>) =>
+    rows?.columns.map(({ field }) => field) ?? [];
+  const everyCity = { [ORDERS]: [CITY], [CITIES]: [CITY] };
+
+  it("names the city an order ships to where the metric takes the dataset's joins", async () => {
+    for (const chosen of [everyCity, undefined]) {
+      const answer = await reading(chosen).read(
+        viewer(),
+        `${operations}.median_time_to_ship_in_hours`,
+      );
+      expect(fieldsOf(answer)).toContain(CITY);
+    }
+  });
+
+  it.each(["billed_value", "billed_cities"])(
+    "never names another city beside the one an order ships to: %s",
+    async (name) => {
+      const { read, queries } = reading();
+      // What the same query answers with the name: the billed city's, for all.
+      const wrong = await queries.queryDataset(viewer(), {
+        dataset: operations,
+        aql: `explore { dimensions { ${SHIPPED}, ${CITY} } measures { m: ${name} } }`,
+        limit: 1000,
+        page_size: 1000,
+      });
+      const pairs = wrong.result.records.filter(
+        ([id, city]) => id !== null && city !== null,
+      );
+      expect(new Set(pairs.map(([id]) => id)).size).toBeGreaterThan(1);
+      expect(new Set(pairs.map(([, city]) => city)).size).toBe(1);
+      for (const each of [read, reading(everyCity).read]) {
+        const answer = await each(viewer(), `${operations}.${name}`);
+        expect(answer).toMatchObject({ status: "adds_up", reason: null });
+        expect(fieldsOf(answer)).toContain(SHIPPED);
+        expect(fieldsOf(answer)).not.toContain(CITY);
+        expect(answer.rows?.columns.filter(({ link }) => link)).toEqual([]);
+      }
+    },
+  );
+
+  it("takes no column over a way that a join with another operator doubles", async () => {
+    const title = `${PRODUCTS}.product_title`;
+    const number = `${ORDERS}.order_number`;
+    const { read, asked } = reading({ [LINES]: [title, number] });
+    const answer = await read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    // The way to the order is still the only one.
+    expect(fieldsOf(answer)).toContain(number);
+    expect(fieldsOf(answer)).not.toContain(title);
+    expect(asked.join("\n")).not.toContain("product_title");
+  });
+});

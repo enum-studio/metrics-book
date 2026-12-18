@@ -577,16 +577,17 @@ export function createMetricRows(deps: {
           })),
           hidden_columns: [
             ...found.layout.hidden,
-            ...(refusedJoins
-              ? found.layout.dropped
-                  .filter(({ hidden }) => !hidden)
-                  .map(labelOf)
-              : []),
+            ...(refusedJoins ? named(found.layout.dropped) : []),
           ],
-          dropped_columns: lost ? found.layout.dropped.map(labelOf) : [],
+          dropped_columns: lost ? named(found.layout.dropped) : [],
           unchecked_columns:
             lossy && !compared
-              ? columns.flatMap(({ loses, label }) => (loses ? [label] : []))
+              ? named(
+                  columns.flatMap(({ loses, field }) => {
+                    const read = loses && fields.get(field ?? "");
+                    return read ? [read] : [];
+                  }),
+                )
               : [],
           records: inOrder(listed, columns),
           result_id: listed.result_id,
@@ -775,6 +776,10 @@ const maskedReason = (
       : `A role that may see ${tag.name} in the clear can open these rows.`,
     tag,
   );
+
+/** The columns an answer may name as left out: the catalog names no hidden field. */
+const named = (left: readonly Field[]) =>
+  left.filter(({ hidden }) => !hidden).map(labelOf);
 
 /** Whether anfra refused the query's own AQL, as it does one it cannot join. */
 const uncompiled = (error: unknown) =>

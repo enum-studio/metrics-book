@@ -32,9 +32,11 @@ from metrics_book.project.metric_values import (
 )
 from metrics_book.project.row_columns import (
     Chosen,
+    chosen_by_metric,
     counted_joins,
     every_choice,
     key_of,
+    left_out_of_metrics,
     related,
     rows_of_metric,
     way_from_counted,
@@ -414,14 +416,22 @@ def _row_findings(
             for dataset in reached:
                 way = way_to(dataset, name, owner)
                 if way is None or not way.only:
+                    joins = way.joins if way else ()
+                    others = list(dict.fromkeys(j.other for j in joins if j.other))
                     refuse(
                         "unreachable_field",
                         setting,
                         column,
                         f"One way alone may lead from {name} to {owner}. In "
                         f"{dataset.name} several do, over "
-                        + ", ".join(map(str, way.joins if way else ())),
-                        f"Make all but one of these relationships inactive in "
+                        + ", ".join(map(str, joins)),
+                        (
+                            f"Write each {' or '.join(others)} of them with > or -, as "
+                            "it counts even where it is inactive. "
+                            if others
+                            else ""
+                        )
+                        + f"Make all but one of these relationships inactive in "
                         f"{dataset.name}, or remove {column}; metrics.<dataset>."
                         f"<metric>.rows.{name} can keep it for a metric of another "
                         "dataset",
@@ -462,9 +472,10 @@ def _row_findings(
 
 
 def _unused_notes(
-    choice: Chosen, blocks: Sequence[AmlBlock], path: Path
+    choice: Chosen, own: Collection[str], blocks: Sequence[AmlBlock], path: Path
 ) -> Iterator[Finding]:
-    """A choice no list, or not every list, can show."""
+    """A choice no list, or not every list, can show. The metrics of `own` choose
+    for themselves."""
     if choice.metric is not None:
         possible = rows_of_metric(blocks, choice.metric)
         if possible and choice.model not in possible:
@@ -502,6 +513,27 @@ def _unused_notes(
                     f"{dataset.name}",
                     str(path),
                 )
+        for column in choice.columns:
+            owner = column.partition(".")[0]
+            left = [
+                metric
+                for metric in left_out_of_metrics(blocks, dataset, model, owner)
+                if metric == choice.metric
+                or (choice.metric is None and metric not in own)
+            ]
+            if not left:
+                continue
+            yield Finding(
+                codes.METRIC_VALUES_ROWS_UNUSED,
+                choice.setting,
+                column,
+                f"The lists of {', '.join(left)} leave {column} out: "
+                "with_relationships sets a join there that may lead to another row of "
+                f"{owner} than {dataset.name} does. A note: it does not fail the check",
+                f"Nothing has to change. To show {column} there too, take "
+                "with_relationships out of the metric, or remove the column",
+                str(path),
+            )
 
 
 def row_notes(root: Path) -> list[Finding]:
@@ -516,7 +548,8 @@ def row_notes(root: Path) -> list[Finding]:
     found: list[Finding] = []
     for choice in every_choice(document):
         name = choice.model
-        found += _unused_notes(choice, blocks, path)
+        own = chosen_by_metric(document, name)
+        found += _unused_notes(choice, own, blocks, path)
         for column in choice.columns:
             owner = column.partition(".")[0]
             losing = {

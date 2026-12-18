@@ -10,6 +10,7 @@ from typing import Any
 
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.tagged_fields import Reference, references
+from metrics_book.semantic_rules.unique_source import rows_read, switched_joins
 
 # The screen shows eight columns, and the last is what each row adds.
 MOST = 7
@@ -28,8 +29,16 @@ class Join:
     # anfra writes a two-way join as an INNER JOIN, which drops a row that finds
     # nothing, and a one_way one as a LEFT JOIN.
     keeps_rows: bool
+    # What it is written with, where that is not > or -. The catalog does not say
+    # whether such a join is active, so it may always be one more way.
+    other: str = ""
 
     def __str__(self) -> str:
+        if self.other:
+            return (
+                f"{self.source}.{self.source_field} {self.other} "
+                f"{self.target}.{self.target_field}"
+            )
         return (
             f"{self.source}.{self.source_field} > {self.target}.{self.target_field}"
             + ("" if self.keeps_rows else " (two-way)")
@@ -64,8 +73,35 @@ def joins_of(dataset: AmlBlock, *, composite: bool = False) -> list[Join]:
     return found
 
 
-def way_to(dataset: AmlBlock, source: str, target: str) -> Way | None:
-    """Every join on a way from one model to another, or None without a way."""
+def _unsure(join: Sequence[str], operator: str) -> list[Join]:
+    """A join that may be in force, or not, from each of its sides."""
+    one, one_field, two, two_field = join
+    return [
+        Join(one, one_field, two, two_field, keeps_rows=True, other=operator),
+        Join(two, two_field, one, one_field, keeps_rows=True, other=operator),
+    ]
+
+
+def switches(
+    blocks: Sequence[AmlBlock], dataset: AmlBlock, definition: str | None
+) -> list[Join] | None:
+    """The joins a metric sets for itself (with_relationships), here or in what it
+    is built on, or None where one of them cannot be read."""
+    found: list[Join] = []
+    for text in _texts(blocks, dataset, definition):
+        joins = switched_joins(text)
+        if joins is None:
+            return None
+        found += [each for join in joins for each in _unsure(join, ">")]
+    return found
+
+
+def way_to(
+    dataset: AmlBlock, source: str, target: str, switched: Sequence[Join] = ()
+) -> Way | None:
+    """Every join on a way from one model to another, or None without a way.
+    `switched` are joins a metric sets for itself, so that a way over one may not
+    be the dataset's."""
 
     def walk(
         joins: list[Join], model: str, taken: tuple[Join, ...] = ()
@@ -81,25 +117,40 @@ def way_to(dataset: AmlBlock, source: str, target: str) -> Way | None:
     if not any(walk(joins_of(dataset), source)):
         return Way((), only=True) if source == target else None
     # A second way counts over any join, as the api counts them.
-    ways = list(walk(joins_of(dataset, composite=True), source))
+    every = [
+        *joins_of(dataset, composite=True),
+        *(
+            each
+            for join in dataset.relationships
+            if join[6] not in (">", "-")
+            for each in _unsure(join[:4], join[6])
+        ),
+        *switched,
+    ]
+    ways = list(walk(every, source))
     return Way(tuple(dict.fromkeys(j for way in ways for j in way)), len(ways) == 1)
 
 
-def way_from_counted(dataset: AmlBlock, counted: Join, target: str) -> Way | None:
+def way_from_counted(
+    dataset: AmlBlock, counted: Join, target: str, switched: Sequence[Join] = ()
+) -> Way | None:
     """The one way from the rows of a distinct count to a column of what they
     count, or None. Only a way through the counted field tells of the thing
     counted: an order's own country is not its customer's."""
     if target == counted.source:
         return None
-    way = way_to(dataset, counted.source, target)
+    way = way_to(dataset, counted.source, target, switched)
     return way if way and way.only and counted in way.joins else None
 
 
-def read_by(
-    blocks: Sequence[AmlBlock], dataset: AmlBlock, definition: str | None
-) -> Iterator[tuple[str, Reference]]:
-    """Every model.field a definition names, through the metrics and measures it
-    is built on."""
+def _texts(
+    blocks: Sequence[AmlBlock],
+    dataset: AmlBlock,
+    definition: str | None,
+    read: Callable[[str], str] = str,
+) -> Iterator[str]:
+    """A definition and those of the metrics and measures it is built on, each as
+    `read` leaves it."""
     metrics = {f.name.lower(): f for f in dataset.fields if f.kind == "metric"}
     measures = {
         f"{block.name}.{field.name}".lower(): field
@@ -110,30 +161,50 @@ def read_by(
     }
     waiting, seen = [definition or ""], set[str]()
     while waiting:
-        for reference in references(waiting.pop()):
+        text = read(waiting.pop())
+        yield text
+        for reference in references(text):
             name = reference.name.lower()
-            if "." in name:
-                yield name, reference
-            elif name in {model.lower() for model in dataset.models}:
-                yield f"{name}.", reference
             field = metrics.get(name) or measures.get(name)
             if field is not None and name not in seen:
                 seen.add(name)
                 waiting.append(field.definition or "")
 
 
+def read_by(
+    blocks: Sequence[AmlBlock],
+    dataset: AmlBlock,
+    definition: str | None,
+    read: Callable[[str], str] = str,
+) -> Iterator[tuple[str, Reference]]:
+    """Every model.field a definition names, through the metrics and measures it
+    is built on."""
+    models = {model.lower() for model in dataset.models}
+    for text in _texts(blocks, dataset, definition, read):
+        for reference in references(text):
+            name = reference.name.lower()
+            if "." in name:
+                yield name, reference
+            elif name in models:
+                yield f"{name}.", reference
+
+
 def counted_joins(
-    blocks: Sequence[AmlBlock], dataset: AmlBlock, model: AmlBlock
+    blocks: Sequence[AmlBlock],
+    dataset: AmlBlock,
+    model: AmlBlock,
+    metrics: Sequence[AmlField] | None = None,
 ) -> list[Join]:
     """The joins to a model's key from a field that a metric of the dataset
-    counts. The rows of such a count may be the things counted, which are the
-    model's, though the list reads them from the rows that name them."""
+    counts, or one of `metrics`. The rows of such a count may be the things
+    counted, which are the model's, though the list reads them from the rows that
+    name them."""
     key = key_of(model)
     if key is None:
         return []
     counted = {
         name
-        for metric in dataset.fields
+        for metric in (dataset.fields if metrics is None else metrics)
         if metric.kind == "metric"
         for name, reference in read_by(blocks, dataset, metric.definition)
         if reference.counted
@@ -147,8 +218,8 @@ def counted_joins(
 
 
 def rows_of_metric(blocks: Sequence[AmlBlock], metric: str) -> set[str]:
-    """Every model a metric's lists could be of: those it reads, and those a
-    field it reads points at."""
+    """Every model a metric's lists could be of: those whose values it reads, and
+    those a field it reads points at. One it only filters by is none."""
     name, _, short = metric.partition(".")
     dataset = next((b for b in blocks if b.kind == "dataset" and b.name == name), None)
     if dataset is None:
@@ -158,13 +229,43 @@ def rows_of_metric(blocks: Sequence[AmlBlock], metric: str) -> set[str]:
     )
     if field is None:
         return set()
-    read = {each for each, _ in read_by(blocks, dataset, field.definition)}
+    read = {each for each, _ in read_by(blocks, dataset, field.definition, rows_read)}
     models = {each.partition(".")[0] for each in read}
     return {model for model in dataset.models if model.lower() in models} | {
         join.target
         for join in joins_of(dataset)
         if f"{join.source}.{join.source_field}".lower() in read
     }
+
+
+def left_out_of_metrics(
+    blocks: Sequence[AmlBlock], dataset: AmlBlock, model: AmlBlock, owner: str
+) -> list[str]:
+    """The dataset's metrics that list rows of a model without the columns of
+    `owner` their dataset leads to, as each sets a join that may lead there too."""
+    found = []
+    for metric in dataset.fields:
+        if metric.kind != "metric":
+            continue
+        switched = switches(blocks, dataset, metric.definition)
+        if switched == []:
+            continue
+        name = f"{dataset.name}.{metric.name}"
+        ways = [
+            (way_from_counted(dataset, join, owner), join)
+            for join in counted_joins(blocks, dataset, model, [metric])
+        ]
+        lost = any(
+            way and not (switched and way_from_counted(dataset, join, owner, switched))
+            for way, join in ways
+        )
+        if owner != model.name and model.name in rows_of_metric(blocks, name):
+            way = way_to(dataset, model.name, owner)
+            under = switched and way_to(dataset, model.name, owner, switched)
+            lost |= bool(way and way.only and not (under and under.only))
+        if lost:
+            found.append(name)
+    return found
 
 
 def related(dataset: AmlBlock, source: str, target: str) -> bool:
@@ -349,6 +450,11 @@ def choices(
                             for join in counted_joins(blocks, dataset, model)
                             if way_from_counted(dataset, join, owner) is None
                         ],
+                        # The metrics whose own joins may lead to another row of
+                        # this model, so their lists leave the column out.
+                        "left_out_of_metrics": left_out_of_metrics(
+                            blocks, dataset, model, owner
+                        ),
                         # A list under a row rule takes only a column whose model
                         # leads to the one the rule reads.
                         "row_rules_leave_it_out": owner != model.name

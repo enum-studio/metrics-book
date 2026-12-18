@@ -55,6 +55,10 @@ const METRICS: Record<string, string> = {
     "net_sales + (sum(lines.refunds) | where(orders.channel == 'web'))",
   web_and_large:
     "web_sales + (sum(lines.refunds) | where(lines.units > 3, lines.units < 9))",
+  recipient_sales:
+    "net_sales | with_relationships(relationship(orders.buyer > customers.id, false), orders.recipient > customers.id)",
+  recipients_and_web: "recipient_sales + web_sales",
+  named_join: "net_sales | with_relationships('order_recipient')",
   two_joins:
     "web_sales + (sum(lines.refunds) | with_relationships(relationship(lines.day > dates.day, true)))",
 };
@@ -159,6 +163,18 @@ describe("which rows make up a metric", () => {
     expect(plan("beside_bare")).toMatchObject({
       parts: [{ kind: "none", why: "not_modelled" }, { kind: "list" }],
     });
+  });
+
+  it("says which models it joins in its own way, and when it cannot tell", () => {
+    const switches = (metric: string) => {
+      const part = whole(metric);
+      return part.kind === "list" ? part.switches : undefined;
+    };
+    const pair = ["orders", "customers"];
+    expect(switches("web_sales")).toEqual([]);
+    expect(switches("recipient_sales")).toEqual([pair, pair]);
+    expect(switches("recipients_and_web")).toEqual([pair, pair]);
+    expect(switches("named_join")).toBeNull();
   });
 
   it("names each governed metric it read on the way", () => {
