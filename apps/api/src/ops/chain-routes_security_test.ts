@@ -198,16 +198,21 @@ beforeAll(async () => {
     `insert into catalog_node(id,kind,layer,name,attrs,datasets) values('source:chain_fixture','source','raw','chain_fixture',$1,'{}')`,
     [
       {
-        refresh_schedules: [
-          {
-            job: "chain",
-            cron: "0 2 * * *",
-            timezone: "UTC",
-            upcoming: [],
-            daily_minutes: [120],
-            example: false,
-          },
-        ],
+        // The load at 01:40 is no chain, and 02:20 is not the next one.
+        refresh_schedules: (
+          [
+            ["load", "40 1 * * *", 100],
+            ["chain", "20 2 * * *", 140],
+            ["chain", "0 2 * * *", 120],
+          ] as const
+        ).map(([job, cron, minute]) => ({
+          job,
+          cron,
+          timezone: "UTC",
+          upcoming: [],
+          daily_minutes: [minute],
+          example: false,
+        })),
       },
     ],
   );
@@ -218,8 +223,9 @@ beforeEach(async () => {
   await jobs.query(
     "insert into chain_limit(manual_runs,setting) values(10,'manual_runs_per_day')",
   );
-  // A chain takes ten minutes here, so the run of 02:00 is out of its way at 01:30.
-  for (const minutes of [8, 10, 12]) await run("chain", "passed", { minutes });
+  // Ten minutes is the usual here, so the run of 02:00 is out of its way at
+  // 01:30. The mean would reach it.
+  for (const minutes of [5, 10, 90]) await run("chain", "passed", { minutes });
 });
 afterEach(async () => {
   await migrator.query("delete from personal_alert_rule");
@@ -469,17 +475,32 @@ it("refuses a second run while one is pending, running or dead, and names its st
     runner.release();
   }
   expect((await read()).request?.state).toBe("failed");
-  // Asked for on the host under the admin's id: the audit knows no such start.
+  // `mbr run chain` on the host leaves a run and no request.
+  const host = await run("chain", "running");
+  await jobs.query("update run set started_at=now() where id=$1", [host]);
+  expect((await read()).request?.id).toBe(host);
+  expect(await body(await post())).toMatchObject({
+    error: "ops_busy",
+    value: host,
+  });
+  await jobs.query("update run set status='passed' where id=$1", [host]);
+  // Asked for under the admin's id by the jobs lane: the audit knows no such start.
   await jobs.query(
     "insert into job_request(job,requested_by,trigger) values('chain',$1,'manual')",
     [admin.id],
   );
-  const host = await body(await post());
-  expect(host.error).toBe("ops_busy");
-  expect(host.message).not.toContain(admin.name);
+  const forged = await body(await post());
+  expect(forged.error).toBe("ops_busy");
+  expect(forged.message).not.toContain(admin.name);
 });
 
 it("needs the planned run it replaces confirmed, and only that one", async () => {
+  // Only the last ten chains say how long one takes.
+  await jobs.query(
+    `insert into run(job,trigger,git_sha,status,started_at,finished_at)
+     select 'chain','schedule','test','passed',at,at+case when n<=7 then interval '10 minutes' else interval '90 minutes' end
+       from generate_series(1,20) n, lateral (select now()-interval '1 day'-n*interval '1 hour' as at) t`,
+  );
   // 01:30 plus half an hour or more reaches the run of 02:00.
   expect((await read()).start).toMatchObject({
     replaces: null,
@@ -533,6 +554,18 @@ it("refuses while a rollback is open, and publishes over a served one only when 
   expect(
     (await post(app, { confirm: { rollback_run: restored } })).status,
   ).toBe(202);
+});
+
+it("counts what the host started in the day's runs", async () => {
+  await jobs.query("update chain_limit set manual_runs=1");
+  await jobs.query(
+    "insert into run(job,trigger,git_sha,status) values('chain','manual','test','passed')",
+  );
+  expect(await body(await post())).toMatchObject({
+    error: "chain_limit",
+    field: "manual_runs_per_day",
+    value: 1,
+  });
 });
 
 it("says which setting holds the day's limit, and refuses before the worker has written one", async () => {

@@ -35,21 +35,37 @@ export type OpsChain = {
 /** Until three chains have passed, a run is taken to last this long. */
 const UNMEASURED_SECONDS = 3600;
 
+/** A chain started on the host has a run and no request, and goes by its run's id. */
 const NEWEST = `select q.id, q.requested_at, r.started_at, r.finished_at,
     case when r.id is null then 'requested' when ${RUNNER_GONE} then 'stopped' else r.status end as state
-  from job_request q left join run r on r.id=q.run_id
- where q.job='chain' and (r.id is not null or q.completed_at is null)`;
+  from (select id, requested_at, run_id, completed_at is null as open from job_request
+         where job='chain' and (run_id is not null or completed_at is null)
+        union all
+        select id, started_at, id, status='running' from run h
+         where job='chain' and not exists (select 1 from job_request a where a.run_id=h.id)) q
+  left join run r on r.id=q.run_id
+ where true`;
 
-const FACTS = `select
+const FACTS = `with served as (
+    select s.kind, s.detail->>'run_id' as run_id, s.started_at
+      from run_step s join run r on r.id=s.run_id
+     where r.trigger<>'bench' and s.status='passed' and s.kind in ('publish','rollback')
+     order by s.started_at desc, s.id desc limit 1)
+  select
   exists(select from job_request where job='rollback' and completed_at is null) as rollback_pending,
-  (select case when s.kind='rollback' then s.detail->>'run_id' end
-     from run_step s join run r on r.id=s.run_id
-    where r.trigger<>'bench' and s.status='passed' and s.kind in ('publish','rollback')
-    order by s.started_at desc, s.id desc limit 1) as rollback_run,
+  coalesce(
+    (select case when w.job='rollback' then i.run_id::text end
+       from publish_intent i left join run w on w.id=i.requested_by
+      where i.requested_at>coalesce((select started_at from served),'-infinity')
+      order by i.requested_at desc limit 1),
+    (select run_id from served where kind='rollback')) as rollback_run,
   (select manual_runs from chain_limit) as allowed,
   (select setting from chain_limit) as setting,
   (select count(*)::int from job_request where job='chain' and trigger='manual'
-     and requested_at>=date_trunc('day',now(),'UTC')) as used,
+     and requested_at>=date_trunc('day',now(),'UTC'))
+    +(select count(*)::int from run h where job='chain' and trigger='manual'
+     and started_at>=date_trunc('day',now(),'UTC')
+     and not exists (select 1 from job_request a where a.run_id=h.id)) as used,
   (select case when count(*)>=3 then round(percentile_cont(0.5) within group (order by seconds))::int end
      from (select extract(epoch from finished_at-started_at) as seconds from run
             where job='chain' and status='passed' and trigger<>'bench' and finished_at is not null
@@ -105,12 +121,17 @@ const DECIDED = `join lateral (
      order by e.at limit 1) decided on true
    join "user" u on u.id=decided.principal_id`;
 
-/** Whether the caller may read who started a run. */
+/** Whether the caller may read who started a run: a person, in their own client. */
 export async function mayReadNames(
   authorizer: Authorizer,
   principal: Principal,
 ): Promise<boolean> {
-  if (principal.kind === "anonymous" || principal.impersonation) return false;
+  if (
+    principal.kind !== "person" ||
+    principal.impersonation ||
+    delegatedTo(principal) !== null
+  )
+    return false;
   const [allowed] = await authorizer.authorize(principal, "read_access", [
     { kind: "admin", id: "access", attr: {} },
   ]);
@@ -243,6 +264,7 @@ const limitReached = ({ allowed, setting, used }: Facts) => {
 /** request_chain's refusals, and the index that holds one open chain. */
 const CONSTRAINTS = new Map<unknown, ServiceError["code"]>([
   ["job_request_pending_chain_uidx", "ops_busy"],
+  ["request_chain_running", "ops_busy"],
   ["request_chain_rollback_pending", "rollback_pending"],
   ["request_chain_rollback_unconfirmed", "confirmation_required"],
   ["request_chain_limit_unset", "chain_limit_unset"],
@@ -290,7 +312,7 @@ export function createOpsChain({
         };
   };
   const readFacts = async (db: Queryable): Promise<Facts> => {
-    const open = await newest(db, "and q.completed_at is null");
+    const open = await newest(db, "and q.open");
     const [row] = (await db.query<Row>(FACTS)).rows;
     if (row === undefined) throw new Error("the facts of a start were empty");
     const usual = row.usual_seconds ?? UNMEASURED_SECONDS;

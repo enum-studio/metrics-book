@@ -156,6 +156,19 @@ def test_a_dry_run_shows_the_body_and_sends_no_start(
         assert write_credential(origin) is not None
 
 
+def test_a_dry_run_offers_no_start_that_would_be_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with listener([status("running"), status()]) as (origin, _):
+        transport_credential(origin, monkeypatch)
+        exit_code, document = run("refresh", "--dry-run")
+        assert (exit_code, document["command"]) == (0, None)
+        assert document["request"] == status("running")[1]["request"]  # type: ignore[index]
+        exit_code, document = run("refresh", "--dry-run", "--confirm-replaces", PLANNED)
+        assert exit_code == 1
+        assert refusals(document)[0]["code"] == "ops.confirmation_required"
+
+
 def test_a_read_login_and_a_service_account_are_refused_before_the_post(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -201,6 +214,8 @@ def test_only_a_definite_refusal_gives_the_grant_back_and_nothing_is_sent_twice(
         if code is None:
             assert document["api_error"] == "ops_busy"
             assert refusal["value"] == REQUEST
+            # The HTTP request's id is never taken for the run's.
+            assert "request_id" not in document
             return
         assert refusal["code"] == code
         assert "mb ops refresh-status" in refusal["suggestion"]
@@ -213,6 +228,9 @@ def test_only_a_definite_refusal_gives_the_grant_back_and_nothing_is_sent_twice(
         (["requested", "running", "passed"], 0, None),
         (["running", "failed"], 1, "ops.request_failed"),
         (["running", "running", "running"], 1, "ops.pending"),
+        # A restarting api and a lost connection say nothing about the run.
+        (["503", "0", "passed"], 0, None),
+        (["running", "404"], 1, "remote.not_found"),
     ],
 )
 def test_wait_follows_its_own_request_to_the_end(
@@ -227,7 +245,16 @@ def test_wait_follows_its_own_request_to_the_end(
         nonlocal now
         now += seconds
 
-    replies = [status(), (202, STARTED, {}), *(status(state) for state in states)]
+    replies: list[Reply] = [
+        status(),
+        (202, STARTED, {}),
+        *(
+            (int(state), {"error": f"http_{state}", **REFUSED}, {})
+            if state.isdecimal()
+            else status(state)
+            for state in states
+        ),
+    ]
     with listener(replies) as (origin, calls):
         transport_credential(origin, monkeypatch)
         monkeypatch.setattr(time, "sleep", sleep)
@@ -239,6 +266,10 @@ def test_wait_follows_its_own_request_to_the_end(
             [code] if code else []
         )
         assert set(calls[2:]) == {f"GET /api/v1/ops/chain?id={REQUEST}"}
+        if code not in {None, "ops.request_failed"}:
+            suggestion = document["refusals"][0]["suggestion"]
+            assert f"mb ops refresh-status --id {REQUEST}" in suggestion
+            assert "Do not start another" in suggestion
 
 
 def test_status_prints_the_newest_run_and_starts_nothing(

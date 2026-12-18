@@ -53,7 +53,7 @@ Every queued job requires a person with Cerbos permission. CLI bearer writes add
 | `mb ops rollback --expect SERVED_RUN_ID --json` | Undo the explicitly named served run. The person chooses the expectation. |
 | `mb ops refresh --json` | Start a run of the whole chain now. [Start a run now](#start-a-run-now) |
 
-These commands support `--dry-run` and `--wait` (0-300 seconds, default 60; `mb ops refresh` follows its run for up to 14400 and does not wait by default). Acceptance is not completion. Inspect the returned request UUID with `mb ops request REQUEST_ID --watch --json`. Pending work exits 1 with `ops.pending`; inspection without `--watch` makes one read. After an uncertain submission, inspect the request and never automatically resubmit, even if it returns 404.
+These commands support `--dry-run` and `--wait` (0-300 seconds, default 60; `mb ops refresh` follows its run for up to 14400 and does not wait by default). Acceptance is not completion. Inspect the returned request UUID with `mb ops request REQUEST_ID --watch --json`, and that of `mb ops refresh` with `mb ops refresh-status --id REQUEST_ID --json`. Pending work exits 1 with `ops.pending`; inspection without `--watch` makes one read. After an uncertain submission, inspect the request and never automatically resubmit, even if it returns 404.
 
 Rollback without `--expect` only reads the confirmed serving stamp and refuses; it queues nothing. With an expectation, the worker checks the warehouse under the build lock. A changed run refuses without switching. A person inspects the refusal's value and decides again. See the [rollback reference](/docs/reference/cli/commands/#rollback-with-an-explicit-expectation) before recovery.
 

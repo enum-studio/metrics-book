@@ -3,7 +3,7 @@ import pg from "pg";
 import { afterAll, expect, it } from "vitest";
 import { person, seedCatalog } from "../../test/catalog-fixture.js";
 import { cerbosUrl, roleUrl } from "../../test/database.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createCatalogService } from "./catalog.js";
@@ -16,13 +16,24 @@ afterAll(() => Promise.all([migrator.end(), writer.end(), reader.end()]));
 
 it("tells each caller alone whether they may start a run, and who started one only with read_access", async () => {
   const fixture = await seedCatalog(migrator);
-  const service = createCatalogService({
-    commit: "0000000000000000000000000000000000000000",
-    pool: fixture.pool,
-    catalog: { ...fixture.datasetCatalog, rowRules: () => [] },
-    authorizer: createAuthorizer(cerbosUrl()),
-    audit,
-    allowAnonymousModelPaths: true,
+  const cerbos = createAuthorizer(cerbosUrl());
+  const serviceWith = (authorizer: Authorizer) =>
+    createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      pool: fixture.pool,
+      catalog: { ...fixture.datasetCatalog, rowRules: () => [] },
+      authorizer,
+      audit,
+      allowAnonymousModelPaths: true,
+    });
+  const service = serviceWith(cerbos);
+  /** Reads every source and its history, and not people's access. */
+  const withoutAccess = serviceWith({
+    ...cerbos,
+    authorize: (who, action, resources) =>
+      action === "read_access"
+        ? Promise.resolve(resources.map(() => false))
+        : cerbos.authorize(who, action, resources),
   });
   const browser = (roles: string[]): Principal => ({
     ...person(roles),
@@ -71,8 +82,8 @@ it("tells each caller alone whether they may start a run, and who started one on
   };
   try {
     const [audited, forged] = [await started(true), await started(false)];
-    const names = async (principal: Principal) => {
-      const { sources } = await service.catalogSources(principal, {});
+    const names = async (principal: Principal, from = service) => {
+      const { sources } = await from.catalogSources(principal, {});
       const runs = sources.flatMap(({ activity }) => activity?.runs ?? []);
       return [audited, forged].map((id) => {
         const run = runs.find(({ run_id }) => run_id === id);
@@ -81,7 +92,13 @@ it("tells each caller alone whether they may start a run, and who started one on
       });
     };
     expect(await names(admin)).toEqual([name, undefined]);
-    expect(await names(opsReader)).toEqual([undefined, undefined]);
+    expect(await names(admin, withoutAccess)).toEqual([undefined, undefined]);
+    // The admin's own roles, in an app or under a key, give no one's name.
+    for (const other of [
+      { ...admin, kind: "service_account" as const, via: "api" as const },
+      { ...admin, via: "api" as const, client_id: "app:planner" },
+    ])
+      expect(await names(other)).toEqual([undefined, undefined]);
 
     const offered = async (principal: Principal) =>
       (await service.catalogSources(principal, {})).can_start_run;

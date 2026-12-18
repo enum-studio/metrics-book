@@ -2,8 +2,9 @@ drop function public.request_chain(uuid,text,uuid);
 drop trigger job_request_api_guard on public.job_request;
 drop function public.job_request_api_guard();
 --> statement-breakpoint
-revoke insert(id,job,args,trigger,requested_by,requested_at),select(job,trigger,requested_at,completed_at) on public.job_request from chain_owner;
-revoke select(id,trigger) on public.run from chain_owner;
+revoke insert(id,job,args,trigger,requested_by,requested_at),select(job,trigger,requested_at,completed_at,run_id) on public.job_request from chain_owner;
+revoke select(id,job,trigger,status,started_at) on public.run from chain_owner;
+revoke select(run_id,requested_at,requested_by) on public.publish_intent from chain_owner;
 revoke select(id,run_id,kind,status,started_at,detail) on public.run_step from chain_owner;
 revoke execute on function public.ops_job_args_valid(text,jsonb,text),public.sync_job_args_valid(jsonb,text) from chain_owner;
 revoke all on schema public from chain_owner;

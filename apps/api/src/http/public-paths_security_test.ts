@@ -147,6 +147,7 @@ const deps = {
     },
   },
   opsJobs: { current: unreachable, enqueue: unreachable, request: unreachable },
+  opsChain: { status: unreachable, start: unreachable },
   syncRequests: {
     list: unreachable,
     status: unreachable,

@@ -58,6 +58,25 @@ def test_an_idle_worker_closes_a_dead_chain_and_leaves_a_live_one(
         assert records.request_job(worker, "chain", {}, by="test", trigger="manual")
 
 
+def test_a_worker_that_starts_before_the_migration_writes_the_limit_after_it(
+    database: Database,
+) -> None:
+    now = 0.0
+    with (
+        connect(database) as worker,
+        psycopg.connect(database.url("migrator"), autocommit=True) as migrator,
+    ):
+        upkeep = due_upkeep(STACK, lambda: now)
+        migrator.execute("alter table chain_limit rename to chain_limit_later")
+        upkeep(worker)
+        migrator.execute("alter table chain_limit_later rename to chain_limit")
+        now = 60.0
+        upkeep(worker)
+        assert worker.execute("select manual_runs from chain_limit").fetchall() == [
+            (10,)
+        ]
+
+
 def test_a_starting_worker_replaces_the_limit_row(database: Database) -> None:
     # The example runs a chain every hour, so a limit of 24 leaves nothing free.
     metered = replace(

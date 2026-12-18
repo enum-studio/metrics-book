@@ -2,6 +2,8 @@
 (docs/specs/2026-12-18-run-now.md)."""
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated
@@ -9,7 +11,7 @@ from uuid import UUID
 
 import typer
 
-from metrics_book.ops.jobs import retry_delay
+from metrics_book.ops.jobs import job_details, retry_delay
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, RefusalError, refuse
 from metrics_book.output.result import Result, emit, refusing
@@ -31,6 +33,7 @@ CHAIN_CODES = (
     codes.OPS_REQUEST_FAILED,
 )
 POLL_SECONDS = 10.0
+OPEN = frozenset({"requested", "running", "stopped"})
 WHAT = "Loads every source, rebuilds the models and publishes the reports."
 MONITORING = (
     "The run planned for {time} will not start, so the missed-schedule alert may "
@@ -41,6 +44,16 @@ MONITORING = (
 def register(app: typer.Typer) -> None:
     app.command("refresh")(refresh)
     app.command("refresh-status")(refresh_status)
+
+
+@contextmanager
+def _named(origin: str) -> Iterator[None]:
+    """A refusal's own `request_id` is the HTTP request's, never the run's."""
+    try:
+        yield
+    except RefusalError as error:
+        job_details(error.details, origin)
+        raise
 
 
 def _read(client: ApiClient, request_id: str | None = None) -> JsonObject:
@@ -174,6 +187,13 @@ def _start(client: ApiClient, confirm: dict[str, str]) -> JsonObject:
     return data
 
 
+def _inspect(origin: str, request_id: str) -> str:
+    return (
+        f"Read mb ops refresh-status --id {request_id} --url {origin} --json. "
+        "Do not start another."
+    )
+
+
 def _follow(client: ApiClient, request_id: str, seconds: int) -> JsonObject:
     """The request once it ended, or a refusal that names how to go on."""
     deadline = time.monotonic() + seconds
@@ -184,11 +204,18 @@ def _follow(client: ApiClient, request_id: str, seconds: int) -> JsonObject:
         try:
             request = _part(_read(client, request_id), "request")
         except RefusalError as error:
-            if error.details.get("http_status") != 429:
-                error.details["job_request_id"] = request_id
-                raise
-            delay = max(delay, retry_delay(error.details.get("retry_after")))
-            continue
+            # A lost connection or a restarting api says nothing about the run.
+            if (
+                error.details.get("http_status") in {429, 502, 503, 504}
+                or "request_may_have_reached_server" in error.details
+            ):
+                delay = max(delay, retry_delay(error.details.get("retry_after")))
+                continue
+            error.refusals[:] = [
+                replace(item, suggestion=_inspect(client.origin, request_id))
+                for item in error.refusals
+            ]
+            raise
         if request["state"] == "passed":
             return request
         if request["state"] in {"failed", "skipped", "stopped"}:
@@ -207,8 +234,7 @@ def _follow(client: ApiClient, request_id: str, seconds: int) -> JsonObject:
         "The run has not ended within --wait.",
         field="request_id",
         value=request_id,
-        suggestion=f"Read mb ops refresh-status --id {request_id} "
-        f"--url {client.origin} --json. Do not start another.",
+        suggestion=_inspect(client.origin, request_id),
     )
 
 
@@ -257,74 +283,86 @@ def refresh(
     """
     client = ApiClient(resolve_origin(url))
     origin = client.origin
-    given = {
-        name: str(value)
-        for name, value in (
-            ("replaces", confirm_replaces),
-            ("rollback_run", confirm_rollback),
-        )
-        if value is not None
-    }
-    start = _part(_read(client), "start")
-    needed = _confirmations(start)
-    if dry_run:
-        body = {"confirm": needed} if needed else {}
+    with _named(origin):
+        given = {
+            name: str(value)
+            for name, value in (
+                ("replaces", confirm_replaces),
+                ("rollback_run", confirm_rollback),
+            )
+            if value is not None
+        }
+        status = _read(client)
+        start = _part(status, "start")
+        needed = _confirmations(start)
+        if dry_run:
+            if given and (error := _unconfirmed(given, needed, origin)):
+                raise error
+            blocked = _part(status, "request").get("state") in OPEN
+            command = None if blocked else _command(needed, origin)
+            body = {"confirm": needed} if needed else {}
+            emit(
+                "ops refresh",
+                Result(
+                    details={
+                        "origin": origin,
+                        "dry_run": True,
+                        "authorization_checked": False,
+                        "would_send": body,
+                        "start": start,
+                        "request": status["request"],
+                        "command": command,
+                    }
+                ),
+                json_output=json_output,
+                text="\n".join(
+                    [
+                        WHAT,
+                        _sets_off(start),
+                        *(
+                            f"Confirms {name}: {value}"
+                            for name, value in _confirmations(start).items()
+                        ),
+                        "Sends nothing now. "
+                        + (
+                            "A run is already pending or running."
+                            if command is None
+                            else f"To start it: {command}"
+                        ),
+                    ]
+                ),
+            )
+        if error := _unconfirmed(given, needed, origin):
+            raise error
+        started = _start(client, needed)
+        request_id = started["request_id"]
+        assert isinstance(request_id, str)
+        replaces = started["replaces"]
+        note = MONITORING.format(time=replaces) if isinstance(replaces, str) else None
+        details: dict[str, object] = {"origin": origin, "data": started}
+        if note:
+            details["note"] = note
+        lines = [f"Run requested: {cell(request_id)}.", _sets_off(started)]
+        if note:
+            lines.append(note)
+        if wait:
+            typer.echo("\n".join(lines), err=True)
+            try:
+                details["request"] = _follow(client, request_id, wait)
+            except RefusalError as error:
+                error.details.update(
+                    {**details, **error.details, "job_request_id": request_id}
+                )
+                raise
+            lines = [f"Run {cell(request_id)} passed."]
+        else:
+            lines.append(f"Follow it: mb ops refresh-status --id {request_id}")
         emit(
             "ops refresh",
-            Result(
-                details={
-                    "origin": origin,
-                    "dry_run": True,
-                    "authorization_checked": False,
-                    "would_send": body,
-                    "start": start,
-                    "command": _command(needed, origin),
-                }
-            ),
+            Result(details=details),
             json_output=json_output,
-            text="\n".join(
-                [
-                    WHAT,
-                    _sets_off(start),
-                    *(
-                        f"Confirms {name}: {value}"
-                        for name, value in _confirmations(start).items()
-                    ),
-                    f"Sends nothing now. To start it: {_command(needed, origin)}",
-                ]
-            ),
+            text="\n".join(lines),
         )
-    if error := _unconfirmed(given, needed, origin):
-        raise error
-    started = _start(client, needed)
-    request_id = started["request_id"]
-    assert isinstance(request_id, str)
-    replaces = started["replaces"]
-    note = MONITORING.format(time=replaces) if isinstance(replaces, str) else None
-    details: dict[str, object] = {"origin": origin, "data": started}
-    if note:
-        details["note"] = note
-    lines = [f"Run requested: {cell(request_id)}.", _sets_off(started)]
-    if note:
-        lines.append(note)
-    if wait:
-        typer.echo("\n".join(lines), err=True)
-        try:
-            details["request"] = _follow(client, request_id, wait)
-        except RefusalError as error:
-            error.details.update(
-                {**details, **error.details, "job_request_id": request_id}
-            )
-            raise
-        lines = [f"Run {cell(request_id)} passed."]
-    else:
-        lines.append(f"Follow it: mb ops refresh-status --id {request_id}")
-    emit(
-        "ops refresh",
-        Result(details=details),
-        json_output=json_output,
-        text="\n".join(lines),
-    )
 
 
 @refusing("ops refresh-status", CHAIN_CODES)
@@ -344,7 +382,8 @@ def refresh_status(
     Example: mb ops refresh-status --json
     """
     client = ApiClient(resolve_origin(url))
-    data = _read(client, None if id is None else str(id))
+    with _named(client.origin):
+        data = _read(client, None if id is None else str(id))
     request, start = _part(data, "request"), _part(data, "start")
     lines = (
         [
@@ -355,10 +394,11 @@ def refresh_status(
         if request
         else ["No run of the whole chain was asked for yet."]
     )
-    lines += [
-        f"To start one: {_command(_confirmations(start), client.origin)}",
-        _sets_off(start),
-    ]
+    if request.get("state") not in OPEN:
+        lines += [
+            f"To start one: {_command(_confirmations(start), client.origin)}",
+            _sets_off(start),
+        ]
     emit(
         "ops refresh-status",
         Result(details={"origin": client.origin, "data": data}),

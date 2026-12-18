@@ -46,6 +46,12 @@ async function serve(kind: "publish" | "rollback", target: string) {
     [run, kind, { run_id: target }],
   );
 }
+/** What `mbr run chain` leaves: a run, and no request. */
+const hostChain = (status: string, startedAt: string, id = randomUUID()) =>
+  as("jobs_rw").query(
+    `insert into run(id,job,trigger,git_sha,status,started_at) values($1,'chain','manual','test',$2,${startedAt})`,
+    [id, status],
+  );
 const limit = (runs: number) =>
   as("jobs_rw").query(
     "insert into chain_limit(manual_runs,setting) values($1,'manual_runs_per_day') on conflict(singleton) do update set manual_runs=excluded.manual_runs",
@@ -164,11 +170,15 @@ it("is executable by api_rw alone, under an owner with only the rights it needs"
       ...["args", "id", "job", "requested_at", "requested_by", "trigger"].map(
         (column) => `job_request.${column} INSERT`,
       ),
-      ...["completed_at", "job", "requested_at", "trigger"].map(
+      ...["completed_at", "job", "requested_at", "run_id", "trigger"].map(
         (column) => `job_request.${column} SELECT`,
       ),
-      "run.id SELECT",
-      "run.trigger SELECT",
+      ...["requested_at", "requested_by", "run_id"].map(
+        (column) => `publish_intent.${column} SELECT`,
+      ),
+      ...["id", "job", "started_at", "status", "trigger"].map(
+        (column) => `run.${column} SELECT`,
+      ),
       ...["detail", "id", "kind", "run_id", "started_at", "status"].map(
         (column) => `run_step.${column} SELECT`,
       ),
@@ -220,12 +230,41 @@ it("refuses while a rollback is open, and a served rollback that was not confirm
   await start();
 });
 
+it("asks for a rollback that died after its switch to be confirmed, until a later publish", async () => {
+  await serve("publish", randomUUID());
+  const restored = randomUUID();
+  const died = randomUUID();
+  await as("jobs_rw").query(
+    "insert into run(id,job,trigger,git_sha,status) values($1,'chain','schedule','test','passed'),($2,'rollback','manual','test','failed')",
+    [restored, died],
+  );
+  await as("migrator").query(
+    "insert into publish_intent(run_id,requested_at,requested_by) values($1,clock_timestamp(),$2)",
+    [restored, died],
+  );
+  await expect(start()).rejects.toMatchObject(
+    refusedBy("request_chain_rollback_unconfirmed"),
+  );
+  await start("ada", restored);
+  await finishChain();
+  await serve("publish", randomUUID());
+  await start();
+});
+
+it("refuses while a chain the host started runs, which has no request", async () => {
+  const id = randomUUID();
+  await hostChain("running", "now()", id);
+  await expect(start()).rejects.toMatchObject(
+    refusedBy("request_chain_running"),
+  );
+  await as("jobs_rw").query("update run set status='passed' where id=$1", [id]);
+  await start();
+});
+
 it("holds the day's limit across people, the host's runs included, and refuses without one", async () => {
   await limit(2);
-  await as("jobs_rw").query(
-    "insert into job_request(job,requested_by,trigger) values('chain','operator','manual')",
-  );
-  await finishChain();
+  await hostChain("passed", "now()");
+  await hostChain("passed", "now()-interval '1 day'");
   // A scheduled chain and yesterday's manual one do not count.
   await as("jobs_rw").query(
     "insert into job_request(job,requested_by,trigger) values('chain','cron','schedule')",

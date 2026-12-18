@@ -387,6 +387,10 @@ def test_shipped_configs_guard_write_grants(repo_root: Path) -> None:
                 assert (
                     decision(repo_root, path, [*prefix, *command.split()]) == "prompt"
                 )
+    for path in CLAUDE:
+        ask = json.loads((repo_root / path).read_text())["permissions"]["ask"]
+        for spelling in ['mb ops "refresh" --json', "mb ops refresh>out.json"]:
+            assert any(claude_matches(rule, spelling) for rule in ask), spelling
     for path in CURSOR:
         assert json.loads((repo_root / path).read_text())["permissions"]["allow"] == []
     for command in [

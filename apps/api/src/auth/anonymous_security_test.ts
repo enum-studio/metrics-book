@@ -21,6 +21,7 @@ import { createAdminPeople } from "../services/admin-people.js";
 import { noAccessRoles } from "../../test/no-access-roles.js";
 import { createConnections } from "../services/connections.js";
 import { createAuditRead } from "../services/audit-read.js";
+import { createOpsChain } from "../services/ops-chain.js";
 import { createOpsJobs } from "../services/ops-jobs.js";
 import { createOpsAction } from "../services/ops-action.js";
 import { createOpsBudgets } from "../services/ops-budgets.js";
@@ -466,6 +467,13 @@ function start(
         act,
         logger,
         audit,
+      }),
+      opsChain: createOpsChain({
+        pool,
+        readPool: pool,
+        act: ops,
+        authorizer,
+        declared: { alertRules: 0, syncs: 0 },
       }),
       opsJobs: createOpsJobs({
         pool,

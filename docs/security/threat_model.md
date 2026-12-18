@@ -3517,15 +3517,16 @@ time, replaces what every reader sees, and can set off alerts and syncs.
   allowance in a window writes one row and later ones write none, so a flood
   cannot grow the log. A malformed request is refused before both.
 - "Started by" comes from the audit's allowed decision row, never from
-  `requested_by`, which the jobs lane writes as it likes. Only a caller with
-  `admin/read_access` gets the name.
+  `requested_by`, which the jobs lane writes as it likes. Only a person with
+  `admin/read_access`, in their own client, gets the name: a service account and a
+  declared app get none, as on the admin routes.
 - Cost: one chain open at a time, 5 attempts an hour for a person, and the day's
   limit for everyone, which a warehouse's `max_chain_runs_per_day` can lower.
 - Effects outside the stack: nobody gains a right to send. Each sync is still
   decided through Cerbos and its own grants. The answers count the alert rules
   and syncs, so the person knows before they confirm.
 - Undoing a rollback: refused while one is open, and confirmed by run id while
-  one is served.
+  one is served or left its publish intent without a recorded switch.
 
 Residual: `ops-write.json` is readable by any process that runs as that user. The
 CLI spends its copy at each start, but the server does not revoke the token. A
@@ -6467,7 +6468,8 @@ Tests: `apps/api/src/db/grants_security_test.ts`,
   function.
 - The one way to a chain is `request_chain`, owned by the NOLOGIN role
   `chain_owner`. It takes no arguments for the run. Under one transaction lock it
-  checks an open rollback, a served rollback and the day's limit, then inserts.
+  checks an open rollback, a running chain, a served rollback and the day's limit,
+  then inserts. Chains the host started count too, though they have no request.
   It refuses a transaction that is not read committed and stamps the request by
   the clock, so an old snapshot or an old transaction cannot pass the limit.
 - `jobs_rw` writes the limit to `chain_limit` from the project's `stack.yml`, and

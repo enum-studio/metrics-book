@@ -179,14 +179,14 @@ def _poll(
         delay = 1.0
 
 
-def _job_details(details: dict[str, object], origin: str) -> None:
+def job_details(details: dict[str, object], origin: str) -> None:
     details["origin"] = origin
     if "request_id" in details:
         details["http_request_id"] = details.pop("request_id")
 
 
 def _inspection_failure(error: RefusalError, origin: str, request_id: str) -> None:
-    _job_details(error.details, origin)
+    job_details(error.details, origin)
     error.details["job_request_id"] = request_id
     error.refusals[:] = [
         replace(
@@ -205,11 +205,11 @@ def inspect_request(request_id: str, *, url: str | None, wait_seconds: int) -> R
     try:
         result = _poll(client, request_id, wait_seconds)
     except RefusalError as error:
-        _job_details(error.details, client.origin)
+        job_details(error.details, client.origin)
         error.details["job_request_id"] = request_id
         raise
     result.details["job_request_id"] = request_id
-    _job_details(result.details, client.origin)
+    job_details(result.details, client.origin)
     return result
 
 
@@ -233,7 +233,7 @@ def execute_job(
             )
         client.credential = resolve_credential(client.origin)
     except RefusalError as error:
-        _job_details(error.details, client.origin)
+        job_details(error.details, client.origin)
         if error.details.get("http_status") == 503:
             error.refusals[:] = [
                 replace(
@@ -252,7 +252,7 @@ def execute_job(
     try:
         reply = client.call("ops_enqueue_job", path_parameters={"job": job}, body=body)
     except RefusalError as error:
-        _job_details(error.details, client.origin)
+        job_details(error.details, client.origin)
         if error.details.get("http_status") == 403:
             error.refusals[:] = [
                 replace(
@@ -332,7 +332,7 @@ def execute_job(
     result = _outcome(reply, origin=client.origin)
     result.details["job_request_id"] = request_id
     result.details["post_started_at"] = post_started_at
-    _job_details(result.details, client.origin)
+    job_details(result.details, client.origin)
     if wait_seconds == 0:
         return result
     try:
@@ -353,7 +353,7 @@ def execute_job(
         _inspection_failure(error, client.origin, request_id)
         raise
     result.details["job_request_id"] = request_id
-    _job_details(result.details, client.origin)
+    job_details(result.details, client.origin)
     return result
 
 
@@ -562,7 +562,7 @@ def rollback(
         try:
             current = client.call("ops_rollback_current").data
         except RefusalError as error:
-            _job_details(error.details, client.origin)
+            job_details(error.details, client.origin)
             error.refusals[:] = [
                 replace(
                     item,

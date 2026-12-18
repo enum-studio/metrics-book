@@ -22,11 +22,11 @@ class WarehouseSpendError(ProjectError, RefusalError):
 def manual_run_limit(stack: StackConfig) -> tuple[int, str]:
     """How many chains people may start by hand in one UTC day, and the setting
     that decides it: manual_runs_per_day, or on a warehouse that bills by the run
-    what its busiest scheduled day leaves of max_chain_runs_per_day, if less."""
+    what its busiest scheduled day leaves of max_chain_runs_per_day, if no more."""
     limit = stack.warehouse.settings.get("max_chain_runs_per_day")
     if isinstance(limit, int):
         left = max(0, limit - busiest_day_runs(stack))
-        if left < stack.manual_runs_per_day:
+        if left <= stack.manual_runs_per_day:
             return left, "max_chain_runs_per_day"
     return stack.manual_runs_per_day, "manual_runs_per_day"
 

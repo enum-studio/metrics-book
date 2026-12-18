@@ -45,6 +45,8 @@ create function public.request_chain(id uuid, person_id text, confirmed_rollback
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare
   restored text;
+  served_at timestamptz;
+  unfinished text;
   allowed integer;
   observed timestamptz;
 begin
@@ -61,11 +63,23 @@ begin
     raise exception 'A rollback is pending or running'
       using errcode='23514',constraint='request_chain_rollback_pending';
   end if;
+  -- One started on the host has a run and no request.
+  if exists(select from public.run as going where going.job='chain' and going.status='running') then
+    raise exception 'A chain is running'
+      using errcode='23514',constraint='request_chain_running';
+  end if;
   -- The served generation, as SERVED_RUN in services/lineage-flags.ts reads it.
-  select case when step.kind='rollback' then coalesce(step.detail->>'run_id','') end into restored
+  select case when step.kind='rollback' then coalesce(step.detail->>'run_id','') end,step.started_at
+      into restored,served_at
     from public.run_step as step inner join public.run as source on source.id=step.run_id
     where source.trigger<>'bench' and step.status='passed' and step.kind in ('publish','rollback')
     order by step.started_at desc,step.id desc limit 1;
+  -- A rollback that died after it switched left its intent and no step.
+  select case when writer.job='rollback' then intent.run_id::text end into unfinished
+    from public.publish_intent as intent left join public.run as writer on writer.id=intent.requested_by
+    where served_at is null or intent.requested_at>served_at
+    order by intent.requested_at desc limit 1;
+  restored=coalesce(unfinished,restored);
   if restored is distinct from confirmed_rollback::text then
     raise exception 'The served rollback was not confirmed'
       using errcode='23514',constraint='request_chain_rollback_unconfirmed';
@@ -77,7 +91,11 @@ begin
   end if;
   if (select count(*) from public.job_request as queued
       where queued.job='chain' and queued.trigger='manual'
-        and queued.requested_at>=date_trunc('day',observed,'UTC'))>=allowed then
+        and queued.requested_at>=date_trunc('day',observed,'UTC'))
+    +(select count(*) from public.run as started
+      where started.job='chain' and started.trigger='manual'
+        and started.started_at>=date_trunc('day',observed,'UTC')
+        and not exists(select from public.job_request as asked where asked.run_id=started.id))>=allowed then
     raise exception 'The manual runs of the day are used up'
       using errcode='23514',constraint='request_chain_limit_reached';
   end if;
@@ -87,8 +105,9 @@ end $$;
 revoke all on function public.request_chain(uuid,text,uuid) from public;
 grant execute on function public.request_chain(uuid,text,uuid) to api_rw;
 grant insert(id,job,args,trigger,requested_by,requested_at) on public.job_request to chain_owner;
-grant select(job,trigger,requested_at,completed_at) on public.job_request to chain_owner;
-grant select(id,trigger) on public.run to chain_owner;
+grant select(job,trigger,requested_at,completed_at,run_id) on public.job_request to chain_owner;
+grant select(id,job,trigger,status,started_at) on public.run to chain_owner;
+grant select(run_id,requested_at,requested_by) on public.publish_intent to chain_owner;
 grant select(id,run_id,kind,status,started_at,detail) on public.run_step to chain_owner;
 grant select(manual_runs) on public.chain_limit to chain_owner;
 -- The checks on job_request call both, for whoever inserts.

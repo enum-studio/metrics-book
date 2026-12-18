@@ -172,6 +172,7 @@ export const chainStatus = z
   .strictObject({
     request: z
       .strictObject({
+        /** The request's id, or the run's for a chain started on the host. */
         id: z.uuid(),
         /** `stopped` is a run whose runner is gone, until its request is closed. */
         state: z.enum([

@@ -2973,7 +2973,11 @@ const SYNC_FUNCTIONS = [
   ["sync_decide", true, ["api_rw"]],
   ["sync_enqueue_manual", true, ["api_rw"], 12],
   ["sync_generation_leased", true, ["jobs_rw"]],
-  ["sync_job_args_valid", false, ["api_rw", "jobs_rw", "sync_owner"]],
+  [
+    "sync_job_args_valid",
+    false,
+    ["api_rw", "chain_owner", "jobs_rw", "sync_owner"],
+  ],
   ["sync_job_enqueue_guard", false, []],
   ["sync_limits_valid", false, ["sync_owner"]],
   ["sync_lock", false, ["sync_owner"]],

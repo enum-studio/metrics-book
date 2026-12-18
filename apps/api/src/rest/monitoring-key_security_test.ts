@@ -1,6 +1,7 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import { idleEventLoop } from "../../test/event-loop-delay.js";
 import { createOpsUsage } from "../services/ops-usage.js";
+import { createOpsChain } from "../services/ops-chain.js";
 import { createOpsJobs } from "../services/ops-jobs.js";
 import { createConnections } from "../services/connections.js";
 import { createServiceAccountKeys } from "../services/service-account-keys.js";
@@ -348,6 +349,13 @@ it("allows a real monitoring role key only the metrics scrape among ops routes",
     apiKeys: apiKeyRuntime(api),
     logger,
     gitSha,
+    opsChain: createOpsChain({
+      pool: api,
+      readPool: api,
+      act,
+      authorizer,
+      declared: { alertRules: 0, syncs: 0 },
+    }),
     opsJobs: createOpsJobs({
       pool: api,
       act,
