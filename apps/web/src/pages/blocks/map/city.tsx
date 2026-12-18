@@ -830,7 +830,7 @@ export function City({
                           : categories.get(point.category)
                       }
                     >
-                      <CategoryIcon category={point.category} size={26} />
+                      <CategoryIcon category={point.category} size={20} />
                     </Photo>
                   </>
                 );
