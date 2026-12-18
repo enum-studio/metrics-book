@@ -7,6 +7,14 @@ export const alertField = z
   .string()
   .max(200)
   .regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u);
+/**
+ * What alert_filters_valid refuses in a text value, as a budget split value
+ * does: format and private-use characters (bidi controls, zero-width, tags),
+ * fillers, braille blank and variation selectors. It renders as nothing, so a
+ * value that reads "DK" is "DK". The database's ranges are the authority.
+ */
+const INVISIBLE =
+  /[\p{Cf}\p{Co}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2065\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/u;
 const filterValue = z.union([
   // Characters, not UTF-16 units, as alert_filters_valid counts them.
   z
@@ -20,8 +28,9 @@ const filterValue = z.union([
       (value) =>
         value.isWellFormed() &&
         !/\p{Cc}/u.test(value) &&
+        !INVISIBLE.test(value) &&
         aqlLiteral(value) !== null,
-      "Use a value with no control characters.",
+      "Use a value with no control, format or invisible characters.",
     )
     // JSON Schema counts characters too, so the contract states the bound.
     .meta({ maxLength: 200 }),

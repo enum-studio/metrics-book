@@ -66,6 +66,11 @@ it("refuses filters the database would refuse, before the database sees them", (
     [{ field: COUNTRY, values: [] }],
     [{ field: COUNTRY, values: Array.from({ length: 21 }, (_, i) => i) }],
     [{ field: COUNTRY, values: ["a\nb"] }],
+    [{ field: COUNTRY, values: ["D\u200BK"] }],
+    [{ field: COUNTRY, values: ["\u202EDK"] }],
+    [{ field: COUNTRY, values: ["DK\uFE0F"] }],
+    [{ field: COUNTRY, values: ["DK\u3164"] }],
+    [{ field: COUNTRY, values: ["DK\u{E0041}"] }],
     [{ field: COUNTRY, values: [null] }],
     [{ field: COUNTRY, values: ["DK", "DK"] }],
     [{ field: "Orders.country", values: ["DK"] }],
@@ -77,6 +82,11 @@ it("refuses filters the database would refuse, before the database sees them", (
       JSON.stringify(filters),
     ).toBe(false);
   expect(alertFilters.safeParse([entry]).success).toBe(true);
+  expect(
+    alertFilters.safeParse([
+      { field: COUNTRY, values: ["Côte d\u2019Ivoire", "a\u00A0b"] },
+    ]).success,
+  ).toBe(true);
 });
 
 it("turns a stored breakdown into one by that leaves empty values out", () => {

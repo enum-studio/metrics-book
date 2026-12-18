@@ -109,3 +109,10 @@ ALTER TABLE public.team_alert_rule DROP COLUMN filters;
 ALTER TABLE public.personal_alert_rule DROP COLUMN breakdown;
 --> statement-breakpoint
 ALTER TABLE public.personal_alert_rule DROP COLUMN filters;
+--> statement-breakpoint
+-- Alert previews have no bucket of their own before 0143.
+DELETE FROM public.query_rate WHERE bucket = 'alert_preview';
+--> statement-breakpoint
+ALTER TABLE public.query_rate DROP CONSTRAINT query_rate_bucket_check;
+--> statement-breakpoint
+ALTER TABLE public.query_rate ADD CONSTRAINT query_rate_bucket_check CHECK (bucket in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read'));

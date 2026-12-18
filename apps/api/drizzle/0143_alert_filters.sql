@@ -5,22 +5,34 @@ ALTER TABLE "team_alert_rule" ADD COLUMN "filters" jsonb DEFAULT '[]'::jsonb NOT
 ALTER TABLE "team_alert_rule" ADD COLUMN "breakdown" text;--> statement-breakpoint
 -- What the API reads back, the database refuses to store otherwise: one malformed,
 -- duplicated or overlong entry would fail every alert of its dataset at once. These are
--- pure checks, not security definers: every role that writes a rule must run them.
+-- pure checks, not security definers: every role that writes a rule must run them,
+-- so api_rw may, and no other role (team_alert_apply runs as their owner).
 create function public.alert_filters_valid(filters jsonb) returns boolean
 language sql immutable parallel safe set search_path=pg_catalog as $$
   select case
     when jsonb_typeof(filters) is distinct from 'array' or jsonb_array_length(filters)>5 or octet_length(filters::text)>4096
       or jsonb_array_length(jsonb_path_query_array(filters,'strict $[*] ? (@.type() == "object" && @.field.type() == "string" && @.field like_regex "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$" && !(@.field like_regex "^.{201}") && @.values.type() == "array" && @.values.size() >= 1 && @.values.size() <= 20 && !exists(@.values[*] ? (!(@.type() == "string" || @.type() == "boolean" || (@.type() == "number" && @ <= 1e308 && @ >= -1e308)))) && !exists(@.values[*] ? (@.type() == "string" && (@ == "" || @ like_regex "^.{201}" flag "s" || @ like_regex "[\\x01-\\x1f\\x7f-\\x9f]"))) && !exists(@.keyvalue() ? (@.key != "field" && @.key != "values")))'::jsonpath))<>jsonb_array_length(filters)
       then false
-    else coalesce((select count(distinct entry->>'field')=count(*) and bool_and((select count(distinct value)=count(*) from jsonb_array_elements(entry->'values') value))
+    -- A text value refuses, anywhere in it, what a budget split value refuses
+    -- that renders as nothing or reorders the text around it: general
+    -- categories Cf and Co, fillers, braille blank and variation selectors
+    -- (the ranges of 0107, Unicode 16.0.0). A value that looks like "DK" is "DK".
+    -- Spaces stay: a stored value may hold one, and a filter must match it.
+    else coalesce((select count(distinct entry->>'field')=count(*) and bool_and((select count(distinct value)=count(*)
+          and not bool_or(jsonb_typeof(value)='string' and (value#>>'{}') collate pg_catalog.pg_unicode_fast ~ U&'[\00AD\034F\0600-\0605\061C\06DD\070F\0890-\0891\08E2\115F-\1160\17B4-\17B5\180B-\180F\200B-\200F\202A-\202E\2060-\206F\2800\3164\E000-\F8FF\FE00-\FE0F\FEFF\FFA0\FFF9-\FFFB\+0110BD\+0110CD\+013430-\+01343F\+01BCA0-\+01BCA3\+01D173-\+01D17A\+0E0000-\+0E007F\+0E0100-\+0E01EF\+0F0000-\+0FFFFD\+100000-\+10FFFD]')
+        from jsonb_array_elements(entry->'values') value))
       from jsonb_array_elements(filters) entry),true)
   end
 $$;
+revoke all on function public.alert_filters_valid(jsonb) from public;
+grant execute on function public.alert_filters_valid(jsonb) to api_rw;
 --> statement-breakpoint
 create function public.alert_field_valid(field text) returns boolean
 language sql immutable parallel safe set search_path=pg_catalog as $$
   select field ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and length(field)<=200
 $$;
+revoke all on function public.alert_field_valid(text) from public;
+grant execute on function public.alert_field_valid(text) to api_rw;
 --> statement-breakpoint
 ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_filters" CHECK (public.alert_filters_valid("personal_alert_rule"."filters"));--> statement-breakpoint
 ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_breakdown" CHECK ("personal_alert_rule"."breakdown" is null or public.alert_field_valid("personal_alert_rule"."breakdown"));--> statement-breakpoint
@@ -94,3 +106,9 @@ grant execute on function public.team_alert_apply(text,text,text,text,uuid,jsonb
 -- 0075 grants api_rw insert on named columns only. A personal alert's filters and
 -- breakdown are set when it is made and never edited, so there is no update grant.
 grant insert (filters,breakdown) on public.personal_alert_rule to api_rw;
+--> statement-breakpoint
+-- An alert preview reserves its whole cost in a bucket of its own, so the Alert
+-- rules screen does not spend a person's query limit (services/rate-limit.ts,
+-- ALERT_PREVIEW_RATE_LIMIT).
+ALTER TABLE "query_rate" DROP CONSTRAINT "query_rate_bucket_check";--> statement-breakpoint
+ALTER TABLE "query_rate" ADD CONSTRAINT "query_rate_bucket_check" CHECK ("query_rate"."bucket" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview'));

@@ -487,7 +487,7 @@ export const queryRate = pgTable(
     }),
     check(
       "query_rate_bucket_check",
-      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read')`,
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview')`,
     ),
     check("query_rate_count_check", sql`${table.count} >= 1`),
     // The sweep deletes windows a day old; without this it reads the whole table.
@@ -2433,7 +2433,7 @@ const alertConditionCheck = (condition: SQL | AnyPgColumn) => {
  * A personal or team alert's filters: at most 5 entries of exactly `field`, a
  * `model.field` of at most 200 characters, named once, and `values`, 1 to 20
  * distinct scalars, strings of 1 to 200 characters with no control character.
- * `alert_filters_valid` (migration 0141) refuses every row the API cannot read.
+ * `alert_filters_valid` (migration 0143) refuses every row the API cannot read.
  */
 const alertFiltersCheck = (filters: AnyPgColumn) =>
   sql`public.alert_filters_valid(${filters})`;

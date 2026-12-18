@@ -41,7 +41,8 @@ export type AlertWindow = { rule: string; metric: string; period: string };
  */
 export type AlertRead = {
   requestId: string;
-  place: { rank: number; read: string };
+  /** A page read's place for the block; an alert preview has none. */
+  place?: { rank: number; read: string };
   query?: NonNullable<QueryService["queryPageDataset"]>;
   /** The read's result writer slots, which its value queries share. */
   resultWriters?: ResultWriterSlots;
@@ -162,7 +163,7 @@ export function createAlertService({
           responseSignal,
           ...(read !== undefined && {
             requestId: read.requestId,
-            place: read.place,
+            ...(read.place !== undefined && { place: read.place }),
             ...(read.resultWriters !== undefined && {
               resultWriters: read.resultWriters,
             }),
@@ -556,6 +557,8 @@ export function createAlertService({
      * rule's name or a personal, team or draft rule the caller has already
      * admitted. The latest period runs first, so a refused rule reads nothing
      * more. An empty answer means the rule is hidden from the principal.
+     * `read` files every period's decisions and queries under the caller's
+     * request, and runs the queries through its reserved `query` when given.
      */
     async evaluatePeriods(
       principal: Principal,
@@ -563,6 +566,7 @@ export function createAlertService({
       periods: number,
       responseSignal?: AbortSignal,
       asOf = now(),
+      read?: Pick<AlertRead, "requestId" | "query">,
     ) {
       const declared = typeof rule === "string" ? byName.get(rule) : rule;
       if (declared === undefined) return [];
@@ -573,6 +577,12 @@ export function createAlertService({
         const last = ends.at(-1) as AlertPeriod;
         ends.push(comparisonPeriod(last, declared.grain, "prior_period"));
       }
+      // A period that fails stops the ones still reading, as `evaluate` stops
+      // a request's other rules.
+      const stop = new AbortController();
+      const signal = responseSignal
+        ? AbortSignal.any([responseSignal, stop.signal])
+        : stop.signal;
       const once = async (period: AlertPeriod) => {
         let rowScoped = true;
         const answers = await service.evaluate(
@@ -580,11 +590,11 @@ export function createAlertService({
           [declared.name],
           // The period whose end is this day is the last complete one.
           new Date(`${period.end}T00:00:00Z`),
-          responseSignal,
+          signal,
           undefined,
           typeof rule === "string" ? undefined : rule,
           undefined,
-          undefined,
+          read,
           (scoped) => {
             rowScoped = scoped;
           },
@@ -593,7 +603,6 @@ export function createAlertService({
       };
       const [latest] = await once(ends[0] as AlertPeriod);
       if (latest === undefined) return [];
-      const stop = new AbortController();
       const earlier = await byRule(ends.slice(1), stop, once);
       if (earlier.some((answers) => answers.length === 0)) return [];
       return [latest, ...earlier.map((answers) => answers[0])]

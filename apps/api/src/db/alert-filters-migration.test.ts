@@ -54,6 +54,14 @@ const BAD_FILTERS: [string, unknown][] = [
   ],
   ["a C1 control character", [{ field: FIELD, values: ["a\u0085b"] }]],
   ["a tab", [{ field: FIELD, values: ["a\tb"] }]],
+  // What a budget split value refuses that renders as nothing (Cf, fillers,
+  // variation selectors), so a value that reads "DK" is "DK".
+  ["a zero-width space", [{ field: FIELD, values: ["D\u200BK"] }]],
+  ["a bidi override", [{ field: FIELD, values: ["\u202EDK"] }]],
+  ["a byte order mark", [{ field: FIELD, values: ["DK\uFEFF"] }]],
+  ["a variation selector", [{ field: FIELD, values: ["DK\uFE0F"] }]],
+  ["a Hangul filler", [{ field: FIELD, values: ["DK\u3164"] }]],
+  ["a tag character", [{ field: FIELD, values: ["DK\u{E0041}"] }]],
   ["a null value", [{ field: FIELD, values: [null] }]],
   ["an object value", [{ field: FIELD, values: [{ a: 1 }] }]],
   ["an operator", [{ field: FIELD, values: ["DK"], op: "!=" }]],
@@ -91,7 +99,11 @@ const SNAPSHOT = {
 };
 const BAD_BREAKDOWNS = ["Shop.country", "country", `shop.${"c".repeat(196)}`];
 const GOOD_FILTERS = [
-  { field: FIELD, values: ["DK", "ø".repeat(200)] },
+  // A space inside a value stays: a stored value may hold one.
+  {
+    field: FIELD,
+    values: ["DK", "ø".repeat(200), "Côte d\u2019Ivoire", "a\u00A0b"],
+  },
   { field: "shop.is_test", values: [false] },
   { field: "shop.items", values: [1, 2.5] },
 ];
@@ -143,6 +155,19 @@ it("adds filters and a breakdown, refuses what the API cannot read and rolls bac
 
       await run(UP);
       const up = await state();
+      // The checks run as the role that writes a rule, api_rw, and no other.
+      const checks = await owner.query<{ name: string; acl: string }>(
+        `select p.proname as name, coalesce(p.proacl::text,'') as acl from pg_proc p
+          where p.pronamespace='public'::regnamespace and p.proname in ('alert_filters_valid','alert_field_valid') order by 1`,
+      );
+      expect(checks.rows.map((row) => row.name)).toEqual([
+        "alert_field_valid",
+        "alert_filters_valid",
+      ]);
+      for (const { name, acl } of checks.rows) {
+        expect(acl, name).toMatch(/(^|[{,])api_rw=X\//u);
+        expect(acl, name).not.toMatch(/(^|[{,])=X\//u);
+      }
       const kept = await owner.query<{ filters: unknown; breakdown: unknown }>(
         "select filters,breakdown from personal_alert_rule union all select filters,breakdown from team_alert_rule",
       );

@@ -10,9 +10,10 @@ import {
 } from "./alert-field-access.js";
 import type { EvaluatedAlertRule } from "./alert-rule.js";
 import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
-import type { AlertService } from "./alerts.js";
+import type { AlertRead, AlertService } from "./alerts.js";
 import { auditedRead } from "./audited-read.js";
 import { invalidName } from "./audit-name.js";
+import { ALERT_PREVIEW_RATE_LIMIT } from "./rate-limit.js";
 import type { CatalogService } from "./catalog.js";
 import {
   personalAlertInput,
@@ -25,6 +26,15 @@ import type { TeamAlerts } from "./team-alerts.js";
 
 /** How many periods a preview reads at most, and by default. */
 export const PREVIEW_PERIODS = { max: 12, default: 6 } as const;
+/**
+ * The queries a preview reads: one a period, two for a change rule, which
+ * reads its comparison too. Reserved whole before the first one runs.
+ */
+export const previewCost = (
+  when: Readonly<Record<string, unknown>>,
+  periods: number,
+) => periods * ("change" in when ? 2 : 1);
+
 /** How many of the latest period's values a preview lists, ranked. */
 export const PREVIEW_GROUPS = 50;
 
@@ -269,6 +279,16 @@ export function createAlertPreview(deps: {
   baseUrl: URL;
   audit: AuditLog;
   authorizer?: Authorizer;
+  /**
+   * Reserves a preview's whole cost in the caller's alert_preview bucket and
+   * returns the query its periods read through (openReservedRead, wired in
+   * main.ts), or refuses with 429 before anything is read. Without it each
+   * query pays the caller's query bucket, as GET /alerts does.
+   */
+  reserve?: (
+    principal: Principal,
+    cost: { tokens: number; field: string; rule: string; suggestion: string },
+  ) => Promise<NonNullable<AlertRead["query"]>>;
 }) {
   const hidden = () => notFound("not_found");
   const ruleOf = (
@@ -487,11 +507,20 @@ export function createAlertPreview(deps: {
         subject(input),
         async () => {
           const { rule, described } = await admit(principal, requestId, input);
+          const tokens = previewCost(described.when, input.periods);
+          const query = await deps.reserve?.(principal, {
+            tokens,
+            field: "periods",
+            rule: `a preview reserves one query a period, two for a change rule, from the ${String(ALERT_PREVIEW_RATE_LIMIT.limit)} the caller's previews may read in ${String(ALERT_PREVIEW_RATE_LIMIT.windowSeconds)} s`,
+            suggestion: "Retry after the time given, or preview fewer periods.",
+          });
           const answers = await deps.alerts.evaluatePeriods(
             principal,
             rule,
             input.periods,
             responseSignal,
+            undefined,
+            { requestId, ...(query !== undefined && { query }) },
           );
           if (answers.length === 0) throw hidden();
           const answer = previewOf(described, answers, deps.ui, deps.baseUrl);

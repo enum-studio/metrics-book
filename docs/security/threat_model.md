@@ -12667,12 +12667,14 @@ a probing channel: a person masked on a field could set a filter on a guessed
 value and read from whether a notice arrives that the value exists. Four rules
 close it.
 
-- Writing needs the field in the clear. Create and every team edit check each
-  filter and breakdown field, stored or sent, against the catalog's dimension
-  tags and one Cerbos `unmask` decision for the writer. A field masked or
-  denied for them, or with untagged lineage, is refused as `metric_not_found`,
-  audited, and nothing is stored. Only then is a field the metric's `split_by`
-  does not offer a 400 with the field and a suggestion.
+- Writing needs the field in the clear. Create and every team edit first
+  refuse a field the metric's `split_by` does not offer, a 400 with the field
+  and a suggestion; `split_by` is part of the metric's definition, which the
+  writer may already read. Then each filter and breakdown field, stored or
+  sent, is checked against the catalog's dimension tags and one Cerbos
+  `unmask` decision for the writer. A field masked or denied for them, or
+  with untagged lineage, is refused as `metric_not_found`, audited, and
+  nothing is stored.
 - Each recipient's own query carries the filters. The alert service then reads
   the filter fields for that recipient by the same rule that accepted them, and
   gives no value and no group for a field they may not read in the clear,
@@ -12685,8 +12687,9 @@ close it.
 - Every value reaches the AQL only through `literalOf`, which quotes text with
   `aqlLiteral` and writes a number, date or true/false only when it matches that
   type; the database refuses a
-  control character, any key but `field` and `values`, and more than 4096
-  bytes.
+  control character, a format, private-use, filler or variation selector
+  character as a budget split value does (so a value that reads "DK" is "DK"),
+  any key but `field` and `values`, and more than 4096 bytes.
 - A team member who may not read a filter field in the clear sees the rule
   `withheld`, with `label`, `metric`, `when`, `filters` and `by` null, in the
   list, latest change and history, because a filter value can be personal
@@ -12724,9 +12727,15 @@ query is.
 - A masked metric tells nothing. When the metric is masked for the caller, or a
   filtered rule's query is refused by masking, every value, count, firing and
   the message are null and no group is listed.
-- Cost. At most 12 periods (default 6), one or two queries each, each paying
-  the caller's `query` rate-limit token; a breakdown over 1000 values fails;
-  the latest period lists at most 50 values. Project alerts stay git-only: the
+- Cost. At most 12 periods (default 6), one or two queries each. A preview
+  pays from its own `alert_preview` bucket, 480 queries a minute for each
+  principal, so the Alert rules screen, which previews every listed rule, never
+  starves the caller's `query` bucket. It reserves its whole cost in one take
+  before the first read (`openReservedRead`): a preview that does not fit is
+  refused whole with a 429 naming `periods`, the cost and a suggestion, having
+  read and spent nothing, and one that fits runs to the end. The reservation
+  covers that principal's queries in that request alone. A breakdown over 1000
+  values fails; the latest period lists at most 50 values. Project alerts stay git-only: the
   route writes nothing but audit rows.
 
 ## dlt's working files and columns left out before the load, 8 December 2026

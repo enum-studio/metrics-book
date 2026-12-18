@@ -199,12 +199,12 @@ describe("an alerts block in the page read", () => {
     for (const { read: carried } of page.calls) {
       expect(carried).toEqual({
         requestId: "request-1",
-        place: { rank: carried.place.rank, read: "request-1" },
+        place: { rank: carried.place?.rank, read: "request-1" },
         resultWriters: slots,
       });
     }
     // The first follows the tiles' query; the last follows every query.
-    const ranks = page.calls.map(({ read: carried }) => carried.place.rank);
+    const ranks = page.calls.map(({ read: carried }) => carried.place?.rank);
     expect(ranks).toEqual([
       started.plan.queries.findIndex((query) => query.priority > 1),
       started.plan.queries.length,

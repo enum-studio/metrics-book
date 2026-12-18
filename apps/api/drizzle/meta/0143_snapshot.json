@@ -6239,7 +6239,7 @@
       "checkConstraints": {
         "query_rate_bucket_check": {
           "name": "query_rate_bucket_check",
-          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read')"
+          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview')"
         },
         "query_rate_count_check": {
           "name": "query_rate_count_check",

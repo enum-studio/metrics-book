@@ -132,6 +132,7 @@ import {
 import { databaseRateLimitStorage } from "./http/rate-limit-storage.js";
 import { createAlertService } from "./services/alerts.js";
 import { createAlertPreview } from "./services/alert-preview.js";
+import { openReservedRead } from "./services/query.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
 import { createPins, createTargetResolver } from "./services/pins.js";
 import { createHome } from "./services/home.js";
@@ -882,6 +883,8 @@ const app = createApp({
     catalog: catalogService,
     fields: { pool: limiterPool, authorizer },
     audit,
+    reserve: (principal, cost) =>
+      openReservedRead(limiter, principal, "alert_preview", cost, queries),
   }),
   savedViews: createSavedViews({ pool: limiterPool, audit }),
   resourceUsage: createResourceUsage({
