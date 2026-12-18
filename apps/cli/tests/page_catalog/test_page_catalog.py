@@ -290,6 +290,12 @@ def test_a_trend_carries_the_finest_step_its_metrics_are_kept_at(
 def test_api_loads_the_exact_python_output(
     catalog_project: Path, repo_root: Path
 ) -> None:
+    # The columns chosen for a model's rows reach the API in the order written.
+    rows = {"orders": ["orders.status", "orders.order_id"]}
+    path = catalog_project / "semantic/metric_values.yml"
+    values = yaml.safe_load(path.read_text()) if path.is_file() else {}
+    path.write_text(yaml.safe_dump({**values, "rows": rows}))
+    assert json.loads(page_catalog_json(catalog_project))["rows"] == rows
     catalog = page_catalog_json(catalog_project)
     (catalog_project / "catalog").mkdir()
     (catalog_project / "catalog/pages.json").write_text(catalog)

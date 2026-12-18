@@ -4,7 +4,7 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { api, read } from "../api/client";
@@ -18,10 +18,10 @@ import { Select } from "../shell/page";
 import { usePhone } from "../shell/phone";
 import { readable } from "../shell/text";
 import type { RowsAnswer, RowsFilter, RowsTarget } from "./open";
+import { linkedPage } from "../pages/entity";
 import { useNameOf, type NameOf } from "../pages/value-names";
+import { otherPageSearch } from "../url-state";
 
-/** The panel shows this many columns; the CSV holds them all. */
-const SHOWN_COLUMNS = 8;
 const PAGE = 100;
 /** The longest value a cell keeps on one line, in characters. */
 const SHORT_TEXT = 24;
@@ -264,6 +264,17 @@ function cellText(
   return formatResultCell(value, { semantic_type: type ?? undefined });
 }
 
+/** The key of the page a name links to, which the row holds as a column. */
+function keyOf(
+  record: readonly Cell[],
+  columns: Rows["columns"],
+  { link }: Column,
+): string {
+  const at = columns.findIndex(({ name }) => name === link?.key);
+  const key = record[at];
+  return typeof key === "string" ? key : "";
+}
+
 function List({
   answer,
   rows,
@@ -275,12 +286,16 @@ function List({
 }) {
   const { part } = answer;
   const nameOf = useNameOf();
+  // A page's filters go with its reader; a metric's own page has none of them.
+  const onPage = useLocation({
+    select: ({ pathname }) => pathname.startsWith("/pages/"),
+  });
   const counted = part.how === "count" || part.how === "distinct";
-  const columns = rows.columns
+  const shown = rows.columns
     .map((column, at): Shown => ({ at, column }))
-    // Each row of a count adds 1, which says nothing.
-    .filter(({ column }) => !(counted && column.role === "value"));
-  const shown = columns.slice(0, SHOWN_COLUMNS);
+    .filter(({ column }) => column.shown);
+  // Each row of a count adds 1, which is no column to look for.
+  const columns = rows.columns.length - (counted ? 1 : 0);
   const more = useInfiniteQuery({
     queryKey: ["rows", "more", rows.result_id],
     enabled: false,
@@ -331,18 +346,38 @@ function List({
           <DataRow
             key={String(index)}
             cells={shown.map(({ at, column }) => {
-              const text = cellText(
+              const key = keyOf(record, rows.columns, column);
+              const named = cellText(
                 record[at] ?? null,
                 column,
                 part.format,
                 brand,
                 nameOf,
               );
+              // A thing without a name is known by its key.
+              const text = named === "" ? key : named;
               // A short value, such as a key, never breaks in the middle.
-              return text === "" || text.length > SHORT_TEXT ? (
-                text
+              const value =
+                text === "" || text.length > SHORT_TEXT ? (
+                  text
+                ) : (
+                  <span className="whitespace-nowrap">{text}</span>
+                );
+              const path =
+                column.link === null ? null : linkedPage(column.link.page, key);
+              return path === null ? (
+                value
               ) : (
-                <span className="whitespace-nowrap">{text}</span>
+                <Link
+                  className="link"
+                  to="/pages/$"
+                  params={{ _splat: path }}
+                  search={(previous) =>
+                    onPage ? otherPageSearch(previous) : {}
+                  }
+                >
+                  {value}
+                </Link>
               );
             })}
           />
@@ -373,9 +408,14 @@ function List({
           {left
             ? `${count(records.length)} of ${count(rows.listed)} rows`
             : rowsText(records.length)}
-          {columns.length > shown.length
-            ? ` · ${String(shown.length)} of ${String(columns.length)} columns, all in the CSV`
+          {columns > shown.length
+            ? ` · ${String(shown.length)} of ${String(columns)} columns, all in the CSV`
             : ""}
+          {rows.dropped_columns.length > 0 &&
+            ` · ${rows.dropped_columns.join(", ")} left out: some rows have none`}
+          {rows.unchecked_columns.length > 0 &&
+            answer.status !== "capped" &&
+            ` · rows without ${rows.unchecked_columns.join(", ")} may be missing`}
         </span>
       </div>
     </div>

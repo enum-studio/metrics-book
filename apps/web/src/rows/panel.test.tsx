@@ -44,8 +44,18 @@ const TARGET: RowsTarget = {
 const column = (
   name: string,
   role: "key" | "date" | "value" | "other",
-  mask: "sha256" | null = null,
-) => ({ name, label: name, field: `orders.${name}`, type: "text", role, mask });
+  rest: Partial<NonNullable<RowsAnswer["rows"]>["columns"][number]> = {},
+) => ({
+  name,
+  label: name,
+  field: `orders.${name}`,
+  type: "text",
+  role,
+  mask: null,
+  shown: true,
+  link: null,
+  ...rest,
+});
 const ROWS: NonNullable<RowsAnswer["rows"]> = {
   total: 2,
   listed: 2,
@@ -53,6 +63,8 @@ const ROWS: NonNullable<RowsAnswer["rows"]> = {
   share: null,
   columns: [column("Order", "key"), column("Sales", "value")],
   hidden_columns: [],
+  dropped_columns: [],
+  unchecked_columns: [],
   records: [
     ["A-1", "800"],
     ["A-2", "400"],
@@ -284,7 +296,15 @@ it("lists one part of a ratio at a time", async () => {
       value: body.part === "orders" ? "2" : "1200",
       how: body.part === "orders" ? "count" : "sum",
     },
-    rows: { ...ROWS, result_id: body.part ?? "sales" },
+    rows: {
+      ...ROWS,
+      columns: ROWS.columns.map((each) => ({
+        ...each,
+        // Each row of a count adds 1, so the API does not show that column.
+        shown: each.role === "key" || body.part !== "orders",
+      })),
+      result_id: body.part ?? "sales",
+    },
   }));
   const orders = [...(shown()?.querySelectorAll("[role=tab]") ?? [])].find(
     (tab) => tab.textContent === "Orders",
@@ -298,10 +318,53 @@ it("lists one part of a ratio at a time", async () => {
     expect(text()).toContain("2 · 2 rows");
   });
   expect(sent.at(-1)?.body.part).toBe("orders");
-  // Each row of a count adds 1, so that column says nothing.
   expect(
     [...(shown()?.querySelectorAll("thead th") ?? [])].map(
       (th) => th.textContent,
     ),
   ).toEqual(["Order"]);
+});
+
+it("shows the chosen columns, and links a name to its page by the key beside it", async () => {
+  const page = { page: "products/[product]", key: "product_id" };
+  const { shown, text } = await panel(() => ({
+    ...ANSWER,
+    rows: {
+      ...ROWS,
+      columns: [
+        column("Product", "other", { link: page }),
+        column("Sales", "value"),
+        column("Order", "key", { shown: false }),
+        column("product_id", "other", { shown: false }),
+      ],
+      records: [
+        ["Wool hat", "800", "A-1", "p1"],
+        [null, "400", "A-2", "p2"],
+        [null, "0", "A-3", null],
+      ],
+    },
+  }));
+  const links = [...(shown()?.querySelectorAll("tbody a") ?? [])];
+  expect(
+    links.map((link) => [link.textContent, link.getAttribute("href")]),
+  ).toEqual([
+    ["Wool hat", "/pages/products/p1"],
+    // A product without a name is known by its key.
+    ["p2", "/pages/products/p2"],
+  ]);
+  expect(text()).not.toContain("A-1");
+  expect(text()).toContain("2 of 4 columns, all in the CSV");
+});
+
+it("names the columns that would lose rows, and those that may have", async () => {
+  const { text } = await panel(() => ({
+    ...ANSWER,
+    rows: {
+      ...ROWS,
+      dropped_columns: ["City"],
+      unchecked_columns: ["Store"],
+    },
+  }));
+  expect(text()).toContain("City left out: some rows have none");
+  expect(text()).toContain("rows without Store may be missing");
 });

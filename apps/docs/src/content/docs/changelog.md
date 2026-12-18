@@ -7,7 +7,28 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Choose the columns behind a number.** A project can now say which columns the
+rows behind a number show, in order, in `semantic/metric_values.yml`:
+
+```yaml
+rows:
+  fct_order_lines:
+    - fct_orders.order_number
+    - dim_products.product_title
+    - fct_order_lines.quantity
+```
+
+The key is the model one row stands for. A column may come from another model
+that each row finds one of. `mb metric columns` lists the columns a model can
+take, and `mb check` refuses one that would repeat rows. Ids that were not
+chosen leave the panel and stay in the CSV. The panel, `get_metric_rows`,
+`mb metric rows` and the CSV share the choice. A name links to its entity page.
+
+**What changes without a choice.** Where a foreign key leads to an entity page's
+model over a `one_way` relationship, the list now shows that page's label in the
+place of the id, and links it. The id stays in the CSV. `mb metric rows` as text
+now prints the columns a person sees; `--json` prints all of them. No project has
+to change anything.
 
 ## 0.5.23 (2026-12-18)
 

@@ -182,6 +182,28 @@ def test_rows_text_names_the_part_its_rows_come_to(run: Run) -> None:
     assert "part:" not in stdout
 
 
+def test_rows_text_prints_what_a_person_sees_and_names_what_was_left_out(
+    run: Run,
+) -> None:
+    columns = ROWS["columns"]
+    assert isinstance(columns, list)
+    key, value = columns
+    rows = {
+        **ROWS,
+        "columns": [{**value, "shown": True}, {**key, "shown": False}],
+        "records": [["5.00", "A1"]],
+        "dropped_columns": ["City"],
+        "unchecked_columns": ["Store"],
+    }
+    _, stdout, _ = run("shop.sales", body={**ANSWER, "rows": rows})
+    assert "dropped_columns: City" in stdout
+    assert "unchecked_columns: Store" in stdout
+    assert "5.00" in stdout
+    assert "order_id" not in stdout and "A1" not in stdout
+    _, stdout, _ = run("shop.sales", "--json", body={**ANSWER, "rows": rows})
+    assert json.loads(stdout)["data"]["rows"]["records"] == [["5.00", "A1"]]
+
+
 def test_rows_refuses_a_filter_that_is_not_a_field_and_a_value(run: Run) -> None:
     code, stdout, asked = run("shop.sales", "--filter", "channel", "--json")
     assert code == 2
