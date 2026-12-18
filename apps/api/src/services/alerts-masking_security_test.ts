@@ -306,12 +306,12 @@ describe("a preview's reserved read", () => {
       [requestId, principal.id],
     );
     expect(linked.rows).toHaveLength(cost.tokens);
-    // Each linked query has its own decision, allowed, and no denial.
+    // Each linked query has its own Cerbos decision row, allowed, and no denial.
     const decided = await migrator.query<{
       request_id: string;
       decision: string;
     }>(
-      "select distinct request_id::text, decision from audit_event where action='query' and principal_id=$1 and request_id::text = any($2::text[])",
+      "select request_id::text, decision from audit_event where action='query' and status='decided' and principal_id=$1 and request_id::text = any($2::text[])",
       [principal.id, linked.rows.map((row) => row.resource_id)],
     );
     expect(decided.rows.map((row) => row.decision)).toEqual(
