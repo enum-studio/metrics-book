@@ -486,7 +486,9 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                     f"filters {{ {period} }} }}",
                 )
                 shown = parts(name, [f"n{limit}", *shares], field, period)
-                assert {at for at in shown if at[1] in listed}, (name, field)
+                # None for boots by launch date: theirs is outside the period.
+                some = any(part in listed for _, part in shown)
+                assert some == bool(whole), (name, field, limit, period)
                 for (pair, part), share in product(shown.items(), shares):
                     expected = (part[f"n{limit}"] or 0) / whole
                     case = (name, field, pair, period, share)
