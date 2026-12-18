@@ -125,38 +125,47 @@ it("the real first-start chain creates three inert identities with no membership
     ).rejects.toMatchObject({ code: "28P01" });
 });
 
-it("provisions a restricted NOLOGIN function owner with only migrator able to assume it", async () => {
-  expect(
-    (
-      await admin.query(`select rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls,
-    has_schema_privilege(rolname,'public','CREATE') as create_schema from pg_roles where rolname='sync_owner'`)
-    ).rows,
-  ).toEqual([
-    {
-      rolcanlogin: false,
-      rolinherit: false,
-      rolsuper: false,
-      rolcreatedb: false,
-      rolcreaterole: false,
-      rolreplication: false,
-      rolbypassrls: false,
-      create_schema: false,
-    },
-  ]);
-  expect(
-    (
-      await admin.query(`select pg_get_userbyid(member) as member, admin_option, inherit_option, set_option
-    from pg_auth_members where roleid='sync_owner'::regrole`)
-    ).rows,
-  ).toEqual([
-    {
-      member: "migrator",
-      admin_option: false,
-      inherit_option: false,
-      set_option: true,
-    },
-  ]);
-});
+it.each(["sync_owner", "chain_owner"])(
+  "provisions %s as a restricted NOLOGIN function owner only migrator can assume",
+  async (owner) => {
+    expect(
+      (
+        await admin.query(
+          `select rolcanlogin, rolinherit, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls,
+    has_schema_privilege(rolname,'public','CREATE') as create_schema from pg_roles where rolname=$1`,
+          [owner],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        rolcanlogin: false,
+        rolinherit: false,
+        rolsuper: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        create_schema: false,
+      },
+    ]);
+    expect(
+      (
+        await admin.query(
+          `select pg_get_userbyid(member) as member, admin_option, inherit_option, set_option
+    from pg_auth_members where roleid=$1::regrole`,
+          [owner],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        member: "migrator",
+        admin_option: false,
+        inherit_option: false,
+        set_option: true,
+      },
+    ]);
+  },
+);
 
 it("replays as an operator without changing any role, password or membership", async () => {
   // The synthetic fixture alone enables logins. Passwords enter psql through
@@ -260,6 +269,7 @@ it("CONNECT permits only the intended database and no database or schema creatio
           "set role api_rw",
           "set role access_owner",
           "set role sync_owner",
+          "set role chain_owner",
         ]) {
           await expect(client.query(query), query).rejects.toMatchObject({
             code: "42501",
@@ -426,6 +436,11 @@ it.each([
   "grant sync_owner to migrator with admin true",
   "grant sync_owner to migrator with inherit true",
   "grant sync_owner to migrator with set false",
+  "alter role chain_owner login",
+  "alter role chain_owner inherit",
+  "grant chain_owner to api_rw",
+  "grant jobs_rw to chain_owner",
+  "grant chain_owner to migrator with inherit true",
   "alter role sync_result_writer superuser",
   "alter role sync_result_writer createdb",
   "alter role sync_result_writer createrole",

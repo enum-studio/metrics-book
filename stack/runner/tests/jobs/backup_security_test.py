@@ -323,6 +323,7 @@ def test_existing_phase_8_volume_migrates_and_serves(subprocess: ModuleType) -> 
         ) as connection:
             assert connection.execute(
                 "select to_regrole('sync_owner') is not null"
+                " and to_regrole('chain_owner') is not null"
             ).fetchone() == (True,)
         served = application(upgraded, "serve")
         assert served.returncode == 0, served.stderr

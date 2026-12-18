@@ -327,13 +327,14 @@ evidence. Do not edit timestamps or remove an unrelated file.
    curation cap trigger is recreated after loading its rows.
    `--no-comments` avoids attempts to comment on superuser-owned extensions.
    The temporary table-of-contents files hold object names, never row data.
-   The fresh server permits both dedicated function owners to receive their objects
+   The fresh server permits the dedicated function owners to receive their objects
    during this offline restore. Temporary schema grants are revoked on success
    or failure. Runtime roles receive no membership or schema grant.
    On current archives, the final literal grants restore exact ACLs for 27
-   access_owner functions and 16 sync_owner functions. Migration 0041 replaces
+   access_owner functions, 16 sync_owner functions and chain_owner's
+   `request_chain`. Migration 0041 replaces
    the 11-argument enqueue with its 12-argument signature; retaining both would
-   leave 17 functions. Archive ACL replay cannot assume migrator inherits either owner.
+   leave 17 functions. Archive ACL replay cannot assume migrator inherits an owner.
 
 ```bash restore-app
 set -euo pipefail
@@ -348,9 +349,9 @@ age --decrypt --identity "$AGE_IDENTITY_FILE" "$BACKUP_ARCHIVE" |
   { pg_restore --list > "$RECOVERY_DIR/restore-toc.txt" && cat > /dev/null; }
 awk '!/ ACL public (FUNCTION pg_stat_statements\(|FUNCTION pg_stat_statements_info\(|TABLE pg_stat_statements |TABLE pg_stat_statements_info )/ && !/ TRIGGER public team_home_item team_home_item_cap /' \
   "$RECOVERY_DIR/restore-toc.txt" > "$RECOVERY_DIR/restore-app-toc.txt"
-trap 'psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=metrics_book --command "REVOKE CREATE ON SCHEMA public FROM access_owner, sync_owner"' EXIT
+trap 'psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=metrics_book --command "REVOKE CREATE ON SCHEMA public FROM access_owner, sync_owner, chain_owner"' EXIT
 psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=metrics_book \
-  --command 'GRANT CREATE ON SCHEMA public TO access_owner, sync_owner'
+  --command 'GRANT CREATE ON SCHEMA public TO access_owner, sync_owner, chain_owner'
 # The archive restores defaults after table ACLs; inherited SELECT would undo revocations.
 psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=metrics_book \
   --command 'ALTER DEFAULT PRIVILEGES FOR ROLE migrator REVOKE SELECT ON TABLES FROM backup_reader'
@@ -498,8 +499,18 @@ GRANT EXECUTE ON FUNCTION public.sync_enqueue_manual(text,text,uuid,text,uuid,te
 GRANT EXECUTE ON FUNCTION public.sync_caller_prune() TO jobs_rw;
 RESET ROLE;
 -- Restore the archive's ACL order after the temporary CREATE grant.
-REVOKE ALL ON SCHEMA public FROM sync_owner;
+REVOKE ALL ON SCHEMA public FROM sync_owner, chain_owner;
 GRANT USAGE ON SCHEMA public TO sync_owner;
+DO $$ BEGIN
+  -- Migration 0146 creates the limit table and the chain_owner function together.
+  IF pg_catalog.to_regclass('public.chain_limit') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA public TO chain_owner;
+    SET LOCAL ROLE chain_owner;
+    REVOKE ALL ON FUNCTION public.request_chain(uuid,text,uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.request_chain(uuid,text,uuid) TO api_rw;
+    RESET ROLE;
+  END IF;
+END $$;
 SQL
 ```
 
