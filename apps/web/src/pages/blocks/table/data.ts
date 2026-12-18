@@ -46,6 +46,10 @@ import {
   type TableSchema,
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
+import {
+  tableBreakdown,
+  tableBreakdownQueries,
+} from "@metrics-book/charts/table-breakdown";
 import type { PageFilters } from "../../filters";
 import { inputsOf, scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
@@ -200,6 +204,41 @@ async function everyRow(
   return { answer, fields, rows, rawRows, types };
 }
 
+/** Every row of a query the page read did not plan, its pages one page read. */
+const queryRows = (
+  client: QueryClient,
+  signal: AbortSignal,
+  {
+    dataset,
+    aql,
+    fields,
+    limit,
+    page_size,
+  }: Pick<TableRead, "dataset" | "aql" | "fields" | "limit" | "page_size">,
+  input: Input,
+) =>
+  // The query and its pages are one page read. Nothing inside may call
+  // pageRead again: nested reads could fill the allowance and stall.
+  pageRead(client, signal, async () =>
+    everyRow(
+      signal,
+      await read(
+        api.POST("/api/v1/query", {
+          signal,
+          body: {
+            dataset,
+            aql,
+            // One row past the cap tells a cut table from one that fits.
+            ...(limit !== undefined && { limit }),
+            ...(page_size !== undefined && { page_size }),
+            input,
+          },
+        }),
+      ),
+      fields,
+    ),
+  );
+
 /** One of a table's queries, and how to send it when the page read did not. */
 type TableRead = {
   part: string;
@@ -227,7 +266,7 @@ export type TableAnswer = {
   /** Why a table with `totals: rows` shows no Total row. */
   totalsMissing?: string;
   formats: Record<string, string | null>;
-  /** The tags of each metric that shows a change: its direction colours it. */
+  /** The tags of each metric that shows a change, whose direction colours it, or whose parts a reader can open. */
   tags?: Record<string, readonly string[]>;
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
@@ -430,29 +469,11 @@ export const tableQuery = (
       ) => {
         if (planned && source !== undefined)
           return rowsFrom(await pagePart(client, source, part, signal), fields);
-        // The query and its pages are one page read. Nothing inside may
-        // call pageRead again: nested reads could fill the allowance and stall.
-        return pageRead(client, signal, async () =>
-          everyRow(
-            signal,
-            await read(
-              api.POST("/api/v1/query", {
-                signal,
-                body: {
-                  dataset,
-                  aql,
-                  // One row past the cap tells a cut table from one that fits.
-                  ...(limit !== undefined && { limit }),
-                  ...(page_size !== undefined && { page_size }),
-                  input: narrowed(
-                    scopedInput(filters.input, parameter),
-                    narrow,
-                  ),
-                },
-              }),
-            ),
-            fields,
-          ),
+        return queryRows(
+          client,
+          signal,
+          { dataset, aql, fields, limit, page_size },
+          narrowed(scopedInput(filters.input, parameter), narrow),
         );
       };
       type Rows = Awaited<ReturnType<typeof everyRow>>;
@@ -745,13 +766,12 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
-          ...(changes.length > 0 && {
+          ...((changes.length > 0 || tableBreakdown(inputs) !== undefined) && {
             tags: Object.fromEntries(
-              changes.flatMap(({ change }) =>
-                change === undefined
-                  ? []
-                  : [[change.of.name, factsOf(change.of).tags]],
-              ),
+              (tableBreakdown(inputs) === undefined
+                ? changes.flatMap(({ change }) => change?.of ?? [])
+                : metrics
+              ).map((column) => [column.name, factsOf(column).tags]),
             ),
           }),
           behind: {
@@ -927,3 +947,142 @@ export const tableQuery = (
       );
     },
   });
+
+/** A row's key as the parts are kept by. */
+export const partsKey = (row: TableRow, key: string) =>
+  JSON.stringify(row[key] ?? null);
+
+/** What every row of a table folds out into, or that one read cannot hold it. */
+export type TableBreakdownAnswer =
+  | { cut: true }
+  | {
+      cut: false;
+      /** Each row's parts, by `partsKey`, in the answer's own order. */
+      parts: ReadonlyMap<string, readonly TableRow[]>;
+      /** The finer dimension's semantic type. */
+      type: string | null;
+    };
+
+/** The field that names one part among every row's. No field of a dataset has a name like it. */
+const PART = "part of a row";
+
+/**
+ * The parts of a table's rows, read when a reader opens the first one: the
+ * table's own query grouped by the finer dimension too, under the same
+ * filters, entity and viewer. It is kept beside the table's answer, whose key
+ * names the publish it read, so the parts of a newer one are read again.
+ */
+export const tableBreakdownQuery = (
+  table: { queryKey: readonly unknown[] },
+  answer: TableAnswer | undefined,
+  inputs: Readonly<Record<string, unknown>>,
+  filters: PageFilters,
+  parameter: Parameter,
+  viewer?: PageViewer,
+) =>
+  queryOptions<TableBreakdownAnswer>({
+    queryKey: [...table.queryKey, "breakdown", filters.comparison],
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    queryFn: async ({ client, signal }) => {
+      const breakdown = tableBreakdown(inputs);
+      if (breakdown === undefined || answer?.behind === undefined)
+        throw new TableJoinError("This table has no parts to open.");
+      const { by } = breakdown;
+      const { key, behind, withheld = [], formats, tags } = answer;
+      const { dataset } = behind;
+      // A column withheld from this reader is in no query, and keeps its
+      // empty cells, as in the rows.
+      const readable = tableWithout(inputs, withheld, dataset);
+      if (tableParts(readable, dataset)[0].metrics.length === 0)
+        throw new TableJoinError(
+          "No column of this table has a number you may see, so it has no parts to show.",
+        );
+      const queries = tableBreakdownQueries(
+        readable,
+        breakdown,
+        { dataset, key, date: behind.dates[dataset] ?? null },
+        {
+          anonymous: viewer === "anonymous",
+          range: filters.range,
+          comparison: filters.comparison,
+        },
+      );
+      const input = scopedInput(filters.input, parameter);
+      const [now, before] = await Promise.all(
+        [queries.current, queries.comparison].map(async (query) =>
+          query === null
+            ? undefined
+            : {
+                dataset,
+                metrics: query.metrics,
+                cut: false,
+                limit: query.limit,
+                ...(await queryRows(client, signal, query, input)),
+              },
+        ),
+      );
+      if (now === undefined) throw new TableJoinError("The parts are missing.");
+      const reads = before === undefined ? [now] : [now, before];
+      if (reads.some(({ rows, limit }) => rows.length >= limit))
+        return { cut: true };
+      for (const { answer } of reads) {
+        const problem = unappliedTableSplit(inputs, answer.warnings);
+        if (problem !== undefined) throw new TableJoinError(problem);
+      }
+      // The parts are placed under their row by its key, so a key masked to a
+      // value that rows share places none.
+      checkTableJoinKeys(key, [now, before ?? now]);
+      if (before !== undefined) checkTableJoinKeys(by, reads);
+      const named = (rows: readonly TableRow[]) =>
+        rows.map((row) => ({
+          ...row,
+          [PART]: JSON.stringify([row[key] ?? null, row[by] ?? null]),
+        }));
+      const current = named(now.rows);
+      const known = new Set(current.map((row) => row[PART]));
+      const compared =
+        before === undefined
+          ? []
+          : [{ ...before, dataset, rows: named(before.rows) }];
+      // A part with nothing this period keeps its row, as a group does.
+      const lost = compared.flatMap(({ rows }) =>
+        rows
+          .filter((row) => !known.has(row[PART]))
+          .map((row): TableRow => ({
+            [PART]: row[PART],
+            [key]: (row as TableRow)[key],
+            [by]: (row as TableRow)[by],
+          })),
+      );
+      const rows = withTableChanges(
+        changesOf(inputs, filters),
+        PART,
+        dataset,
+        [...current, ...lost],
+        compared,
+        ({ name }) => ({
+          tags: tags?.[name] ?? [],
+          format: formats[name] ?? null,
+        }),
+      );
+      const parts = new Map<string, TableRow[]>();
+      for (const row of rows) {
+        const under = partsKey(row, key);
+        parts.set(under, [...(parts.get(under) ?? []), row]);
+      }
+      return { cut: false, parts, type: now.types[by] ?? null };
+    },
+  });
+
+/** The filters that find the rows behind one part's number, or null where they cannot be said exactly. */
+export function partFilters(
+  part: TableRow,
+  by: string,
+  type: string | null,
+  parent: RowsFilter[] | null,
+): RowsFilter[] | null {
+  const filter =
+    type === "datetime" || type === "json" ? null : groupFilter(by, part[by]);
+  return parent === null || filter === null ? null : [...parent, filter];
+}

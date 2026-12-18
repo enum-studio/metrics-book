@@ -124,6 +124,14 @@ const FILE_IMPORTS = new Set(
     // Waterfall planning, formatting and decimal arithmetic are pure. The
     // chart source is scanned here alongside each of these API callers.
     ["@metrics-book/charts/page-queries", "packages/charts/src/waterfall.ts", "figureOf"],
+    // A table's parts: AQL text and decimal arithmetic, read by the browser alone.
+    ["@metrics-book/charts/page-queries", "packages/charts/src/table-breakdown.ts", "columnsOf"],
+    ["@metrics-book/charts/page-queries", "packages/charts/src/table-breakdown.ts", "tableColumnsQuery"],
+    ["@metrics-book/charts/page-queries", "packages/charts/src/table-breakdown.ts", "tableComparison"],
+    ["@metrics-book/charts/page-queries", "packages/charts/src/table-breakdown.ts", "tableParts"],
+    ["@metrics-book/charts/page-queries", "packages/charts/src/table-breakdown.ts", "tableTotal"],
+    ["@metrics-book/charts/waterfall", "packages/charts/src/table-breakdown.ts", "decimalSum"],
+    ["@metrics-book/charts/waterfall", "packages/charts/src/table-breakdown.ts", "waterfallDifference"],
     ["@metrics-book/charts/page-queries", "services/page-export-periods.ts", "figureAql"],
     ["@metrics-book/charts/waterfall", "access/page-catalog.ts", "waterfallOf"],
     ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallOf"],

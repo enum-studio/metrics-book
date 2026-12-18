@@ -238,6 +238,9 @@ const inputs = z
           link: z.string().optional(),
           dataset: name.optional(),
           dates: z.enum(["all", "rows"]).optional(),
+          breakdown: z
+            .strictObject({ by: name, kind: z.enum(["one", "several"]) })
+            .optional(),
         }),
       )
       .min(2)

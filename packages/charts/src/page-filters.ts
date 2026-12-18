@@ -603,6 +603,8 @@ export type TableSplit = {
   link?: string;
   dataset?: string;
   dates?: "all" | "rows";
+  /** The finer dimension this split's rows fold out into (`tableBreakdown`). */
+  breakdown?: { by: string; kind: "one" | "several" };
 };
 
 /** The splits a table offers as buttons, the one it opens on first; none for a table of one dimension. */
@@ -623,7 +625,7 @@ const splitOf = (
 
 /**
  * A table's inputs at the split a reader chose: its rows, label, link,
- * dataset and date notice belong to the split. A value
+ * dataset, date notice and breakdown belong to the split. A value
  * the table does not offer leaves it at its first split, which is how its
  * inputs arrive.
  */
@@ -633,16 +635,13 @@ export function withTableSplit<T extends Readonly<Record<string, unknown>>>(
 ): T {
   const split = splitOf(inputs, chosen);
   if (split === undefined || split.rows === inputs.rows) return inputs;
-  const { rows, label, link, dataset, dates } = split;
+  const { rows, label, link, dataset, dates, breakdown } = split;
+  const ofSplit = { rows, label, link, dataset, dates, breakdown };
   const own = Object.fromEntries(
-    Object.entries({ rows, label, link, dataset, dates }).filter(
-      ([, value]) => value !== undefined,
-    ),
+    Object.entries(ofSplit).filter(([, value]) => value !== undefined),
   );
   const table = Object.fromEntries(
-    Object.entries(inputs).filter(
-      ([key]) => !["rows", "label", "link", "dataset", "dates"].includes(key),
-    ),
+    Object.entries(inputs).filter(([key]) => !Object.hasOwn(ofSplit, key)),
   );
   return { ...table, ...own } as unknown as T;
 }

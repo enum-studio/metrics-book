@@ -450,14 +450,14 @@ The largest group wins every ranking by size. `change` on a metric column adds i
 ```
 
 - The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value.
-- Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40, and `mb pages plan` lists them under `opens`.
-- Open rows stand in the address, so a shared link opens the same ones. "Open all" opens every row.
+- Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40.
+- Open rows stand in the address, so a shared link opens the same ones. "Open all" opens every row. The CSV, the Markdown export, PDF, PowerPoint and `get_page` show the rows closed.
 - There is one level. A part does not open, and it has no link of its own.
 - In a table with a list of `rows`, write `breakdown` in the entry it belongs to. An entry without it does not open.
 
 `mb check` works out how the two dimensions relate, and the table says what that means for the numbers:
 
-- **Each row has one value**, such as a customer's type. The parts of a sum or a count add up to the row. Where they do not, the table shows the difference in a row of its own and says so.
+- **Each row has one value**, such as a customer's type. The parts of a sum or a count add up to the row. Where they do not, the table says so under them with both numbers. A count of distinct things, such as customers, can have one thing in several parts, and the table says that too.
 - **Each row can have several values**, such as a store's services, held in a model with one row per store and service. A store with two services is in both parts, so the parts can add up to more than the row. The table says that under them and never adds them up. Two rows for the same store and service count once.
 
 It refuses what it cannot prove:

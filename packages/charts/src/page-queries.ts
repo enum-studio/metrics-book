@@ -1510,6 +1510,7 @@ export function unappliedTableSplit(
 ) {
   if (
     !tableSplitsOf(inputs).length &&
+    inputs.breakdown === undefined &&
     !columnsOf(inputs).some((column) => column.change)
   )
     return undefined;
