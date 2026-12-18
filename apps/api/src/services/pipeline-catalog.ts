@@ -71,6 +71,15 @@ const periodRun = z.object({
   trigger: z.string(),
   /** This pipeline's load outcome, or the run's own when it never got to it. */
   status: z.string(),
+  /** The whole run's outcome: `failed` too when its runner was stopped. An anonymous caller gets `status`. */
+  run_status: z.string(),
+  /**
+   * How far a failed run got, when its load of this pipeline did not fail:
+   * `transform` ended before its models were built, which may be while it still
+   * loaded another pipeline, `publish` before they were
+   * published, `finish` after that. Null for an anonymous caller.
+   */
+  broke_at: z.enum(["transform", "publish", "finish"]).nullable(),
   started_at: z.string(),
   finished_at: z.string().nullable(),
   duration_ms: z.number().nonnegative().nullable(),
@@ -105,7 +114,7 @@ const sourceActivity = z.object({
   runs: z.array(periodRun),
   runs_truncated: z.boolean(),
   days: z.array(dayCounts),
-  /** Planned loads, listed for a period of up to two days. */
+  /** Planned loads from this pipeline's first run on, listed for a period of up to two days. */
   planned: z.array(
     z.object({
       at: z.string(),
@@ -126,13 +135,32 @@ const sourceActivity = z.object({
   rows_loaded: z.number(),
 });
 const freshness = z.object({
-  /** `failed` when the pipeline's latest load failed, whatever the schedule says. */
-  state: z.enum(["fresh", "late", "never", "unscheduled", "failed"]),
+  /**
+   * `failed` when the pipeline's latest load failed, or the newest `load` run
+   * ended before it had loaded this one, whatever the schedule says;
+   * `loading` when it is behind, or never loaded, and a run is loading it now.
+   */
+  state: z.enum(["fresh", "late", "loading", "never", "unscheduled", "failed"]),
   last_success_at: z.string().nullable(),
   age_seconds: z.number().nullable(),
   expected_after: z.string().nullable(),
   grace_seconds: z.number().nullable(),
   failed_run_id: z.uuid().nullable(),
+  failed_at: z.string().nullable(),
+  loading_since: z.string().nullable(),
+});
+/** The models after the loads, now, whatever period was asked for. */
+const modelsState = z.object({
+  /**
+   * `failed`: the newest run did not build or publish its models. `waiting`:
+   * reports show an earlier build, since a rollback ran, models were rebuilt and
+   * not published, or only some were rebuilt after a failed run.
+   */
+  state: z.enum(["current", "failed", "waiting"]),
+  /** As for a run: `transform` also when it ended while it still loaded. */
+  broke_at: z.enum(["transform", "publish"]).nullable(),
+  run_id: z.uuid().nullable(),
+  started_at: z.string().nullable(),
 });
 const period = z.object({
   since: z.string(),
@@ -162,6 +190,8 @@ export const sourceCatalog = z.object({
   sources: z.array(source),
   truncated: z.boolean(),
   period: period.optional(),
+  /** Null before the first run; left out for an anonymous caller and one who reads no pipeline's history. */
+  models: modelsState.nullable().optional(),
 });
 
 type SourceNode = z.infer<typeof sourceNode>;

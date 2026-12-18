@@ -396,10 +396,19 @@ file and grants no read or write operation.
   datasets only. Neither response reads source code, credentials, destination
   URLs, or warehouse rows.
   Authorized operators can inspect field mappings and delivery receipts scoped
-  to the current definition digest. Source load counts are limited to the
-  current catalog revision and require access to every contributing dataset,
-  with no row policies. The anonymous demo can display load history only for
-  its checked sample ecommerce source and never returns live delivery receipts.
+  to the current definition digest. Source load counts cover runs of every
+  catalog revision and require access to every contributing dataset, with no
+  row policies. A caller who may read one source's loads is also told whether
+  the newest runs built and published the models, with the id and start of the
+  run that did not. That run may have stopped at a source the caller cannot
+  see: the answer names no source, but a failed run is visible. A source's
+  `failed_run_id` and `failed_at` can likewise name a `load` run that a source
+  the caller cannot see stopped before it reached this one. An impersonated
+  caller is told neither. The anonymous demo can display load history
+  only for its checked sample ecommerce source: its loads, and the transform
+  and publish stages recorded by the runs that reached it, a failed one
+  included. It is not told how such a run ended otherwise, nor of any other
+  run, and never gets live delivery receipts.
 
 - Metrics, datasets and lineage can return refresh evidence for the current
   serving generation. Reading timestamps requires describe and query on every

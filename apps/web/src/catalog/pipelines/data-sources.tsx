@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { Database } from "lucide-react";
+import { getRouteApi } from "@tanstack/react-router";
+import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 import { ApiError } from "../../api/client";
 import { Breadcrumbs, catalogCrumb } from "../../shell/page";
 import {
@@ -9,50 +9,38 @@ import {
   Loading,
   RefusalState,
 } from "../../shell/states";
-import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
-import { readable } from "../../shell/text";
-import { ExecutionTime } from "./execution";
-import type { SourcesState } from "../../url-state";
-import { ageWords, periodWords } from "./period";
+import { aheadWords, readerZone } from "./period";
 import { sourcesFor, type Sources } from "./queries";
 import { PeriodControl } from "./source-period";
-import { RefreshesCard } from "./source-runs";
-import {
-  SourceScheduleSummary,
-  TodaysRefreshes,
-  useScheduleClock,
-} from "./source-schedules";
-import {
-  behindSchedule,
-  behindWords,
-  count,
-  FailedPill,
-  loadFailed,
-  loadFailure,
-  StatusPill,
-} from "./status";
+import { name, RunList, SourcesPanel } from "./source-runs";
+import { nextRun, useScheduleClock } from "./source-schedules";
+import { newestLoad, sourceState, verdict, whenWords } from "./source-state";
+import { count } from "./status";
 import "./pipelines.css";
 
 const route = getRouteApi("/shell/tree/catalog/data-sources");
 
 type Source = Sources["sources"][number];
+type Schedule = NonNullable<Source["refresh_schedules"]>[number];
+
+const REFRESH_MS = 300_000;
 
 export default function DataSources() {
   const state = route.useSearch();
   const now = useScheduleClock();
-  const sources = useQuery(sourcesFor(state));
+  // A page left open must not go on saying that all is well.
+  const sources = useQuery({
+    ...sourcesFor(state),
+    refetchInterval: REFRESH_MS,
+  });
   return (
     <>
       <Breadcrumbs trail={[catalogCrumb]} />
-      <h1 className="page-title">Data sources</h1>
-      <p className="page-note">
-        What dlt loads into the warehouse: what ran, what is planned and when
-        the next refresh is.
-      </p>
-      <div className="mt-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 className="page-title">Data sources</h1>
         <PeriodControl state={state} now={now} />
       </div>
-      <div className="mt-4">
+      <div className="mt-6">
         {sources.isPending && <Loading what="data sources" />}
         {sources.isError &&
           (sources.error instanceof ApiError && sources.error.status === 403 ? (
@@ -65,12 +53,7 @@ export default function DataSources() {
           ))}
         {sources.isSuccess &&
           (sources.data.sources.length ? (
-            <SourcesOverview
-              sources={sources.data.sources}
-              truncated={sources.data.truncated}
-              period={sources.data.period}
-              state={state}
-            />
+            <Overview data={sources.data} now={now} />
           ) : (
             <EmptyState title="No data sources">
               Visible dlt pipelines appear here after the project publishes its
@@ -82,243 +65,92 @@ export default function DataSources() {
   );
 }
 
-function SourcesOverview({
-  sources,
-  truncated,
-  period,
-  state,
-}: {
-  sources: Source[];
-  truncated: boolean;
-  period: Sources["period"];
-  state: SourcesState;
-}) {
-  const failed = sources.filter(loadFailed);
-  const behind = sources.filter(
-    (source) => !loadFailed(source) && behindSchedule(source),
-  );
-  const needing = failed.length + behind.length;
-  const resources = sources.reduce(
-    (total, source) => total + source.resources.length,
-    0,
-  );
-  const tables = sources.reduce(
-    (total, source) => total + tableCount(source),
-    0,
-  );
+function Overview({ data, now }: { data: Sources; now: number }) {
   return (
-    <div className="space-y-6">
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-meta text-ink-secondary">
-        <span>
-          {count(sources.length, "pipeline")} · {count(resources, "resource")} ·{" "}
-          {count(tables, "raw table")}
-        </span>
-        {failed.length > 0 && (
-          <FailedPill>{`${String(failed.length)} last load failed`}</FailedPill>
-        )}
-        {behind.length > 0 && (
-          <FailedPill>{`${String(behind.length)} behind schedule`}</FailedPill>
-        )}
-      </p>
-      {needing > 0 && (
-        <section
-          aria-labelledby="needs-attention"
-          className="pipeline-attention rounded-card border px-4 py-3 sm:px-5"
-        >
-          <h2 id="needs-attention" className="section-title">
-            Needs attention <span className="tab-count">{needing}</span>
-          </h2>
-          <ul className="mt-2 divide-y divide-border">
-            {failed.map((source) => (
-              <li
-                key={source.id}
-                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5"
-              >
-                <span className="min-w-0 flex-1">
-                  <Link
-                    to="/catalog/data-sources/$source"
-                    params={{ source: source.id }}
-                    search={{ tab: "history", only: "failed" }}
-                    className="link wrap-anywhere font-medium pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
-                  >
-                    {source.label ?? readable(source.name)}
-                  </Link>
-                  <span className="block text-ink-secondary">
-                    {loadFailure(source)}
-                  </span>
-                </span>
-                <FailedPill>Last load failed</FailedPill>
-              </li>
-            ))}
-            {behind.map((source) => (
-              <li
-                key={source.id}
-                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5"
-              >
-                <span className="min-w-0 flex-1">
-                  <Link
-                    to="/catalog/data-sources/$source"
-                    params={{ source: source.id }}
-                    search={{ tab: "history" }}
-                    className="link wrap-anywhere font-medium pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
-                  >
-                    {source.label ?? readable(source.name)}
-                  </Link>
-                  <span className="block text-ink-secondary">
-                    {behindWords(source)}
-                  </span>
-                </span>
-                <FailedPill>Behind schedule</FailedPill>
-              </li>
-            ))}
-          </ul>
-        </section>
+    <div className="grid min-w-0 gap-5">
+      <Verdict data={data} now={now} />
+      <SourcesPanel data={data} now={now} />
+      <RunList data={data} />
+      {data.truncated && (
+        <p className="text-ink-muted">
+          Some visible sources or tables are omitted.
+        </p>
       )}
-      {period && sources.some(({ activity }) => activity) ? (
-        <RefreshesCard sources={sources} period={period} state={state} />
-      ) : (
-        sources.some(
-          ({ refresh_schedules }) => refresh_schedules !== undefined,
-        ) && <TodaysRefreshes sources={sources} />
-      )}
-      <section aria-labelledby="all-pipelines">
-        <h2 id="all-pipelines" className="section-title mb-2">
-          Pipelines <span className="tab-count">{sources.length}</span>
-        </h2>
-        <div className="pipeline-cards">
-          {sources.map((source) => (
-            <SourceCard key={source.id} source={source} state={state} />
-          ))}
-        </div>
-        {truncated && (
-          <p className="mt-3 text-ink-muted">
-            Some visible sources or tables are omitted.
-          </p>
-        )}
-      </section>
     </div>
   );
 }
 
-const tableCount = (source: Source) =>
-  source.resources.reduce(
-    (total, resource) => total + resource.tables.length,
-    0,
-  );
+const ICON = { bad: CircleAlert, good: CircleCheck, idle: Clock };
 
-function SourceCard({
-  source,
-  state,
-}: {
-  source: Source;
-  state: SourcesState;
-}) {
-  const latestRun = source.recent_runs?.[0];
-  const good = source.freshness?.last_success_at ?? null;
-  return (
-    <LinkCard
-      as="article"
-      className="grid min-w-0 content-start gap-2 rounded-card border border-border px-4 py-3 hover:border-strong"
-    >
-      <header className="flex min-w-0 flex-wrap items-center gap-2">
-        <Database
-          size={16}
-          aria-hidden="true"
-          className="shrink-0 text-accent"
-        />
-        <h3
-          className="me-auto min-w-0 font-semibold wrap-anywhere"
-          title={source.name}
-        >
-          <Link
-            to="/catalog/data-sources/$source"
-            params={{ source: source.id }}
-            className={`row-link ${LINK_CARD_TARGET}`}
-          >
-            {source.label ?? readable(source.name)}
-          </Link>
-        </h3>
-        {source.history_visible && behindSchedule(source) && (
-          <FailedPill>Behind schedule</FailedPill>
-        )}
-        {source.history_visible && (
-          <StatusPill status={source.execution?.latest_status} />
-        )}
-      </header>
-      {source.description && (
-        <p className="wrap-anywhere text-ink-secondary">{source.description}</p>
-      )}
-      <dl className="pipeline-facts text-meta">
-        <div>
-          <dt>Reads</dt>
-          <dd>
-            {count(source.resources.length, "resource")} into{" "}
-            {count(tableCount(source), "raw table")}
-          </dd>
-        </div>
-        <div>
-          <dt>Refreshes</dt>
-          <dd>
-            {source.refresh_schedules !== undefined ? (
-              <SourceScheduleSummary schedules={source.refresh_schedules} />
-            ) : (
-              (source.schedule ?? "No schedule published")
-            )}
-          </dd>
-        </div>
-        {source.history_visible ? (
-          <>
-            <div>
-              <dt>Latest load</dt>
-              <dd>
-                {latestRun ? (
-                  <ExecutionTime value={latestRun.started_at} />
-                ) : source.execution?.latest_status ? (
-                  "Time not recorded"
-                ) : (
-                  "No loads recorded"
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Last good load</dt>
-              <dd>
-                {(good ?? source.execution?.last_success_at) ? (
-                  <>
-                    <ExecutionTime
-                      value={good ?? source.execution?.last_success_at ?? ""}
-                    />
-                    {source.freshness?.age_seconds != null && (
-                      <span className="text-ink-muted">
-                        {" · "}
-                        {ageWords(source.freshness.age_seconds)}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  "None recorded"
-                )}
-              </dd>
-            </div>
-            {source.activity && (
-              <div>
-                <dt>Rows loaded</dt>
-                <dd>
-                  {source.activity.rows_loaded.toLocaleString("en-GB")}{" "}
-                  <span className="text-ink-muted">
-                    {periodWords(state).rows}
-                  </span>
-                </dd>
-              </div>
-            )}
-          </>
-        ) : (
-          <div>
-            <dt>Loads</dt>
-            <dd>Unavailable with your access</dd>
-          </div>
-        )}
-      </dl>
-    </LinkCard>
+/** Whether the data can be trusted now, then the last load and the next. */
+function Verdict({ data, now }: { data: Sources; now: number }) {
+  const zone = readerZone();
+  const { sources, models } = data;
+  const { tone, words, names } = verdict(data, now, zone, name);
+  const Icon = ICON[tone];
+  const states = sources.map((source) => sourceState(source, now, zone));
+  const having = (kind: string) =>
+    states.filter((entry) => entry.kind === kind).length;
+  const hidden = having("hidden");
+  const unscheduled = having("unscheduled");
+  const lastLoad = newestLoad(sources);
+  const schedules = distinctSchedules(sources);
+  const loads = schedules.filter(
+    (schedule) => schedule.loads_pipelines !== false,
   );
+  const next = nextRun(loads, now);
+  const facts = [
+    names === "run" &&
+      models?.started_at &&
+      `Started ${whenWords(models.started_at, now, zone)}`,
+    // Beside a source that failed, another one's good load would mislead.
+    tone !== "bad" &&
+      lastLoad &&
+      names !== "load" &&
+      `Last load ${whenWords(lastLoad, now, zone)}`,
+    next &&
+      `${lastLoad || !words ? "Next" : "First"} load ${whenWords(next, now, zone)}, ${aheadWords(Date.parse(next) - now)}`,
+    ...schedules.map(scheduleWords),
+    schedules.length === 0 &&
+      sources.some((source) => source.refresh_schedules) &&
+      "Nothing is scheduled, runs start by hand",
+    // Said where the words above count only some of the sources.
+    words && hidden > 0 && `${count(hidden, "source")} not shown to you`,
+    schedules.length > 0 &&
+      unscheduled > 0 &&
+      `${count(unscheduled, "source")} without a schedule`,
+  ].filter((fact) => typeof fact === "string");
+  return (
+    <section aria-label="Status" className="source-verdict" data-tone={tone}>
+      {words && <Icon size={22} aria-hidden="true" />}
+      <div className="min-w-0">
+        {words && <h2 className="source-verdict-words">{words}</h2>}
+        <p className="text-ink-secondary">
+          {facts.map((fact) => (
+            <span key={fact} className="source-fact">
+              {fact}
+            </span>
+          ))}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/** A schedule once per job and cron, however many pipelines carry it. */
+function distinctSchedules(sources: readonly Source[]): Schedule[] {
+  const seen = new Map<string, Schedule>();
+  for (const source of sources)
+    for (const schedule of source.refresh_schedules ?? [])
+      seen.set(`${schedule.job}:${schedule.cron}`, schedule);
+  return [...seen.values()];
+}
+
+/** When a job runs, and what it does when it does not load. */
+function scheduleWords(schedule: Schedule): string {
+  const when = `${schedule.example ? "Example: " : ""}${schedule.summary ?? schedule.cron}`;
+  if (schedule.loads_pipelines !== false) return when;
+  return schedule.stages?.length === 1 && schedule.stages[0] === "publish"
+    ? `${when}, publishes only`
+    : `${when}, models only`;
 }

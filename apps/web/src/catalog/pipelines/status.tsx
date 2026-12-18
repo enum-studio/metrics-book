@@ -13,6 +13,8 @@ const words = new Intl.ListFormat("en-GB", {
   style: "long",
   type: "conjunction",
 });
+/** "Orders and Refunds". */
+export const listed = (names: string[]) => words.format(names);
 
 const readerMoment = (value: string) => momentWords(value, readerZone());
 
@@ -87,7 +89,7 @@ export function loadFailure(source: Source): string {
   const failed =
     run?.status === "failed"
       ? `The load at ${readerMoment(run.started_at)} failed${
-          steps.length ? ` in ${words.format(steps)}` : ""
+          steps.length ? ` in ${listed(steps)}` : ""
         }.`
       : "The latest load failed.";
   const lastGood = source.execution?.last_success_at;
@@ -130,23 +132,3 @@ export function Stat({
 
 export const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString("en-GB")} ${value === 1 ? one : many}`;
-
-/** Whether the newest good load is older than the schedule implies. */
-export const behindSchedule = (source: Source) =>
-  source.freshness?.state === "late";
-
-/** Why a pipeline is behind, in a sentence. */
-export function behindWords(source: Source): string {
-  const fresh = source.freshness;
-  const expected = fresh?.expected_after;
-  const lastGood = fresh?.last_success_at;
-  return `${
-    expected
-      ? `A load was planned for ${readerMoment(expected)}.`
-      : "A load was planned."
-  } ${
-    lastGood
-      ? `The raw tables hold what the load at ${readerMoment(lastGood)} brought.`
-      : "No load has succeeded yet."
-  }`;
-}
