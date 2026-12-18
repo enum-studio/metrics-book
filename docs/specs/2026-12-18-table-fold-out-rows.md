@@ -123,9 +123,9 @@ Every refusal carries the stable `code`, `field`, `value`, `rule` and a
 | `pages.unknown_dimension` (existing) | `breakdown` names no dimension, or one outside the rows' dataset. | The nearest name. |
 
 `mb check` runs the proof once per table whether or not any reader opens a row.
-This spec depends on PR #775, which widens `table_breakdowns.py` to accept
-pinned values, calendar balances and case dimensions; slice 1 starts after it
-merges, so the widened proof applies to parts with no second copy of it.
+PR #775 has merged: it widened `table_breakdowns.py` to accept pinned values,
+calendar balances and case dimensions. Slice 1 builds on that proof, so the
+widened rules apply to parts with no second copy of them.
 
 ## The read
 
@@ -434,5 +434,5 @@ review before the head is handed over.
    way.
 7. **A `parts` kind from the rows-behind planner on every descriptor.**
    Recommend it: it reuses one classifier rather than inventing a second.
-8. **Order of work.** Slice 1 waits for #775 to merge. Recommend that order,
-   so the widened proof is the one parts use.
+8. **Order of work.** #775 has merged, so slice 1 can start from main as soon as
+   this spec is approved. Recommend building on the widened proof as it is.
