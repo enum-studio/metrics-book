@@ -31,7 +31,10 @@ export function shownTheme(): Theme {
   if (!configured && painted !== undefined) return painted;
   const selected = choice ?? defaultMode;
   if (selected !== "system") return selected;
-  return matchMedia(DARK_QUERY).matches ? "dark" : "light";
+  // Where nothing reports the system's setting (a test's DOM), it is light.
+  return typeof matchMedia === "function" && matchMedia(DARK_QUERY).matches
+    ? "dark"
+    : "light";
 }
 
 /**

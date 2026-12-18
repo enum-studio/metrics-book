@@ -4,6 +4,7 @@ import {
   configureTheme,
   demoTheme,
   saveDemoTheme,
+  shownTheme,
   startTheme,
   subscribeTheme,
 } from "./theme";
@@ -45,6 +46,12 @@ describe("the theme", () => {
     expect(root().getAttribute("data-theme")).toBe("dark");
     configureTheme(["light"], "system");
     expect(root().getAttribute("data-theme")).toBe("light");
+  });
+
+  it("reads light where nothing reports the system's setting, as in a test's DOM", () => {
+    chooseTheme("system");
+    vi.stubGlobal("matchMedia", undefined);
+    expect(shownTheme()).toBe("light");
   });
 
   it("keeps the person's choice over the system's setting", () => {
