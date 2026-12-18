@@ -1460,8 +1460,13 @@ class DuckdbWarehouse(PruningWarehouse):
         if not self.raw_lake.exists():
             return plan
         # Not in the build file would otherwise read as dropped already.
-        with native.session(self.native_configuration()) as child:
-            held = frozenset(native.strings(child.call("raw_lake_schemas")))
+        if isinstance(connection, RemoteConnection):
+            # The prune session holds the one native child there may be.
+            schemas = connection.session.call("raw_lake_schemas")
+        else:
+            with native.session(self.native_configuration()) as child:
+                schemas = child.call("raw_lake_schemas")
+        held = frozenset(native.strings(schemas))
         named = {*entry.schemas, *(schema for schema, _ in entry.relations)}
         waiting = {("prune_raw_lake", schema) for schema in named & held}
         if not waiting:

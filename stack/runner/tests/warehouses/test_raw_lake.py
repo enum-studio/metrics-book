@@ -281,14 +281,19 @@ def step_command(warehouse: DuckdbWarehouse, *, floor: int) -> list[str]:
     ]
 
 
+@pytest.mark.parametrize("built", [True, False])
 def test_prune_waits_for_a_schema_in_the_raw_lake(
-    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    built: bool,
 ) -> None:
     # No run holds the build lock here; the prune tests prove that guard.
     monkeypatch.setattr(duckdb_warehouse, "confirm_prune_locks", lambda: None)
     load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
-    with duckdb.connect(str(duckdb_warehouse.build_path)) as connection:
-        connection.execute("create schema staging")
+    if built:
+        with duckdb.connect(str(duckdb_warehouse.build_path)) as connection:
+            connection.execute("create schema staging")
     manifest = {"nodes": {}, "sources": {}, "macros": {}}
     entry = DropEntry("old_shop", "review", ("raw_shop",), ())
 
