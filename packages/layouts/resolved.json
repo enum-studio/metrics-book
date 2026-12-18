@@ -42,7 +42,7 @@
           },
           "views": {},
           "freshness": {
-            "size": "chip"
+            "size": "icon"
           },
           "actions": {
             "labels": "auto",
@@ -100,7 +100,7 @@
           },
           "views": {},
           "freshness": {
-            "size": "chip"
+            "size": "icon"
           },
           "actions": {
             "labels": "auto",
@@ -158,7 +158,7 @@
           },
           "views": {},
           "freshness": {
-            "size": "chip"
+            "size": "icon"
           },
           "actions": {
             "labels": "icons",
@@ -203,7 +203,7 @@
           },
           "views": {},
           "freshness": {
-            "size": "chip"
+            "size": "icon"
           },
           "actions": {
             "labels": "words",
@@ -243,7 +243,7 @@
           },
           "views": {},
           "freshness": {
-            "size": "chip"
+            "size": "icon"
           },
           "actions": {
             "labels": "words",
@@ -301,7 +301,7 @@
           },
           "views": {},
           "freshness": {
-            "size": "chip"
+            "size": "icon"
           },
           "actions": {
             "labels": "icons",
