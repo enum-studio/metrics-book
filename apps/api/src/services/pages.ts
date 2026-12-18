@@ -10,7 +10,6 @@ import {
   tableDataset,
   tableSortColumn,
 } from "@metrics-book/charts/page-queries";
-import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
@@ -21,6 +20,7 @@ import {
   catalogUi,
   type CatalogPage,
   type PageCatalog,
+  catalogDigest,
   unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
@@ -514,12 +514,9 @@ export function createPageService({
       path,
       where,
     });
-  // What the shell and the pages are made of: it changes with any page file
-  // or shell.yml change, and rides in the cache version, so a tab's menu is
-  // asked again whenever the pages it was read from are not these.
-  const catalogDigest = createHash("sha256")
-    .update(JSON.stringify([pages.shell, pages.pages]))
-    .digest("hex");
+  // Rides in the cache version: the tab asks again whenever the pages its menu
+  // was read from are not these.
+  const digest = catalogDigest(pages);
   const nameMetrics = new Map(Object.entries(pages.figure_name_metrics ?? {}));
   // One scoped catalog read for all the pages in a link listing. A page
   // without inferred names opens without a catalog read.
@@ -952,7 +949,7 @@ export function createPageService({
      * and the version that ends it early. Reads no data: not audited.
      */
     getCache: async (principal: Principal) => ({
-      version: await answerVersion(pool, principal, catalogDigest),
+      version: await answerVersion(pool, principal, digest),
       fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
     }),
     getShell: (principal: Principal, requestId?: string) =>

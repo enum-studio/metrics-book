@@ -6,10 +6,11 @@ import { EARLY_READS_KEY } from "../pages/early-read";
 import { shellQueryKey } from "../pages/shell-key";
 import { cacheQuery, VERSION_EVERY_MS, VERSION_RETRY_MS } from "./answer-cache";
 import {
+  GENERATION_HEADER,
   MISSING_PAGE_REFRESH_MS,
   pageOfCall,
-  refreshOnMissingPage,
-} from "./missing-page";
+  refreshStaleMenu,
+} from "./stale-menu";
 
 const answers = vi.hoisted(() => ({ status: 404 }));
 vi.mock("./client", async (importOriginal) => {
@@ -99,7 +100,7 @@ const answered = (status: number, path: string) => ({
 
 /** What the app's client does with an answer, as the middleware sees it. */
 async function receive(
-  middleware: ReturnType<typeof refreshOnMissingPage>,
+  middleware: ReturnType<typeof refreshStaleMenu>,
   answer: { request: Request; response: Response },
 ) {
   await middleware.onResponse?.({
@@ -117,7 +118,7 @@ it("reads the menu and the version again at once when a page is not found", asyn
   const { client, reads, stop } = tab();
   await settle();
   expect(reads).toEqual({ shell: 1, version: 1 });
-  const middleware = refreshOnMissingPage(client);
+  const middleware = refreshStaleMenu(client);
   await receive(middleware, answered(404, "members/base"));
   await settle();
   expect(reads).toEqual({ shell: 2, version: 2 });
@@ -127,7 +128,7 @@ it("reads the menu and the version again at once when a page is not found", asyn
 it("leaves the menu alone for any other answer", async () => {
   const { client, reads, stop } = tab();
   await settle();
-  const middleware = refreshOnMissingPage(client);
+  const middleware = refreshStaleMenu(client);
   await receive(middleware, answered(200, "members/base"));
   await receive(middleware, answered(403, "members/base"));
   await receive(middleware, {
@@ -143,7 +144,7 @@ it("asks once for a burst of misses, and again after the window", async () => {
   const { client, reads, stop } = tab();
   await settle();
   let now = 1_000_000;
-  const middleware = refreshOnMissingPage(client, () => now);
+  const middleware = refreshStaleMenu(client, () => now);
   for (const path of ["a", "b", "c"])
     await receive(middleware, answered(404, path));
   await settle();
@@ -164,7 +165,7 @@ it("forgets the early read recorded for the page that is gone", async () => {
       "/pages/sales/overview": { body: "{}" },
     }),
   );
-  const middleware = refreshOnMissingPage(new QueryClient());
+  const middleware = refreshStaleMenu(new QueryClient());
   await receive(middleware, answered(404, "members/base"));
   expect(
     Object.keys(
@@ -186,7 +187,7 @@ it("asks for the version sooner after it could not be read, as in a deploy", () 
 it("through the app's own client: opening a removed page reads the menu again", async () => {
   const { client, reads, stop } = tab();
   await settle();
-  const middleware = refreshOnMissingPage(client);
+  const middleware = refreshStaleMenu(client);
   api.use(middleware);
   try {
     await expect(
@@ -198,4 +199,62 @@ it("through the app's own client: opening a removed page reads the menu again", 
     api.eject(middleware);
     stop();
   }
+});
+
+const generation = (value: string, status = 200) => ({
+  request: new Request("http://localhost/api/v1/me"),
+  response: new Response("{}", {
+    status,
+    headers: { [GENERATION_HEADER]: value },
+  }),
+});
+
+it("holds the first generation it sees and reads nothing again for it", async () => {
+  const { client, reads, stop } = tab();
+  await settle();
+  const middleware = refreshStaleMenu(client);
+  await receive(middleware, generation("g1"));
+  await receive(middleware, generation("g1"));
+  await receive(middleware, answered(200, "members/base"));
+  await settle();
+  expect(reads).toEqual({ shell: 1, version: 1 });
+  stop();
+});
+
+it("reads the menu, the version and every answer again at the first answer of a new generation", async () => {
+  const { client, reads, stop } = tab();
+  const answer = { reads: 0 };
+  const observer = new QueryObserver(client, {
+    queryKey: ["pages", "page", "sales/overview"],
+    queryFn: () => {
+      answer.reads += 1;
+      return Promise.resolve({ path: "sales/overview" });
+    },
+  });
+  const stopAnswer = observer.subscribe(() => undefined);
+  await settle();
+  const middleware = refreshStaleMenu(client);
+  await receive(middleware, generation("g1"));
+  // The first request a stale tab makes after a deploy is a refusal: it counts.
+  await receive(middleware, generation("g2", 401));
+  await settle();
+  expect(reads).toEqual({ shell: 2, version: 2 });
+  expect(answer.reads).toBe(2);
+  // The same generation again, and the refetched menu's own answer, ask nothing.
+  await receive(middleware, generation("g2"));
+  await settle();
+  expect(reads).toEqual({ shell: 2, version: 2 });
+  stopAnswer();
+  stop();
+});
+
+it("ignores an answer with no generation, as another origin's has none", async () => {
+  const { client, reads, stop } = tab();
+  await settle();
+  const middleware = refreshStaleMenu(client);
+  await receive(middleware, generation("g1"));
+  await receive(middleware, answered(200, "members/base"));
+  await settle();
+  expect(reads).toEqual({ shell: 1, version: 1 });
+  stop();
 });

@@ -131,3 +131,36 @@ describe("the request log", () => {
     expect(lines[0]).not.toMatch(/secret/);
   });
 });
+
+describe("the api generation header", () => {
+  const HEADER = "x-mb-generation";
+
+  it("is on every /api/v1 answer, a refusal and a route that does not exist included", async () => {
+    const app = appWith(apiPool);
+    const refused = await app.request("/api/v1/shell");
+    const missing = await app.request("/api/v1/no-such-route");
+    expect(refused.status).toBe(401);
+    expect(missing.status).toBe(404);
+    const generation = refused.headers.get(HEADER);
+    expect(generation).toMatch(/^[0-9a-f]{32}$/);
+    expect(missing.headers.get(HEADER)).toBe(generation);
+  });
+
+  it("is the same for every caller of one process, and not on other paths", async () => {
+    const app = appWith(apiPool);
+    const first = (await app.request("/api/v1/shell")).headers.get(HEADER);
+    const other = (
+      await app.request("/api/v1/shell", { headers: { cookie: "x=1" } })
+    ).headers.get(HEADER);
+    expect(other).toBe(first);
+    expect((await app.request("/health")).headers.get(HEADER)).toBeNull();
+  });
+
+  it("names no build, host or run", async () => {
+    const value =
+      (await appWith(apiPool).request("/api/v1/shell")).headers.get(HEADER) ??
+      "";
+    for (const secret of [VERSION, "3b5aa24", "localhost", "metrics"])
+      expect(value).not.toContain(secret);
+  });
+});

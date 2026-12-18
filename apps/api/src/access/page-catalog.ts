@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { waterfallOf } from "@metrics-book/charts/waterfall";
@@ -851,6 +852,15 @@ export function loadPageCatalog(projectRoot: string): PageCatalog {
     );
   }
 }
+
+/**
+ * What the menu and every page are made of, as one digest: it changes with any
+ * page file or `shell.yml` change, and names nothing in them.
+ */
+export const catalogDigest = (catalog: Pick<PageCatalog, "shell" | "pages">) =>
+  createHash("sha256")
+    .update(JSON.stringify([catalog.shell, catalog.pages]))
+    .digest("hex");
 
 /**
  * What the navigation names that the catalog holds no page for: a shell

@@ -94,14 +94,27 @@ after a check failed (an api restarting in a deploy); another version asks every
 answer again at once.
 
 The menu is the shell's, read once and never stale on its own (`staleTime:
-Infinity`), so it is the answer most likely to outlive a deploy. Two rules keep
-it from naming a page the api does not serve. The api computes the menu against
-the same catalog its page routes read, so an entry or sub page with no page is
-left out and logged once at start (`unresolvedMenuEntries`). The tab, when a
-page answers "not found", reads the menu and the version again at once, at most
-once in 10 s (`apps/web/src/api/missing-page.ts`), and forgets the early read
-recorded for that address. This stops being right if the menu is served from
-anything but the catalog the pages come from.
+Infinity`), so it is the answer most likely to outlive a deploy. Three rules
+keep it from naming a page the api does not serve:
+- The api computes the menu against the same catalog its page routes read, so
+  an entry or sub page with no page is left out and logged once at start
+  (`unresolvedMenuEntries`).
+- Every `/api/v1` answer, a 401 or 404 included, carries `x-mb-generation`: a
+  digest of a random id made at start and of the page catalog. It is the api
+  process and its pages, so it needs no database read and exists where the
+  cache version cannot (no reader on a refusal). It names no build, host, run
+  or reader. The tab holds the first one it sees; a different one on a later
+  answer ends every answer's window at once, the menu's included
+  (`apps/web/src/api/stale-menu.ts`), so the first request a stale tab makes
+  after a deploy corrects it. The header is not exposed to a declared app's
+  origin (no `access-control-expose-headers`): it serves this SPA, which is
+  same origin, and nothing in the contract depends on it.
+- A page answering "not found" reads the menu and the version again at once, at
+  most once in 10 s, and forgets the early read recorded for that address: the
+  generation cannot say a page is gone for this reader (an access change).
+The version poll stays for an idle tab. This stops being right if two api
+generations can answer at once; the compose file has one `api` service on one
+bound port, so a recreate stops the old container before the new one answers.
 
 Why these choices:
 - `sessionStorage` rather than `localStorage` or IndexedDB: it answers the

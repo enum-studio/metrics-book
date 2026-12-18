@@ -7,6 +7,23 @@ import { unavailable } from "./query.js";
 /** Changes each time the api starts, so a deploy ends every kept answer. */
 const STARTED = randomUUID();
 
+/** The header every /api/v1 answer carries: which api generation answered. */
+export const GENERATION_HEADER = "x-mb-generation";
+
+/**
+ * Which api generation answers: this process and the pages it serves. A new
+ * image changes it, as does a restart, and nothing else does, so it needs no
+ * database read and exists on every answer, a refusal included. Opaque: a
+ * digest of a random id made at start and of the page catalog, naming no
+ * build, host, run, reader or role. A tab that sees it change knows its menu
+ * and answers came from an older generation and asks again.
+ */
+export const generationOf = (catalog: string) =>
+  createHash("sha256")
+    .update(JSON.stringify([STARTED, catalog]))
+    .digest("hex")
+    .slice(0, 32);
+
 /** The default of shell.yml `cache.fresh_seconds`. */
 export const FRESH_SECONDS = 300;
 

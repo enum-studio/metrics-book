@@ -1,11 +1,13 @@
 import { expect, it, vi } from "vitest";
 import type { Authorizer } from "../access/authorize.js";
 import {
+  catalogDigest,
   type PageCatalog,
   unresolvedMenuEntries,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { generationOf } from "./answer-version.js";
 import { createPageService } from "./pages.js";
 
 // A reader is never offered a page the api would answer "not found" for: the
@@ -177,4 +179,15 @@ it("changes the cache version when a page file or shell.yml changes, and only th
   expect((await service(withoutEntry).getCache(person)).version).not.toBe(
     same.version,
   );
+});
+
+it("changes the api generation with the pages and with nothing else", () => {
+  const digest = (catalog: ReturnType<typeof staleMenu>) =>
+    catalogDigest(catalog as unknown as PageCatalog);
+  const generation = generationOf(digest(staleMenu()));
+  expect(generationOf(digest(staleMenu()))).toBe(generation);
+  const without = staleMenu();
+  without.pages.splice(1, 1);
+  expect(generationOf(digest(without))).not.toBe(generation);
+  expect(generation).toMatch(/^[0-9a-f]{32}$/);
 });
