@@ -2,8 +2,9 @@
 
 A pipeline with `store: lake` loads into a DuckLake beside the build file
 (docs/specs/2026-12-18-raw-lake.md). Before each dbt build this step merges the
-small files the loads left, rewrites the files that hold deleted rows and lets
-go of old versions, so a row that was deleted or replaced leaves the disk.
+small files the loads left, rewrites the files that hold deleted rows, lets go of
+old versions and writes the catalog anew, so a row that was deleted or replaced
+leaves the disk.
 
 Only stdlib and duckdb are imported, so nothing the project ships can change
 what runs here.
@@ -156,21 +157,48 @@ def refuse_without_room(folder: Path, needed: int, floor: int, table: str) -> No
         )
 
 
+def write_catalog_anew(path: Path, settings: dict[str, Any]) -> None:
+    """The same catalog in a new file, without what the old one still holds.
+
+    DuckLake keeps the smallest and largest text of each column, and DuckDB leaves
+    the bytes of a removed row in the file until it needs the room. A table's own
+    smallest and largest never shrink, so those of text go: DuckLake reads none as
+    unknown, and each file keeps its own."""
+    catalog = path / CATALOG
+    fresh = path / f"{CATALOG}.new"
+    for leftover in (fresh, path / f"{CATALOG}.new.wal"):
+        leftover.unlink(missing_ok=True)
+    connection = duckdb.connect(config=settings)
+    try:
+        connection.execute(f"attach {quote(str(catalog))} as old")
+        connection.execute(
+            "update old.ducklake_table_column_stats as s "
+            "set min_value = null, max_value = null from old.ducklake_column as c "
+            "where c.table_id = s.table_id and c.column_id = s.column_id "
+            "and lower(c.column_type) in ('varchar', 'json', 'blob')"
+        )
+        connection.execute(f"attach {quote(str(fresh))} as fresh")
+        connection.execute("copy from database old to fresh")
+        connection.execute("detach old")
+        connection.execute("detach fresh")
+    finally:
+        connection.close()
+    os.chmod(fresh, stat.S_IMODE(os.lstat(catalog).st_mode))
+    os.replace(fresh, catalog)
+
+
 def maintain(arguments: list[str]) -> None:
     folder, extension, memory, threads, floor = arguments
     path = Path(folder)
     os.umask(0o027)
     for suffix in ("", ".wal"):
         plain_file(path / f"{CATALOG}{suffix}")
-    connection = attach(
-        path,
-        extension,
-        {
-            "memory_limit": memory,
-            "threads": int(threads),
-            "temp_directory": str(path / "spill"),
-        },
-    )
+    settings = {
+        "memory_limit": memory,
+        "threads": int(threads),
+        "temp_directory": str(path / "spill"),
+    }
+    connection = attach(path, extension, settings)
     try:
         expected = str(path / DATA) + "/"
         row = connection.execute(
@@ -214,6 +242,7 @@ def maintain(arguments: list[str]) -> None:
         )
     finally:
         connection.close()
+    write_catalog_anew(path, settings)
 
 
 def main(arguments: list[str]) -> None:

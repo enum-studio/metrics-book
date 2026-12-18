@@ -213,21 +213,32 @@ def test_a_deleted_row_leaves_the_disk_within_fifteen_days(
     warehouse = duckdb_warehouse
     rows = [document(n, 1, note=f"note-{n:04d}-end") for n in range(400)]
     load(warehouse, tmp_path, rows, "append")
-    gone = [document(7, 1, note="x", gone=True)]
+    # The smallest note, which the catalog keeps as a statistic too.
+    gone = [document(0, 1, note="note-5", gone=True)]
     load(warehouse, tmp_path, gone, UPSERT, columns=HARD_DELETE)
-    assert holds(warehouse, "note-0007-end")
+    assert holds(warehouse, "note-0000-end")
+    assert b"note-0000-end" in warehouse.raw_lake.catalog.read_bytes()
+    mode = warehouse.raw_lake.catalog.stat().st_mode
 
     prepare(warehouse)
     # Young files are left alone: a rewrite each night would copy the table.
-    assert holds(warehouse, "note-0007-end")
+    assert holds(warehouse, "note-0000-end")
 
     age(warehouse, raw_lake_step.KEEP_DAYS + 1)
     prepare(warehouse)
     age(warehouse, raw_lake_step.KEEP_DAYS + 1)
     prepare(warehouse)
 
-    assert not holds(warehouse, "note-0007-end")
-    assert holds(warehouse, "note-0008-end")
+    assert not holds(warehouse, "note-0000-end")
+    assert b"note-0000-end" not in warehouse.raw_lake.catalog.read_bytes()
+    with catalog(warehouse) as connection:
+        assert "note-0000-end" not in str(
+            connection.execute("from ducklake_table_column_stats").fetchall()
+        )
+    assert holds(warehouse, "note-0001-end")
+    assert warehouse.raw_lake.catalog.stat().st_mode == mode
+    # The new catalog takes the next load.
+    load(warehouse, tmp_path, [document(1, 2, note="again")], UPSERT)
     assert lake_rows(warehouse, "select count(*) from raw_lake.raw_shop.documents") == [
         (399,)
     ]

@@ -6610,9 +6610,10 @@ hold, on the same volume, written by the same identity.
 - **The place is not configuration.** It follows the build file, and the folder is
   refused when another store of the stack equals, holds or sits inside it. No
   `DESTINATION__DUCKLAKE__*` variable moves a load.
-- **Deleted rows leave the disk** within 15 days when a build runs daily. Until
-  then a deleted row is in a data file on the build volume, as it was in the build
-  file, which never gave the room back.
+- **Deleted rows leave the disk** within 15 days when a build runs daily, from the
+  data files and from the catalog, which is written anew because it keeps the
+  smallest and largest text of each column. Until then a deleted row is on the
+  build volume, as it was in the build file, which never gave the room back.
 - **Prune drops nothing in it.** An entry that names one of its schemas waits
   (`prune_raw_lake`) and is never recorded as applied.
 
