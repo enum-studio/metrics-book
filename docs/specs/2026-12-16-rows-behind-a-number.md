@@ -257,11 +257,186 @@ opens the same panel outside the frame. The access decision, the masks and the
 audit are then those of a page. A custom block reaches only the datasets its
 page declares.
 
+## Choosing the columns
+
+Status: proposed on 18 December 2026.
+
+R3's list opens with ids. A reader of net sales sees `ol_000123`, an order id and
+a product id, where they need the order's number and the product's title. A
+project names the columns instead, and may take one from a linked model.
+
+### R10. A project names the columns of a model's rows
+
+```yaml
+# semantic/metric_values.yml
+rows:
+  # One sold line: the order, what was bought and by whom.
+  fct_orders_base__order_lines:
+    - fct_orders_base__orders.order_number
+    - dim_products_base__products.product_title
+    - fct_orders_base__order_lines.customer_type
+    - fct_orders_base__order_lines.sales_channel
+    - fct_orders_base__order_lines.quantity
+  # One order: when, where to and how far it is.
+  fct_orders_base__orders:
+    - fct_orders_base__orders.order_number
+    - fct_orders_base__orders.order_created_date
+    - dim_orders_base__shipping_cities.shipping_city
+    - fct_orders_base__orders.fulfillment_status
+```
+
+- **The file** is `semantic/metric_values.yml`, because it already holds what a
+  metric offers a reader: its date, its breakdowns, and the order and names of
+  its values. Like `value_order` and `value_names`, the choice is by model, with
+  each column written as `model.field`.
+- **The key is the model a row stands for.** For a distinct count that is the
+  model of the things counted, so ordering customers use the customers' list.
+- **One choice per model**, for every metric and dataset that lists its rows.
+  There is no choice per metric until a project shows two metrics over one model
+  that need different columns.
+- The screen shows one to eight chosen columns in the order written, then what
+  the row adds. It shows no key and no id that was not chosen.
+- The CSV opens with the same columns. After them come the key, the date, the
+  foreign keys and the model's visible dimensions, so no id is lost.
+- **A column that a dataset cannot reach is left out there.** The sales dataset
+  above has no shipping cities, so its orders list shows three columns. A column
+  that no dataset can reach is refused.
+- A model without a choice keeps R3's columns, with R12's names.
+
+`mb metric columns [MODEL] --json` reads the project's files and needs no
+deployment. For each dataset it gives the chosen columns, the joins each one
+comes through, and those left out. It also lists every column the model could
+take, with its label and tags, so an agent can pick from what works.
+
+### R11. A joined column may not repeat a row
+
+A column may come from another model when every active join on the way from the
+row's model is many-to-one, or one-to-one in either direction. The joins are
+read from the dataset's own relationships, never from the choice.
+
+`mb check` refuses the rest. Each refusal carries the field, the value, the rule
+and a suggestion that passes:
+
+| Code | Refused |
+|---|---|
+| `metric_values.rows_unknown_model` | a key under `rows` that is no model of a dataset |
+| `metric_values.rows_no_key` | a model without one `primary_key: true` dimension, which has no rows to list |
+| `metric_values.unknown_field` | a column that is no dimension of a model |
+| `metric_values.rows_repeat` | a column whose join finds several rows, such as an order's lines |
+| `metric_values.rows_unreachable` | a column that no dataset with the model can join |
+| `metric_values.unreachable_field` | a list anfra does not compile, such as one with two ways to a model |
+| `metric_values.schema` | no column, more than eight, or one named twice |
+
+The check reads declared cardinality, which data can break. So R2 stays as it
+is: the answer counts the rows and the different keys among them, and a list
+whose join repeats a row says `rows_repeat` and is never shown as adding up.
+
+A join can also lose a row. anfra 0.26.0 writes a `one_way` relationship as a
+`LEFT JOIN` and a two-way one, the default, as an `INNER JOIN`. A row whose id
+finds nothing then drops out when a column is taken through a two-way join. R2
+sees that where the row added something to a sum or a count, and the answer says
+so with both totals. A lost row that leaves an average, a median, a lowest or a
+highest value unchanged is not seen. A project that has such ids writes the
+relationship `one_way`, and the guide says so.
+
+### R12. Without a choice, an id shows its name where the project declares one
+
+An entity page already says what names its entities: the `label` of the block
+that lists them (`entity_label` in `mb page list --json`). Where a row's foreign
+key points at a model with exactly one such label, the screen shows the label in
+the id's place, and the CSV holds both. In the template an order line then
+shows its product's title with no choice made.
+
+This holds for a `one_way` join only, since a default must not be able to lose a
+row (R11). An order line joins its order two ways, so it keeps the order's id
+until the project chooses the number.
+
+Nothing is guessed from a field's name. A model without an entity page, or with
+two labels, keeps its id, as today. So does a reader for whom the name is masked,
+or cannot be proved under a row rule.
+
+### R13. A name links to its entity page
+
+A shown column that is an entity page's label links to that page. The row
+carries the page's key as a column of its own, which the screen hides and the
+CSV keeps. The link is there only when Cerbos lets the reader view the page and
+neither the name nor the key is masked for them. The answer gives the page's
+path and the key's column; the web app builds the address as a table block does.
+
+### R14. A joined column gives away nothing a query would not
+
+The choice is a list of names and no permission. The list is still one query of
+the reader's own through `queryDataset` (R5), and each name is looked up in what
+the catalog shows this reader of this dataset.
+
+| For this reader | The joined column |
+|---|---|
+| its field is hashed | shows the hash, as everywhere |
+| its mask cannot name a row, it is locked, or it is masked and worked out | is left out and named in `hidden_columns` |
+| a field its join reads is masked or locked, at either end and on any step | is left out and named: no query may join on a masked field |
+| the dataset or the model is not theirs to see | is left out and not named |
+| row rules hold, and its model or a step to it does not reach every ruled model by many-to-one joins | is left out and named |
+| row rules hold, and it has a time of day | is left out and named, as R5 says |
+
+- **Row rules.** The proof accepts a table only when declared many-to-one,
+  single-column joins lead from it to the ruled table. Under a rule on the
+  order's country, a line's order number is proved. Its product title is not, as
+  no join leads from a product to a country. Asking for it would lose the whole
+  list, so it is left out before the query is made. The proof itself is
+  unchanged: a plan this reading gets wrong is refused, never let through.
+- The rows are sorted by what they add and then by the key, never by a joined
+  column. No filter is added on one. The CSV's name holds no column.
+- An error names no value. The audit is R6's, unchanged.
+- `hidden_columns` gives a label that the catalog already shows this reader.
+
+No boundary moves: same door, same query, same decision. The threat model's
+entry for the route gains the joined columns and the two join rules.
+
+### R15. What it costs
+
+A click still costs two queries, the rows and the check. A joined column adds a
+join to the first one. A link adds one Cerbos decision per entity page shown.
+
+Measured on the sample data in Postgres, 12 runs of each list through
+`queryDataset` with the cache missed, on a server other work shared. "Joined" adds
+the product's title, its key and the order's number to today's columns.
+
+| List of net sales | Rows | Today, median | Joined, median |
+|---|---|---|---|
+| August 2026 | 586 | 114 ms | 108 ms |
+| All of it | 20,127 | 816 ms | 830 ms |
+
+Both differences are smaller than the spread between runs. The rest of a list's
+time is the store and the first page, which grow with rows and not with joins.
+The build measures the whole click again, on a server with nothing else on it.
+
+### R16. Custom blocks and reports
+
+The design fits R9. The choice is made on the server by the row's model, so a
+frame sends nothing more than its metric and filters, and gets the same columns.
+
+### Upgrade
+
+`rows` is optional, so no project has to change. The default list changes where
+R12 finds a name: an answer and a CSV gain a column, and no column goes away.
+That goes in the changelog, and no `mb upgrade` migration is needed.
+
+### How the choice is proved
+
+The probe behind R14's table ran on real Postgres, Cerbos and anfra 0.26.0. It
+found a hashed title shown as its hash, a title under `null` and a masked key at
+either end refused by the query, a rule on the order's country that proves the
+order's number and refuses the product's title, and a rule on the product's
+brand that does the reverse. Each becomes a security test that the list leaves
+the refused column out and still adds up. So do a locked column, a model the
+reader may not see, a page they may not open, and a join that repeats a row.
+
 ## Not in this change
 
 - The plugin for HTML reports and custom blocks (R9). Until then a report can
   copy the AQL in the answer into a query of its own.
-- Choosing, sorting or filtering the panel's columns.
+- A reader choosing, sorting or filtering the panel's columns themselves.
+- A choice of columns per metric, and a label of its own for a column (R10).
 - A switch that turns the rows off for one metric. The same rows stay one query
   away, so it would look like protection without giving any.
 
