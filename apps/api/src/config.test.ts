@@ -196,6 +196,7 @@ describe("loadConfig", () => {
     expect(config).toEqual({
       anonymous: null,
       anonymousReadBudget: { bodiesPerAddress: 2, requests: 120, queries: 180 },
+      alertPreviewMultiple: 8,
       anonymousDiskPath: "/",
       docsDir: undefined,
       databaseUrl: VALID.DATABASE_URL,
