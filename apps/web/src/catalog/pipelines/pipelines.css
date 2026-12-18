@@ -119,8 +119,11 @@
   .source-verdict > div:not(.source-run-now) {
     flex: 1;
   }
+  /* The button stays where it is when the words about a run come and go. */
   .source-run-now {
     flex: 1 0 100%;
+    flex-direction: row-reverse;
+    justify-content: flex-end;
   }
 }
 .source-run-effects {

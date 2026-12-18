@@ -66,16 +66,19 @@ const show = (status: Chain | null, sources = SOURCES) =>
     if (status) opened.setQueryData(chainQuery.queryKey, status);
   });
 const area = () => document.querySelector(".source-run-now");
-const dialog = () => document.querySelector("dialog");
+// The shell keeps closed dialogs of its own.
+const dialog = () => document.querySelector("dialog[open]");
+const settled = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 const press = async (name: string) => {
   await act(async () => {
     for (const button of document.querySelectorAll("button"))
       if (button.textContent === name) button.click();
     await Promise.resolve();
   });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  await settled();
 };
 /** What the api answers a start with. */
 const answers = (status: number, body: object, headers = {}) =>
@@ -220,6 +223,7 @@ it("reads the sources again while a run goes and once when it ends", async () =>
       client.setQueryData(chainQuery.queryKey, chain(state));
       await Promise.resolve();
     });
+    await settled();
     return invalidate.mock.calls.length;
   };
   expect(await told("running")).toBe(1);
