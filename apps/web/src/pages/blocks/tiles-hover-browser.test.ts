@@ -60,8 +60,9 @@ it.each([1280, 375])(
     // would leave the pointer.
     const x = rest.chart.x + rest.chart.width / 2;
     const y = rest.chart.y + 60;
-    // Over most of the thirteen weeks.
-    for (let step = -4; step <= 4; step += 1) {
+    // Over most of the thirteen weeks: the plot stops short of the chart's
+    // right edge, where the last values are written.
+    for (let step = -3; step <= 3; step += 1) {
       await page.mouse.move(x + (step * rest.chart.width) / 14, y);
       await expect
         .poll(() => page.locator("[data-kpi-tile][data-at]").count())
