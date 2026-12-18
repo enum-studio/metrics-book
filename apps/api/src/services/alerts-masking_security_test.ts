@@ -264,19 +264,19 @@ describe("a preview's reserved read", () => {
         [principal.id],
       )
     ).rows;
+  /** A person in their browser session, who draws on alert_preview. */
+  const inBrowser = (roles: string[]): Principal => ({
+    ...caller(roles),
+    via: "browser",
+    connection: { kind: "session", id: randomUUID() },
+  });
   const preview = async (principal: Principal) => {
     const limiter = createRateLimiter(pool, {
       limit: 1000,
       windowSeconds: 86400,
     });
     const queries = queryService(engine, limiter);
-    const read = await openReservedRead(
-      limiter,
-      principal,
-      "alert_preview",
-      cost,
-      queries,
-    );
+    const read = await openReservedRead(limiter, principal, cost, queries);
     const requestId = randomUUID();
     const periods = await alerts([total], undefined, queries).evaluatePeriods(
       principal,
@@ -290,7 +290,7 @@ describe("a preview's reserved read", () => {
   };
 
   it("pays its whole cost from alert_preview and nothing from query, and audits every query under the preview", async () => {
-    const principal = caller(["viewer"]);
+    const principal = inBrowser(["viewer"]);
     const { periods, requestId } = await preview(principal);
     expect(periods).toHaveLength(PERIODS);
     expect(
@@ -332,8 +332,17 @@ describe("a preview's reserved read", () => {
     }
   });
 
-  it("charges another principal's query to that principal's own query bucket", async () => {
+  it("reserves a caller outside the browser from its own query bucket, never alert_preview", async () => {
     const principal = caller(["viewer"]);
+    const { periods } = await preview(principal);
+    expect(periods).toHaveLength(PERIODS);
+    expect(await rates(principal)).toEqual([
+      { bucket: "query", count: cost.tokens },
+    ]);
+  });
+
+  it("charges another principal's query to that principal's own query bucket", async () => {
+    const principal = inBrowser(["viewer"]);
     const { read } = await preview(principal);
     const other = caller(["viewer"]);
     await read(
