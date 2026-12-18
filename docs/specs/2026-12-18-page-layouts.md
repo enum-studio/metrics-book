@@ -6,13 +6,17 @@ file says. A layout is `layouts/<name>.yml`: it places the page's existing parts
 rows above the body and in columns of the body, for each of three widths. A page
 file names one with `layout: <name>` and stays as short as it is today. The core
 ships its own layouts, `standard` and `fill`, in the same format, so the web app
-draws every page from data and knows no layout by name. Named styles in
-`styles.yml` are built from `--mb-` tokens, compiled by the core into classes, and
-referred to by name. No CSS, pixel or colour reaches a project file.
+draws every page from data and knows no layout by name. A project's look beyond
+its brand lives in one stylesheet of its own, `styles.css`, in real CSS. A page,
+a section, a block or a part of a layout takes `class: <name>`, and that is all
+a page file ever says about style. `mb check` guards the stylesheet: tokens for
+every value a token exists for, the project's own classes only, and nothing that
+reaches what a reader relies on to know what they are looking at.
 
-Moving a part to another row, putting the tabs beside the title, or setting a
-summary beside the sections becomes a pull request to the project. A new kind of
-part, or a part that behaves differently, stays a pull request to the core.
+Moving a part to another row, putting the tabs beside the title, setting a
+summary beside the sections or giving a row of tiles a look of its own becomes a
+pull request to the project. A new kind of part, or a part that behaves
+differently, stays a pull request to the core.
 
 ## Why
 
@@ -26,6 +30,12 @@ happen is that the css classes defined in configs are used and things are
 thought through from a coding perspective so that at the end of the day then the
 page files are still simple yml files. we are okay with a few more complex config
 files for layout if they are used over and over again."
+
+On styling, after reading a first draft that compiled named token recipes into
+classes: "I think that we then should allow to extend the global stylesheet with
+custom classes. don't you think?" Agents already write CSS well, and a style
+language of our own would be one more thing to learn, so this spec takes that
+route and drops the recipes.
 
 In one week a project needed six changes to how its pages are laid out, and each
 was a core pull request and a release (the acceptance test below lists them). Five
@@ -82,7 +92,9 @@ Read on `main` at 701a90f8, with #761 (filter row actions) open. The page shell 
 | Spacing between sections and blocks | `--density-gap`, `--density-kpi-gap` | the look's density |
 
 Every one of these is a literal in TypeScript or CSS. The only thing a page file
-decides is `layout: fill`, and every place that reads it is an `if`.
+decides is `layout: fill`, and every place that reads it is an `if`. A project
+cannot add a single class: the brand's look settings are the whole of its
+styling (`docs/design/brand.md`).
 
 ### The six changes, and what each changed in code
 
@@ -182,8 +194,8 @@ Why this shape:
   of the three widths the window is in, and the page draws that width's rows.
   Parts are the existing components, so the blocks are never drawn twice, keep
   their keys and never reload when a part moves. The other way, compiling each
-  layout into CSS grid areas, would put project data into a stylesheet's
-  selectors and cannot say "the middle takes its own line when it does not fit".
+  layout into CSS grid areas, cannot say "the middle takes its own line when it
+  does not fit", and would make the arrangement depend on the project's CSS.
 - **Every part is placed at every width.** A layout decides where the actions
   are, never whether a reader may export. `mb check` refuses a layout that leaves
   out a part at a width (`layouts.part_missing`), with the questions as the one
@@ -202,7 +214,7 @@ body:
   scroll: page          # page | block
   columns:
     - {name: main, span: 4}
-    - {name: summary, span: 2, sticky: true, style: panel}
+    - {name: summary, span: 2, sticky: true, class: summary-panel}
 ```
 
 ```yaml
@@ -234,79 +246,174 @@ sections:
 
 Inside a section nothing changes but one width. Blocks wrap in the six column grid
 by `width`, and KPI blocks still share a row. `width` gains `two_thirds` (four
-columns), so a trend beside a third width table needs no section of its own. A
-section and a block may name a style (L3). That is all a page file adds: `in`,
-`style` and one more `width`.
+columns), so a trend beside a third width table needs no section of its own. That
+is all a page file adds: `in` on a section, `class` on the page, a section or a
+block (L3), and one more `width`.
 
-Rows of a fixed height, density per section and spacing between blocks stay the
-look's. A page that needs a denser grid is a look setting for every page, not a
-page's choice, because a project with two densities reads as two products.
+Density stays the look's. A page that needs a denser grid is a look setting for
+every page, not a page's choice, because a project with two densities reads as two
+products.
 
-### L3. Styles: named token sets, compiled by the core into classes
+### L3. One project stylesheet, guarded by `mb check`
 
-**`styles.yml` names styles, each a few properties set to tokens; `mb build`
-compiles them into `styles.css` with one class per style, `mb-style-<name>`;
-layouts, sections and blocks refer to a style by its name.** This is what "the css
-classes defined in configs are used" means here: the class is defined in the
-project's file and drawn by the core's stylesheet compiler.
+**A project writes its own classes in real CSS in `styles.css`, at the project's
+root beside `shell.yml`. A page, a section, a block, a layout's row or column, and
+a part take `class: <name>`, or a list of up to three. The core serves the file to
+the page and nothing else, inside a layer and a scope of its own.**
 
 ```yaml
-# styles.yml
-panel:
-  background: sunken
-  radius: card
-  padding: 4
-bar:
-  background: surface
-  border: bottom
-quiet:
-  text: ink-secondary
+# pages/finance/month_end.yml
+sections:
+  - title: Where we landed
+    class: summary-panel
+    blocks:
+      - kpi_tiles: {metrics: [net_revenue], class: headline}
 ```
-
-compiles to
 
 ```css
-.mb-style-panel { background: var(--mb-sunken); border-radius: var(--mb-radius-card); padding: var(--mb-space-4); }
-.mb-style-bar { background: var(--mb-surface); border-block-end: 1px solid var(--mb-border); }
-.mb-style-quiet { color: var(--mb-ink-secondary); }
+/* styles.css */
+.summary-panel {
+  padding: var(--mb-space-4);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-sunken);
+}
+.headline .mb-kpi-value {
+  font-size: var(--mb-type-display);
+}
 ```
 
-| Property | Values | Notes |
-|---|---|---|
-| `background` | a role the kit allows as a background: `page`, `surface`, `surface-raised`, `sunken`, `accent-soft`, `*-soft` | K1's table of roles |
-| `text` | `ink`, `ink-secondary`, `ink-muted` | measured against its background in both modes, light and dark |
-| `border` | `none`, `all`, `top`, `bottom`, `start`, `end` | always 1 px in `border` |
-| `radius` | `none`, `control`, `card`, `chip`, `pane` | the look's radii |
-| `padding`, `gap` | `0` to `8` (the space scale), or `density` | |
-| `shadow` | `none`, `card` | |
+#### How it is served
 
-- **Only these properties, only these values.** No selector, no state, no
-  position, no width, no `z-index`, no `url()`. A style can colour, frame and pad
-  a box, and nothing else. What it cannot express is a component, and belongs in
-  the kit.
-- **Contrast is checked in the file.** `text` on `background` is measured in the
-  project's palette, light and dark, at the kit's 4.5:1
-  (`styles.contrast`, with the nearest text role that passes).
-- **The core ships styles too,** named as the kit names its surfaces (`card`,
-  `panel`, `bar`, `plain`), so a layout can say `style: panel` with no
-  `styles.yml`. A project style of the same name wins, and `mb styles show`
-  says whose it is.
-- **No project stylesheet.** `docs/design/brand.md` already leaves custom CSS
-  out because it bypasses the palette's checks. A layout file does not change
-  that reason, and CSS that reaches into the core's own markup breaks at every
-  release that renames a class. What a project cannot say in `styles.yml` is
-  either a look setting for every page or a component for the kit. This stops
-  being right if projects keep asking for the same property: then it joins the
-  table.
-- **The content security policy does not change.** `styles.css` is a file the api
-  serves from its own origin under `/brand/`, as `look.css` and `palette.css` are;
-  the app's policy (`default-src 'self'`) already allows it, and nothing inline is
-  added.
+`mb build` copies `styles.css` into the api image. The api serves it at
+`/brand/project.css`, wrapped by the core in a layer and a scope, as `look.css` and
+`palette.css` are served from `/brand/`:
+
+```css
+@layer project {
+  @scope ([data-mb-page]) to ([data-mb-sealed]) {
+    /* the project's styles.css, unchanged */
+  }
+}
+```
+
+- **The layer.** The app's layers are `theme, base, kit, components, utilities`
+  (`apps/web/src/styles.css`); `project` is added last. So a project rule wins
+  over the kit's look of a component on an element that carries a project class,
+  and that is the whole point of the file. The core's page structure (what
+  sticks, what scrolls, what fills the window, what hides at a width) stays
+  unlayered, and an unlayered rule beats every layer. A project therefore changes
+  how a part looks and never where it is or whether it is there: that is the
+  layout's file.
+- **The scope.** Every rule matches only inside the page (`[data-mb-page]`), and
+  never inside an element the core seals (`[data-mb-sealed]`, below). A selector
+  written for the menu, the top bar, `:root` or `body` matches nothing.
+- **Extend, not override.** Each selector must name a class the file itself
+  defines (`styles.selector`), so a project cannot restyle every `.mb-kpi` on
+  every page: it styles its own `headline` tiles, which are `.mb-kpi` too. Where
+  a project rule sets a property that a kit class sets on the same element,
+  `mb check` lists it as the note `styles.overrides_kit`, which never fails. The
+  override is deliberate, and it is visible in the check and in review.
+- **The content security policy does not change.** The app's policy
+  (`default-src 'self'`, `script-src 'self'`) already allows a stylesheet from its
+  own origin and no other. The sign-in, consent and device pages send their own
+  policy, which names each stylesheet they load; `project.css` is not among them,
+  so it cannot reach them even by mistake.
+
+#### What it may say: `mb check`
+
+The file is read with a CSS parser and refused, with the line, when it breaks one
+of these. The value rules are the kit's own (`apps/cli/src/metrics_book/kit/checks.py`),
+which already guard reports and custom blocks; here they refuse rather than warn,
+since the file is new.
+
+| Rule | Code |
+|---|---|
+| Every value a token exists for is a token: type size, space, radius, shadow, font, weight, motion, focus | the kit's `kit.literal.*` |
+| A colour is a palette role, used for a property the role allows (K1's table), so text always stands on a ground it was measured against | `palette.report.colour`, `kit.role.property` |
+| Every selector names a class the file defines; it may add the public hooks of L3's contract, kit classes and element names after it, and the states `:hover`, `:focus-visible`, `:active`, `:first-child`, `:last-child`, `:nth-child()`, `:is()`, `:where()`, `:not()` and `:has()` | `styles.selector` |
+| No id, no `*` alone, no attribute other than the public hooks, no pseudo-element | `styles.selector` |
+| A project class does not start with `mb-`, the core's namespace | `styles.selector` |
+| Only the properties that colour, frame, space, size and arrange a box in its flow: `color`, `background-color`, `border*`, `border-radius`, `box-shadow`, `outline*`, `padding*`, `margin*`, `gap`, `font-size`, `font-weight`, `font-family`, `line-height`, `letter-spacing`, `text-transform`, `text-align`, `font-variant-numeric`, `display` (not `none`), `flex*`, `grid*`, `align*`, `justify*`, `place*`, `order`, `min-inline-size`, `max-inline-size`, `min-block-size`, `inline-size`, `aspect-ratio`, `transition` with motion tokens | `styles.property` |
+| Nothing that hides or covers: `display: none`, `visibility`, `opacity`, `filter`, `clip-path`, `mask`, `transform`, `position` other than `relative`, `z-index`, `overflow`, `block-size`, `max-block-size`, `content`, `pointer-events` | `styles.hides` |
+| No `@import`, `@font-face`, `@layer`, `@scope`, `@namespace`, `@property`, and no `url()` at all | `styles.import` |
+| `@media` only for `print` and the core's widths: `(width < 640px)`, `(width < 1024px)`, `(width >= 1024px)`; `@supports` and `@container` are refused | `styles.media` |
+| A `class:` in a page, section, block or layout names a class the file defines | `styles.class_unknown`, with the nearest name |
+| At most `max_bytes` (default 64 KiB, from 8 to 256 KiB) | `styles.too_large` |
+
+A class the file defines and nothing uses is the warning `styles.class_unused`.
+
+#### What it must not reach, and why
+
+The page is the project's to style. A few things on it are the core's word to the
+reader, and a stylesheet that could restyle them could make a page lie. Those are
+**sealed**: the core marks each with `data-mb-sealed`, the scope stops there, and
+the core gives each one unlayered values for every property that inherits (colour,
+font, size, letter spacing, line height, text transform), so nothing flows in from
+a project class on a parent either.
+
+| Sealed | Why a reader relies on it |
+|---|---|
+| A masked value and the `masked_fields` marks | it says the reader sees a hash or nothing, not the value |
+| A withheld figure (`withheld: true`) and its words | it says a number exists and is kept from this reader |
+| A failed or refused block's notice, and `PageFailureNotices` | it says the page is incomplete |
+| The freshness part's content | it says the numbers may be late |
+| The filter chips, `+ Filter` and the filter line of an export | they say what the numbers are filtered to; the row around them is styleable, the chips are not |
+| A figure's `where` words and a table's `All dates` note | they say a number is a part, not the whole |
+| Dialogs and sheets: Export, Present, a metric's sheet, the questions sheet | they are the core's controls |
+
+Outside the page altogether, so outside the scope: the menu, the phone's top bar,
+the viewing banner of an impersonation, the sign-in, consent and device pages, the
+catalog, settings and admin screens.
+
+The parents of a sealed element are guarded by the property list: nothing in it
+can hide, shrink to nothing, move over or fade a child, which is why `opacity`,
+`overflow`, `block-size`, `transform` and positioning are refused everywhere and
+not only near sealed elements. A browser test loads a stylesheet that sets every
+allowed property to its extreme on every public hook and proves each sealed
+element is visible, at its own size and at 4.5:1 or better, at the four widths in
+both modes.
+
+This is a guard against mistakes and a clear line in review, not a sandbox
+against a person who controls the project's repository: that person already
+writes the page's metrics and descriptions. The threat model gets one entry for
+it (L7).
+
+#### What becomes a public contract
+
+A project's CSS names things of the core, so those names get a version like the
+tokens. `mb help styles` lists them at the core version the project pins:
+
+| Name | Example | Versioned with |
+|---|---|---|
+| Tokens | `--mb-space-4`, `--mb-sunken` | the kit (`packages/kit`) |
+| Kit classes and their part classes | `.mb-kpi`, `.mb-kpi-value`, `.mb-table`, `.mb-section-title` | the kit, from `components.yml` |
+| Parts | `[data-part="title"]`, `"tabs"`, `"filters"`, `"views"`, `"freshness"`, `"actions"`, `"questions"`, `"sections"` | the layout contract (`packages/layouts`) |
+| Rows and columns, by the names the layout gives them | `[data-row="controls"]`, `[data-column="summary"]` | the project's own layout file |
+| Blocks and widths | `[data-block="trend"]`, `[data-width="half"]` | the page schema |
+
+Nothing else of the core's markup is a contract: its own class names
+(`.page-head`, `.fill-bar`), its element order inside a part, and its `data-`
+attributes other than these. `styles.selector` refuses them, so a core release can
+rename them freely.
+
+When a contract name changes, the core version says so as for any format change,
+and `mb upgrade` rewrites the project's selectors and `class:` values from a table
+of renames, with its test. A name that goes away with no replacement fails
+`mb check` after the upgrade with `styles.name_retired`, naming the version that
+removed it and what to use instead.
+
+#### Why no token recipe beside it
+
+An earlier draft let a project name token recipes in YAML for the core to compile.
+Every rule the recipes enforced (tokens only, roles on their properties, no
+hiding) is a rule `mb check` reads from CSS just as well, and the kit's checks
+already read CSS. One file in a language agents know replaces two formats.
 
 ### L4. The parts, their options and their defaults
 
 A part is an existing component with a name and a few options. The defaults are
-what each draws today, so a layout that sets no option draws today's page.
+what each draws today, so a layout that sets no option draws today's page. Each
+part also takes `class:`.
 
 | Part | What | Options, default first |
 |---|---|---|
@@ -320,7 +427,7 @@ what each draws today, so a layout that sets no option draws today's page.
 | `sections` | the body | placed by `body`, never in a row |
 
 A row has its own options: `sticky: false | true`, `scroll: wrap | sideways` (the
-phone's strip), and `style`. Only one row sticks.
+phone's strip), and `class`. Only one row sticks.
 
 These stay the core's and no layout changes them: the shell (the menu, the
 phone's top bar and the viewing banner), the failure notices above the body, the
@@ -330,28 +437,40 @@ data, as now.
 
 ### L5. Other clients and exports
 
-- **The page answer carries the layout, resolved.** `layout` stays the name, so a
-  client reading `"fill"` keeps working. A new field, `layout_definition`, holds
-  the layout with `extends` applied and the three widths written out, and the
-  style names it uses. `mb build` resolves it into the page catalog as it resolves
-  `finest_grain`, so the api reads no project file and the browser reads no core
-  file. A custom frontend may follow it or ignore it, and may load
-  `/brand/styles.css` for the classes.
-- **Paper keeps its own order.** A PDF and a PowerPoint draw the logo, the title,
-  the subtitle as a line, the filter line, then the sections in file order, with
-  their widths. A layout's rows describe a screen and its controls, which paper
-  has none of. Columns flatten in file order, so a summary stands where its
-  section stands in the file. Styles apply on paper, since they are only colour
-  and space.
-- **Present** steps through sections as today and draws no rows.
-- **Markdown and `get_page`** are text in file order, as today; `get_page` names
-  the layout in its front matter, so an agent knows which file to change.
-- **Stored previews** (`mb page preview`, the renderer) draw the desktop
-  arrangement at 1280, the size they are shot at.
-- **Phones and tablets** get the layout's `phone` and `tablet` arrangements. Below
-  1024 a table is still cards and the page's title still sits in the top bar;
-  those are the shell's and the table's rules, not a layout's.
-- **A block in a person's space** draws the block alone, as today.
+- **The page answer carries the layout, resolved, and the classes.** `layout`
+  stays the name, so a client reading `"fill"` keeps working. A new field,
+  `layout_definition`, holds the layout with `extends` applied, the three widths
+  written out, and each row's, column's and part's `class`. Each section and
+  block keeps the `class` its file gives. `mb build` resolves it into the page
+  catalog as it resolves `finest_grain`, so the api reads no project file and the
+  browser reads no core file.
+- **The shell answer names the stylesheet:** `styles: {url: "/brand/project.css",
+  digest}`, or nothing when the project has none. Another client may load it and
+  set the same `data-mb-page`, `data-part`, `data-row`, `data-column`,
+  `data-block` and `data-width` attributes, or ignore it; a page reads the same
+  without it.
+- **Previews, PDF and PowerPoint** are drawn by the renderer from the web app, so
+  they load the stylesheet as the screen does. Its `@media print` rules apply on
+  paper. Paper keeps its own order: the logo, the title, the subtitle as a line,
+  the filter line, then the sections in file order with their widths; columns
+  flatten in file order. A layout's rows describe a screen and its controls, which
+  paper has none of.
+- **Present** loads the stylesheet and steps through sections as today, with no
+  rows.
+- **Markdown and `get_page`** are text in file order, as today, and carry no
+  class. `get_page` names the layout in its front matter, so an agent knows which
+  file to change.
+- **A block in a person's space** draws the block alone, with its `class`, so it
+  loads the stylesheet.
+- **A `custom` block's frame does not get it.** The frame is anfra's sandboxed
+  document with an opaque origin, and its script already has the kit, the look
+  and its own CSS from `blocks/*.js`, checked by the same kit rules. The block's
+  `class` styles the box around the frame. This stops being right when projects
+  repeat the same CSS across block scripts.
+- **HTML reports** keep their own CSS, as now.
+- **Phones and tablets** get the layout's `phone` and `tablet` arrangements and
+  the stylesheet's width rules. Below 1024 a table is still cards and the page's
+  title still sits in the top bar; those are the shell's and the table's rules.
 
 ### L6. The agent's interface
 
@@ -363,15 +482,16 @@ Files are the interface; commands are a faster way to read and write them.
 | `mb layouts show NAME --json` | the layout resolved, the three widths written out, each part's options with its default marked |
 | `mb layouts copy NAME --as NEW [--dry-run]` | writes `layouts/NEW.yml` from a core layout, with `extends` and nothing else, so the copy starts as a change of one row |
 | `mb layouts preview NAME --png DIR [--theme light\|dark]` | wireframes at 1920, 1280, 768 and 375 from the files alone, each part a labelled box in the project's colours: four PNGs an agent reads in a second, with no stack |
-| `mb styles --json`, `mb styles show NAME` | each style, its source, its compiled CSS and its contrast in both modes |
+| `mb styles --json` | each class the stylesheet defines, where it is used, and the `styles.overrides_kit` notes |
+| `mb help styles` | the rules of L3 and the contract names at the pinned core version |
 | `mb page list --json` | gains each page's `layout` |
 
-The real render stays the dev stack, as `mb help preview` says: `mb dev up`, then
-every touched screen at the four widths, light and dark. `--width` on
-`mb page preview` follows in the slice that builds previews.
+A class's look is proved on a real render: the dev stack, as `mb help preview`
+says (`mb dev up`, then every touched screen at the four widths, light and dark).
+`--width` on `mb page preview` follows in the slice that builds previews.
 
 `mb check` refuses, each with `code`, `field`, the value, the rule and a
-`suggestion` that passes:
+`suggestion` that passes (the stylesheet's codes are in L3):
 
 | Code | Refuses | Suggestion |
 |---|---|---|
@@ -384,11 +504,8 @@ every touched screen at the four widths, light and dark. `--width` on
 | `layouts.extends` | `extends` that names nothing, or a layout that extends another | the core layout to extend |
 | `layouts.column_unknown` | a section's `in` that the page's layout has no column for | the columns it has |
 | `layouts.span` | columns whose spans are not 6 together | spans that are |
+| `layouts.limit` | more than a limit (L7) allows | the setting that raises it, within its bound |
 | `pages.fill_layout` (exists) | a page whose layout scrolls the block and does not hold one block that can fill | now names the layout |
-| `styles.unknown` | a `style` no file declares | the nearest |
-| `styles.property` | a property or value outside L3's table | the token nearest the value |
-| `styles.contrast` | text under 4.5:1 on its background, in either mode | the text role that passes |
-| `layouts.limit`, `styles.limit` | more than a limit (L7) allows | the setting that raises it, within its bound |
 
 A layout a page uses is checked at every width it would be drawn at. `--dry-run`
 on `copy` prints the new file as a diff.
@@ -403,43 +520,54 @@ house's words:
 > `tablet` (below 1024) and `phone` (below 640). Start from
 > `mb layouts copy standard --as <name>`, change only what differs, and read
 > `mb layouts preview <name> --png <dir>`. A section goes in a column with
-> `in: <column>`; a section or a block takes a look with `style: <name>` from
-> `styles.yml`, which sets only token values. Every part stays on the page at
-> every width: a layout decides where a reader finds Export, never whether.
+> `in: <column>`. A look of your own is a class in `styles.css`, given with
+> `class: <name>` on a page, section, block, row, column or part: tokens for every
+> value, your own class in every selector, and nothing that hides, moves over or
+> fades what is on the page. `mb help styles` lists the core names you may target.
+> Every part stays on the page at every width: a layout decides where a reader
+> finds Export, never whether.
 
 ### L7. Safety and limits
 
-- **Nothing from these files becomes markup or script.** A layout and a style are
-  names and enums. The only text a layout holds is its `label`, which only the CLI
-  shows. Names match `^[a-z][a-z0-9_]{0,31}$`, so a class built from one is a
-  class and nothing else.
-- **The stylesheet is written by the core from a closed table** of properties and
-  token values, so no project value is ever copied into CSS. A test compiles every
-  value of the table and refuses any output outside it.
-- **A layout cannot hide a control or cover the page.** Every part is placed at
-  every width, and a style has no position, size or stacking. The viewing banner,
-  the menu and the dialogs are the shell's.
-- **Limits are settings** under `layouts:` in `conventions.yml`, each with a
-  default and bounds: `max_layouts` 20 (1 to 50), `max_rows` 4 (1 to 6),
-  `max_columns` 3 (1 to 3), `max_styles` 24 (1 to 64). A style has at most the
-  seven properties of L3.
-- **What this moves in the threat model:** a project file now decides where a
-  page's controls stand, through the same build that bakes the page catalog. A
-  line goes in `docs/security/threat_model.md` under the project's files: layouts
-  and styles are closed data, compiled by the core, served from the api's origin,
-  with no change to the content security policy. The page API gains a field that
-  carries the resolved layout and nothing a reader could not already see.
+- **A layout is closed data.** Its names match `^[a-z][a-z0-9_-]{0,31}$`; the only
+  text it holds is its `label`, which only the CLI shows. Nothing in it becomes
+  markup or script.
+- **The stylesheet is the one place a project writes CSS,** and `mb check` and
+  `mb build` both refuse it on any rule of L3, so a stylesheet that fails never
+  reaches an image. The api serves the copy the build checked, wrapped in the
+  core's layer and scope.
+- **It cannot reach data or the network.** No `url()`, no `@import` and no
+  attribute selector outside the public hooks, so no rule can fetch anything or
+  read a value out of the page, and the policy allows no other origin anyway.
+- **It cannot hide or fake a control or a warning.** Every part is placed at every
+  width; the property list has nothing that hides, covers, moves or fades; no
+  pseudo-element can add text; and what a reader relies on is sealed (L3).
+- **Limits are settings** under `layouts:` and `styles:` in `conventions.yml`,
+  each with a default and bounds: `max_layouts` 20 (1 to 50), `max_rows` 4 (1 to
+  6), `max_columns` 3 (1 to 3), `max_bytes` 64 KiB (8 to 256 KiB), `max_classes`
+  per element 3 (1 to 3).
+- **Threat model.** `docs/security/threat_model.md` gets an entry under the
+  project's files: a project now ships CSS that the signed in web app loads on
+  pages. What it may do (colour, frame, space and arrange page content), what it
+  cannot (load anything, read anything, reach the shell, the sign-in pages or a
+  sealed element, hide a control), what enforces it (`mb check` at check and
+  build, the layer, the scope, the seals, the unchanged policy), and what is left:
+  a person who controls the project's repository can still make a page ugly or
+  misleading in its layout, which review of that repository is for. The page API
+  gains fields that carry names a reader could already see in the page's markup.
 
 ### L8. Migration
 
 Nothing for an existing project to do. A page without `layout` is drawn by the
 core's `standard`, and `layout: fill` names the core's `fill`, which is the same
-key with the same meaning. `mb upgrade` writes nothing for this change.
+key with the same meaning. A project without `styles.css` loads none. `mb upgrade`
+writes nothing for this change.
 
 The schema's `layout` widens from the one value `fill` to any layout name. A
 project that copies a core layout owns the copy. When the core changes the
 original, `mb check` adds the note `layouts.core_changed` with the current
-digest, as it does for a replaced guide (`reviewed:`); the note never fails.
+digest, as it does for a replaced guide (`reviewed:`); the note never fails. When
+a contract name of L3 changes, `mb upgrade` rewrites it (L3).
 
 ### L9. Not in this spec
 
@@ -452,17 +580,17 @@ digest, as it does for a replaced guide (`reviewed:`); the note never fails.
 - **A guide's reading layout** (the article column and On this page). It becomes a
   third core layout, `guide`, in a later slice, once the two dashboard layouts
   have proved the format.
-- **HTML reports,** which lay out their own frame.
+- **HTML reports and `custom` block frames,** which have their own CSS.
 - **Per page overrides of a layout.** A page that needs a different arrangement
   names a different layout.
-- **Free CSS, a project stylesheet, and any value that is not a token.**
+- **Script, and CSS anywhere but `styles.css`.**
 
 ## Four layouts, with the page each draws
 
 ### 1. Today's standard page
 
 The core's `standard`, as in L1. Filters first, then the title with the actions,
-then the tabs; on a phone the actions turn to icons.
+then the tabs; on a phone the actions turn to icons. No stylesheet.
 
 ```
 1280                                                     375
@@ -479,14 +607,15 @@ then the tabs; on a phone the actions turn to icons.
 
 ### 2. One block fills the window: a map and its list
 
-The core's `fill`, and the page that uses it.
+The core's `fill`, and the page that uses it. The bar's look is the kit's own
+class, `mb-bar`, which the core's layouts may use and a project's may too.
 
 ```yaml
 # layouts/fill.yml, as the core ships it
 label: One block fills the window
 top:
   - row: bar
-    style: bar
+    class: mb-bar
     start: [title, tabs]
     middle: [filters, views, freshness]
     end: [actions]
@@ -497,14 +626,14 @@ parts:
 tablet:
   top:
     - row: bar
-      style: bar
+      class: mb-bar
       start: [title]
       end: [actions]
     - row: tabs
-      style: bar
+      class: mb-bar
       start: [tabs]
     - row: controls
-      style: bar
+      class: mb-bar
       scroll: sideways
       start: [filters, views, freshness]
   parts:
@@ -538,7 +667,8 @@ No `below`: the questions open in a sheet from the actions.
 
 ### 3. A compact header: title and tabs on one row, actions in the filter row
 
-What #761 and the shorter header would have been, as a project's file.
+What #761 and the shorter header would have been, as a project's files: the
+layout moves the parts, and one class gives the controls row a quiet ground.
 
 ```yaml
 # layouts/compact.yml
@@ -547,6 +677,7 @@ extends: standard
 top:
   - row: controls
     sticky: true
+    class: quiet-row
     start: [filters, views]
     end: [freshness, actions]
   - row: heading
@@ -560,17 +691,32 @@ phone:
       start: [title]
       end: [actions]
     - row: controls
+      class: quiet-row
       scroll: sideways
       start: [filters, views, freshness]
     - row: tabs
       start: [tabs]
 ```
 
+```css
+/* styles.css */
+.quiet-row {
+  padding-block: var(--mb-space-2);
+  background-color: var(--mb-sunken);
+  border-radius: var(--mb-radius-control);
+}
+@media (width < 640px) {
+  .quiet-row {
+    border-radius: 0;
+  }
+}
+```
+
 ```
 1280                                                     375
 +-------------------------------------------------------+ +----------------------+
-| [Last 30 days] [vs LY] [Market] +Filter   o  S  A  E  | | Sales overview    A E|
-| Sales overview (?)   Overview | Channels | Products  | | [30 days][vs LY][o] >|
+|(Last 30 days)(vs LY)(Market) +Filter     o  S  A  E   | | Sales overview    A E|
+| Sales overview (?)   Overview | Channels | Products   | |(30 days)(vs LY)(o)  >|
 | ----------------------------------------------------- | | Overview | Channels  |
 | [tile] [tile] [tile] [tile]                           | | [tile]               |
 | [trend                                               ]| | [tile] [tile]        |
@@ -580,15 +726,8 @@ phone:
 ### 4. A report with a summary beside it
 
 One layout of a project's own, to show the range: the answer stays in view on the
-right while the reader works down the detail.
-
-```yaml
-# styles.yml
-panel:
-  background: sunken
-  radius: card
-  padding: 4
-```
+right while the reader works down the detail, on a panel, with its headline
+figures drawn a size larger.
 
 ```yaml
 # layouts/summary_side.yml
@@ -598,7 +737,7 @@ body:
   scroll: page
   columns:
     - {name: main, span: 4}
-    - {name: summary, span: 2, sticky: true, style: panel}
+    - {name: summary, span: 2, sticky: true, class: summary-panel}
 tablet:
   body: {stack: [summary, main]}
 ```
@@ -611,7 +750,7 @@ sections:
   - title: Where we landed
     in: summary
     blocks:
-      - kpi_tiles: {metrics: [net_revenue, gross_margin_rate]}
+      - kpi_tiles: {metrics: [net_revenue, gross_margin_rate], class: headline}
   - title: By market
     blocks:
       - table: {rows: dim_markets.market_name, columns: [net_revenue, gross_margin_rate]}
@@ -621,16 +760,28 @@ sections:
       - kpi_tiles: {metrics: [number_of_orders], width: third}
 ```
 
+```css
+/* styles.css */
+.summary-panel {
+  padding: var(--mb-space-4);
+  border-radius: var(--mb-radius-card);
+  background-color: var(--mb-sunken);
+}
+.headline .mb-kpi-value {
+  font-size: var(--mb-type-display);
+}
+```
+
 ```
 1280                                                     375
 +-------------------------------------------------------+ +----------------------+
 | [Last month] [vs last year] [Market] +Filter    Fresh | | [Last month][vs LY] >|
 | Month end (?)                   Save  Alert  Export   | | Month end (?)    A E |
 | ------------------------------------------------------| |+--------------------+|
-| By market                          | Where we landed  | || Where we landed    ||
-| [table                           ] | [net revenue   ] | || [tile]  [tile]     ||
-|                                    | [margin rate   ] | |+--------------------+|
-| Over the year                      |   (stays in view)| | By market            |
+| By market                          |+Where we landed+| || Where we landed    ||
+| [table                           ] || NET REVENUE    || || NET REV   MARGIN   ||
+|                                    || MARGIN RATE    || |+--------------------+|
+| Over the year                      |+(stays in view)-+| | By market            |
 | [trend                ] [tiles   ] |                  | | [card per market]    |
 +-------------------------------------------------------+ | Over the year ...    |
                                                           +----------------------+
@@ -645,37 +796,50 @@ the slice that says so.
    in a new `packages/layouts`, copied into the CLI's assets with a test that they
    match, as the kit's `components.yml` is. The api fills `layout_definition` from
    them by name. The web app draws the rows, the body and the questions from it,
-   and every `page.layout === "fill"` branch becomes a part or body option. Proof:
-   screenshots before and after through a real stack, at the four widths, light and
-   dark, on a standard page, an entity page with tabs and a fill page; the pixel
-   difference is zero or explained. Starts on top of #761.
-2. **The project's files and `mb check`.** The schema of `layouts/*.yml` and
-   `styles.yml`, `extends`, the refusals of L6, the limits of L7, `mb build`
-   resolving into the page catalog, `in`, `style` and `two_thirds` in the page
-   schema, and the compiled `styles.css`. Security review: what a project file can
-   put into the page.
-3. **The commands and the previews.** `mb layouts`, `show`, `copy`, `preview`,
-   `mb styles`, and `--width` on `mb page preview`.
-4. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
-   pages guide, `docs/decisions/pages.md` (One block can fill the window becomes
-   one paragraph pointing here), and `layouts.core_changed`.
-5. **A guide's reading layout** as the core's `guide`, when it is asked for.
+   sets the public hooks (`data-mb-page`, `data-part`, `data-row`, `data-column`)
+   and the seals, and every `page.layout === "fill"` branch becomes a part or body
+   option. The fill bar's look moves into the kit as `mb-bar`. Proof: screenshots
+   before and after through a real stack, at the four widths, light and dark, on a
+   standard page, an entity page with tabs and a fill page; the pixel difference
+   is zero or explained. Starts on top of #761. Security review: the page API.
+2. **The project's layouts and `mb check`.** The schema of `layouts/*.yml`,
+   `extends`, the layout refusals of L6, the limits of L7, `mb build` resolving
+   into the page catalog, and `in`, `class` and `two_thirds` in the page schema.
+3. **The project stylesheet.** The parser and the rules of L3 in `mb check` and
+   `mb build`, the served `/brand/project.css` in its layer and scope, the shell
+   answer's `styles`, the contract list and its version, the sealed elements'
+   inherited values, and the browser test of a hostile stylesheet. Security
+   review and the threat model entry.
+4. **The commands and the previews.** `mb layouts`, `show`, `copy`, `preview`,
+   `mb styles`, `mb help styles`, and `--width` on `mb page preview`.
+5. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
+   pages guide, `docs/design/brand.md` (custom CSS is now allowed in this one
+   place), `docs/decisions/pages.md` (One block can fill the window becomes one
+   paragraph pointing here), and `layouts.core_changed`.
+6. **A guide's reading layout** as the core's `guide`, when it is asked for.
 
 ## Open decisions, with the recommendation
 
 1. **The arrangement is picked by the web app for its width, not compiled into CSS
-   grid areas.** Recommended (L1): the parts stay single components, and no project
-   name reaches a selector.
-2. **No project stylesheet.** Recommended (L3): styles only from the closed table.
-3. **Every part at every width.** Recommended (L1): a layout moves a control and
+   grid areas.** Recommended (L1): the parts stay single components, and the
+   arrangement never depends on the project's CSS.
+2. **Every part at every width.** Recommended (L1): a layout moves a control and
    never takes it away from a reader. The cost is a phone that shows the freshness
    chip whether the author wants it or not.
-4. **Three widths: phone, tablet, desktop.** Recommended (L1). A fourth, wide
+3. **Three widths: phone, tablet, desktop.** Recommended (L1). A fourth, wide
    (from 1536), is the one #761 used for the actions' words; it stays inside the
    part as `labels: auto` until a second part needs it.
-5. **`styles.yml` at the project's root, beside `shell.yml`,** rather than inside
-   `layouts/`. Recommended: sections and blocks use styles too, not only layouts.
-6. **`two_thirds` as the one new block width.** Recommended (L2). A twelve column
+4. **The stylesheet's layer sits above the kit and below the core's structure.**
+   Recommended (L3): a project class may restyle a component's look, deliberately
+   and listed by `styles.overrides_kit`, and never where a part is or whether it
+   shows. The other way, a layer below the kit, would make every project rule lose
+   to the kit and the file mostly useless.
+5. **An allow list of properties, not a block list.** Recommended (L3): a new CSS
+   property that can hide something is refused until someone adds it on purpose.
+   The cost is that a project asks for a property now and then.
+6. **The `custom` block frame does not get the stylesheet.** Recommended (L5): its
+   script has its own checked CSS, and the frame's sandbox stays as it is.
+7. **`two_thirds` as the one new block width.** Recommended (L2). A twelve column
    grid would add quarters, which KPI tiles already lay out on their own.
-7. **Sections, not blocks, go in columns.** Recommended (L2): a section is what a
+8. **Sections, not blocks, go in columns.** Recommended (L2): a section is what a
    reader folds and what Present steps through.
