@@ -1,4 +1,4 @@
-"""The two guards of reserved names run in every light run and release check.
+"""The two guards of reserved names run on every pull request and light run.
 
 A light run drops a path that is gone, and pytest exits 0 on a skipped test, so
 without this file a guard could stop running and no check would fail. The two
@@ -43,18 +43,22 @@ def test_every_light_run_names_both_guards(
     assert {token for invocation in planned for token in invocation.argv} >= GUARDS
 
 
-def test_the_release_checks_and_the_agents_guide_name_both_guards() -> None:
+@pytest.mark.parametrize("workflow", ["ci.yml", "release-checks.yml"])
+def test_the_pull_request_gate_and_the_release_checks_name_both_guards(
+    workflow: str,
+) -> None:
     root = Path(__file__).resolve().parents[4]
-    workflow = yaml.safe_load(
-        (root / ".github/workflows/release-checks.yml").read_text()
-    )
+    document = yaml.safe_load((root / ".github/workflows" / workflow).read_text())
     [command] = [
-        step["run"]
-        for step in workflow["jobs"]["python"]["steps"]
-        if step.get("name") == "Fast suite"
+        shlex.split(step["run"])
+        for step in document["jobs"]["python"]["steps"]
+        if "pytest" in step.get("run", "")
     ]
-    assert set(shlex.split(command)) >= GUARDS
-    guide = (root / "AGENTS.md").read_text()
+    assert set(command) >= GUARDS
+
+
+def test_the_agents_guide_names_both_guards() -> None:
+    guide = (Path(__file__).resolve().parents[4] / "AGENTS.md").read_text()
     assert all(guard in guide for guard in GUARDS)
 
 
