@@ -663,21 +663,59 @@ it("says when a value of an earlier day fired, under the day of the newest", asy
           ...breakdownRow("no", "Norway", null),
           created_at: "2026-11-23T12:00:00Z",
         },
+        {
+          ...breakdownRow("fi", "Finland", null),
+          created_at: "2026-11-18T12:00:00Z",
+        },
       ],
-      messages: [message(["dk", "se", "no"])],
-      unread_count: 3,
+      messages: [message(["dk", "se", "no", "fi"])],
+      unread_count: 4,
       next_cursor: null,
     });
   });
   expect(document.querySelectorAll("[data-inbox-day]").length).toBe(1);
   expect(document.querySelector("[data-inbox-count-values]")?.textContent).toBe(
-    "3 countries",
+    "4 countries",
   );
-  const fired = [...document.querySelectorAll("[data-inbox-fired]")];
-  expect(fired.map(({ textContent }) => textContent)).toEqual(["23 Nov 2026"]);
   expect(
-    fired[0]?.closest("[data-notification]")?.getAttribute("data-notification"),
-  ).toBe("no");
+    [...document.querySelectorAll("[data-inbox-fired]")].map((node) => [
+      node.closest("[data-notification]")?.getAttribute("data-notification"),
+      node.textContent,
+    ]),
+  ).toEqual([
+    ["no", "yesterday"],
+    ["fi", "18 Nov 2026"],
+  ]);
+});
+
+it("shows an alert edited within its period as two entries, each with its own severity", async () => {
+  const critical = { severity: "critical" as const };
+  await openAt("/inbox", (client) => {
+    seedGrouped(client, {
+      notifications: [
+        breakdownRow("dk", "Denmark", null),
+        { ...breakdownRow("no", "Norway", null), ...critical },
+        breakdownRow("se", "Sweden", null),
+        { ...breakdownRow("fi", "Finland", null), ...critical },
+      ],
+      messages: [message(["dk", "se"]), message(["no", "fi"])],
+      unread_count: 4,
+      next_cursor: null,
+    });
+  });
+  expect(
+    [...document.querySelectorAll("[data-inbox-message]")].map((entry) => [
+      entry
+        .querySelector("[data-inbox-severity]")
+        ?.getAttribute("data-inbox-severity"),
+      [...entry.querySelectorAll("[data-notification]")].map((row) =>
+        row.getAttribute("data-notification"),
+      ),
+    ]),
+  ).toEqual([
+    ["warning", ["dk", "se"]],
+    ["critical", ["no", "fi"]],
+  ]);
 });
 
 it("says the count is for this page when the breakdown can continue", async () => {
