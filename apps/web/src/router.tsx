@@ -36,6 +36,7 @@ import {
   catalogSearch,
   curationSearch,
   dataSourceSearch,
+  sourcesSearch,
   DATASET_TABS,
   datasetSearch,
   type DatasetState,
@@ -231,6 +232,7 @@ const treeScreens = [
   createRoute({
     getParentRoute: () => treeRoute,
     path: "catalog/data-sources",
+    validateSearch: sourcesSearch,
     component: lazyRouteComponent(
       () => import("./catalog/pipelines/data-sources"),
     ),

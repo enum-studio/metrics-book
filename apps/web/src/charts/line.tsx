@@ -8,10 +8,19 @@ import { X } from "lucide-react";
 import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
+import { compactValue } from "./compact-value";
 import { echarts, type ChartOption } from "./echarts";
-import { LEGEND, legendRows } from "./legend-rows";
+import { LEGEND, legendFlow } from "./legend-rows";
 import { redrawOnResize } from "./resize";
 import { publishHover, type SeriesScope } from "./hover-sync";
+import {
+  crossesBox,
+  lastValueAt,
+  placeEnds,
+  zoomWindow,
+  type Segment,
+  type ZoomWindow,
+} from "./line-ends";
 import { onPoint, touched } from "./select-point";
 import {
   placeTooltip,
@@ -90,6 +99,48 @@ function parted(
   ];
 }
 
+/** The plot's own rectangle in px, inside its axes and legend, where it is known. */
+function plotRect(
+  chart: object,
+): { x: number; y: number; width: number; height: number } | null {
+  // ECharts keeps its model private; the grid's rectangle is read from it.
+  const getModel: unknown = Reflect.get(chart, "getModel");
+  const model: unknown =
+    typeof getModel === "function" ? getModel.call(chart) : undefined;
+  const getComponent: unknown =
+    typeof model === "object" && model !== null
+      ? Reflect.get(model, "getComponent")
+      : undefined;
+  const grid: unknown =
+    typeof getComponent === "function"
+      ? getComponent.call(model, "grid")
+      : undefined;
+  const system: unknown =
+    typeof grid === "object" && grid !== null
+      ? Reflect.get(grid, "coordinateSystem")
+      : undefined;
+  const getRect: unknown =
+    typeof system === "object" && system !== null
+      ? Reflect.get(system, "getRect")
+      : undefined;
+  if (typeof getRect !== "function") return null;
+  const rect: unknown = getRect.call(system);
+  if (typeof rect !== "object" || rect === null) return null;
+  const number = (key: string) => {
+    const value: unknown = Reflect.get(rect, key);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+  const [x, y, width, height] = ["x", "y", "width", "height"].map(number);
+  return x == null || y == null || width == null || height == null
+    ? null
+    : { x, y, width, height };
+}
+
+/** What the legend calls the dashed step of a line that is not yet whole. */
+const PARTIAL = "Partial period";
+/** A legend swatch drawn as two dashes, as a dashed line is. */
+const DASHED_SWATCH = "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z";
+
 /** Where the plot starts under one row of legend, and what each more row adds. */
 const PLOT_TOP = 40;
 const LEGEND_ROW = 12 + LEGEND.itemGap;
@@ -99,6 +150,18 @@ const NO_MARKERS: readonly Marker[] = [];
 
 /** Fewer points than this read at a glance; dragging to zoom would only hide them. */
 const ZOOM_POINTS = 5;
+
+/** A line's end: the dot's width, the gap before its label and the label's text size. */
+const END_DOT = 8;
+const END_GAP = 6;
+const END_TEXT = 12;
+/** The marker before an end label, in its line's colour, and the space after it. */
+const END_MARK = 7;
+const END_MARK_GAP = 4;
+/** A label's height, and how far one may move from its dot: one line of text. */
+const END_LINE = 15;
+/** The share of a chart's width the labels may take; past it they are left out. */
+const END_SHARE = 0.35;
 
 /**
  * One or more lines over the same categories, drawn in the palette's roles.
@@ -195,6 +258,9 @@ export function LineView({
       ),
     );
     const whole = lines.map((line, index) => ({
+      // Every series has an id, so a later update finds the one it means
+      // although several share a line's name.
+      id: `line-${String(index)}`,
       type: "line" as const,
       name: line.name,
       data: parts[index]?.[0] ?? [],
@@ -217,7 +283,13 @@ export function LineView({
             markPoint: {
               symbol: "circle",
               symbolSize: 10,
-              itemStyle: { color: roles.ink },
+              // The line's own colour, ringed in the surface so the note's dot
+              // stays apart from the line it sits on.
+              itemStyle: {
+                color: colour(line),
+                borderColor: roles.surface,
+                borderWidth: 2,
+              },
               label: { show: false },
               data: markers.flatMap((marker) => {
                 const at = categories.indexOf(marker.category);
@@ -232,7 +304,7 @@ export function LineView({
         : {}),
     }));
     // The same name and colour, so the legend and the eye read one line.
-    const series = [
+    const drawn = [
       ...whole,
       ...whole.flatMap(({ lineStyle, ...line }, index) => {
         const data = parts[index]?.[1] ?? null;
@@ -241,6 +313,7 @@ export function LineView({
           : [
               {
                 ...line,
+                id: `dashed-${String(index)}`,
                 data,
                 lineStyle: { ...lineStyle, type: "dashed" as const },
                 markPoint: undefined,
@@ -257,6 +330,7 @@ export function LineView({
           : [
               {
                 ...line,
+                id: `lone-${String(index)}`,
                 data,
                 showSymbol: true,
                 // Also where the axis has no room to label the category.
@@ -268,19 +342,198 @@ export function LineView({
             ];
       }),
     ];
+    // The end of each line, on a full chart: its last point with a value.
+    const ends = sparkline
+      ? []
+      : lines.flatMap((line, index) => {
+          // A line can hold more values than the axis has categories; only
+          // those on the axis are drawn.
+          const at = lastValueAt(line.values.slice(0, categories.length));
+          const value = at < 0 ? null : (line.values[at] ?? null);
+          return value === null
+            ? []
+            : [
+                {
+                  index,
+                  at,
+                  value,
+                  quiet: line.previous === true || line.plan === true,
+                  // Hollow, for a comparison, a plan, or a figure that is
+                  // only so far: it is not where the line stands yet.
+                  hollow:
+                    line.previous === true ||
+                    line.plan === true ||
+                    at === unfinished,
+                },
+              ];
+        });
+    // A label's words, as a KPI tile shows the value (the tooltip keeps the
+    // whole of it); two ends that would read alike take one more digit each.
+    // A chart too narrow for them takes the axis's compact form, and one too
+    // narrow for that leaves the labels out. Their widest sets the room kept
+    // right of the plot.
+    const tileWording = () => {
+      const written = (value: number, digits: number) =>
+        compactValue(value, format, brand, digits) ??
+        formatValue(value, format, brand);
+      const texts = ends.map((end) => written(end.value, 1));
+      // Judged on what each wrote before this digit, so a pair moves together.
+      for (const digits of [2, 3]) {
+        const before = [...texts];
+        ends.forEach((end, at) => {
+          const alike = ends.some(
+            (other, to) =>
+              to !== at &&
+              other.value !== end.value &&
+              before[to] === before[at],
+          );
+          if (alike) texts[at] = written(end.value, digits);
+        });
+      }
+      return texts;
+    };
+    const labelsFor = (width: number) => {
+      const wording = (compact: boolean) =>
+        ends.map((end) =>
+          formatValue(
+            end.value,
+            format,
+            compact
+              ? {
+                  ...brand,
+                  notation: "compact",
+                  maximumSignificantDigits: Math.min(
+                    4,
+                    significantDigits(end.value),
+                  ),
+                }
+              : brand,
+          ),
+        );
+      for (const texts of [tileWording(), wording(true)]) {
+        const widths = texts.map(
+          (text, at) =>
+            END_MARK +
+            END_MARK_GAP +
+            echarts.format.getTextRect(
+              text,
+              `${ends[at]?.hollow === true ? "400" : "500"} ${String(END_TEXT)}px ${theme.font}`,
+            ).width,
+        );
+        const room = END_DOT / 2 + END_GAP + Math.ceil(Math.max(0, ...widths));
+        if (room <= width * END_SHARE) return { texts, widths, room };
+      }
+      return { texts: [], widths: [], room: 0 };
+    };
+    let labels = labelsFor(element.clientWidth);
+    const gridRight = () => (labels.room === 0 ? 16 : labels.room + 4);
+    // A dot in the line's colour; a comparison's or a plan's is a ring in it,
+    // and the label beside it is written once the plot says where the dots are.
+    const endSeries = (offsets: readonly (number | null)[]) =>
+      ends.map((end, at) => {
+        const line = lines[end.index];
+        const own = line === undefined ? roles.current : colour(line);
+        const text = labels.texts[at];
+        const offset = offsets[at] ?? null;
+        return {
+          id: `end-${String(end.index)}`,
+          type: "line" as const,
+          name: line?.name ?? "",
+          data: (line?.values ?? []).map((_, index) =>
+            index === end.at ? end.value : null,
+          ),
+          silent: true,
+          showSymbol: true,
+          showAllSymbol: true,
+          symbol: "circle",
+          symbolSize: END_DOT,
+          lineStyle: { color: own },
+          itemStyle: end.hollow
+            ? { color: roles.surface, borderColor: own, borderWidth: 2 }
+            : { color: own },
+          label: {
+            show: offset !== null && text !== undefined,
+            position: "right" as const,
+            distance: END_GAP,
+            offset: [0, offset ?? 0],
+            // A marker of the line's colour before the words, as the end dot
+            // is drawn, so the pair reads as one wherever the label lands.
+            formatter: `{m| }{g| }{t|${(text ?? "").replace(/[{}|]/g, "")}}`,
+            fontSize: END_TEXT,
+            fontWeight: end.hollow ? 400 : 500,
+            color: end.hollow ? roles["chart-text"] : roles.ink,
+            rich: {
+              m: {
+                width: END_MARK,
+                height: END_MARK,
+                borderRadius: END_MARK / 2,
+                verticalAlign: "middle" as const,
+                backgroundColor: end.hollow ? roles.surface : own,
+                borderColor: own,
+                borderWidth: end.hollow ? 1.5 : 0,
+              },
+              g: { width: END_MARK_GAP, height: END_MARK },
+              t: {
+                fontSize: END_TEXT,
+                fontWeight: end.hollow ? 400 : 500,
+                color: end.hollow ? roles["chart-text"] : roles.ink,
+                verticalAlign: "middle" as const,
+              },
+            },
+          },
+        };
+      });
+    // A dashed step is explained by a key of its own, on a chart with one line
+    // too: a series with no points, in the colour of the line it dashes.
+    const partialLine = lines.find((_, index) => parts[index]?.[1] != null);
+    const showPartial = !sparkline && partialLine !== undefined;
+    const series = [
+      ...drawn,
+      ...endSeries(ends.map(() => null)),
+      ...(partialLine === undefined || !showPartial
+        ? []
+        : [
+            {
+              id: "partial",
+              name: PARTIAL,
+              type: "line" as const,
+              data: [],
+              silent: true,
+              lineStyle: {
+                color: colour(partialLine),
+                type: "dashed" as const,
+              },
+              itemStyle: { color: colour(partialLine) },
+            },
+          ]),
+    ];
     tail.current =
       parts[0]?.[1] == null ? null : { series: whole.length, at: unfinished };
     const current = lines.find((line) => line.previous !== true);
     const previous = lines.find((line) => line.previous === true);
-    // One line has no legend; a narrow chart wraps a long one, and the plot
-    // starts under its last row.
-    const names = lines.map((line) => line.name);
+    // One line has no legend of its own; a narrow chart wraps a long one, and
+    // the plot starts under its last row. The key for a dashed step follows
+    // the legend's last item, or starts a row when it does not fit.
+    const names = lines.length > 1 ? lines.map((line) => line.name) : [];
+    const flow = () =>
+      legendFlow(
+        showPartial ? [...names, PARTIAL] : names,
+        element.clientWidth,
+        theme.font,
+      );
     const plotTop = () =>
-      names.length > 1
-        ? PLOT_TOP +
-          (legendRows(names, element.clientWidth, theme.font) - 1) * LEGEND_ROW
+      names.length > 0 || showPartial
+        ? PLOT_TOP + (flow().rows - 1) * LEGEND_ROW
         : 16;
+    // Where the key sits: a plain key, not one of the legend's own items, so
+    // choosing it toggles nothing.
+    const keyAt = () => {
+      const { row, x } = flow().last;
+      return { left: LEGEND.left + x, top: (row - 1) * LEGEND_ROW };
+    };
+    let key = keyAt();
     let top = plotTop();
+    let shownRight = gridRight();
     const option: ChartOption = sparkline
       ? {
           animation: false,
@@ -336,26 +589,44 @@ export function LineView({
           animation: false,
           // Series names, so a reader can tell the actual from the plan or
           // the previous period; one line needs none.
-          ...(lines.length > 1
+          ...(names.length > 0 || showPartial
             ? {
-                legend: {
-                  ...LEGEND,
-                  top: 0,
-                  itemHeight: 2,
-                  // A swatch in the line's own style, so dashed reads as dashed.
-                  data: lines.map((line) => ({
-                    name: line.name,
-                    icon:
-                      line.plan === true || line.previous === true
-                        ? "path://M0,0 L9,0 L9,2 L0,2 Z M15,0 L24,0 L24,2 L15,2 Z"
-                        : "path://M0,0 L24,0 L24,2 L0,2 Z",
-                  })),
-                },
+                legend: [
+                  ...(names.length > 0
+                    ? [
+                        {
+                          ...LEGEND,
+                          top: 0,
+                          itemHeight: 2,
+                          // A swatch in the line's own style, so dashed reads
+                          // as dashed.
+                          data: lines.map((line) => ({
+                            name: line.name,
+                            icon:
+                              line.plan === true || line.previous === true
+                                ? DASHED_SWATCH
+                                : "path://M0,0 L24,0 L24,2 L0,2 Z",
+                          })),
+                        },
+                      ]
+                    : []),
+                  ...(showPartial
+                    ? [
+                        {
+                          ...LEGEND,
+                          ...key,
+                          itemHeight: 2,
+                          selectedMode: false,
+                          data: [{ name: PARTIAL, icon: DASHED_SWATCH }],
+                        },
+                      ]
+                    : []),
+                ],
               }
             : {}),
           grid: {
             left: 8,
-            right: 16,
+            right: gridRight(),
             top,
             bottom: 8,
             containLabel: true,
@@ -442,6 +713,103 @@ export function LineView({
           },
           series,
         };
+    // Where the labels go is known only once the plot is drawn: each dot's
+    // height sets how far its label may move, and a line the legend hides or
+    // a zoom cuts off before its end writes none. A draw that changes nothing
+    // here ends it.
+    let inView: ZoomWindow | null = null;
+    let placed = "";
+    const place = () => {
+      if (ends.length === 0) return;
+      const legend = chart.getOption().legend as
+        { selected?: Record<string, boolean> }[] | undefined;
+      const selected = legend?.[0]?.selected;
+      // Every shown line's pieces in px, to see what a label would cover.
+      const toPixel = (index: number, at: number, value: number) => {
+        const pixel: unknown = chart.convertToPixel(
+          { seriesId: `line-${String(index)}` },
+          [at, value],
+        );
+        const x = Array.isArray(pixel) ? Number(pixel[0]) : Number.NaN;
+        const y = Array.isArray(pixel) ? Number(pixel[1]) : Number.NaN;
+        return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+      };
+      const strokes: Segment[][] =
+        ends.length < 2
+          ? []
+          : lines.map((line, index) => {
+              if (selected?.[line.name] === false) return [];
+              const points = line.values
+                .slice(0, categories.length)
+                .map((value, at) =>
+                  value === null ? null : toPixel(index, at, value),
+                );
+              return points.flatMap((point, at) => {
+                const next = points[at + 1];
+                return point == null || next == null
+                  ? []
+                  : [[point.x, point.y, next.x, next.y] as const];
+              });
+            });
+      const found = ends.map((end, at) => {
+        const name = lines[end.index]?.name ?? "";
+        const cut =
+          inView !== null && (end.at < inView.first || end.at > inView.last);
+        const pixel: unknown = chart.convertToPixel(
+          { seriesId: `end-${String(end.index)}` },
+          [end.at, end.value],
+        );
+        const x = Array.isArray(pixel) ? Number(pixel[0]) : Number.NaN;
+        const y = Array.isArray(pixel) ? Number(pixel[1]) : Number.NaN;
+        const left = x + END_DOT / 2 + END_GAP;
+        const right = left + (labels.widths[at] ?? 0);
+        const covers =
+          Number.isFinite(x) &&
+          Number.isFinite(y) &&
+          crossesBox(strokes.filter((_, index) => index !== end.index).flat(), {
+            left,
+            right,
+            top: y - END_TEXT / 2,
+            bottom: y + END_TEXT / 2,
+          });
+        return {
+          y: Number.isFinite(y) ? y : 0,
+          left: Number.isFinite(x) ? left : 0,
+          right: Number.isFinite(x) ? right : 0,
+          quiet: end.quiet,
+          blocked: covers,
+          shown:
+            !cut &&
+            selected?.[name] !== false &&
+            Number.isFinite(y) &&
+            Number.isFinite(x),
+        };
+      });
+      // A label stays inside the plot, not over the legend or the axis.
+      const rect = plotRect(chart);
+      const offsets = placeEnds(found, END_LINE, END_LINE, {
+        top: rect?.y ?? 0,
+        bottom: rect === null ? chart.getHeight() : rect.y + rect.height,
+      });
+      const key = JSON.stringify([offsets, labels.texts]);
+      if (key === placed) return;
+      placed = key;
+      chart.setOption({ series: endSeries(offsets) });
+    };
+    // ECharts reports the first draw from inside setOption, which a setOption
+    // made then loses: the labels are placed once that call has returned.
+    let queued = false;
+    let gone = false;
+    if (ends.length > 0)
+      chart.on("finished", () => {
+        if (queued) return;
+        queued = true;
+        queueMicrotask(() => {
+          queued = false;
+          if (!gone) place();
+        });
+      });
+    // ECharts draws as setOption returns, so the handler is there first.
     chart.setOption(option);
     // Drag to zoom is ECharts' toolbox data zoom with its toolbar hidden. It
     // is added as a mouse first arrives, not as the chart draws: on a page of
@@ -486,6 +854,7 @@ export function LineView({
       element.addEventListener("pointerenter", enter);
       element.addEventListener("pointerdown", pointer, { capture: true });
       chart.on("datazoom", (event) => {
+        inView = zoomWindow(event, categories.length) ?? inView;
         setZoomed(zoomedBy(event, categories.length));
       });
     }
@@ -516,11 +885,33 @@ export function LineView({
       });
     }
     const observer = redrawOnResize(chart, element, () => {
-      if (sparkline || top === plotTop()) return;
+      if (sparkline) return;
+      labels = labelsFor(element.clientWidth);
+      const right = gridRight();
+      const moved = keyAt();
+      if (
+        top === plotTop() &&
+        right === shownRight &&
+        moved.left === key.left &&
+        moved.top === key.top
+      )
+        return;
       top = plotTop();
-      chart.setOption({ grid: { top } }, { lazyUpdate: true });
+      shownRight = right;
+      key = moved;
+      chart.setOption(
+        {
+          grid: { top, right },
+          // Merged by position: the key is the last of the legends.
+          ...(showPartial
+            ? { legend: [...(names.length > 0 ? [{}] : []), key] }
+            : {}),
+        },
+        { lazyUpdate: true },
+      );
     });
     return () => {
+      gone = true;
       observer.disconnect();
       stopSelecting?.();
       element.removeEventListener("pointerenter", enter);

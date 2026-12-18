@@ -56,9 +56,97 @@ const refreshSchedule = z.object({
   daily_minutes: z.array(z.number().int().min(0).max(1439)).optional(),
   active_dates: z.array(z.string()).optional(),
   example: z.boolean(),
+  /** The cadence in plain words, such as "Every day at 02:00 UTC". */
+  summary: z.string().optional(),
+  /** The stages a run of this job goes through. */
+  stages: z.array(z.enum(["load", "transform", "publish"])).optional(),
+  /** Whether the job loads the project's pipelines (all of them) or none. */
+  loads_pipelines: z.boolean().optional(),
+});
+const stageName = z.enum(["load", "transform", "publish"]);
+const periodRun = z.object({
+  run_id: z.uuid(),
+  job: z.string(),
+  /** Why the run happened: on its schedule, by hand, on a deploy. */
+  trigger: z.string(),
+  /** This pipeline's load outcome, or the run's own when it never got to it. */
+  status: z.string(),
+  started_at: z.string(),
+  finished_at: z.string().nullable(),
+  duration_ms: z.number().nonnegative().nullable(),
+  rows_loaded: z.number().nonnegative(),
+  /** False for a run that loaded no source (a chain started with skip_load) or never got to this one. */
+  loaded: z.boolean(),
+  /** True when only a selection of models was built. */
+  partial: z.boolean(),
+  stages: z.array(
+    z.object({
+      stage: stageName,
+      status: z.string(),
+      started_at: z.string(),
+      duration_ms: z.number().nonnegative(),
+    }),
+  ),
+});
+const dayCounts = z.object({
+  date: z.string(),
+  start: z.string(),
+  end: z.string(),
+  runs: z.number(),
+  passed: z.number(),
+  failed: z.number(),
+  skipped: z.number(),
+  planned: z.number(),
+  missed: z.number(),
+  rows_loaded: z.number(),
+});
+const sourceActivity = z.object({
+  /** Every run of one day, newest first; empty for a period of several days, which reads `days`. */
+  runs: z.array(periodRun),
+  runs_truncated: z.boolean(),
+  days: z.array(dayCounts),
+  /** Planned loads, listed for a period of up to two days. */
+  planned: z.array(
+    z.object({
+      at: z.string(),
+      job: z.string(),
+      /** No run started for it, and its grace has passed. */
+      missed: z.boolean(),
+      /** A scheduled run started for it. */
+      ran: z.boolean(),
+    }),
+  ),
+  /** Runs that loaded this pipeline or failed; the counts below cover these. */
+  run_count: z.number(),
+  /** Runs in the period that loaded nothing and are not counted. */
+  without_load: z.number(),
+  passed: z.number(),
+  failed: z.number(),
+  skipped: z.number(),
+  rows_loaded: z.number(),
+});
+const freshness = z.object({
+  /** `failed` when the pipeline's latest load failed, whatever the schedule says. */
+  state: z.enum(["fresh", "late", "never", "unscheduled", "failed"]),
+  last_success_at: z.string().nullable(),
+  age_seconds: z.number().nullable(),
+  expected_after: z.string().nullable(),
+  grace_seconds: z.number().nullable(),
+  failed_run_id: z.uuid().nullable(),
+});
+const period = z.object({
+  since: z.string(),
+  until: z.string(),
+  tz: z.string(),
+  generated_at: z.string(),
+  days: z.array(
+    z.object({ date: z.string(), start: z.string(), end: z.string() }),
+  ),
 });
 const source = sourceNode.extend({
   refresh_schedules: z.array(refreshSchedule).optional(),
+  activity: sourceActivity.optional(),
+  freshness: freshness.optional(),
   resources: z.array(resourceNode),
   owner: z.string().nullable().optional(),
   schedule: z.string().nullable().optional(),
@@ -71,6 +159,7 @@ const source = sourceNode.extend({
 export const sourceCatalog = z.object({
   sources: z.array(source),
   truncated: z.boolean(),
+  period: period.optional(),
 });
 
 type SourceNode = z.infer<typeof sourceNode>;

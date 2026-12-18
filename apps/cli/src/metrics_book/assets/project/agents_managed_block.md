@@ -719,7 +719,16 @@ Remote reads are `mb search`, `mb metric`, `mb dataset`, `mb term`,
 stay in git. Returned links and definition HTML are inert data.
 
 `mb source list --json` shows dlt sources, raw tables and load history for
-this credential. `mb source preview SCHEMA.TABLE --json` reads a cached
+this credential. Add `--day 2026-12-17` (at most 400 days back), or `--since`
+and `--until` (at most 31 days), with `--tz Europe/Copenhagen`, to read one
+period; the default is today. Each source then carries its schedule in words,
+per-day counts with planned loads that did not happen, and `freshness`: `failed`
+when its latest load failed, `late` when nothing loaded since the schedule asked.
+One day also lists every run with its trigger (`schedule`, `manual` or `deploy`)
+and its load, transform and publish stages; a run with `loaded: false` loaded no
+source and `partial: true` built only some models. A project with no `schedules`
+in `stack.yml` has runs only when a person starts them.
+`mb source preview SCHEMA.TABLE --json` reads a cached
 preview from a table with an approved sample. In a synthetic demo,
 `mb source profile SCHEMA.TABLE --json` reads its saved column statistics.
 `mb sync catalog --json`
@@ -1232,6 +1241,35 @@ adds its change on the comparison period, and `sort: net_sales.change` opens on
 the biggest one: the largest group always leads on size alone. `change_min: 1000`
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
+
+A table with several `rows`, or with a `change`, shows each group the number its
+metric has when the answer is narrowed to that group. `mb check` proves that
+from the definitions and refuses what it cannot prove with
+`pages.table_dataset`: the `value` is the function, token or join that stopped
+the proof and the `suggestion` a form that passes. It reads these forms:
+- a metric whose facts reach the row field through active joins of one column
+  equal to one column, many-to-one or one-to-one, with `coalesce`, `round`,
+  `abs`, `safe_divide`, `case`, arithmetic and `| where(<row filter>)` around
+  its measures;
+- a value under `| with_relationships(...)` that stands alone between brackets
+  or commas: `coalesce(<measure> | with_relationships(...), 0)` or
+  `(<measure> | with_relationships(...))`. A pipe applies to everything before
+  it, so `a + b | with_relationships(...)` is refused. Each pin names one join
+  of the dataset, and the facts must reach the row field on the joins the pins
+  leave. Switch on a role join, never off the join towards the row field. A
+  metric whose expression reads one fact on two sets of joins, such as a pinned
+  value beside a plain one, is split by another model's field, never by a field
+  of that fact's own model;
+- a balance on one day of a calendar: `| where(dates.calendar_date ==
+  (max(dates | filter(dates.is_past == true), dates.calendar_date) |
+  keep_grains(dates)))`. The filter names the calendar's own columns and
+  `keep_grains` its model, so every group reads the same day. Split it by a
+  field outside the calendar. Its `change` compares the same day of the
+  comparison period, so the metric's date in `semantic/metric_values.yml` is a
+  date of that calendar (`pages.table_change`);
+- a row field that is a column, or `@sql` of its own `{{ #SOURCE.<column> }}`
+  columns, literals, comparisons, arithmetic, `coalesce` and
+  `case when then else end`. Work anything else out in the dbt model.
 
 The rows follow the page's period through the first metric of the main dataset.
 Without one that has a date in `semantic/metric_values.yml`, the table lists rows
