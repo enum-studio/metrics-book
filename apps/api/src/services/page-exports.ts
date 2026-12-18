@@ -518,9 +518,10 @@ export function createPageExports(deps: {
         // A trend reads its own window and comparison (trendRanges, docs/specs/
         // 2026-12-07-trend-window.md), which follow from the page's reviewed
         // definition and filters. They widen only the pinned dates of the
-        // datasets of the trend's metrics, and its notes scope starts on its
-        // own first day. The pin bounds days per dataset, not per block: any
-        // query on a dataset may read any day pinned for that dataset.
+        // datasets of the trend's metrics, and its notes scope covers
+        // `noteDays`. A tile's sparkline adds its weeks (`sparkPeriods`). The
+        // pin bounds days per dataset, not per block: any query on a dataset
+        // may read any day pinned for that dataset.
         const trendReads = answer.sections.flatMap((section) =>
           section.blocks.flatMap(({ trend }) => {
             if (!trend) return [];

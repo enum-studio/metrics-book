@@ -82,7 +82,9 @@ exports cannot disagree:
 - the PDF and PowerPoint export scope (`apps/api/src/services/page-exports.ts`):
   those formats are rendered by a browser drawing the trend block, so the
   export pins each trend's range and comparison for the datasets of that
-  trend's metrics only, and one notes scope per metric and trend range;
+  trend's metrics only, and one notes scope per metric and notes range
+  (`noteDays`: the trend's days and any of the period that whole steps leave
+  out);
 - the trend block (`apps/web/src/pages/blocks/trend.tsx`): its series, its
   annotations and its series scope;
 - a drawn trend's script data (`apps/web/src/pages/blocks/custom/data.ts`).
