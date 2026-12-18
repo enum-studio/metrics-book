@@ -806,6 +806,16 @@ describe("a query answer", () => {
   it("narrows a filter's list by attributes of its rows, and never by a masked field", async () => {
     const products = "dim_products_base__products";
     const lines = "fct_orders_base__order_lines";
+    // Listed as the sync lists it: an unlisted field takes its model's tags.
+    const listed = `dimension:${lines}.product_id`;
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', 'product_id', '{}'::jsonb, array[$2])`,
+      [listed, dataset],
+    );
+    onTestFinished(async () => {
+      await migrator.query("delete from catalog_node where id = $1", [listed]);
+    });
     const { queries, asked } = services();
     const list = (field: string, by: Record<string, string> = {}) => ({
       dataset,
