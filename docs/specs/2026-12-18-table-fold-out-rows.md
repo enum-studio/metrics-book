@@ -5,7 +5,8 @@ values of a finer dimension, such as its sub types, with the same columns. The
 parent's number stays the metric's own governed number; the parts are read
 only when a row is opened.
 
-Status: draft for review, 18 December 2026. Nothing is built. This is step 1
+Status: draft for review, 18 December 2026, revised the same day for the two
+kinds of finer level (F3). Nothing is built. This is step 1
 of two: the design, the refusals and the pictures. Step 2 builds it in the
 slices of "Delivery".
 
@@ -19,8 +20,14 @@ venue data (a drawing, not a running screen):
 | 375, one row open | [light](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-375-light.png) | [dark](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-375-dark.png) |
 | 375, the four states | [light](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-states-375-light.png) | [dark](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-states-375-dark.png) |
 
-The states are loading (Gym), parts that fall short (Pool), a refused child
-dimension (Beach club) and a parent with no parts (Spa).
+The states are loading (Gym), parts that do not add up (Pool), a refused child
+dimension (Beach club) and a parent with no parts (Spa). The last pair of rows
+draws the other kind of finer level, where one venue sits in several parts.
+
+| | Light | Dark |
+|---|---|---|
+| 1280, parts that overlap | [light](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-several-1280-light.png) | [dark](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-several-1280-dark.png) |
+| 375, parts that overlap | [light](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-several-375-light.png) | [dark](../assets/specs/2026-12-18-table-fold-out-rows/fold-out-several-375-dark.png) |
 
 ## What exists, and what this adds
 
@@ -64,14 +71,39 @@ different thing: a tree the reader navigates, which an entity page behind
 `link` already is. If a project needs three levels it uses two tables, or
 `link` from the part's own page. Nothing in the key prevents a later `depth`.
 
-### F3. Any dimension that splits every column
+### F3. Two kinds of finer dimension, worked out and never declared
 
-The finer dimension need not be a strict child of `rows`. Grouping by (parent,
-part) is a valid partition for any dimension that splits the metric, and "venue
-type, then city" adds up exactly as "venue type, then sub type" does. `mb check`
-proves the split (below) and does not demand a hierarchy, which the semantic
-layer has no word for. The screen says "by sub type", from the dimension's own
-words.
+A finer dimension relates to the rows in one of two ways, and the table must
+treat them differently. `mb check` works out which from the relationships, the
+page file does not say, and the key stays `breakdown` for both.
+
+| Kind | What it means | Example | Parts |
+|---|---|---|---|
+| `one` | Each row of the parent's model has exactly one value of the finer dimension: it sits on the row's own model, or is reached by active many-to-one joins. | A venue has one sub type. | Partition the parent. For an additive metric they add up to it. |
+| `several` | A row can have several values: the finer dimension is reached through one one-to-many join from the row's model. | A venue has a sauna and a steam room, so it counts under both. | Overlap. They can add up to more than the parent, and the table never claims otherwise. |
+
+The proof is the one `pages.table_dataset` already runs
+(`TableBreakdowns.splits`), over the pair (parent, part):
+
+- **`one`** is the existing proof: the metric's facts reach both dimensions
+  through active many-to-one joins, so every fact row has one value of each.
+  It does not demand a hierarchy: "venue type, then city" is `one` as well, and
+  adds up as "venue type, then sub type" does.
+- **`several`** is new. The metric's facts still reach the parent through
+  many-to-one joins. The finer dimension's model is reached from the parent's
+  model through exactly one declared, active, single-column one-to-many join,
+  and no other hop fans out. Each part then reads as the metric filtered to
+  that value, which is what a reader opening "Sauna" expects.
+- Anything else is refused, with the code that says why (below).
+
+`mb build` resolves the kind into the built page, as it resolves a tile's
+breakdown from `metric_values.yml`, so the web block never guesses:
+`breakdown: {by, kind}`. `mb check --json` lists the resolved kind of every
+fold-out table as a finding that never fails, and `mb pages plan --json` carries
+it, so an agent sees what the page will say before a reader does. The screen says
+"by sub type" from the dimension's own words.
+
+What the table shows for each kind is in F9 and F10.
 
 ### F4. With `rows` as a list of splits
 
@@ -116,7 +148,9 @@ Every refusal carries the stable `code`, `field`, `value`, `rule` and a
 
 | Code | When | Suggestion |
 |---|---|---|
-| `pages.table_breakdown_dataset` | A metric column does not split by the finer dimension. Proved by `TableBreakdowns.splits(dataset, metric, ...)`, the prover `pages.table_dataset` already uses, over the pair (parent, part) instead of the parent alone. | Name a dimension the metric's facts reach through active many-to-one relationships, or drop the column. |
+| `pages.table_breakdown_dataset` | A metric column reaches the finer dimension by neither kind of path: no relationship, an inactive one, or a join that is not one column equal to one column. | Name a dimension the metric's facts reach through active relationships, or drop the column. |
+| `pages.table_breakdown_fan_out` | The finer dimension is reached through more than one one-to-many hop, through a many-to-many join, or by a one-to-many join that sits between the facts and the parent (the parent itself would repeat). | Name a dimension one one-to-many join from the rows' model, or model the bridge so it is one hop. |
+| `pages.table_breakdown_pair_unique` | A `several` finer dimension whose bridge model is not proved to hold one row per (parent key, value). Two identical rows would count a row twice inside one part. The proof is a uniqueness test on that pair in the dbt manifest, read as the domain checks read it, or the pair being the model's key. | Add the uniqueness test, or deduplicate the bridge model. |
 | `pages.table_breakdown_same` | `breakdown` is the table's own `rows`, or a split's. | Name a different dimension. |
 | `pages.table_breakdown_unsupported` | `segments`, `actions`, `draw`, a record column or a column of a second dataset beside `breakdown`. Its `field` is the key or the column. | Remove it, or leave `breakdown` out. |
 | `pages.table_splits` (existing) | `breakdown` at the table's level beside a list of splits. | Move it into the entry of `rows` it opens. |
@@ -151,6 +185,10 @@ A table that shows a `change` column adds one more query, the same grouping over
 the comparison period, as it does today beside the main query. So one opened
 table reads one query, or two with a change.
 
+A `several` level reads the same query: the one-to-many join repeats a parent
+once per value it holds, which is what makes each part the metric for that value.
+The extra rows count toward the same cap.
+
 The part read carries the page's filters, the entity parameter and the table's
 own `where` columns exactly as the main query does.
 
@@ -176,9 +214,9 @@ ecommerce sample on a test VM before the choice is final; the argument above
 rests on counting queries, not on timings.
 
 If the answer is cut at 50,000 rows, it is ordered by the parent's key and then
-the part, so every visit keeps the same rows. Every parent from the cut onward
-says "These sub types could not all be read", and never shows a partial list as
-whole. Parents before the cut are complete.
+the part, so every visit keeps the same rows. The parent at the cut shows its parts with a `Not shown` row (F10); every
+parent after it says "These sub types could not all be read". A partial list is
+never shown as whole, and parents before the cut are complete.
 
 ### F8. The plan names it, the address keeps it
 
@@ -218,56 +256,65 @@ named total. A parent's number is the metric's own governed value for that
 parent, never a sum of its parts. For an additive metric the parts must add up
 to it, and where they do not the table says so.
 
-### F9. What a part shows, by the kind of the metric
+### F9. What a part shows: the kind of the finer level, and the kind of the metric
 
-The kind comes from the planner behind "rows behind a number" (R1,
+Two things decide what the table may say, and they are independent. The kind of
+the finer level (`one` or `several`, F3) says whether the parts partition the
+parent. The kind of the metric says whether a number can be added at all. The
+metric's kind comes from the planner behind "rows behind a number" (R1,
 `metric-rows-plan.ts`), which already tells a sum or count from a distinct
 count and a ratio. The page's metric descriptors gain `parts: "add" | "overlap" |
-"own"`.
+"own"`; a metric whose definition the planner cannot read is `own`. The table
+never claims more than it can prove.
 
-| Metric | Part shows | The table says |
-|---|---|---|
-| Sum, or sums over one model (`add`) | the metric's own value for that part | Nothing while the parts add up exactly. A part row `Not shown` and a sentence when they fall short; a sentence when they exceed. |
-| Count (`add`) | as a sum | as a sum |
-| Distinct count (`overlap`) | the metric's own value for that part | One sentence under the parts: a thing counts once in each part, so the parts can add up to more than the parent. |
-| Ratio, average, median, smallest, largest, share of total, latest day, running total, change on a period (`own`) | the metric's own value for that part, never added | Nothing. No one expects a rate to add. |
+| Finer level | Metric | Part shows | The table says |
+|---|---|---|---|
+| `one` | Sum or count (`add`) | the metric's own value for that part | Nothing while the parts add up exactly. If they do not, see F10: that is a fault the table surfaces. |
+| `one` | Distinct count (`overlap`) | the metric's own value | One sentence under the parts: one thing can be counted in several parts, so they can add up to more than the parent. |
+| `one` | Ratio, average, median, smallest, largest, share of total, latest day, running total, change on a period (`own`) | the metric's own value, never added | Nothing. No one expects a rate to add. |
+| `several` | Every metric | the metric's own value for that part: the metric as if limited to that value | One plain note under the parts, whatever the metric: "A venue can be in several facilities, so these can add up to more than the venue type's number." No check, no difference row, no share of the parent, and no total of the parts, in the table, Markdown or CSV. |
 
-A metric whose definition the planner cannot read is `own`. The table never
-claims more than it can prove.
+The note's noun is the singular of the rows' model in words (`dim_venues`
+reads "A venue"); a model with no readable name reads "A row". The note names
+only columns visible to the reader, in the page's headings.
 
-The sentence under the parts names only columns that are visible to the reader,
-and says "Visits" and "Active members" in the page's headings.
+### F10. When the parts of a `one` level do not add up
 
-### F10. When the parts fall short
+For a `one` level and an `add` column the table compares, per parent and
+exactly (the values are decimal text, never floating point), the sum of the
+parts with the parent's number. On a complete read they must be equal, because
+`mb check` proved the dimension splits the metric. A difference is therefore a
+fault, and the table surfaces it as one and does not tuck it away:
 
-For an `add` column the table compares, per parent and exactly (the values are
-decimal text; no floating point), the sum of the parts it holds with the
-parent's number.
-
-- They are equal: nothing is shown.
-- The parts hold less: a row `Not shown` follows the parts, with the difference
-  in each `add` column and nothing in the others, and a sentence under it: "The
-  2 sub types shown add up to 8,558 of 9,870 visits; the rest are not shown."
-  The reasons it can happen are a cut read, a part the service withheld, and the
-  parts the reader may not see. The row never says which.
-- The parts hold more: no row; the sentence says "These add up to more than the
-  total", and the rows stay. `mb check` proves the dimension splits the metric,
-  so this means a join repeated rows. It is shown rather than hidden so a person
-  sees it.
+- **Equal:** nothing is shown.
+- **Different, in either direction, on a complete read:** a row after the parts,
+  `Does not add up`, in ink weight 600 with a warning icon, holding the
+  difference in each `add` column. Under it: "These add up to 8,558, not 9,870
+  visits. That is a fault in the data, not a missing row." The row and the
+  sentence name only visible columns. Markdown, `get_page` and CSV carry it too,
+  with the stable code `table_breakdown_mismatch`, the parent, the column and the
+  two numbers, so an agent reading the page finds it without a screenshot. It
+  also means the proof and the data disagree: a join repeats rows, or a row was
+  dropped. It is never softened to "not shown".
+- **An incomplete read.** Two causes are legitimate, and say so instead of
+  claiming a fault: the answer was cut at the table's 50,000 rows (F7), and a
+  parent whose parts the service refused (the refusal replaces the parts, so
+  there is nothing to add). For a cut read the parent at the boundary shows its
+  parts and a `Not shown` row with the difference, and every parent after it
+  says "These sub types could not all be read". No row says "fault" there.
+- **A part with no value** (null or an empty text) is one part, named as the pivot
+  names it: "No value". It adds up like any part.
+- **A parent with one part** shows it. **A parent with no part at all**, because
+  no fact has it in the period, shows "Spa has no sub types in this period."
+  once the read answered, and its caret turns inert (greyed, `aria-disabled`)
+  without moving the layout. The carets of a closed table are never inert: it
+  has read nothing, so it cannot know.
 
 The difference is computed from two numbers the reader may already see, so it
 tells them nothing the parent and the parts do not.
 
-Two further cases:
-
-- A part with no value (null or an empty text) is one part, named as the pivot
-  names it: "No value". It adds up like any part.
-- A parent whose only part is "No value" shows that part. It is true and it
-  costs one row. A parent with no part at all, because no fact has it in the
-  period, shows "Spa has no sub types in this period." once the read answered,
-  and its caret turns inert (greyed, `aria-disabled`) without moving the layout.
-  The carets of a closed table are never inert: a closed table has read
-  nothing, so it cannot know.
+A `several` level never reaches this section: it makes no claim of adding up,
+so there is nothing to contradict.
 
 ## Access
 
@@ -279,7 +326,7 @@ around a mask or a row rule, and it never sends a parent value to the server.
 |---|---|---|
 | The finer dimension is masked with a hash for the reader | The parts, named by their hash (`h_` and 16 hex characters), ordered by what is shown | A hash already tells everyone how many distinct values exist, since a tag with `aggregates: allowed` lets any query count them. A tag that does not allow it refuses the grouping, and that is the next row. |
 | Masked another way (`null`, `deny`, `constant`, `last4`, `year`, `round`) or `aggregates` is not `allowed` | One line in the parts' place: "Sub type is hidden from you", the tag's name as a withheld column gives it. No parts, no `Not shown`, no count. | The service refuses with `masked_field_use`, `masked_field_denied` or `masked_field_filter`, and the table shows only that. A part row would be a count, a difference would be a total. |
-| The dataset has a row rule | The parts of the rows the reader may see, and nothing else | The part read carries the same rule through the same plan checker as the parent read. A part whose rows are all hidden has no group, so it looks like a part that never existed. A dimension the checker cannot prove (a join that is not many-to-one on one column) is refused by the service; the open row shows the refusal and never half the parts. |
+| The dataset has a row rule | The parts of the rows the reader may see, and nothing else | The part read carries the same rule through the same plan checker as the parent read. A part whose rows are all hidden has no group, so it looks like a part that never existed. A dimension the checker cannot prove is refused by the service; the open row shows the refusal and never half the parts. A `several` level is such a case: the checker accepts only many-to-one single-column joins, so under a row rule its open row shows the refusal. `mb check` cannot know a reader's rules, so this is a runtime state, not a refusal at check time. |
 | A metric the reader may not see | An empty column in the parts as in the parents | The read leaves the metric out of the query as the table's own read does (`layout.withheld`). The sentence under the parts never names it. |
 | The reader may not query the dataset | No table, so no caret | Nothing was added. |
 | The anonymous demo | Opens like any reader, inside the same cap on rows | The same cap applies to the part read (`ANONYMOUS_TABLE_ROWS`), and the same masks. |
@@ -307,16 +354,18 @@ The same table, opened where the address says, gives the same content:
 - **`get_page` and the Markdown export:** one table. Each opened parent row is
   followed by its part rows. A new column after the first, headed with the
   finer dimension's words ("Sub type"), is empty on parent rows and holds the
-  part's value on part rows. A `Not shown` part row and the sentences follow the
-  parts as quoted lines under the table, naming their parent. One table over
+  part's value on part rows. A `Not shown`, `Does not add up` or overlap note follows the parts as a quoted
+  line under the table, naming its parent, and a mismatch carries
+  `table_breakdown_mismatch`. One table over
   one table per parent because it is one result an agent can read as rows,
   indentation in a Markdown table is lost in many renderers, and a column says
   the level in words. Closed rows give the table that exists today, byte for byte.
 - **CSV:** what the screen shows. Columns: the rows' dimension, the finer
-  dimension, the metrics, then `level` with `parent`, `part` or `remainder`,
-  present only when at least one row is open. A parent row has an empty cell for
-  the finer dimension. The `remainder` row is the `Not shown` row, so a sum over
-  the `part` rows alone is never mistaken for the whole.
+  dimension, the metrics, then `level`, present only when at least one row is open: `parent`, `part`
+  (a part of a `one` level), `overlapping_part` (a part of a `several` level, so a
+  sum over them is never mistaken for the whole), or `remainder` (the `Not shown`
+  or `Does not add up` row, with the code in a last `note` column). A parent row
+  has an empty cell for the finer dimension.
 - **PDF, PowerPoint and PNG previews:** closed, unless the address says
   otherwise, as for a table's split today. They print the opened rows as the
   screen does: indented rows in a table, a Total row last. `mb page export
@@ -356,6 +405,10 @@ Read with the pictures.
   cards sit inside it, indented 20 pixels under a rule, each a smaller card with
   the same values. `Not shown` is a part card with only its amounts. The sentences
   sit under the part cards. Nothing scrolls sideways, as the pictures show at 375.
+- **A `several` level** draws the same rows and the one note; no remainder row,
+  no difference. See the pictures marked overlap.
+- **A `Does not add up` row** is the one place the table raises its voice: ink
+  weight 600 and a warning icon, never the red kept for a rate getting worse.
 - **Loading** draws the rows as grey bars in the number of parts expected, three
   before the answer says, with `aria-busy`. **A refusal** is one line in
   the parts' place. **A parent with one part** shows that part, with no
@@ -408,7 +461,8 @@ SHA per host, `pytest -n` with `--dist loadgroup`, no full suite):
 
 Tests: `table-breakdown.test.tsx` and `data.test.ts` for the web block and the
 read, `page-plan.test.ts` for `opens`, `test_table_breakdown*.py` for the
-refusals, and security tests named `*_security_test.*` for the masked child
+refusals, `test_table_breakdown_kind.py` for the `one` and `several` proofs and each
+refusal, and security tests named `*_security_test.*` for the masked child
 (each mask kind), a dataset with a row rule, a withheld metric, the anonymous
 cap, the audit row, the export of each, and the cut read. Slice 2 ends with a
 shot through a running dev stack at 1920, 1280, 768 and 375 in both themes,
@@ -419,16 +473,17 @@ review before the head is handed over.
 
 1. **The key.** `breakdown` (this spec) against `within`. Recommend `breakdown`:
    one word for one idea across `kpi_tiles` and `table`.
-2. **A strict hierarchy, or any dimension that splits the metric.** Recommend
-   any dimension: the partition holds, and the semantic layer has no word for a
-   hierarchy.
+2. **A strict hierarchy, or any dimension the facts reach.** Recommend any
+   dimension, with the kind (`one` or `several`) worked out from the relationships
+   as F3 says. The semantic layer has no word for a hierarchy.
 3. **One read for every parent, or one per opened row.** Recommend one for every
    parent, subject to the slice 1 measurement.
 4. **One dataset only in this version.** Recommend yes. It halves the cases, and
    the refusal says what to change.
-5. **A `Not shown` row, or only a sentence, when parts fall short.** Recommend
-   the row for `add` columns: it is exact, and a reader sees the gap in the
-   column where it is. A sentence alone for `overlap`.
+5. **How a gap shows.** Recommend a `Does not add up` row for any gap on a
+   complete `one` read (a fault, never softened), a `Not shown` row only for a
+   cut read, and a sentence alone for overlapping metrics and for `several`
+   levels.
 6. **No link on a part.** Recommend none in this version. A part has no page of
    its own unless the project writes one, and then `link` on a second table is the
    way.
@@ -436,3 +491,9 @@ review before the head is handed over.
    Recommend it: it reuses one classifier rather than inventing a second.
 8. **Order of work.** #775 has merged, so slice 1 can start from main as soon as
    this spec is approved. Recommend building on the widened proof as it is.
+9. **The noun in the overlap note.** The singular of the rows' model in words,
+   falling back to "A row". Recommend that. A page-level override is the
+   alternative and would add a second key.
+10. **How `several` proves one row per pair.** A uniqueness test on the pair in
+    the dbt manifest, or the pair as the model's key. Recommend it, and slice 1
+    confirms the manifest carries what the check needs before building the rest.
