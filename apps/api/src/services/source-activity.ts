@@ -200,7 +200,9 @@ export async function addSourceActivity(
   const good = new Map(loads.map((row) => [row.id, row]));
   // The newest runs answer for nearly every pipeline, however long its history.
   // One that has run, with no good load among them, is looked up in its own
-  // loads, however old.
+  // loads, however old, and in the `load` runs that died since the latest.
+  // `offset 0` keeps Postgres from planning RUN_STATUS for the runs that passed,
+  // which made this query many times slower.
   const older = loads.filter((row) => !row.finished_at && row.first_run);
   if (older.length) {
     const own = `from run_step s join run r on r.id=s.run_id
@@ -208,13 +210,19 @@ export async function addSourceActivity(
     const { rows } = await db.query<
       Pick<
         LoadsRow,
-        "id" | "finished_at" | "latest_status" | "latest_run_id" | "latest_at"
+        | "id"
+        | "finished_at"
+        | "latest_status"
+        | "latest_run_id"
+        | "latest_at"
+        | "died_run_id"
+        | "died_at"
       >
     >(
       `select n.id, to_char(good.finished_at at time zone 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
               latest.status as latest_status, latest.run_id as latest_run_id,
-              latest.started_at as latest_at
+              latest.started_at as latest_at, died.id as died_run_id, died.started_at as died_at
          from catalog_node n
          left join lateral (
            select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
@@ -223,6 +231,15 @@ export async function addSourceActivity(
          left join lateral (
            select s.status, s.run_id, s.started_at ${own}
             order by s.started_at desc, s.id desc limit 1) latest on true
+         left join lateral (
+           select r.id, r.started_at from (
+             select id, status, started_at from run
+              where job='load' and status in ('failed','running') and started_at > latest.started_at
+             offset 0) r
+            where ${RUN_STATUS}='failed'
+              and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
+                and done.name=n.name and done.run_id=r.id)
+            order by r.started_at desc limit 1) died on true
         where n.id=any($1::text[])`,
       [older.map((row) => row.id)],
     );

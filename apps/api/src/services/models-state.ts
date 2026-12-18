@@ -1,5 +1,22 @@
 import type { Queryable } from "./freshness.js";
 
+/*
+ * Whether the reports show the newest build of the models.
+ *
+ * An attempt is a chain or a transform that ended. It starts from what the
+ * reports serve, and only its own publish changes that: what it built and did
+ * not publish is lost to the next run, and a transform never publishes. An
+ * attempt is complete when it published every model, not a selection.
+ *
+ * The rule: the reports show the newest build of every model when each attempt
+ * after the newest complete one was published, and no rollback came after it.
+ *
+ * - `current`: that holds.
+ * - `failed`: it does not, and the newest attempt is one that failed unpublished.
+ * - `waiting`: it does not, and something else ran since: a rollback, a transform,
+ *   or a selection that was published and may not be what the failed run missed.
+ */
+
 /** The newest runs read for the state of the models. */
 const RUNS_READ = 50;
 
@@ -142,16 +159,13 @@ const CURRENT: ModelsState = {
 };
 
 /**
- * Whether the reports show the newest build of the models, from the newest runs
- * first. `failed`: the newest run to build them did not publish. `waiting`: a
- * rollback ran, models were rebuilt and not published, or only some were rebuilt
- * after a failed run. The run named is the failed one, the rollback, or the
- * newest build that waits. Null before any run.
+ * The rule at the top of this file, over the newest runs first. The run named is
+ * the newest rollback or failed run that hides something, or else the newest
+ * build that waits. Null before any run.
  */
 export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
-  let served = false;
-  let since = false;
   let ended = false;
+  let since = false;
   let pending: ModelsState | null = null;
   for (const run of runs) {
     if (run.status === "running" || run.status === "skipped") continue;
@@ -162,21 +176,15 @@ export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
         return { state: "waiting", broke_at: null, ...at };
       continue;
     }
-    served ||= published(run);
-    const built =
-      passed(run, "transform") ||
-      (run.job === "chain" && run.status === "passed");
-    if (built && !run.partial && served) return pending ?? CURRENT;
-    const broke = brokeAt(run);
-    if (broke === "transform" || broke === "publish")
-      return {
-        state: since ? "waiting" : "failed",
-        broke_at: broke,
-        ...at,
-      };
-    if (built && !served)
+    if (published(run)) {
+      if (!run.partial) break;
+    } else {
+      const broke = brokeAt(run);
+      if (broke === "transform" || broke === "publish")
+        return { state: since ? "waiting" : "failed", broke_at: broke, ...at };
       pending ??= { state: "waiting", broke_at: null, ...at };
-    since ||= built || published(run);
+    }
+    since = true;
   }
   return ended ? (pending ?? CURRENT) : null;
 }
@@ -192,7 +200,7 @@ export async function readModelsState(
     started_at: Date;
   }>(
     `select r.id as run_id, r.job, r.started_at, ${RUN_STATUS} as status from run r
-      where r.job in ('chain','transform','publish','rollback')
+      where r.job in ('chain','transform','rollback')
       order by r.started_at desc, r.id limit ${String(RUNS_READ)}`,
   );
   const stages = await readStages(
