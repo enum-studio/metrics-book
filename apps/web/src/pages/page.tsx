@@ -345,37 +345,6 @@ export default function PageScreen() {
     page.data.sections.some(({ blocks }) =>
       blocks.some(({ table }) => tableSplitsOf(inputsOf(table)).length > 1),
     );
-  const bar = (
-    <FilterBar
-      compact={format === undefined}
-      aboveHeading={live && page.data.layout !== "fill"}
-      filters={declared}
-      page={page.data}
-      values={values}
-      off={takenOff(declared, shared.search)}
-      clear={clear}
-      views={
-        live &&
-        canSaveView && (
-          <ViewTabs
-            key={path}
-            path={path}
-            filters={page.data.filters}
-            needed={needed}
-            choices={drawnChoices}
-            sections={page.data.sections}
-          />
-        )
-      }
-      trailing={
-        live && freshness !== undefined && freshness.inputs.length > 0 ? (
-          <FreshnessPill freshness={freshness} />
-        ) : undefined
-      }
-    />
-  );
-  // Below 640 the filters and the saved views are one sideways strip.
-  const controls = <div className="page-controls edge-strip">{bar}</div>;
   // A person adds a block of the live page to their space as they see it;
   // the alert and record lists belong to their page, so they stay there.
   const addable =
@@ -408,6 +377,93 @@ export default function PageScreen() {
         );
       }
     : undefined;
+  // Save, usage, alert and export: beside the title, or on the filters' row
+  // of a dashboard, which has no second row for them.
+  const onBar = live && page.data.layout !== "fill";
+  const actionsNode = (
+    <div
+      className={
+        onBar
+          ? "filter-actions flex items-center gap-2"
+          : "page-actions flex flex-wrap items-center gap-2"
+      }
+    >
+      {resource && (
+        <ResourceMeta
+          kind="page"
+          target={path}
+          label={page.data.title}
+          questions={fill ? "sheet" : "below"}
+        />
+      )}
+      {/* Only for a block the page draws, as over a block. */}
+      {fill &&
+        !waiting &&
+        filled !== undefined &&
+        blockControls?.("0.0", filled)}
+      {format === undefined && (
+        <MetricAlertAction
+          key={path}
+          context="page"
+          {...pageAlertChoices(page.data)}
+        />
+      )}
+      {!waiting && (
+        <ExportMenu
+          signedIn={me.data?.kind === "person"}
+          page={page.data}
+          filters={exportFilters}
+          theme={theme}
+          present={() => {
+            if (document.fullscreenEnabled)
+              void document.documentElement.requestFullscreen().then(
+                () => true,
+                () => false,
+              );
+            void navigate({
+              search: (previous) => ({
+                ...previous,
+                export: "present",
+                step: "1",
+              }),
+            });
+          }}
+        />
+      )}
+    </div>
+  );
+  const bar = (
+    <FilterBar
+      compact={format === undefined}
+      aboveHeading={onBar}
+      filters={declared}
+      page={page.data}
+      values={values}
+      off={takenOff(declared, shared.search)}
+      clear={clear}
+      views={
+        live &&
+        canSaveView && (
+          <ViewTabs
+            key={path}
+            path={path}
+            filters={page.data.filters}
+            needed={needed}
+            choices={drawnChoices}
+            sections={page.data.sections}
+          />
+        )
+      }
+      actions={onBar ? actionsNode : undefined}
+      trailing={
+        live && freshness !== undefined && freshness.inputs.length > 0 ? (
+          <FreshnessPill freshness={freshness} />
+        ) : undefined
+      }
+    />
+  );
+  // Below 640 the filters and the saved views are one sideways strip.
+  const controls = <div className="page-controls edge-strip">{bar}</div>;
   const body = (
     <BlockControls.Provider value={fill ? undefined : blockControls}>
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
@@ -428,54 +484,7 @@ export default function PageScreen() {
                   <PageTabs family={page.data.family} open={path} />
                 ) : undefined
               }
-              actions={
-                <div className="page-actions flex flex-wrap items-center gap-2">
-                  {resource && (
-                    <ResourceMeta
-                      kind="page"
-                      target={path}
-                      label={page.data.title}
-                      questions={fill ? "sheet" : "below"}
-                    />
-                  )}
-                  {/* Only for a block the page draws, as over a block. */}
-                  {fill &&
-                    !waiting &&
-                    filled !== undefined &&
-                    blockControls?.("0.0", filled)}
-                  {format === undefined && (
-                    <MetricAlertAction
-                      key={path}
-                      context="page"
-                      {...pageAlertChoices(page.data)}
-                    />
-                  )}
-                  {!waiting && (
-                    <ExportMenu
-                      signedIn={me.data?.kind === "person"}
-                      page={page.data}
-                      filters={exportFilters}
-                      theme={theme}
-                      present={() => {
-                        if (document.fullscreenEnabled)
-                          void document.documentElement
-                            .requestFullscreen()
-                            .then(
-                              () => true,
-                              () => false,
-                            );
-                        void navigate({
-                          search: (previous) => ({
-                            ...previous,
-                            export: "present",
-                            step: "1",
-                          }),
-                        });
-                      }}
-                    />
-                  )}
-                </div>
-              }
+              actions={onBar ? undefined : actionsNode}
               entity={
                 format === undefined && parameter?.choices !== undefined ? (
                   <EntitySwitcher

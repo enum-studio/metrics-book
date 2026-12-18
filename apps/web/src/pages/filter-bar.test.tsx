@@ -295,9 +295,12 @@ it("opens on a dimension's default, clears it to a link that stays clear, and re
   });
   expect(bar().querySelector("[data-filter='country']")).toBeNull();
   expect(router.state.location.searchStr).toBe("?country=");
-  expect([...bar().querySelectorAll("button")].at(-1)).toBe(
-    button("Reset filters"),
-  );
+  // The last of the filters' own controls; the page's actions follow it.
+  expect(
+    [...bar().querySelectorAll("button")]
+      .filter((each) => each.closest(".filter-actions") === null)
+      .at(-1),
+  ).toBe(button("Reset filters"));
   await act(async () => {
     button("Reset filters")?.click();
     await router.invalidate();
@@ -414,3 +417,52 @@ it.each(["AE:12", "AE:12/3 b", "50%", "A%2FB"])(
     expect(chip("country").querySelector(".chip-v")?.textContent).toBe("DK");
   },
 );
+
+const DEFINED = [
+  { name: "period", kind: "period", default: "month_to_date" },
+  { name: "compare", kind: "compare", default: "prior_period" },
+  {
+    name: "market",
+    kind: "dimension",
+    dimension: "markets.name",
+    show: "always",
+  },
+  { name: "campaign_name", kind: "dimension", dimension: "campaigns.name" },
+  { name: "plan_tier", kind: "dimension", dimension: "plans.tier" },
+] as const;
+const openDefined = (names: readonly string[]) =>
+  openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      filters: [...names],
+      filter_definitions: DEFINED.filter(({ name }) => names.includes(name)),
+    });
+  });
+
+it("keeps + Filter for a page's secondary filters beside the market it always shows, with the page's actions at the row's end", async () => {
+  await openDefined([
+    "period",
+    "compare",
+    "market",
+    "campaign_name",
+    "plan_tier",
+  ]);
+  expect(chip("market").textContent).toContain("All");
+  expect(addButton().textContent).toBe("Filter");
+  act(() => {
+    addButton().click();
+  });
+  expect(
+    [...(popover()?.querySelectorAll(".opt-row") ?? [])].map(
+      (each) => each.textContent,
+    ),
+  ).toEqual(["Campaign name", "Plan tier"]);
+  // The buttons of the page end the row; + Filter stays with the filters.
+  expect(bar().querySelector("[data-filter-end] [data-filter-add]")).toBeNull();
+});
+
+it("has no + Filter where the page lists nothing but period, comparison and an always shown filter", async () => {
+  await openDefined(["period", "compare", "market"]);
+  expect(chip("market")).not.toBeNull();
+  expect(bar().querySelector("[data-filter-add]")).toBeNull();
+});
