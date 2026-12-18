@@ -104,6 +104,39 @@
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
+.source-run-now {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
+/* On a phone the button takes a line of its own, under the words it acts on. */
+@media (width < 48rem) {
+  .source-verdict {
+    flex-wrap: wrap;
+  }
+  .source-verdict > div:not(.source-run-now) {
+    flex: 1;
+  }
+  .source-run-now {
+    flex: 1 0 100%;
+  }
+}
+.source-run-effects {
+  display: grid;
+  gap: var(--space-2);
+}
+.source-run-effects > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.source-run-effects svg {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--mb-ink-secondary);
+}
 .source-fact {
   display: inline-block;
 }

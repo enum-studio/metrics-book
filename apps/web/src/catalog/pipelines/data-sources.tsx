@@ -16,6 +16,7 @@ import { name, RunList, SourcesPanel } from "./source-runs";
 import { nextRun, useScheduleClock } from "./source-schedules";
 import { newestLoad, sourceState, verdict, whenWords } from "./source-state";
 import { count } from "./status";
+import { RunNow } from "./run-now";
 import "./pipelines.css";
 
 const route = getRouteApi("/shell/tree/catalog/data-sources");
@@ -133,6 +134,7 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
           ))}
         </p>
       </div>
+      {data.can_start_run && <RunNow now={now} />}
     </section>
   );
 }
