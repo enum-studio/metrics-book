@@ -721,6 +721,29 @@ it("draws a step still running solid like the rest, and says so in words", () =>
   });
 });
 
+it("rings a sparkline's step that is not whole, for a print with no tooltip", () => {
+  const { option } = renderSparkline(true, {
+    category: "2026-11-30",
+    words: "(1 of 7 days)",
+  });
+  expect(option.series).toMatchObject([
+    {
+      markPoint: {
+        symbol: "circle",
+        itemStyle: { borderColor: "current-role" },
+        data: [{ coord: ["2026-11-30", 1000] }],
+      },
+    },
+  ]);
+  // The ring keeps its own room at the edge.
+  expect(option.grid).toMatchObject({ right: 4 });
+  root?.unmount();
+  chart.setOption.mockClear();
+  const whole = renderSparkline().option;
+  expect(whole.series).not.toMatchObject([{ markPoint: {} }]);
+  expect(whole.grid).toMatchObject({ right: 0 });
+});
+
 it("takes no tab stop when the sparkline sits inside a link", () => {
   const { element } = renderSparkline(false);
   expect(element.hasAttribute("tabindex")).toBe(false);

@@ -34,7 +34,6 @@ def test_counts_a_page_as_the_api_read_plans_it(page: dict[str, Any]) -> None:
         compare={True: "prior_year", False: "none"}.get(
             page["compare"], page["compare"]
         ),
-        period="last_month",
         entity=page["entity"],
         header=None
         if "header" not in page
@@ -129,14 +128,14 @@ def test_check_survives_a_metric_values_file_the_schema_refuses(
     [
         ("prior_year", "month_to_date", None),
         ("prior_period", "month_to_date", 42),
-        ("prior_year", "last_year", 42),
+        ("prior_year", "last_year", None),
     ],
 )
 def test_check_counts_sparklines_by_the_shell_default_comparison(
     page_project: Path, compare: str, period: str, queries: int | None
 ) -> None:
-    """A sparkline's previous sparkline merges into it only a year back from a
-    period shorter than a year; else it is a second query."""
+    """A sparkline's previous sparkline merges into it a year back, and is a
+    second query a period back."""
     (page_project / "semantic/metric_values.yml").write_text(
         "datasets:\n  sales:\n    date: partners.partner_id\n"
     )

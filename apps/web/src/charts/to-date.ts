@@ -1,7 +1,6 @@
 import type { ValuesAnswer } from "@metrics-book/charts";
 import {
-  pointDays,
-  unfinishedStep,
+  unfinishedWords,
   type PageFilters,
   type TrendGrain,
 } from "@metrics-book/charts/page-filters";
@@ -53,18 +52,6 @@ export function lastToDate(
 ): ToDate | undefined {
   const category = steps.at(-1)?.date;
   if (category === undefined) return undefined;
-  const unfinished = unfinishedStep(category, grain, filters);
-  if (unfinished === null) return undefined;
-  if (unfinished === "running") return { category, words: "to date" };
-  const days = (range: { start: string; end: string }) =>
-    Math.round((Date.parse(range.end) - Date.parse(range.start)) / 86_400_000) +
-    1;
-  const held = days(pointDays(category, { grain, range: filters.range }));
-  const whole = days(
-    pointDays(category, {
-      grain,
-      range: { start: "0001-01-01", end: "9999-12-31" },
-    }),
-  );
-  return { category, words: `(${String(held)} of ${String(whole)} days)` };
+  const words = unfinishedWords(category, grain, filters);
+  return words === null ? undefined : { category, words };
 }
