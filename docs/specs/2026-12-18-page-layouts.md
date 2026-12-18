@@ -370,20 +370,77 @@ of these. The value rules are the kit's own (`apps/cli/src/metrics_book/kit/chec
 which already guard reports and custom blocks; here they refuse rather than warn,
 since the file is new.
 
+The list is meant to be generous. Everything about how a thing looks is in it,
+and what is left out is only what can move, hide or cover something, which a
+layout or a page option already does in a way the core can keep safe. Each
+refusal's suggestion names that option, so an agent that reaches for
+`display: none` is sent to the option that does the job.
+
+**Allowed properties.** Values are tokens wherever a token exists (the kit's
+rules below); a value with no token, such as `text-align: end`, is any value the
+property takes.
+
+| Area | Properties |
+|---|---|
+| Type | `font-family`, `font-size`, `font-weight`, `font-style`, `font-variant-numeric`, `line-height`, `letter-spacing`, `text-transform`, `text-align`, `text-decoration*`, `text-wrap`, `white-space`, `hyphens`, `overflow-wrap` |
+| Colour | `color`, `background-color`, `accent-color`, `caret-color` |
+| Spacing | `padding*`, `margin*` (never negative), `gap`, `row-gap`, `column-gap` |
+| Borders and corners | `border*`, `border-radius*`, `outline*` |
+| Depth | `box-shadow` (shadow tokens) |
+| Background | `background-color`, and `background-image` with a `linear-gradient()` of palette roles; no `url()` |
+| Sizing | `inline-size`, `min-inline-size`, `max-inline-size`, `min-block-size`, `aspect-ratio`, `box-sizing` |
+| Arranging inside a box | `display` (any value but `none` and `contents`), `flex*`, `grid*`, `order`, `align*`, `justify*`, `place*`, `vertical-align` |
+| Lists and tables | `list-style-type`, `list-style-position`, `border-collapse`, `border-spacing`, `table-layout`, `caption-side` |
+| Motion | `transition*` on the properties of this table, with motion tokens |
+| Cursor | `cursor` |
+
+**Selectors.** Every selector names a class the file defines. After it, it may
+add the public hooks of the contract, kit classes, element names, the
+combinators (descendant, `>`, `+`, `~`) and these states: `:hover`,
+`:focus`, `:focus-visible`, `:focus-within`, `:active`, `:disabled`,
+`:checked`, `:first-child`, `:last-child`, `:only-child`, `:nth-child()`,
+`:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:nth-of-type()`,
+`:empty`, `:is()`, `:where()`, `:not()` and `:has()`. `[aria-current]`,
+`[aria-selected]`, `[aria-expanded]` and `[aria-pressed]` may style the state a
+control already says it is in.
+
+**Refused, and what to use instead.**
+
+| Refused | Why | Suggestion |
+|---|---|---|
+| `display: none`, `display: contents`, `visibility` | hides a part or a block | a width's `stack` or `top`, or the part's option (`counts: hidden`) |
+| `position: sticky` | a second sticky thing can cover the first | `sticky: true` on the row or column |
+| `position: absolute`, `fixed`, `inset*`, `z-index` | can lie over another part | a row's `start`, `middle` or `end`, or a body column |
+| `block-size`, `max-block-size` | text that does not fit is drawn over what follows | `min-block-size` or `aspect-ratio`; for a block that scrolls inside, the body's `scroll: block` |
+| `overflow*` | cuts off what does not fit | the body's `scroll`, or the row's `scroll: sideways` |
+| `opacity`, `filter`, `backdrop-filter`, `mix-blend-mode` | fades or blends text below its measured contrast | a palette role for the colour, such as `--mb-ink-muted` |
+| `transform`, `translate`, `scale`, `rotate` | moves a box off where the layout put it | the layout's rows and columns, or `order` |
+| `clip-path`, `mask*` | hides part of a box | none: a box shows all it holds |
+| `content`, a pseudo-element (`::before`, `::after`) | adds text the page does not hold | the page's `hint:`, a section `title` or the part's own option |
+| `pointer-events`, `user-select` | stops a control from working | none |
+| `animation*`, `@keyframes` | moves on its own | `transition` with a motion token |
+| a negative margin | pulls a box over its neighbour | `gap` or the row's groups |
+
+**Other rules.**
+
 | Rule | Code |
 |---|---|
 | Every value a token exists for is a token: type size, space, radius, shadow, font, weight, motion, focus | the kit's `kit.literal.*` |
 | A colour is a palette role, used for a property the role allows (K1's table), so text always stands on a ground it was measured against | `palette.report.colour`, `kit.role.property` |
-| Every selector names a class the file defines; it may add the public hooks of L3's contract, kit classes and element names after it, and the states `:hover`, `:focus-visible`, `:active`, `:first-child`, `:last-child`, `:nth-child()`, `:is()`, `:where()`, `:not()` and `:has()` | `styles.selector` |
-| No id, no `*` alone, no attribute other than the public hooks, no pseudo-element | `styles.selector` |
+| A selector breaks the rules above, or names an id, `*` alone, another attribute or a pseudo-element | `styles.selector` |
 | A project class does not start with `mb-`, the core's namespace | `styles.selector` |
-| Only the properties that colour, frame, space, size and arrange a box in its flow: `color`, `background-color`, `border*`, `border-radius`, `box-shadow`, `outline*`, `padding*`, `margin*`, `gap`, `font-size`, `font-weight`, `font-family`, `line-height`, `letter-spacing`, `text-transform`, `text-align`, `font-variant-numeric`, `display` (not `none`), `flex*`, `grid*`, `align*`, `justify*`, `place*`, `order`, `min-inline-size`, `max-inline-size`, `min-block-size`, `inline-size`, `aspect-ratio`, `transition` with motion tokens | `styles.property` |
-| Nothing that hides or covers: `display: none`, `visibility`, `opacity`, `filter`, `clip-path`, `mask`, `transform`, `position` other than `relative`, `z-index`, `overflow`, `block-size`, `max-block-size`, `content`, `pointer-events` | `styles.hides` |
-| No `@import`, `@font-face`, `@layer`, `@scope`, `@namespace`, `@property`, and no `url()` at all | `styles.import` |
-| `@media` only for `print` and the core's widths: `(width < 640px)`, `(width < 1024px)`, `(width >= 1024px)`; `@supports` and `@container` are refused | `styles.media` |
+| A property outside the allowed table | `styles.property`, naming the nearest allowed property |
+| A property of the refused table | `styles.hides`, with that table's suggestion |
+| `@import`, `@font-face`, `@layer`, `@scope`, `@namespace`, `@property`, or a `url()` anywhere | `styles.import` |
+| `@media` other than `print` and the core's widths, `(width < 640px)`, `(width < 1024px)` and `(width >= 1024px)`; `@supports` and `@container` | `styles.media` |
 | A `class:` in a page, section, block or layout names a class the file defines, or one of the kit's classes for a box: `mb-card`, `mb-panel`, `mb-bar`, `mb-plain` | `styles.class_unknown`, with the nearest name |
 | A rule that sets both `color` and `background-color`, or one of them on an element a class of the file also colours, is measured in the project's palette, light and dark, at 4.5:1 | `styles.contrast`, with the text role that passes |
 | At most `max_bytes` (default 64 KiB, from 8 to 256 KiB) | `styles.too_large` |
+
+The two tables are one list in the code, `styles_properties.yml` beside the kit's
+`components.yml`, so the check, `mb help styles` and the security review read the
+same thing. Adding a property is a core change with a security review, and the
+suggestion in a refusal says so when no option does the job.
 
 A class the file defines and nothing uses is the warning `styles.class_unused`.
 
@@ -535,7 +592,11 @@ data, as now.
   catalog as it resolves `finest_grain`, so the api reads no project file and the
   browser reads no core file.
 - **The shell answer names the stylesheet:** `styles: {url: "/brand/project.css",
-  digest}`, or nothing when the project has none. Another client may load it and
+  digest}`, or nothing when the project has none. The digest rides on the same
+  deploy version every `/api/v1` answer carries, so an open tab learns of a new
+  stylesheet at its next request and swaps the one `<link>` without a reload, as
+  it refreshes the menu. The url carries the digest as a query, so no cache holds
+  the old file. Another client may load it and
   set the same `data-mb-page`, `data-part`, `data-row`, `data-column`,
   `data-block` and `data-width` attributes, or ignore it; a page reads the same
   without it.
