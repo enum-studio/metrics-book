@@ -31,7 +31,8 @@ import { createAlertService } from "./alerts.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { maskingKey, tagPolicy } from "./masking.js";
 import { createMetricOwners } from "./metric-owners.js";
-import { createQueryService } from "./query.js";
+import { previewCost } from "./alert-preview.js";
+import { createQueryService, openReservedRead } from "./query.js";
 import { unstoredQuery } from "./query-unstored.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createRateLimiter } from "./rate-limit.js";
@@ -127,7 +128,10 @@ const tagMetric = () =>
   );
 
 // `inner` is the engine the queries call, as a test wraps it.
-function queryService(inner: SemanticEngine = engine) {
+function queryService(
+  inner: SemanticEngine = engine,
+  limiter = createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+) {
   return createQueryService({
     ui: DEFAULT_UI,
     pool,
@@ -141,14 +145,17 @@ function queryService(inner: SemanticEngine = engine) {
     authorizer,
     audit: fixture.audit,
     engine: inner,
-    limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
+    limiter,
     publicBaseUrl: new URL(BASE),
     maskingKey: key,
     tagPolicies: () => Promise.resolve(policies),
   });
 }
-function alerts(rules: readonly CatalogAlertRule[], inner?: SemanticEngine) {
-  const queries = queryService(inner);
+function alerts(
+  rules: readonly CatalogAlertRule[],
+  inner?: SemanticEngine,
+  queries = queryService(inner),
+) {
   return createAlertService({
     pool,
     gitSha: "test",
@@ -235,6 +242,109 @@ describe("an alert evaluated for one principal", () => {
       code: "policy_tags.lineage_untagged",
       value: "fin",
     });
+  });
+});
+
+// An alert preview reads its periods through one reserved allowance
+// (openReservedRead): its whole cost is taken from the alert_preview bucket
+// before any read, and each query is still decided by Cerbos, audited under
+// the preview's request and masked as any other query.
+describe("a preview's reserved read", () => {
+  const PERIODS = 3;
+  const cost = {
+    tokens: previewCost(total.when, PERIODS),
+    field: "periods",
+    rule: "test",
+    suggestion: "test",
+  };
+  const rates = async (principal: Principal) =>
+    (
+      await migrator.query<{ bucket: string; count: number }>(
+        "select bucket, sum(count)::int as count from query_rate where principal_id=$1 group by bucket order by bucket",
+        [principal.id],
+      )
+    ).rows;
+  const preview = async (principal: Principal) => {
+    const limiter = createRateLimiter(pool, {
+      limit: 1000,
+      windowSeconds: 86400,
+    });
+    const queries = queryService(engine, limiter);
+    const read = await openReservedRead(
+      limiter,
+      principal,
+      "alert_preview",
+      cost,
+      queries,
+    );
+    const requestId = randomUUID();
+    const periods = await alerts([total], undefined, queries).evaluatePeriods(
+      principal,
+      total.name,
+      PERIODS,
+      undefined,
+      NOW,
+      { requestId, query: read },
+    );
+    return { periods, read, requestId };
+  };
+
+  it("pays its whole cost from alert_preview and nothing from query, and audits every query under the preview", async () => {
+    const principal = caller(["viewer"]);
+    const { periods, requestId } = await preview(principal);
+    expect(periods).toHaveLength(PERIODS);
+    expect(
+      periods.some((period) =>
+        period.groups.some((group) => group.value !== null),
+      ),
+    ).toBe(true);
+    expect(await rates(principal)).toEqual([
+      { bucket: "alert_preview", count: cost.tokens },
+    ]);
+    const linked = await migrator.query<{ resource_id: string }>(
+      "select resource_id from audit_event where request_id=$1 and action='link_query' and principal_id=$2",
+      [requestId, principal.id],
+    );
+    expect(linked.rows).toHaveLength(cost.tokens);
+    const decided = await migrator.query<{ decision: string }>(
+      "select decision from audit_event where action='query' and principal_id=$1 and request_id::text = any($2::text[]) and after is null",
+      [principal.id, linked.rows.map((row) => row.resource_id)],
+    );
+    expect(decided.rows.map((row) => row.decision)).toEqual(
+      Array.from({ length: cost.tokens }, () => "allow"),
+    );
+  });
+
+  it("shows a metric masked for the reader as no number in any period", async () => {
+    await tagMetric();
+    const { periods } = await preview(caller(["viewer"]));
+    expect(periods).toHaveLength(PERIODS);
+    for (const period of periods) {
+      expect(period.masked_fields).toEqual([
+        expect.objectContaining({ field: metricKey, tag: "fin" }),
+      ]);
+      for (const group of period.groups)
+        expect(group).toMatchObject({ value: null, change: null });
+    }
+  });
+
+  it("charges another principal's query to that principal's own query bucket", async () => {
+    const principal = caller(["viewer"]);
+    const { read } = await preview(principal);
+    const other = caller(["viewer"]);
+    await read(
+      other,
+      {
+        dataset,
+        aql: `explore { measures { n: count(${orders}.order_id) } }`,
+        page_size: 10,
+      },
+      {},
+    );
+    expect(await rates(other)).toEqual([{ bucket: "query", count: 1 }]);
+    expect(await rates(principal)).toEqual([
+      { bucket: "alert_preview", count: cost.tokens },
+    ]);
   });
 });
 

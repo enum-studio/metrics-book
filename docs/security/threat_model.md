@@ -1316,6 +1316,12 @@ file and grants no read or write operation.
   For goals and pages, `payPrepaidBatch` draws one more token for each
   batch after the first. `services/goals.ts` runs at most 120 queries a
   read (`MAX_GOAL_QUERIES`), a batch per dataset and date.
+  An alert preview opens its receipt with `openReservedRead`, which first
+  reserves the preview's whole cost, one or two queries for each of at most
+  12 periods, from the principal's `alert_preview` bucket in one take; the
+  receipt then covers that principal's queries in that request without a
+  further token, and another principal's query on it pays its own `query`
+  bucket.
   `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
@@ -4299,7 +4305,7 @@ from runtime resolution to the merge.
   writing the intent before it switches; a warehouse switched by hand, outside
   the runner, is not seen.
 - **One page or goals read shares its runs in force and tag decisions, 13
-  December 2026.** The queries of one page or goals read, for the reader who
+  December 2026.** The queries of one page, goals or alert preview read, for the reader who
   opened it (its prepaid receipt and principal), share their reads instead of
   making them per query (`readRunsInForceOnce`, `readTagDecisions`). A query's
   masking reads the newest runs in force the read has seen; each answer is
@@ -12734,7 +12740,12 @@ query is.
   before the first read (`openReservedRead`): a preview that does not fit is
   refused whole with a 429 naming `periods`, the cost and a suggestion, having
   read and spent nothing, and one that fits runs to the end. The reservation
-  covers that principal's queries in that request alone. A breakdown over 1000
+  covers that principal's queries in that request alone. So a credential
+  outside a browser session can run 480 preview queries a minute beside the
+  60 of its `query` bucket. Page reads already allow more: such a caller's
+  token pays a page's whole dataset batch, up to 40 queries a read, and a
+  browser session has 240 reads a minute. anfra's global queue still bounds
+  how many run at once. A breakdown over 1000
   values fails; the latest period lists at most 50 values. Project alerts stay git-only: the
   route writes nothing but audit rows.
 
