@@ -29,6 +29,7 @@ import {
 import { createRateLimiter } from "./rate-limit.js";
 import type { RowJoin, RowRule } from "./row-scope.js";
 import { ServiceError } from "./service-error.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // Under a row rule no AQL that computes runs, whoever wrote it (security
 // recheck, 6 December 2026): a person or agent, or a page or report in git.
@@ -76,6 +77,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "sales/computed",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,

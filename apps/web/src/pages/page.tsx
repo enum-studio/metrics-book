@@ -60,6 +60,7 @@ import { watchPageTiming } from "./page-timing";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
+import { placement } from "./layout/placement";
 
 const route = getRouteApi("/shell/wide/pages/$");
 
@@ -353,9 +354,11 @@ export default function PageScreen() {
     spaceOn &&
     me.data?.kind === "person" &&
     viewingAs === null;
+  // Where the page's parts stand: its layout, as the page answer resolves it.
+  const placed = placement(page.data.layout_definition);
   // A block that fills the window has no page around it: what stands over a
   // block or under the sections moves into its bar.
-  const fill = format === undefined && page.data.layout === "fill";
+  const fill = format === undefined && placed.fills;
   const [filled] = Object.keys(page.data.sections[0]?.blocks[0] ?? {});
   const choiceKeys = blockChoiceKeys(page.data.sections);
   const blockControls = addable
@@ -378,8 +381,8 @@ export default function PageScreen() {
       }
     : undefined;
   // Save, usage, alert and export: beside the title, or on the filters' row
-  // of a dashboard, which has no second row for them.
-  const onBar = live && page.data.layout !== "fill";
+  // of a dashboard when the layout puts them there.
+  const onBar = live && placed.actionsWithFilters;
   const actionsNode = (
     <div
       className={
@@ -393,7 +396,7 @@ export default function PageScreen() {
           kind="page"
           target={path}
           label={page.data.title}
-          questions={fill ? "sheet" : "below"}
+          questions={placed.questionsBelow ? "below" : "sheet"}
         />
       )}
       {/* Only for a block the page draws, as over a block. */}
@@ -435,7 +438,9 @@ export default function PageScreen() {
   const bar = (
     <FilterBar
       compact={format === undefined}
-      aboveHeading={onBar}
+      aboveHeading={live && placed.filtersFirst}
+      order={live ? placed.parts.filters.order : "as_listed"}
+      nameWhenStuck={placed.parts.filters.name_when_stuck}
       filters={declared}
       page={page.data}
       values={values}
@@ -517,7 +522,7 @@ export default function PageScreen() {
               }}
             />
           </BlockChoicesContext.Provider>
-          {resource && !waiting && !fill && (
+          {resource && !waiting && placed.questionsBelow && (
             <div
               className={
                 page.data.kind === "guide" ? "guide-reading mt-12" : "mt-8"

@@ -25,6 +25,7 @@ import {
   type PlanningRead,
 } from "./compile-pages-ahead.js";
 import type { AheadReport } from "./compile-ahead.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 // The pages' planner (compile-pages-ahead.ts): it plans every page as one
 // reserved account with no roles, decides and audits for that account alone,
@@ -319,6 +320,7 @@ describe("the pages' planner", () => {
           subpages: [],
           tab: "Sales",
           kind: "dashboard",
+          layout_definition: STANDARD_LAYOUT,
           audience: "everyone",
           parameter: null,
           dimension: null,

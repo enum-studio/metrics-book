@@ -1,0 +1,90 @@
+# packages/layouts
+
+The core's page layouts as data (docs/specs/2026-12-18-page-layouts.md): where
+each part of a page stands, in rows above the sections, at each of three widths.
+`standard.yml` draws every page that names no layout; `fill.yml` is `layout:
+fill`. The CLI ships a copy of each in `metrics_book/assets/layouts/`, which
+`apps/cli/scripts/sync_assets.py` keeps equal to these.
+
+`mb build` resolves the page's layout into the page catalog as
+`layout_definition`, and the api serves it with the page. The web app draws the
+page from that answer alone and holds no copy of these files.
+
+## A file
+
+- `top`: the rows above the body, in order. A row has a name (`row`), up to three
+  groups of parts (`start`, `middle`, `end`), `sticky`, `scroll` (`wrap` or
+  `sideways`) and `class`.
+- `body`: `scroll: page` (the page scrolls) or `scroll: block` (the one block
+  fills the window and scrolls inside itself).
+- `below`: what stands under the body: `[questions]`, or nothing, when the
+  questions open in a sheet from the actions.
+- `parts`: each part's options.
+- `top_bar`: what the shell's top bar carries for the page below 1024:
+  `[actions.save]` or nothing.
+- `tablet` and `phone`: what changes below 1024 and below 640.
+
+## Resolved
+
+The three widths are written out, each complete:
+
+- `desktop` is the file's own keys.
+- `tablet` is `desktop` with the file's `tablet` applied, and `phone` is `tablet`
+  with `phone` applied. `top`, `below` and `top_bar` replace the whole value;
+  `body` merges key by key; `parts` merges option by option.
+- A row gets `sticky: false`, `scroll: wrap`, `class: []` and empty groups where
+  it sets none. `class` is a list; a string is split on spaces.
+- `below` and `top_bar` are `[]` where nothing sets them.
+- Every part is listed with every option, its default where nothing sets it.
+- `label` is left out: only the CLI shows it.
+
+`resolved.json` is both layouts resolved, which the api's and the web app's tests
+read in place of a copy of their own. `test_layouts.py` fails when it is not what
+`mb build` resolves; after changing a layout, write it again:
+
+```bash
+uv run python -c 'import json; from metrics_book.layouts import NAMES, resolve_layout; print(json.dumps({n: resolve_layout(n) for n in NAMES}, indent=2))' > packages/layouts/resolved.json && pnpm exec prettier --write packages/layouts/resolved.json
+```
+
+```json
+{
+  "name": "standard",
+  "widths": {
+    "desktop": {
+      "top": [
+        {"row": "controls", "sticky": true, "scroll": "wrap", "class": [],
+         "start": ["filters", "views"], "middle": [], "end": ["freshness", "actions"]}
+      ],
+      "body": {"scroll": "page"},
+      "below": ["questions"],
+      "top_bar": [],
+      "parts": {
+        "title": {"size": "title", "subtitle": "hint", "crumb": "above", "facts": "line"},
+        "tabs": {},
+        "filters": {"order": "period_first", "name_when_stuck": true},
+        "views": {},
+        "freshness": {"size": "chip"},
+        "actions": {"labels": "auto", "counts": "shown"},
+        "questions": {}
+      }
+    },
+    "tablet": {},
+    "phone": {}
+  }
+}
+```
+
+## Parts and their options, the default first
+
+| Part | Options |
+|---|---|
+| `title` | `size: title \| heading`; `subtitle: hint \| line`; `crumb: above \| inline`; `facts: line \| inline` |
+| `tabs` | none |
+| `filters` | `order: period_first \| as_listed`; `name_when_stuck: true \| false` |
+| `views` | none |
+| `freshness` | `size: chip \| icon` |
+| `actions` | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
+| `questions` | none |
+
+`actions.save` is the one member a layout names in this version, and only in
+`top_bar`.

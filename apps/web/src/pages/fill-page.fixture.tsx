@@ -25,6 +25,7 @@ import { pageQuery, shellQuery, type Page, type Shell } from "./data";
 import { entitiesQuery, entityQuery } from "./entity";
 import { viewsQuery } from "./views";
 import "../styles.css";
+import { FILL_LAYOUT, STANDARD_LAYOUT } from "./test-layouts";
 
 /*
  * A page whose block fills the window, drawn by the app's own router from
@@ -98,6 +99,8 @@ const PAGE: Page = {
   subtitle:
     "Every product, what it sells and how often it comes back. Open one to see its year.",
   kind: "dashboard",
+  layout_definition:
+    CASE === "box" || CASE === "head" ? STANDARD_LAYOUT : FILL_LAYOUT,
   ...(CASE === "box" || CASE === "head" ? {} : { layout: "fill" }),
   ...((CASE === "head" || ASKED.has("facts")) && {
     header: {
