@@ -571,9 +571,11 @@ const auditError = (error: unknown) =>
 
 /**
  * Query-bucket tokens paid for a read that runs several queries, one per
- * dataset batch. Only the goals service mints one (docs/security/threat_model.md,
- * B2); queryDataset skips its own count for a receipt it minted for the same
- * principal, and still decides, masks and audits every query.
+ * dataset batch. openPrepaidRead mints one for the rows behind a number, goals
+ * and pages, and openReservedRead for an alert preview
+ * (docs/security/threat_model.md, B2); queryDataset skips its own count for a
+ * receipt it minted for the same principal, and still decides, masks and
+ * audits every query.
  */
 export type PrepaidRead = { readonly kind: "prepaid_read" };
 type Prepaid = {
