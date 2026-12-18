@@ -8,13 +8,28 @@ export function AlertMetricInput({
   value,
   onChange,
   demo,
+  label = "Metric",
 }: {
+  /** The field's name: "Watch" on the alert sheet. */
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   demo: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const tree = useQuery(treeQuery);
+  // Away from the field a chosen metric reads by its name, not its key.
+  const known = tree.data
+    ? allMetrics(tree.data).find(
+        (metric) => `${metric.dataset}.${metric.name}` === value,
+      )
+    : undefined;
+  const shown =
+    focused || known === undefined
+      ? value
+      : (known.label ?? sentence(known.name));
   return (
     <div
       className="relative"
@@ -22,20 +37,30 @@ export function AlertMetricInput({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") setOpen(false);
+        // Escape closes the open list alone, not the sheet around it.
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }
       }}
     >
-      <label htmlFor={id}>
-        Metric
+      <label htmlFor={id} className="grid gap-1.5 font-semibold">
+        {label}
         <input
           id={id}
-          className="field"
+          className="field font-normal"
           name="metric"
           autoComplete="off"
-          value={value}
+          value={shown}
+          title={value}
           placeholder="Find a metric by name"
           onFocus={() => {
+            setFocused(true);
             setOpen(!demo);
+          }}
+          onBlur={() => {
+            setFocused(false);
           }}
           onChange={(event) => {
             onChange(event.target.value);

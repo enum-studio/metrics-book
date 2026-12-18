@@ -5,7 +5,14 @@ import type { ValuesState } from "../../url-state";
 
 export type Metric = Pick<
   operations["get_metric"]["responses"][200]["content"]["application/json"],
-  "name" | "label" | "dataset" | "format" | "tags" | "values" | "from_template"
+  | "name"
+  | "label"
+  | "dataset"
+  | "format"
+  | "tags"
+  | "values"
+  | "from_template"
+  | "split_by"
 >;
 export type Values =
   operations["get_metric_values"]["responses"][200]["content"]["application/json"];

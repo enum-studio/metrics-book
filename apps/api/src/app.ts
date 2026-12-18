@@ -44,7 +44,11 @@ import type {
 } from "./services/alert-checks.js";
 import type { MetricOwners } from "./services/metric-owners.js";
 import { metricOwnersRoutes } from "./rest/metric-owners.js";
-import { catalogUi, type PageCatalog } from "./access/page-catalog.js";
+import {
+  catalogDigest,
+  catalogUi,
+  type PageCatalog,
+} from "./access/page-catalog.js";
 import { syncRoutes } from "./rest/sync.js";
 import { verifyRoutes } from "./rest/verify.js";
 import type { SyncRequests } from "./services/sync-requests.js";
@@ -151,6 +155,7 @@ import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { compression } from "./http/compression.js";
 import { declaredAppCors } from "./http/cors.js";
+import { GENERATION_HEADER, generationOf } from "./services/answer-version.js";
 import { bearerCredential, isCrossSite } from "./http/same-origin.js";
 import {
   AUTHORIZATION_SERVER_METADATA_PATH,
@@ -185,6 +190,8 @@ import {
 import { queryRoutes } from "./rest/query.js";
 import { queryResultRoutes } from "./rest/query-results.js";
 import { alertRoutes } from "./rest/alerts.js";
+import { alertPreviewRoutes } from "./rest/alert-preview.js";
+import type { AlertPreviewService } from "./services/alert-preview.js";
 import type { createAlertService } from "./services/alerts.js";
 import { createPageExportRender } from "./auth/page-export-render.js";
 import {
@@ -256,6 +263,8 @@ export type AppDeps = {
   teamAlerts?: TeamAlerts;
   alertEditors?: AlertEditors;
   personalAlerts?: ReturnType<typeof createPersonalAlerts>;
+  /** Preview and trend of an alert rule (POST /api/v1/alerts/preview). */
+  alertPreview?: AlertPreviewService;
   savedViews?: SavedViews;
   /** Reads of resources, counts only (GET /api/v1/usage); main.ts builds it. */
   resourceUsage?: ResourceUsageService;
@@ -460,6 +469,18 @@ export function createApp(
     )
       c.header("cache-control", "no-store");
     await next();
+  });
+  // Which api generation answered, on every /api/v1 answer, a refusal and a
+  // page that does not exist included: a tab opened before a deploy learns of
+  // the new generation from its next request, not from its next poll. Set
+  // after the route, as the one below, so no answer escapes it.
+  const generation = generationOf(
+    deps.pages === undefined ? "" : catalogDigest(deps.pages),
+  );
+  app.use(async (c, next) => {
+    await next();
+    if (c.req.path.startsWith("/api/v1/"))
+      c.header(GENERATION_HEADER, generation);
   });
   // Whom an /api/v1 answer was read for, once its route has resolved that: a
   // browser tab keeps answers for one reader only (access/reader-shape.ts).
@@ -1154,6 +1175,16 @@ export function createApp(
         authenticate,
         resources.api,
         deps.notifications,
+        crossSite,
+      ),
+    );
+  if (deps.alertPreview !== undefined)
+    app.route(
+      "/api/v1",
+      alertPreviewRoutes(
+        authenticate,
+        resources.api,
+        deps.alertPreview,
         crossSite,
       ),
     );

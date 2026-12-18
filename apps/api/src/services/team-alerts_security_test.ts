@@ -1,5 +1,5 @@
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
-import { createAuthorizer } from "../access/authorize.js";
+import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -21,6 +21,7 @@ import { createTeamAlerts, teamAlertShape } from "./team-alerts.js";
 import { createAlertEditors } from "./alert-editors.js";
 import { createPersonalAlerts } from "./personal-alerts.js";
 import type { Principal } from "../access/principal.js";
+import { createNotificationSettings } from "./notification-settings.js";
 const policy = startCerbosPolicy({});
 const authorizer = createAuthorizer(policy.url);
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -820,4 +821,375 @@ it("gives alerts and editors to declared teams only, and lets what an access rol
     ["finance", true],
     ["partners", true],
   ]);
+});
+
+// A rule filtered on a field tagged for a tag only `tapii_reader` unmasks, and
+// broken down by a field with no tag. The filter value is unique, so its
+// absence anywhere in a response, an audit row or history is checkable.
+const SECRET = "c_secret_7";
+const CUSTOMER = "team_m.customer";
+const CHANNEL = "team_m.channel";
+async function tagFields() {
+  await migrator.query(
+    `insert into catalog_node (id, kind, layer, name, description, attrs)
+     values ('policy_tag:tapii', 'policy_tag', 'semantic', 'tapii', 'Identifies a person.',
+       jsonb_build_object('name', 'tapii', 'description', 'Identifies a person.',
+         'applies_when', 'At the source.', 'examples', '["email"]'::jsonb,
+         'not_examples', '[]'::jsonb, 'owner', null, 'mask', 'sha256',
+         'aggregates', 'allowed'))
+     on conflict (id) do nothing`,
+  );
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) values
+      ('dimension:${CUSTOMER}','dimension','semantic','customer','team_sales','{team_sales}','{"type":"text","policy_tags":["tapii"]}'),
+      ('dimension:${CHANNEL}','dimension','semantic','channel','team_sales','{team_sales}','{"type":"text"}')
+     on conflict (id) do nothing`,
+  );
+  await migrator.query(
+    `update catalog_node set attrs=jsonb_set(attrs,'{values,breakdowns}',$1::jsonb) where id='metric:team_sales.sales'`,
+    [JSON.stringify({ customer: CUSTOMER, channel: CHANNEL })],
+  );
+}
+async function person(roles: string[]): Promise<Principal> {
+  const cookie = await signIn(built, roles);
+  const session = await built.auth.api.getSession({
+    headers: new Headers({ cookie }),
+  });
+  if (!session) throw new Error("Missing session");
+  return {
+    kind: "person",
+    id: session.user.id,
+    roles,
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: session.session.id },
+  };
+}
+/** The shipped policy, except that nobody may query a dataset. */
+const describeOnly: Authorizer = {
+  hasAdminPermission: (...args) => authorizer.hasAdminPermission(...args),
+  authorize(who, action, resources, options) {
+    if (
+      action === "query" &&
+      resources.some((resource) => resource.kind === "dataset")
+    )
+      return Promise.resolve(resources.map(() => false));
+    return authorizer.authorize(who, action, resources, options);
+  },
+};
+const filtered = {
+  ...body,
+  label: "Filtered sales",
+  filters: [{ field: CUSTOMER, values: [SECRET] }],
+  by: CHANNEL,
+};
+const withheldRule = {
+  withheld: true,
+  label: null,
+  metric: null,
+  when: null,
+  filters: null,
+  by: null,
+};
+function noSecret(value: unknown) {
+  expect(JSON.stringify(value)).not.toContain(SECRET);
+}
+function alertOf(result: Awaited<ReturnType<typeof service.change>>) {
+  if (!("alert" in result) || !result.alert) throw new Error("Missing alert");
+  return result.alert;
+}
+const secretInAudit = async () =>
+  (
+    await migrator.query<{ count: number }>(
+      "select count(*)::int as count from audit_event a where a::text like '%' || $1 || '%'",
+      [SECRET],
+    )
+  ).rows[0]?.count;
+
+it("refuses a filter field masked for the writer as a missing metric, writing one deny and no filter value", async () => {
+  await tagFields();
+  // Both editors of the team; only `open` may unmask tapii.
+  const masked = await person(["finance", "viewer"]);
+  const open = await person(["finance", "viewer", "tapii_reader"]);
+  await migrator.query(
+    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test'),('finance',$2,'test')",
+    [open.id, masked.id],
+  );
+  const count = async () =>
+    (
+      await pool.query<{ rules: number; checks: number; changes: number }>(
+        "select (select count(*)::int from team_alert_rule) as rules,(select count(*)::int from alert_check where team_rule_id is not null) as checks,(select count(*)::int from team_alert_change) as changes",
+      )
+    ).rows[0];
+  const refusedFor = async (work: (request: string) => Promise<unknown>) => {
+    const request = randomUUID();
+    await expect(work(request)).rejects.toMatchObject({
+      status: 404,
+      code: "metric_not_found",
+    });
+    const { rows } = await pool.query(
+      "select decision,status from audit_event where request_id=$1 and decision='deny'",
+      [request],
+    );
+    expect(rows).toEqual([{ decision: "deny", status: "metric_not_found" }]);
+  };
+  const before = await count();
+  await refusedFor((request) =>
+    service.change(masked, request, "finance", null, filtered, "create"),
+  );
+  expect(await count()).toEqual(before);
+  expect(await secretInAudit()).toBe(0);
+
+  // The unmasked editor makes it; the masked editor may not change it.
+  const made = alertOf(
+    await service.change(
+      open,
+      randomUUID(),
+      "finance",
+      null,
+      filtered,
+      "create",
+    ),
+  );
+  expect(made).toMatchObject({
+    withheld: false,
+    filters: filtered.filters,
+    by: CHANNEL,
+  });
+  const stored = await count();
+  await refusedFor((request) =>
+    service.change(
+      masked,
+      request,
+      "finance",
+      made.id,
+      { revision: made.revision, label: "Probe" },
+      "update",
+    ),
+  );
+  expect(await count()).toEqual(stored);
+  expect(
+    (
+      await pool.query(
+        "select revision,label from team_alert_rule where id=$1",
+        [made.id],
+      )
+    ).rows,
+  ).toEqual([{ revision: made.revision, label: filtered.label }]);
+  expect(await secretInAudit()).toBe(0);
+  await migrator.query("delete from team_alert_rule where id=$1", [made.id]);
+  await migrator.query(
+    "delete from team_alert_editor where role='finance' and user_id=any($1::text[])",
+    [[open.id, masked.id]],
+  );
+});
+
+it("withholds a filtered rule from a masked member and one who may not query, everywhere it is read", async () => {
+  await tagFields();
+  // Both editors of the team; only `open` may unmask tapii.
+  const masked = await person(["finance", "viewer"]);
+  const open = await person(["finance", "viewer", "tapii_reader"]);
+  await migrator.query(
+    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test'),('finance',$2,'test')",
+    [open.id, masked.id],
+  );
+  const made = alertOf(
+    await service.change(
+      open,
+      randomUUID(),
+      "finance",
+      null,
+      filtered,
+      "create",
+    ),
+  );
+  const ruleId = made.id;
+  const queryless = createTeamAlerts({ ...deps, authorizer: describeOnly });
+  const settings = (decider: Authorizer) =>
+    createNotificationSettings(pool, audit, ["inbox"], {
+      rules: [],
+      gitSha: "test",
+      datasets,
+      authorizer: decider,
+      catalog,
+    });
+  try {
+    // A published dimension can disappear, or cease to be a breakdown of
+    // this metric, without removing the rule or its historical snapshots.
+    for (const change of [
+      "update catalog_node set attrs = attrs #- '{values,breakdowns,customer}' where id='metric:team_sales.sales'",
+      "delete from catalog_node where id='dimension:" + CUSTOMER + "'",
+    ]) {
+      await migrator.query(change);
+      try {
+        const listed = await service.list(open, randomUUID());
+        expect(
+          listed.team_alerts.find((alert) => alert.id === ruleId),
+        ).toMatchObject(withheldRule);
+        noSecret(listed);
+        noSecret(await service.history(open, randomUUID(), "finance", ruleId));
+      } finally {
+        await tagFields();
+      }
+    }
+    for (const [who, teamAlerts, decider] of [
+      [masked, service, authorizer],
+      [open, queryless, describeOnly],
+    ] as const) {
+      const listed = await teamAlerts.list(who, randomUUID());
+      const alert = listed.team_alerts.find((a) => a.id === ruleId);
+      expect(alert).toMatchObject({
+        ...withheldRule,
+        latest_change: {
+          withheld: true,
+          before: null,
+          after: {
+            label: null,
+            metric: null,
+            condition: null,
+            filters: null,
+            by: null,
+          },
+        },
+      });
+      noSecret(listed);
+      const history = await teamAlerts.history(
+        who,
+        randomUUID(),
+        "finance",
+        ruleId,
+      );
+      expect(history.history[0]).toMatchObject({
+        withheld: true,
+        after: {
+          label: null,
+          metric: null,
+          condition: null,
+          filters: null,
+          by: null,
+        },
+      });
+      noSecret(history);
+      const own = await settings(decider).get(who, randomUUID());
+      const rule = own.rules.find(
+        (r) => r.name === `team_${ruleId.replaceAll("-", "")}`,
+      );
+      expect(rule).toMatchObject({
+        withheld: true,
+        label: null,
+        metric: null,
+        when: null,
+      });
+      noSecret(own);
+    }
+    // The unmasked editor who may query sees it all.
+    const seen = (await service.list(open, randomUUID())).team_alerts.find(
+      (a) => a.id === ruleId,
+    );
+    expect(seen).toMatchObject({
+      withheld: false,
+      filters: filtered.filters,
+      by: CHANNEL,
+    });
+
+    // readOne: a masked editor may still pause it, and reads it withheld.
+    const paused = alertOf(
+      await service.change(
+        masked,
+        randomUUID(),
+        "finance",
+        ruleId,
+        { revision: made.revision, enabled: false },
+        "update",
+      ),
+    );
+    expect(paused).toMatchObject({ ...withheldRule, enabled: false });
+    noSecret(paused);
+
+    // team_alert_apply keeps the filters on a label edit, and a filter-only
+    // edit is an update with a new revision.
+    const renamed = alertOf(
+      await service.change(
+        open,
+        randomUUID(),
+        "finance",
+        ruleId,
+        { revision: paused.revision, label: "Renamed", enabled: true },
+        "update",
+      ),
+    );
+    expect(renamed).toMatchObject({
+      label: "Renamed",
+      filters: filtered.filters,
+      by: CHANNEL,
+    });
+    expect(renamed.revision).not.toBe(paused.revision);
+    const cleared = alertOf(
+      await service.change(
+        open,
+        randomUUID(),
+        "finance",
+        ruleId,
+        { revision: renamed.revision, filters: [] },
+        "update",
+      ),
+    );
+    expect(cleared).toMatchObject({ filters: [], by: CHANNEL });
+    expect(cleared.revision).not.toBe(renamed.revision);
+
+    // The masked member's history: the edit that dropped the masked filter
+    // redacts only the snapshot that held it.
+    const history = await service.history(
+      masked,
+      randomUUID(),
+      "finance",
+      ruleId,
+    );
+    expect(history.history[0]).toMatchObject({
+      action: "update",
+      withheld: true,
+      before: {
+        label: null,
+        metric: null,
+        condition: null,
+        filters: null,
+        by: null,
+      },
+      after: {
+        label: "Renamed",
+        metric: body.metric,
+        filters: [],
+        by: CHANNEL,
+      },
+    });
+    noSecret(history);
+    // The rule itself is no longer withheld from them.
+    expect(
+      (await service.list(masked, randomUUID())).team_alerts.find(
+        (a) => a.id === ruleId,
+      ),
+    ).toMatchObject({ withheld: false, label: "Renamed", filters: [] });
+
+    // Clearing the breakdown is one more update.
+    const flat = alertOf(
+      await service.change(
+        open,
+        randomUUID(),
+        "finance",
+        ruleId,
+        { revision: cleared.revision, by: null },
+        "update",
+      ),
+    );
+    expect(flat).toMatchObject({ filters: [], by: null });
+    expect(flat.revision).not.toBe(cleared.revision);
+    expect(await secretInAudit()).toBe(0);
+  } finally {
+    await migrator.query("delete from team_alert_rule where id=$1", [ruleId]);
+    await migrator.query(
+      "delete from team_alert_editor where role='finance' and user_id=any($1::text[])",
+      [[open.id, masked.id]],
+    );
+  }
 });

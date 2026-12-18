@@ -117,6 +117,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert wire.operation("set_metric_owner").method == "PUT"
     alert_operations = {
         "test_alert",
+        "preview_alert",
         "list_alert_recipients",
         "list_personal_alerts",
         "create_personal_alert",
