@@ -471,6 +471,8 @@ export function City({
           }}
         />
       </label>
+      {/* The heat's switch comes before the types, so a narrow bar shows it. */}
+      {heatSwitch}
       {kinds.length > 1 && (
         <div className="city-chips" role="group" aria-label="Type">
           {kinds.map((name) => {
@@ -500,7 +502,6 @@ export function City({
           })}
         </div>
       )}
-      {heatSwitch}
     </div>
   );
   const count =
