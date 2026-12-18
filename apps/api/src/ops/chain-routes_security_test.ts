@@ -561,12 +561,40 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
     replaces: planned,
     usual_seconds: null,
   });
-  // Runs that say they took 60 years do not make the api plan one.
-  await jobs.query(
-    `insert into run(job,trigger,git_sha,status,started_at,finished_at)
-     select 'chain','schedule','test','passed',now(),now()+interval '60 years' from generate_series(1,3)`,
-  );
-  expect((await read()).start.replaces).toBe(planned);
+  // However long the runs say they took, a start replaces no run two days away.
+  const schedules = async (value: unknown) =>
+    (
+      await migrator.query<{ old: unknown }>(
+        `update catalog_node n set attrs=$1 from catalog_node o
+          where n.id='source:chain_fixture' and o.id=n.id returning o.attrs as old`,
+        [value],
+      )
+    ).rows[0]?.old;
+  const daily = await schedules({
+    refresh_schedules: [
+      {
+        job: "chain",
+        cron: "0 2 20 12 *",
+        timezone: "UTC",
+        upcoming: [],
+        daily_minutes: [120],
+        active_dates: ["2026-12-20"],
+        example: false,
+      },
+    ],
+  });
+  try {
+    await jobs.query(
+      `insert into run(job,trigger,git_sha,status,started_at,finished_at)
+       select 'chain','schedule','test','passed',now(),now()+interval '100 years' from generate_series(1,3)`,
+    );
+    expect((await read()).start).toMatchObject({
+      replaces: null,
+      usual_seconds: 2_147_483_647,
+    });
+  } finally {
+    await schedules(daily);
+  }
   await migrator.query("delete from run");
   for (const payload of [
     {},
