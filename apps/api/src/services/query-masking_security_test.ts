@@ -844,16 +844,22 @@ describe("a query answer", () => {
         limit: 1000,
         page_size: 1000,
       })
-    ).result.records.map((row) => row.map(String));
-    const category = pairs[0]?.[0] ?? "";
-    const held = new Set(
-      pairs.filter(([each]) => each === category).map(([, id]) => id),
-    );
+    ).result.records as [string | null, number][];
     // From a child model, through a many-to-one join to its parent.
-    const sold = await values(`${lines}.product_id`);
-    const narrowed = await values(`${lines}.product_id`, {
-      [`${products}.product_category`]: category,
-    });
+    const sold = (await values(`${lines}.product_id`)).map(String);
+    // A category with a name and a sold product: a blank one filters nothing.
+    const category =
+      pairs.find(
+        ([each, id]) => each !== null && sold.includes(String(id)),
+      )?.[0] ?? "";
+    const held = new Set(
+      pairs.filter(([each]) => each === category).map(([, id]) => String(id)),
+    );
+    const narrowed = (
+      await values(`${lines}.product_id`, {
+        [`${products}.product_category`]: category,
+      })
+    ).map(String);
     expect(narrowed.length).toBeGreaterThan(0);
     expect(narrowed.length).toBeLessThan(sold.length);
     expect(narrowed).toEqual(sold.filter((id) => held.has(id)));
