@@ -236,13 +236,13 @@ function type(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-/** Answers every request the test lets through, and keeps them. */
 // A test that fails before its done() must not leave its answers in place
 // for the next one.
 const answers: Parameters<typeof api.eject>[0][] = [];
 afterEach(() => {
   for (const middleware of answers.splice(0)) api.eject(middleware);
 });
+/** Answers every request the test lets through, and keeps them. */
 function answering(answer: (request: Request) => Response | undefined) {
   const requests: Request[] = [];
   const middleware = {

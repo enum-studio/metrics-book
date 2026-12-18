@@ -13,6 +13,7 @@ import {
 } from "./alert-preview-data";
 import { useNameOf } from "../pages/value-names";
 import {
+  inPeriod,
   latestFigure,
   latestName,
   limitText,
@@ -154,7 +155,7 @@ export function RuleNumbers({
   const limit = limitText(rule.when, format.value);
   const caption =
     by !== null
-      ? `${"below" in rule.when ? "under" : "change" in rule.when ? "past" : "over"} ${limit} in ${period}`
+      ? `${"below" in rule.when ? "under" : "change" in rule.when ? "past" : "over"} ${limit} ${inPeriod(period)}`
       : limitOf(rule.when) === null
         ? period
         : `${period}, limit ${limit}`;

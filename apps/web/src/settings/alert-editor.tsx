@@ -346,6 +346,12 @@ export function AlertEditor({
         : when && "outside" in when
           ? "The preview cannot draw a metric's expected range yet."
           : "Enter a limit to see what this alert would have done.";
+  const teamPreviewKey = () =>
+    subject.kind === "team"
+      ? alertPreviewQuery(
+          savedPreviewInput({ kind: "team", id: subject.alert.id }),
+        ).queryKey
+      : null;
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: personalAlertsQuery.queryKey }),
@@ -355,13 +361,7 @@ export function AlertEditor({
       // Only an edited team alert keeps its id; every other save makes a new
       // rule whose preview is read fresh, so the list's others stay as read.
       ...(subject.kind === "team"
-        ? [
-            client.invalidateQueries({
-              queryKey: alertPreviewQuery(
-                savedPreviewInput({ kind: "team", id: subject.alert.id }),
-              ).queryKey,
-            }),
-          ]
+        ? [client.invalidateQueries({ queryKey: teamPreviewKey() ?? [] })]
         : []),
     ]);
   const personalInput = (): PersonalAlertInput | null =>
@@ -440,6 +440,9 @@ export function AlertEditor({
       return "";
     },
     onSuccess: async (notice) => {
+      // A deleted alert's preview is dropped, not read again: it is gone.
+      const gone = teamPreviewKey();
+      if (gone) client.removeQueries({ queryKey: gone });
       await refresh();
       onDone(notice);
     },
@@ -476,6 +479,8 @@ export function AlertEditor({
           <p className="mr-auto hidden self-center text-meta text-ink-secondary sm:block">
             Checked each time the data updates
           </p>
+          {/* Below sm the note is hidden, so this keeps the buttons right. */}
+          <span className="mr-auto sm:hidden" aria-hidden="true" />
           {existing && (
             <ConfirmButton
               label="Delete"

@@ -13,6 +13,7 @@ import {
 import type { RuleShape } from "./alert-row";
 import {
   counted,
+  inPeriod,
   latestFigure,
   latestName,
   limitText,
@@ -94,7 +95,7 @@ export function PreviewNow({
             {over > 1 ? "are" : "is"} {pastWord(rule.when)} {limit} now
           </p>
           <p className="text-ink-secondary">
-            {metric} in {period}
+            {metric} {inPeriod(period)}
             {filtersText ? `, ${filtersText}` : ""}
           </p>
         </div>
@@ -105,10 +106,10 @@ export function PreviewNow({
             name={groupName}
             text={groupText}
             limitText={limit}
-            label={`${metric} for each ${noun} in ${period}, against the limit of ${limit}`}
+            label={`${metric} for each ${noun} ${inPeriod(period)}, against the limit of ${limit}`}
           />
         ) : (
-          <p className="text-ink-secondary">No values in {period}.</p>
+          <p className="text-ink-secondary">No values {inPeriod(period)}.</p>
         )}
         {rest > 0 && (
           <p className="text-meta text-ink-secondary">
@@ -132,7 +133,7 @@ export function PreviewNow({
             : ""}
         </p>
         <p className="text-ink-secondary">
-          {`${metric} ${/^(?:last|yesterday)/u.test(period) ? period : `in ${period}`}, ${figure?.over ? pastWord(rule.when) : "within"} your limit of ${limit}`}
+          {`${metric} ${inPeriod(period)}, ${figure?.over ? pastWord(rule.when) : "within"} your limit of ${limit}`}
         </p>
       </div>
       <LimitLine
@@ -192,7 +193,7 @@ export function PreviewMessage({
       "change" in rule.when
         ? `${metric} ${figure?.text ?? ""} ${"against" in rule.when && rule.when.against === "prior_year" ? "on the same period last year" : "on the period before"}`
         : `${metric} is ${figure?.text ?? ""}`;
-    body = `${pastWord(rule.when).charAt(0).toUpperCase()}${pastWord(rule.when).slice(1)} ${limit} in ${period}`;
+    body = `${pastWord(rule.when).charAt(0).toUpperCase()}${pastWord(rule.when).slice(1)} ${limit} ${inPeriod(period)}`;
   }
   return (
     <div className="flex items-start gap-3">

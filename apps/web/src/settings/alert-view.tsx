@@ -312,6 +312,16 @@ export function AlertView({
                     );
                   })}
                 </ul>
+                {(preview.data.periods.at(-1)?.over ?? 0) > over.length && (
+                  <p className="text-meta text-ink-secondary">
+                    And{" "}
+                    {counted(
+                      (preview.data.periods.at(-1)?.over ?? 0) - over.length,
+                      facts?.fieldName(preview.data.rule.by) ?? "value",
+                    )}{" "}
+                    more
+                  </p>
+                )}
               </section>
             )}
             {preview.data.rule.by === null &&

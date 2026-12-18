@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import type { AlertPreview } from "./alert-preview-data";
 import {
   counted,
+  inPeriod,
   latestFigure,
   latestName,
   numbers,
@@ -72,6 +73,9 @@ it("names the latest period as a person says it", () => {
   expect(latestName("month", "2025-11-01", now)).toBe("November 2025");
   expect(latestName("week", "2026-12-07", now)).toBe("last week");
   expect(latestName("day", "2026-12-17", now)).toBe("yesterday");
+  expect(inPeriod("November")).toBe("in November");
+  expect(inPeriod("last week")).toBe("last week");
+  expect(inPeriod("yesterday")).toBe("yesterday");
 });
 
 it("headlines the latest change, or no number when the metric is masked", () => {

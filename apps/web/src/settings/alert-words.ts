@@ -201,6 +201,11 @@ export function latestName(grain: Grain, start: string, now = new Date()) {
   });
 }
 
+/** A latest period after its preposition: "in November", "last week". */
+export function inPeriod(name: string) {
+  return /^(?:last|yesterday)/u.test(name) ? name : `in ${name}`;
+}
+
 /** A period's short name on a strip of them: "Jun", "7 Dec". */
 export function periodShort(grain: Grain, start: string) {
   return day(start).toLocaleString("en-GB", {
