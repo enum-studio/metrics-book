@@ -446,10 +446,10 @@ def dev_harness(
                 moved = True
             raw = raw_lake_beside(catalog)
             if raw.is_file():
-                harness.raw_lake.parent.mkdir()
+                harness.raw_lake.parent.mkdir(parents=True)
                 shutil.copyfile(raw, harness.raw_lake)
         if target is None:
-            harness.raw_lake.parent.mkdir(exist_ok=True)
+            harness.raw_lake.parent.mkdir(parents=True, exist_ok=True)
             duckdb.connect(str(harness.raw_lake)).close()
             target = duckdb_target(harness.database, moved=moved)
             attached = target["attach"]
