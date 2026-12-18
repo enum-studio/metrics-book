@@ -83,7 +83,8 @@ and it lists the values. Spec:
   channel the project turned off.
 - **A check during a send waits for the next check.** While a first message is
   being sent, a check that finds another value queues nothing. The value goes
-  out with the check after it, usually the next data run.
+  out with the check after it, usually the next data run. If no later check looks
+  at that period, the channel never gets it.
 - **The two queues take turns.** Each child of the lane sends one thing and
   picks at random which queue it asks first, so a long line of alerts holds up
   no question or digest.
@@ -125,7 +126,7 @@ and it lists the values. Spec:
   that the api did not decide in time is told too, because a daily alert's next
   check looks at another day. So is one that a newer catalog overtook: a run
   writes its catalog after its alerts are checked, so no other check follows.
-  Only a message with no value left to say ends without a notice.
+  `docs/security/threat_model.md` lists the cases that have no notice.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. A timeout counts as told, and so does one of Slack's
