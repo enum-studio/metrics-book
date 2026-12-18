@@ -302,7 +302,7 @@ function GroupedEntry({
             data-withheld={row.withheld || undefined}
             className={`${ROW_GRID} py-2 ${row.read_at === null ? "text-ink" : "text-ink-secondary"}`}
           >
-            <div className="col-start-1 row-start-1 min-w-0 space-y-1 text-ui lg:col-span-2">
+            <div className="col-start-1 row-start-1 min-w-0 space-y-1 self-center text-ui lg:col-start-2">
               <AlertNumber item={row} lead />
               <FollowUpOf item={row} />
             </div>
