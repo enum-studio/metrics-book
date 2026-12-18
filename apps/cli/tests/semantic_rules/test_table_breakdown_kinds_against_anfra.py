@@ -7,6 +7,7 @@ venues, and the two agree for every shape the proof accepts. The nearest shapes
 it refuses are run too, to show the wrong number a reader would have seen.
 """
 
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +84,12 @@ REFUSED = {
     "facilities.venue_id > venues.venue_id, false)), 0)",
     "whole": "coalesce(visits.n | of_all(facilities.facility), 0)",
 }
-FINER = ("facilities.facility", "tags.tag", "tags.tag_group")
+VALUES = {
+    "facilities.facility": ("Sauna", "Steam", "Pool"),
+    "tags.tag": ("Sauna", "Steam", "Pool", "Cafe"),
+    "tags.tag_group": ("Wet", "Dry"),
+}
+FINER = tuple(VALUES)
 
 
 def dataset(name: str, bridge: str, tags: str, added: str = "") -> str:
@@ -200,12 +206,18 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             )
             return rows.execute(compiled_sql(client, name, query)).fetchall()[0][0]
 
-        for name in ("both_ways", "tags_one_way", "added_one_way"):
+        for name in ("both_ways", "tags_one_way"):
             for metric in ACCEPTED:
                 for field in FINER:
                     kind = proof.part_kind(name, metric, "venues.kind", field)
                     assert kind == "several", (name, metric, field, kind)
-                    for (row, part), value in parts(name, metric, field).items():
+                    shown = parts(name, metric, field)
+                    # No part with a number is left out.
+                    for row, part in product(("Gym", "Spa"), VALUES[field]):
+                        if (row, part) not in shown:
+                            value = alone(name, metric, field, row, part)
+                            assert value in (None, 0), (name, metric, row, part)
+                    for (row, part), value in shown.items():
                         # A venue without the finer dimension reads as no value.
                         if part is not None:
                             assert value == alone(name, metric, field, row, part), (
@@ -244,5 +256,10 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             assert alone("both_ways", metric, "facilities.facility", *steam) == right
         assert refused("both_ways", "cut_off").startswith("with_relationships(")
         assert refused("both_ways", "whole") == "of_all"
-        # A filter on a facility would reach a visit by its date as well.
-        assert refused("added_both_ways", "n") == "dates"
+        # A facility with a date of its own: a filter on the dates hides the
+        # pool, added later, though its venue had visits on the days kept.
+        pool = ("Spa", "Pool")
+        assert parts("both_ways", "past", "facilities.facility")[pool] == 2
+        for name in ("added_one_way", "added_both_ways"):
+            assert refused(name, "past") == "dates"
+            assert pool not in parts(name, "past", "facilities.facility")

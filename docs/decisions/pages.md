@@ -1195,10 +1195,12 @@ in one query.
   has one value of the finer dimension (`one`) or may have several (`several`),
   and `mb build` writes it beside the key. A page file that could say "these add
   up" would one day say it wrongly.
-- **Over a one-to-many join three forms are refused,** each measured on the
+- **Over a one-to-many join four forms are refused,** each measured on the
   pinned anfra: a join written `'one_way'` repeats the parent's number in every
-  part, a metric on its latest day reads every day, and a metric that changes
-  that join or leaves the dimension out no longer means "this part".
+  part, a metric on its latest day reads every day, a metric that changes that
+  join or leaves the dimension out no longer means "this part", and a date that
+  the finer dimension shares with the metric hides the parts dated outside the
+  page's period.
 - **One read on the first opened row, for every row at once.** A closed table
   costs nothing, a reader cannot cause a query per click, and no row's value is
   sent to the server. It is an ordinary query, so masks, row rules, the page's

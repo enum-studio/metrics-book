@@ -462,7 +462,7 @@ The largest group wins every ranking by size. `change` on a metric column adds i
 
 It refuses what it cannot prove:
 
-- `pages.table_breakdown_dataset`: a metric that does not split by both dimensions, with what stopped the proof. For a dimension with several values that includes a join written `'one_way'`, which would repeat the row's number in every part, a metric read on one day, such as a balance or the latest number, a metric that changes those joins itself, and a second way for the finer dimension to reach the metric, such as a date both share.
+- `pages.table_breakdown_dataset`: a metric that does not split by both dimensions, with what stopped the proof. For a dimension with several values that includes a join written `'one_way'`, which would repeat the row's number in every part, a metric read on one day, such as a balance or the latest number, a metric that changes those joins itself, and a model the finer dimension shares with the metric, such as the calendar, where the page's period would hide the parts dated outside it.
 - `pages.table_breakdown_fan_out`: more than one many-to-one join leads from the finer dimension to the rows.
 - `pages.table_breakdown_same`: the finer dimension is the rows' own.
 - `pages.table_breakdown_unsupported`: `segments`, `actions`, `draw`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.

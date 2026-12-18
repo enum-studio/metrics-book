@@ -202,16 +202,15 @@ class TableBreakdowns:
         data: AmlBlock, models: set[str], *, skip: int | None = None
     ) -> set[str]:
         """The models these reach from the many side to the one, over the joins
-        in force. With a join to `skip`, over the others, and only those that
-        carry a filter that way: the two-way ones."""
+        in force, without the one to `skip`."""
         reached = set(models)
         while True:
             more: set[str] = set()
             for index, join in enumerate(data.relationships):
-                left, _, right, _, active, direction, operator = join
+                left, _, right, _, active, _, operator = join
                 if not active or index == skip:
                     continue
-                if left in reached and (skip is None or direction == "two_way"):
+                if left in reached:
                     more.add(right)
                 if operator == "-" and right in reached:
                     more.add(left)
@@ -341,15 +340,17 @@ class TableBreakdowns:
                 f"{metric} changes a join its parts are read through",
                 f"Leave the joins of {left} out of with_relationships",
             )
+        # Whatever its direction: a filter on the shared model, such as the
+        # page's period, would hide the parts whose own row lies outside it.
         second = self._above(data, reached, skip=bridges[0]) & self._above(data, facts)
         if second:
             shared = sorted(second)[0]
             return Stop(
                 shared,
-                f"{part} narrows {metric} through {shared} as well as through "
-                f"{parent}, so the parts have no one meaning",
-                f"Write the join towards {shared} from the side of {join[0]} as "
-                "'one_way'",
+                f"{part} reaches {shared} as {metric} does, so a filter on {shared} "
+                "would hide parts the row still counts",
+                f"Switch off the join towards {shared} from the side of {join[0]}, "
+                "or name another dimension",
             )
         if left_out & reached:
             return Stop(
