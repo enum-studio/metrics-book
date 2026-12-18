@@ -64,6 +64,12 @@ export const alertPreviewInput = z
       .min(1)
       .max(PREVIEW_PERIODS.max)
       .default(PREVIEW_PERIODS.default),
+    /**
+     * The first day of the latest period to read, as an alert's notification
+     * names it, so a message opens on the numbers it was sent for. Absent,
+     * the latest complete period.
+     */
+    period: z.iso.date().optional(),
   })
   .refine(
     (input) =>
@@ -273,7 +279,7 @@ export function previewOf(
 export function createAlertPreview(deps: {
   alerts: Pick<
     AlertService,
-    "evaluatePeriods" | "projectRule" | "authorizeSource"
+    "evaluatePeriods" | "projectRule" | "authorizeSource" | "periodAt"
   >;
   personal: Pick<ReturnType<typeof createPersonalAlerts>, "list">;
   teams?: Pick<TeamAlerts, "list">;
@@ -509,6 +515,42 @@ export function createAlertPreview(deps: {
     if (input.personal || input.team) person(principal);
     return previewCost({ change: "" }, input.periods);
   };
+  /**
+   * The moment a preview reads as of, so its latest period is the one asked
+   * for: the end of the period that starts on `period`. Refused unless
+   * `period` is the first day of a period on the rule's grain that is
+   * already complete.
+   */
+  const readAsOf = (grain: Described["grain"], period: string): Date => {
+    const start = new Date(`${period}T00:00:00Z`);
+    const end =
+      grain === "month"
+        ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
+        : new Date(start.getTime() + (grain === "week" ? 7 : 1) * 86_400_000);
+    const found = deps.alerts.periodAt(grain, end);
+    const latest = deps.alerts.periodAt(grain);
+    const refuse = (rule: string, suggested: string) =>
+      new ServiceError(
+        400,
+        "alerts.invalid_period",
+        "Name the first day of a complete period of this alert.",
+        undefined,
+        {
+          field: "period",
+          value: period,
+          rule,
+          suggestion: `Use ${suggested}.`,
+        },
+      );
+    if (found.start !== period)
+      throw refuse(
+        `a period starts on the first day of a ${grain}`,
+        found.start,
+      );
+    if (found.start > latest.start)
+      throw refuse("a preview reads periods that are complete", latest.start);
+    return end;
+  };
   const subject = (input: AlertPreviewInput): string => {
     if (input.draft) return `draft:${input.draft.metric}`;
     const named = input.personal ?? input.team ?? input.rule ?? "";
@@ -536,12 +578,16 @@ export function createAlertPreview(deps: {
             suggestion: "Retry after the time given, or preview fewer periods.",
           });
           const { rule, described } = await admit(principal, requestId, input);
+          const asOf =
+            input.period === undefined
+              ? undefined
+              : readAsOf(described.grain, input.period);
           const answers = await deps.alerts.evaluatePeriods(
             principal,
             rule,
             input.periods,
             responseSignal,
-            undefined,
+            asOf,
             { requestId, ...(query !== undefined && { query }) },
           );
           if (answers.length === 0) throw hidden();
