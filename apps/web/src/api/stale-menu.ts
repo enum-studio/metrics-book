@@ -58,14 +58,17 @@ export function refreshStaleMenu(
   now: () => number = Date.now,
 ): Middleware {
   let last = -Infinity;
-  let held: string | null = null;
+  // Generations this tab has read from. Two api processes answering at once
+  // (a rolling deploy, replicas) then cost one refetch each, never a loop.
+  const seen = new Set<string>();
   return {
     onResponse({ request, response }) {
       const generation = response.headers.get(GENERATION_HEADER);
       if (generation !== null) {
-        const earlier = held;
-        held = generation;
-        if (earlier !== null && earlier !== generation) {
+        const first = seen.size === 0;
+        const known = seen.has(generation);
+        seen.add(generation);
+        if (!first && !known) {
           // Every answer, the menu among them, and the version.
           void invalidateAnswers(client);
           void client.invalidateQueries({ queryKey: cacheQuery.queryKey });

@@ -258,3 +258,17 @@ it("ignores an answer with no generation, as another origin's has none", async (
   expect(reads).toEqual({ shell: 1, version: 1 });
   stop();
 });
+
+it("does not read again when two api processes answer in turn", async () => {
+  const client = new QueryClient();
+  const middleware = refreshStaleMenu(client, () => 0);
+  const refetch = vi.spyOn(client, "invalidateQueries");
+  await receive(middleware, generation("g1"));
+  await receive(middleware, generation("g2"));
+  const afterNew = refetch.mock.calls.length;
+  expect(afterNew).toBeGreaterThan(0);
+  await receive(middleware, generation("g1"));
+  await receive(middleware, generation("g2"));
+  await receive(middleware, generation("g1"));
+  expect(refetch.mock.calls.length).toBe(afterNew);
+});
