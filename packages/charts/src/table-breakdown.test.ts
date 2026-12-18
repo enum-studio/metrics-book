@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   tableBreakdown,
   tableBreakdownQueries,
+  tablePartsGaps,
+  tablePartsNotes,
   tablePartsWhole,
 } from "./table-breakdown.js";
 
@@ -108,5 +110,72 @@ describe("the answers of a table's parts", () => {
       { code: "breakdown_not_applied", metric: "net_sales", field: sub },
     ];
     expect(() => whole(read({ warnings }))).toThrow("cannot group net_sales");
+  });
+});
+
+describe("what a table says of a row's parts", () => {
+  const several = { by: sub, kind: "several" } as const;
+  const tags: Record<string, string[]> = {
+    net_sales: ["rollup:sum"],
+    orders: ["rollup:distinct"],
+    rating: ["rollup:average"],
+    margin: ["unit:money"],
+  };
+  const tagsOf = (name: string) => tags[name] ?? [];
+  const columns = (...names: string[]) => ({
+    columns: names.map((metric) => ({ metric, dataset: "sales" })),
+  });
+  const gaps = (
+    row: unknown,
+    parts: unknown[],
+    column = "net_sales",
+    level: typeof several | typeof breakdown = breakdown,
+  ) =>
+    tablePartsGaps(
+      columns(column),
+      level,
+      { [column]: row },
+      parts.map((value) => ({ [column]: value })),
+      tagsOf,
+    );
+
+  it.each([
+    ["whole numbers that add up", 9870, [8000, 1870], undefined],
+    ["a part without a number", 5, [5, null], undefined],
+    ["a difference", 9870, [8000, 558], 8558],
+    ["decimals as their digits", "8558.10", ["8000.01", "558.00"], "8558.01"],
+    ["what adding floating points loses", 0.3, [0.1, 0.2], undefined],
+    ["amounts that cancel out", 1e-9, [1e6, -1e6], undefined],
+    ["a number and no part", 8, [], 0],
+    ["no number and no part", null, [], undefined],
+  ])("checks a sum: %s", (_, row, parts, sum) => {
+    expect(gaps(row, parts)).toEqual(
+      sum === undefined ? [] : [{ column: "net_sales", sum }],
+    );
+  });
+
+  it("checks no rate, no overlap and no level with several values", () => {
+    expect(gaps(4, [5, 5], "rating")).toEqual([]);
+    expect(gaps(4, [3, 3], "orders")).toEqual([]);
+    // Every order is in one part, so none at all is a miss.
+    expect(gaps(4, [], "orders")).toEqual([{ column: "orders", sum: 0 }]);
+    expect(gaps(4, [5, 5], "net_sales", several)).toEqual([]);
+  });
+
+  it("names the columns that overlap and the ones it cannot check", () => {
+    const inputs = columns("net_sales", "orders", "rating", "margin");
+    const row = { net_sales: 2, orders: 2, rating: 4, margin: 1 };
+    const notes = (level: typeof several | typeof breakdown, parts: number) =>
+      tablePartsNotes(inputs, level, row, Array(parts).fill(row), tagsOf);
+    expect(notes(breakdown, 2)).toEqual([
+      { kind: "overlap", columns: ["orders"] },
+      { kind: "unchecked", columns: ["margin"] },
+    ]);
+    expect(notes(breakdown, 1)).toEqual([
+      { kind: "unchecked", columns: ["margin"] },
+    ]);
+    expect(notes(breakdown, 0)).toEqual([]);
+    expect(notes(several, 2)).toEqual([{ kind: "overlap", columns: null }]);
+    expect(notes(several, 1)).toEqual([]);
   });
 });

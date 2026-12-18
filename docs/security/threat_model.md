@@ -471,7 +471,10 @@ file and grants no read or write operation.
   SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
   body of each read it sent whose filters are all in the page's address, so a
   record is a function of the address alone and never holds stored shared
-  values. On a later load of that exact address, with the shared filters
+  values. An address holds row keys where a reader opened rows of a table
+  (`open`, `closed`), as the api gave them to that reader: a masked key as
+  masked. They travel with a shared link and stay in the browser's history,
+  as a filter's values do, and go in no query. On a later load of that exact address, with the shared filters
   unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like

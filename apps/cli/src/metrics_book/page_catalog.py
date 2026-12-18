@@ -149,6 +149,10 @@ def page_catalog_json(project_root: Path) -> str:
         or (p.code == codes.PAGES_UNKNOWN_METRIC and ".waterfall." in p.field)
         or p.code
         in (
+            codes.PAGES_TABLE_BREAKDOWN_DATASET,
+            codes.PAGES_TABLE_BREAKDOWN_FAN_OUT,
+            codes.PAGES_TABLE_BREAKDOWN_SAME,
+            codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
             codes.PAGES_TABLE_CHANGE,
             codes.PAGES_TABLE_DATASET,
             codes.PAGES_TABLE_SPLITS,
@@ -482,14 +486,8 @@ def page_catalog_json(project_root: Path) -> str:
         matches = [rows] if "." in rows else dimensions.get(rows, [])
         proof = TableBreakdowns(blocks)
         kinds = {
-            proof.part_kind(
-                dataset,
-                metric,
-                held[0],
-                part,
-                [limit["field"] for limit in table["columns"][at].get("where", [])],
-            )
-            for at, metric, dataset in table_metrics(table, metrics)
+            proof.part_kind(dataset, metric, held[0], part)
+            for _, metric, dataset in table_metrics(table, metrics)
             if len(
                 held := [q for q in matches if dataset in datasets_holding(blocks, q)]
             )
