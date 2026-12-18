@@ -95,6 +95,49 @@ def test_alert_preview_reports_failures_from_the_remote_harness(serve: Serve) ->
     )
 
 
+def test_alert_preview_reads_the_period_a_notification_names(serve: Serve) -> None:
+    bodies: list[object] = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        bodies.append(
+            json.loads(request.rfile.read(int(request.headers["Content-Length"])))
+        )
+        send(
+            request,
+            json.dumps(
+                {
+                    "error": "alerts.invalid_period",
+                    "message": "Name the first day of a complete period of this alert.",
+                    "field": "period",
+                    "value": "2026-11-04",
+                    "rule": "a period starts on the first day of a week",
+                    "suggestion": "Use 2026-11-02.",
+                }
+            ).encode(),
+            400,
+        )
+
+    with serve(respond) as origin:
+        reply = CliRunner().invoke(
+            app,
+            [
+                "alerts",
+                "preview",
+                "sales_down",
+                "--period",
+                "2026-11-04",
+                "--url",
+                origin,
+                "--json",
+            ],
+        )
+    assert bodies == [{"periods": 6, "period": "2026-11-04", "rule": "sales_down"}]
+    assert reply.exit_code == 1, reply.stdout
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["code"] == "alerts.invalid_period"
+    assert refusal["suggestion"] == "Use 2026-11-02."
+
+
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
