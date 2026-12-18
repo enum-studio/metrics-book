@@ -130,6 +130,36 @@ def test_period_false_reads_the_whole_table_without_a_period(
     assert page["sections"][0]["blocks"][0]["table"]["period"] is False
 
 
+def test_a_drawn_table_without_a_period_leaves_the_filter_to_other_blocks(
+    dated_project: Path,
+) -> None:
+    (dated_project / "blocks").mkdir(exist_ok=True)
+    (dated_project / "blocks/own.js").write_text("Anfra.block;\n")
+    own = {"table": {**DATED, "draw": "own", "period": False}}
+    write(dated_project, own)
+    assert built(dated_project)["filters"] == []
+    write(dated_project, own, {"table": DATED})
+    assert built(dated_project)["filters"] == ["period", "compare"]
+
+
+def test_a_table_without_a_period_or_a_metric_names_its_dataset(
+    dated_project: Path,
+) -> None:
+    table = {"rows": "partners.partner", "columns": ["country"], "period": False}
+    write(dated_project, {"table": table}, filters=())
+    [problem] = period_findings(dated_project)
+    assert problem.severity == "warning"
+    assert problem.field.endswith(".table.period")
+    assert problem.suggestion == "Set dataset to one of profit, sales"
+    write(dated_project, {"table": {**table, "dataset": "sales"}}, filters=())
+    assert period_findings(dated_project) == []
+    (dated_project / "semantic/models/profit.aml").unlink()
+    write(dated_project, {"table": table}, filters=())
+    assert period_findings(dated_project) == []
+    [block] = built(dated_project)["sections"][0]["blocks"]
+    assert block["table"]["dataset"] == "sales"
+
+
 @pytest.mark.parametrize("filters", [(), ("period", "compare")])
 def test_a_change_on_a_table_without_a_period_is_refused(
     dated_project: Path, filters: tuple[str, ...]

@@ -426,9 +426,10 @@ function allDates(
           continue;
         if (
           kind === "table"
-            ? inputs.dates !== "all" ||
-              drawn ||
-              tableSplitsOf(inputs).some(({ dates }) => dates !== "all")
+            ? inputs.period !== false &&
+              (inputs.dates !== "all" ||
+                drawn ||
+                tableSplitsOf(inputs).some(({ dates }) => dates !== "all"))
             : inputs.period !== false
         )
           return false;

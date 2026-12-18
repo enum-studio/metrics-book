@@ -1694,6 +1694,31 @@ describe("a table of several datasets", () => {
     expect(whole.join()).not.toContain("filters");
   });
 
+  it.each([true, "rows"] as const)(
+    "reads both periods' totals of a changing column on their own days, over %s",
+    async (totals) => {
+      const { markdown, reads } = joinedReader(answers);
+      await markdown(
+        principal,
+        joinedPage({
+          columns: [
+            { metric: "net_sales", dataset: "sales", change: "number" },
+          ],
+          totals,
+        }),
+      );
+      const days = reads.flatMap(({ input }) =>
+        input.aql === "" || input.aql.includes("dimensions")
+          ? []
+          : [input.aql.match(/@\d{4}-\d{2}-\d{2}/gu)],
+      );
+      expect(days).toHaveLength(2);
+      expect(days[0]).toHaveLength(2);
+      expect(days[1]).toHaveLength(2);
+      expect(days[0]).not.toEqual(days[1]);
+    },
+  );
+
   it("shows observed comparison-only groups and the anonymous cap in Markdown", async () => {
     const { markdown, dependencies } = reader();
     const ask = dependencies.queries.queryDataset;

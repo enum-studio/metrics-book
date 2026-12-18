@@ -107,16 +107,12 @@ export async function pageExportPeriods(
     remember(ref.dataset, await dateOf(ref.dataset, ref.metric));
   const customDatasets = new Set<string>();
   const ownDays = new Set<string>();
-  // A table with `period: false` reads its rows of every date, in each of its
-  // datasets and in whichever split the reader picked.
+  // A table with `period: false` reads its rows of every date, in each dataset
+  // it reads as the reader has it. A split they did not pick reads nothing.
   const undated = new Set<string>();
   for (const { table } of sections.flatMap(({ blocks }) => blocks))
     if (table?.period === false)
-      for (const { dataset } of [
-        table,
-        ...(table.splits ?? []),
-        ...metricRefs(table),
-      ])
+      for (const { dataset } of [table, ...metricRefs(table)])
         if (typeof dataset === "string") undated.add(dataset);
   for (const { custom } of sections.flatMap(({ blocks }) => blocks))
     for (const dataset of custom?.datasets ?? [])

@@ -1455,7 +1455,13 @@ def check_pages(
                 at,
             )
         )
-        if period_listed and (dated_by := planner_facts().values):
+        if inputs.get("period") is False:
+            found.extend(
+                table_undated_problems(
+                    document, where, inputs, row_datasets, metric_datasets
+                )
+            )
+        elif period_listed and (dated_by := planner_facts().values):
             found.extend(
                 table_period_problems(
                     document,
@@ -3141,6 +3147,38 @@ def table_problems(
     return found
 
 
+def table_undated_problems(
+    document: Document,
+    where: tuple[str | int, ...],
+    inputs: dict[str, Any],
+    row_datasets: Collection[str],
+    metric_datasets: Mapping[str, Collection[str]],
+) -> list[Problem]:
+    """A `period: false` table that does not say which dataset it reads. An
+    export leaves the period off by dataset, so it would keep it on this one
+    wherever another block of the page has a date."""
+    if (
+        "dataset" in inputs
+        or len(row_datasets) < 2
+        or table_metrics(inputs, metric_datasets)
+    ):
+        return []
+    rule = (
+        "A table with period: false and no metric names its dataset when several "
+        f"hold {inputs['rows']}, so an export reads every date too"
+    )
+    return [
+        replace(
+            document.problem((*where, "period"), rule),
+            code=codes.PAGES_TABLE_PERIOD,
+            value="false",
+            rule=rule,
+            suggestion="Set dataset to one of " + ", ".join(sorted(row_datasets)),
+            severity="warning",
+        )
+    ]
+
+
 def table_period_problems(
     document: Document,
     where: tuple[str | int, ...],
@@ -3154,8 +3192,6 @@ def table_period_problems(
 ) -> list[Problem]:
     """A table on a page with a Period filter that its rows do not follow,
     without the `period: false` that says it is meant to."""
-    if inputs.get("period") is False:
-        return []
     if table_dates(main, table_column_periods(inputs, metric_datasets, values)) is None:
         return []
     rule = (

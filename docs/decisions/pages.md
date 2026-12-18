@@ -548,6 +548,8 @@ exports, totals and opened rows agree; `mb build` marks the table `dates: all`.
 It covers the other datasets' columns too, since one table with two rules for its
 days could not say which dates it covers. An export pins no dates for the table's
 datasets, for the whole page, as for a drawing that sets its own days.
+A table without a metric has no dataset to lift the pins from when several hold
+its rows and it names none, so `mb check` asks for one.
 This stops being right when a table needs a period on one column alone.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.

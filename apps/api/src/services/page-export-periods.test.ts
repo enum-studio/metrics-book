@@ -100,7 +100,7 @@ it("pins no dates for the datasets of a drawing that sets its own days, and stil
   ).rejects.toMatchObject({ code: "metric_values.not_offered" });
 });
 
-it("pins no dates for the datasets of a table with period: false, its splits' included, and still pins the others", async () => {
+it("pins no dates for the datasets of a table with period: false, and still pins the others and a split the reader did not pick", async () => {
   const scope = (table: object) =>
     pageExportPeriods(
       principal,
@@ -137,7 +137,7 @@ it("pins no dates for the datasets of a table with period: false, its splits' in
       [],
     ).then((pins) => pins.map(({ dataset }) => dataset).sort());
   expect(await scope({})).toEqual(["profit", "sales", "shops", "stock"]);
-  expect(await scope({ period: false })).toEqual(["stock"]);
+  expect(await scope({ period: false })).toEqual(["shops", "stock"]);
 });
 
 it.each(["truncated", "conflicting"])(

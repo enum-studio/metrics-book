@@ -109,13 +109,22 @@ describe("page block queries", () => {
     ).toEqual(["All dates"]);
   });
 
+  it("says All dates for a table with period: false, whether or not its page lists a period", () => {
+    const table = { table: { rows: "shop.name", period: false } };
+    expect(pageDates([table])).toEqual(["All dates"]);
+    expect(pageDates([{ table: { ...table.table, draw: "days" } }])).toEqual([
+      "All dates",
+    ]);
+    expect(pageDates([table, { areas: {} }])).toBeUndefined();
+  });
+
   it("keeps the period beside an own-days drawing when another shown block follows it", () => {
     const drawing = { custom: { period: false } };
     for (const dated of [
       { areas: {} },
       { prose: { draw: "days" } },
       { table: { dates: "all", draw: "days" } },
-      { table: { dates: "rows", period: false } },
+      { table: { dates: "rows" } },
       { custom: { script: "current" } },
     ]) {
       expect(pageDates([drawing, dated])).toBeUndefined();

@@ -1012,7 +1012,7 @@ export type TablePart = {
    * first. None when it answers no figure, and none on a table with
    * `period: false`, which every path reads without a period.
    */
-  dated?: string;
+  dated: string | undefined;
 };
 
 /**
@@ -1023,13 +1023,15 @@ export function tableParts(
   inputs: Readonly<Record<string, unknown>>,
   main: string,
 ): [TablePart, ...TablePart[]] {
-  const parts: [TablePart, ...TablePart[]] = [{ dataset: main, metrics: [] }];
+  const parts: [TablePart, ...TablePart[]] = [
+    { dataset: main, metrics: [], dated: undefined },
+  ];
   for (const column of columnsOf(inputs)) {
     if (column.kind !== "metric") continue;
     const dataset = column.dataset ?? main;
     let part = parts.find((each) => each.dataset === dataset);
     if (part === undefined) {
-      part = { dataset, metrics: [] };
+      part = { dataset, metrics: [], dated: undefined };
       parts.push(part);
     }
     if (!part.metrics.includes(column.name)) part.metrics.push(column.name);
@@ -1151,6 +1153,7 @@ function blockDates(block: Readonly<Record<string, unknown>>) {
       (inputs.period === false || inputs.dates === "own")
     )
       return "drawing";
+    if (kind === "table" && inputs.period === false) return "all";
     if (drawnByScript(inputs)) return "period";
     if (kind === "table" && inputs.dates === "all") return "all";
   }
@@ -1635,7 +1638,7 @@ export function tableComparison(
     change === undefined ? [] : [change.of],
   );
   if (changing.length === 0) return [];
-  return tableParts(inputs, main).flatMap(({ dataset, metrics }) => {
+  return tableParts(inputs, main).flatMap(({ dataset, metrics, dated: by }) => {
     const own = changing.filter((each) => (each.dataset ?? main) === dataset);
     const shown = metrics.filter((name) =>
       own.some((each) => each.name === name),
@@ -1647,6 +1650,7 @@ export function tableComparison(
       {
         dataset,
         metrics: read,
+        dated: by,
         changing: shown,
         beside: dataset === main ? rowNames(inputs, key) : [],
       },

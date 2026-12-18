@@ -1555,8 +1555,9 @@ export function createPageMarkdown(deps: Deps) {
               dataset,
               key,
               (name) => dateOf(name) !== null,
-            ).map(({ dataset, metrics, changing, beside }) => ({
+            ).map(({ dataset, metrics, dated, changing, beside }) => ({
               metrics,
+              dated,
               changing,
               query: {
                 dataset,
@@ -1578,16 +1579,19 @@ export function createPageMarkdown(deps: Deps) {
       );
       if (main === undefined) throw new Error("The table's rows are missing.");
       const others = beside.slice(0, queries.length);
-      const compared = changing.map(({ metrics, changing, query }, index) => {
-        const rows = beside[queries.length + index]?.rows ?? [];
-        return {
-          dataset: query.dataset,
-          metrics,
-          changing,
-          rows,
-          cut: rows.length >= query.limit,
-        };
-      });
+      const compared = changing.map(
+        ({ metrics, dated, changing, query }, index) => {
+          const rows = beside[queries.length + index]?.rows ?? [];
+          return {
+            dataset: query.dataset,
+            metrics,
+            dated,
+            changing,
+            rows,
+            cut: rows.length >= query.limit,
+          };
+        },
+      );
       const keyAlias = fields.find(({ name }) => name === key)?.alias ?? "";
       const answers = [main, ...beside];
       for (const { answer } of answers) {
@@ -2203,9 +2207,10 @@ export function createPageMarkdown(deps: Deps) {
             const compared =
               before === null || joined === null
                 ? []
-                : joined.compared.map(({ dataset, changing }) => ({
+                : joined.compared.map(({ dataset, changing, dated }) => ({
                     dataset,
                     metrics: changing,
+                    dated,
                   }));
             const [now, then] = await mapReads(
               [
