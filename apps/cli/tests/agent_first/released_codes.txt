@@ -352,9 +352,9 @@ marts.unreadable
 metric_values.rows_no_key
 metric_values.rows_repeat
 metric_values.rows_two_way
-metric_values.rows_unused
 metric_values.rows_unknown_model
 metric_values.rows_unreachable
+metric_values.rows_unused
 model_description.only_grain
 model_folder.no_readme
 model_folder.readme_unusable

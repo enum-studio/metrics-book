@@ -375,17 +375,16 @@ def _rows_text(data: JsonValue) -> str:
         return "\n".join(lines)
     columns, records = rows["columns"], rows["records"]
     assert isinstance(columns, list) and isinstance(records, list)
-    # A deployment older than this mb leaves out what it does not know yet.
     keys = ("total", "listed", "left_out", "sum")
-    lines += [f"{key}: {literal(rows[key])}" for key in keys if key in rows]
+    lines += [f"{key}: {literal(rows[key])}" for key in keys]
     for key in ("hidden_columns", "dropped_columns", "unchecked_columns"):
-        if isinstance(named := rows.get(key), list) and named:
+        if isinstance(named := rows[key], list) and named:
             lines.append(f"{key}: {', '.join(cell(each) for each in named)}")
     # What a person sees. --json and the CSV hold the ids and the rest too.
     shown = [
         (at, column)
         for at, column in enumerate(columns)
-        if isinstance(column, dict) and column.get("shown", True)
+        if isinstance(column, dict) and column["shown"]
     ]
     lines.append(" | ".join(cell(column["name"], table=True) for _, column in shown))
     for record in records:

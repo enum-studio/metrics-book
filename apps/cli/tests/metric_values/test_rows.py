@@ -359,7 +359,10 @@ def test_notes_a_column_that_is_not_surely_the_counted_things(
     assert [each.value for each in both] == ["buyers.name", "countries.country"]
 
 
-def test_refuses_a_column_only_the_counting_rows_reach(project: Path) -> None:
+def test_refuses_a_column_only_the_counting_rows_reach(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch)
     [finding] = check_root(shaped(project, BUYER, SHIPS))
     assert (finding.code, finding.value) == (
         "metric_values.rows_repeat",
