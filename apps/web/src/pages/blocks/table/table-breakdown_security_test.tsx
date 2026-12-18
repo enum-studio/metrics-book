@@ -82,6 +82,38 @@ it("leaves a withheld column out of the part read, and says nothing of it", asyn
   ]);
 });
 
+it("does not name a withheld column whose parts would overlap", async () => {
+  served.table = {
+    ...answer(["kind", "visits"], [["Gym", 12]]),
+    table_layout: {
+      dataset: "shop",
+      key: "venues.kind",
+      fields: [
+        { name: "venues.kind", alias: "kind" },
+        { name: "visits", alias: "visits" },
+      ],
+      withheld: ["members", "rating"].map((name) => ({
+        dataset: "shop",
+        name,
+        error: { status: 403, code: "masked_field_use", message: "Withheld" },
+      })),
+    },
+  };
+  served.answer = () => ({
+    status: 200,
+    body: answer(
+      ["kind", "sub_kind", "visits"],
+      [
+        ["Gym", "Yoga", 5],
+        ["Gym", "Boxing", 7],
+      ],
+    ),
+  });
+  await open("?table.0.0.open=Gym");
+  expect(document.querySelectorAll(".data-part")).toHaveLength(2);
+  expect(notes()).toEqual([]);
+});
+
 it("places no part where the row key is masked to a value rows share", async () => {
   served.answer = () => ({
     status: 200,

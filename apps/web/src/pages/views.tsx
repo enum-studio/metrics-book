@@ -308,7 +308,7 @@ function TabRow({
             columnsOf(old),
             previous[`${prefix}sort`],
           );
-          const clear = ["search", "segment", "page"];
+          const clear = ["search", "segment", "page", "open", "openall"];
           if (!sort || sort.kind === "dimension")
             clear.push("sort", "direction");
           for (const field of clear) remove.add(prefix + field);

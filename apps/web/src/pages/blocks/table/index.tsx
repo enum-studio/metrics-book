@@ -24,6 +24,7 @@ import {
   tableSortName,
   tableText as text,
   tableTotalLabel,
+  tableWithout,
   type PartRefusal,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
@@ -983,7 +984,12 @@ function SplitTable({
           );
         })}
         {tablePartsNotes(
-          inputs,
+          // A column withheld from this reader has no parts to speak of.
+          tableWithout(
+            inputs,
+            answer.data.withheld ?? [],
+            answer.data.behind?.dataset ?? "",
+          ),
           breakdown,
           row,
           own,
