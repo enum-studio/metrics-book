@@ -31,6 +31,8 @@ MODELS = {
     "products": model(
         "products",
         [("product_id", "number"), ("category", "text"), ("sub_category", "text")],
+        "  measure products_listed { label: 'p' type: 'number' "
+        "definition: @aql count(products.product_id) ;; }",
     ),
     "collections": model(
         "collections",
@@ -83,6 +85,7 @@ ACCEPTED = {
     "customers": "sales.customers",
     "rating": "sales.average_rating",
     "per_customer": "safe_divide(sales.n, sales.customers)",
+    "per_product": "safe_divide(sales.n, products.products_listed)",
     "past": "sales.n | where(dates.is_past == true)",
     "ordered": f"coalesce(sales.n | with_relationships({ORDERED}), 0)",
     "ordered_past": f"coalesce(sales.n | with_relationships({ORDERED}) "
@@ -382,7 +385,10 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                 refused(name, metric, "dates", gifts, None, 2, PERIOD)
         # The collections take the period to the products, and those to the tags.
         leather = ("Bags", "Leather")
-        refused("added_one_way", "n", "dates", leather, None, 2, PERIOD, "tags.tag")
+        for metric in ("n", "per_product"):
+            refused(
+                "added_one_way", metric, "dates", leather, None, 2, PERIOD, "tags.tag"
+            )
         # The metric's own date join counts too: one sale was ordered in time.
         refused("added_undated", "ordered", "dates", basics, None, 1, PERIOD)
         # It lists the stock, which the period reaches on its own.

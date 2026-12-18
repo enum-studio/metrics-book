@@ -299,7 +299,8 @@ class TableBreakdowns:
             return stop
         one_day, scopes, left_out = self.one_day, self.scopes, self.left_out
         uniques = self.uniques
-        facts = set(self.read_on) | self.apart | self.listed
+        counted = set(self.read_on) | self.apart
+        facts = counted | self.listed
         data = self.datasets[dataset]
         parent = self._dimension(data, rows)
         finer = self._dimension(data, part)
@@ -372,9 +373,10 @@ class TableBreakdowns:
         for scope in (data, *scopes):
             apart = self._filtering(scope, {join[0]}, without=bridge)
             shared = apart & self._filtering(scope, facts, without=bridge)
-            if parent not in facts:
-                down = self._filtering(scope, {parent}, without=bridge, around=facts)
-                shared |= down & self._filtering(scope, facts, around={parent})
+            # Each fact on its own: a second one can be the table in between.
+            for fact in counted - {parent}:
+                down = self._filtering(scope, {parent}, without=bridge, around={fact})
+                shared |= down & self._filtering(scope, {fact}, around={parent})
             if shared:
                 by = min(shared - {join[0]} or shared)
                 return Stop(
