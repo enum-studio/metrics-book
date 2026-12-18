@@ -230,7 +230,16 @@ const pageAnswer = z.object({
   kind: z.enum(["dashboard", "guide"]),
   /** `fill`: the page's one `custom` block fills the window, and its `height` counts only in an export. Left out on a page of sections. */
   layout: z.literal("fill").optional(),
-  /** The page's layout resolved into its desktop, tablet and phone widths: the rows above the body, where the body scrolls, what stands below it and each part's options. The web app draws the page from this alone. */
+  /**
+   * The page's layout resolved into its desktop, tablet and phone widths:
+   * the rows above the body, where the body scrolls, what stands below it
+   * and each part's options. The web app reads only parts of the desktop
+   * width so far. These keys do nothing yet: tablet, phone, top_bar,
+   * top.row, top.sticky, top.scroll, top.class, top.groups, top.views,
+   * top.freshness, parts.title.size, parts.title.subtitle,
+   * parts.title.crumb, parts.freshness.size, parts.actions.labels and
+   * parts.actions.counts.
+   */
   layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */
   reading_minutes: z.number().optional(),
