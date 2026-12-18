@@ -391,7 +391,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
       "update delivery_configuration set channels='{email,slack}'",
     );
     await event("abandoned", 61);
-    await event("expired", null, 0, 91);
+    await event("old", null, 0, 91);
     await event("fresh", 5);
     await event("unreleased", 61);
     await event("waiting", null, 1);
@@ -424,6 +424,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
       ).rows,
     ).toEqual([
       { alert: "abandoned", reason: "sender_failed" },
+      { alert: "old", reason: "expired" },
       { alert: "waits_too_long", reason: "expired" },
     ]);
   });

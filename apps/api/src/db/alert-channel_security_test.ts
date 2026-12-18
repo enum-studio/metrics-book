@@ -442,8 +442,14 @@ it("goes back without a trace of a channel", async () => {
             "select pg_get_functiondef('public.delivery_reconcile(text,text)'::regprocedure) as body",
           )
         ).rows[0]?.body;
-      const before = await definition();
+      const run = async (file: string) => {
+        const script = await readFile(`drizzle/${file}`, "utf8");
+        for (const one of script.split("--> statement-breakpoint"))
+          if (one.trim()) await database.query(one);
+      };
       await migrateUp();
+      const before = await definition();
+      await run("0148_alert_channel_messages.sql");
       expect(await definition()).not.toBe(before);
       await database.query(
         `insert into "user"(id,name,email,provider) values('p','Person','person@example.com','google')`,
@@ -452,12 +458,7 @@ it("goes back without a trace of a channel", async () => {
         `insert into notification(recipient_user_id,kind,rule,metric,period,"group",withheld,link)
           values('p','delivery','delivery:a','sales.margin','2026-11-02','{"alert":"a","channel":"b","reason":"network"}',false,'/catalog/metrics/sales/margin')`,
       );
-      const down = await readFile(
-        "drizzle/down/0148_alert_channel_messages.sql",
-        "utf8",
-      );
-      for (const one of down.split("--> statement-breakpoint"))
-        if (one.trim()) await database.query(one);
+      await run("down/0148_alert_channel_messages.sql");
       expect(await definition()).toBe(before);
       const left = await database.query(
         `select (select count(*)::int from notification) as notices,
