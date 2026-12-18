@@ -481,9 +481,12 @@ def page_catalog_json(project_root: Path) -> str:
         matches = [rows] if "." in rows else dimensions.get(rows, [])
         proof = TableBreakdowns(blocks)
         kinds = {
-            proof.part_kind(dataset, metric, matches[0], part)
+            proof.part_kind(dataset, metric, held[0], part)
             for _, metric, dataset in table_metrics(table, metrics)
-            if len(matches) == 1
+            if len(
+                held := [q for q in matches if dataset in datasets_holding(blocks, q)]
+            )
+            == 1
         }
         kind = next(iter(kinds)) if len(kinds) == 1 else None
         if not isinstance(kind, str):

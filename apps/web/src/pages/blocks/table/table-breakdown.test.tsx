@@ -58,13 +58,73 @@ it("reads no part before a row is opened, then every row's at once", async () =>
 });
 
 it("says which parts overlap and which do not add up, never of a rate", async () => {
-  await open("?table.0.0.openall=1");
+  const { router } = await open("?table.0.0.openall=1");
   expect(notes()).toEqual([
     "Parts by sub kind overlap in Members: they can add up to more than Gym.",
     "Does not add up: the parts make 7 in Visits, not 8.",
   ]);
+  await press("Hide Gym by sub kind");
+  expect(rows().map(([name]) => name)).toEqual([
+    "Gym",
+    "Spa",
+    "Day",
+    expect.stringContaining("Does not add up"),
+  ]);
+  expect(router.state.location.search).toMatchObject({
+    "table.0.0.openall": 1,
+    "table.0.0.closed": "Gym",
+  });
   await press("Close all");
   expect(rows()).toHaveLength(2);
+  expect(router.state.location.search).not.toHaveProperty(["table.0.0.closed"]);
+});
+
+it("writes a difference the format would hide in whole digits", async () => {
+  served.table = answer(
+    ["kind", "visits", "members", "rating"],
+    [["Gym", "8558.004", 12, 4.5]],
+  );
+  served.answer = () => ({
+    status: 200,
+    body: answer(PARTS, [
+      ["Gym", "Yoga", "8000.001", 6, 4.1],
+      ["Gym", "Boxing", "558.001", 9, 4.8],
+    ]),
+  });
+  await open("?table.0.0.open=Gym");
+  expect(notes()).toContain(
+    "Does not add up: the parts make 8558.002 in Visits, not 8558.004.",
+  );
+});
+
+it("opens the row with no value on the screen alone, and closes it with the split", async () => {
+  served.table = answer(
+    ["kind", "visits", "members", "rating"],
+    [[null, 2, 1, 4]],
+  );
+  served.answer = () => ({
+    status: 200,
+    body: answer(PARTS, [[null, "Yoga", 2, 1, 4]]),
+  });
+  const split = { rows: "venues.kind", button: "Kind", dataset: "shop" };
+  const { router } = await open("", {
+    ...TABLE,
+    splits: [
+      { ...split, breakdown: TABLE.breakdown },
+      {
+        rows: "venues.sub_kind",
+        button: "Sub kind",
+        dataset: "shop",
+        breakdown: { by: "venues.kind", kind: "one" },
+      },
+    ],
+  });
+  await press("Show No value by sub kind");
+  expect(rows().map(([name]) => name)).toEqual(["No value", "Yoga"]);
+  expect(router.state.location.search).toEqual({});
+  await press("Sub kind");
+  expect(document.querySelector('[aria-expanded="true"]')).toBeNull();
+  expect(served.queries).toHaveLength(1);
 });
 
 it("never adds up parts where a row has several values", async () => {
@@ -93,6 +153,10 @@ it("shows a part's change, and keeps a part that fell to nothing", async () => {
           ],
         ),
   });
+  served.comparison = [
+    ["Gym", 29],
+    ["Spa", 7],
+  ];
   await open("?table.0.0.open=Gym", {
     ...TABLE,
     columns: [

@@ -585,7 +585,7 @@
           "default": "full"
         },
         "rows": {
-          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link}",
+          "errorMessage": "rows is a dimension, or a list of 2 to 6 the reader picks from with buttons, each a dimension or {dimension, button, label, link, breakdown}",
           "description": "What one row is: a dimension, or a list of 2 to 6 of them. A list puts a button for each above the table, the first one open, and the same columns read for the one the reader presses. An entry names its button, its label and the page its rows open. Only the chosen one is read; the address, a saved view, the exports and get_page follow it. Columns are metrics then, without segments, actions or draw.",
           "oneOf": [
             {

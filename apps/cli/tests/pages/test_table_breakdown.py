@@ -35,24 +35,54 @@ def semantic(direction: str = "", extra: str = "") -> str:
     return (
         model("venues", {"venue_id": "number", "kind": "text", "sub_kind": "text"})
         + model(
-            "facilities", {"id": "number", "venue_id": "number", "facility": "text"}
+            "facilities",
+            {
+                "id": "number",
+                "venue_id": "number",
+                "old_venue_id": "number",
+                "type_id": "number",
+                "facility": "text",
+                "added": "date",
+            },
         )
+        + model("types", {"type_id": "number", "type": "text"})
+        + model("dates", {"day": "date"})
         + model("rooms", {"room_id": "number", "room": "text"})
         + model(
             "visits",
-            {"visit_id": "number", "venue_id": "number", "visit_date": "date"},
+            {
+                "visit_id": "number",
+                "venue_id": "number",
+                "visit_date": "date",
+                "booked_date": "date",
+                "channel": "text",
+            },
             "measure n { type: 'number' definition: @aql count(visits.visit_id) ;; }",
         )
         + "Dataset venue_visits { data_source_name: 'serve' "
-        "models: [visits, venues, facilities, rooms] relationships: [ "
+        "models: [visits, venues, facilities, types, dates, rooms] relationships: [ "
         "relationship(visits.venue_id > venues.venue_id, true), "
-        f"relationship(facilities.venue_id > venues.venue_id, true{direction})"
+        f"relationship(facilities.venue_id > venues.venue_id, true{direction}), "
+        "relationship(facilities.old_venue_id > venues.venue_id, false), "
+        "relationship(facilities.type_id > types.type_id, true), "
+        "relationship(visits.visit_date > dates.day, true), "
+        "relationship(visits.booked_date > dates.day, false)"
         f"{extra} ] "
         "metric number_of_visits { type: 'number' definition: @aql visits.n ;; } "
         "metric visits_per_venue { type: 'number' definition: @aql "
         "safe_divide(visits.n, count_distinct(visits.venue_id)) ;; } "
         "metric latest_number_of_visits { type: 'number' definition: @aql "
-        "visits.n | where(visits.visit_date == max(visits.visit_date)) ;; } }"
+        "visits.n | where(visits.visit_date == max(visits.visit_date)) ;; } "
+        "metric booked_share { type: 'number' definition: @aql safe_divide("
+        "visits.n, visits.n | with_relationships("
+        "relationship(visits.visit_date > dates.day, false), "
+        "relationship(visits.booked_date > dates.day, true))) ;; } "
+        "metric visits_of_no_type { type: 'number' definition: @aql coalesce("
+        "visits.n | with_relationships("
+        "relationship(facilities.type_id > types.type_id, false)), 0) ;; } "
+        "metric visits_of_old_venues { type: 'number' definition: @aql coalesce("
+        "visits.n | with_relationships("
+        "relationship(facilities.old_venue_id > venues.venue_id, true)), 0) ;; } }"
     )
 
 
@@ -93,7 +123,12 @@ def built(root: Path) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("part", "kind"), [("venues.sub_kind", "one"), ("facilities.facility", "several")]
+    ("part", "kind"),
+    [
+        ("venues.sub_kind", "one"),
+        ("facilities.facility", "several"),
+        ("types.type", "several"),
+    ],
 )
 def test_the_build_says_whether_a_row_has_one_value_or_several(
     page_project: Path, part: str, kind: str
@@ -187,6 +222,41 @@ SEVERAL = {"breakdown": "facilities.facility"}
                 extra=", relationship(facilities.id > venues.venue_id, true)",
             ),
             "pages.table_breakdown_fan_out",
+            "columns.0",
+        ),
+        # A filter on a facility would reach a visit through its date too.
+        (
+            SEVERAL,
+            semantic(extra=", relationship(facilities.added > dates.day, true)"),
+            "pages.table_breakdown_dataset",
+            "columns.0",
+        ),
+        # The visit's own channel is refused for the two joins the metric reads
+        # visits on, never taken for a venue with several channels.
+        (
+            {"breakdown": "visits.channel", "columns": ["booked_share"]},
+            None,
+            "pages.table_breakdown_dataset",
+            "columns.0",
+        ),
+        # The metric cuts, or adds to, the joins its parts are read through.
+        (
+            {"breakdown": "types.type", "columns": ["visits_of_no_type"]},
+            None,
+            "pages.table_breakdown_dataset",
+            "columns.0",
+        ),
+        (
+            SEVERAL | {"columns": ["visits_of_old_venues"]},
+            None,
+            "pages.table_breakdown_dataset",
+            "columns.0",
+        ),
+        ({"columns": []}, None, "pages.table_breakdown_unsupported", "breakdown"),
+        (
+            {"dataset": "partner_visits"},
+            None,
+            "pages.table_breakdown_unsupported",
             "columns.0",
         ),
         # Measured wrong: each part reads every date, not the latest.

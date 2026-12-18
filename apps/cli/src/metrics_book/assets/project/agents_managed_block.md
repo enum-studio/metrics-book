@@ -1253,7 +1253,8 @@ many-to-one join, so parts overlap and the table says so. It refuses a metric it
 cannot prove splits by both (`pages.table_breakdown_dataset`), more than one such
 join (`pages.table_breakdown_fan_out`), the rows' own dimension
 (`pages.table_breakdown_same`), and `segments`, `actions`, `draw`, a dimension
-column or a second dataset beside it (`pages.table_breakdown_unsupported`).
+column, a metric of another dataset than the table's, or no metric column
+(`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
 metric has when the answer is narrowed to that group. `mb check` proves that

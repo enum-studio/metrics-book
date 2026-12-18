@@ -1169,7 +1169,18 @@ def check_pages(
             (index, metric, dataset)
             for index, metric, dataset in table_metrics(table, metric_datasets)
         ]
-        main = next((dataset for _, _, dataset in asked), None)
+        # The dataset that decides the rows is the one a part is read from.
+        main = table.get("dataset") or next((dataset for _, _, dataset in asked), None)
+        if not asked:
+            refuse_at(
+                document,
+                at,
+                codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
+                part,
+                "A table whose rows fold out has a metric column: a part shows "
+                "the same numbers as its row",
+                "Add a metric to columns, or leave breakdown out",
+            )
         kinds: set[str] = set()
         for index, metric, dataset in asked:
             column_at = (*where, "columns", index)
@@ -1180,7 +1191,7 @@ def check_pages(
                     codes.PAGES_TABLE_BREAKDOWN_UNSUPPORTED,
                     dataset,
                     "A table whose rows fold out reads one dataset, and "
-                    f"{metric} is of {dataset} beside {main}",
+                    f"{metric} is of {dataset}, not {main}",
                     f"Use a metric of {main}, or leave breakdown out",
                 )
                 continue

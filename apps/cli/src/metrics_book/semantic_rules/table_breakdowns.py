@@ -197,6 +197,28 @@ class TableBreakdowns:
             self.sources[key] = reached
         return self.sources[key]
 
+    @staticmethod
+    def _above(
+        data: AmlBlock, models: set[str], *, skip: int | None = None
+    ) -> set[str]:
+        """The models these reach from the many side to the one, over the joins
+        in force. With a join to `skip`, over the others, and only those that
+        carry a filter that way: the two-way ones."""
+        reached = set(models)
+        while True:
+            more: set[str] = set()
+            for index, join in enumerate(data.relationships):
+                left, _, right, _, active, direction, operator = join
+                if not active or index == skip:
+                    continue
+                if left in reached and (skip is None or direction == "two_way"):
+                    more.add(right)
+                if operator == "-" and right in reached:
+                    more.add(left)
+            if more <= reached:
+                return reached
+            reached |= more
+
     def splits(self, dataset: str, metric: str, rows: str) -> bool:
         return self.refusal(dataset, metric, rows) is None
 
@@ -265,6 +287,7 @@ class TableBreakdowns:
         if stop is not None:
             return stop
         one_day, scopes, left_out = self.one_day, self.scopes, self.left_out
+        facts = set(self.read_on) | self.apart
         data = self.datasets[dataset]
         parent = self._dimension(data, rows)
         finer = self._dimension(data, part)
@@ -274,6 +297,11 @@ class TableBreakdowns:
         if stop is None:
             return "one"
         reached = self._sources(data, finer)
+        around = reached.union(*(self._sources(scope, finer) for scope in scopes))
+        # A fact that has one value of the finer dimension was refused for how
+        # the metric reads it, and its own join to the rows is no bridge.
+        if facts & around:
+            return stop
         bridges = [
             index
             for index, join in enumerate(data.relationships)
@@ -299,13 +327,31 @@ class TableBreakdowns:
                 "part would repeat the row's own number",
                 "Write the join as 'two_way', or leave the direction out",
             )
-        if any(scope.relationships[bridges[0]] != join for scope in scopes):
+        changed = [
+            own
+            for scope in scopes
+            for own, pinned in zip(data.relationships, scope.relationships, strict=True)
+            if own != pinned
+            and (own[0] in around or (own[6] == "-" and own[2] in around))
+        ]
+        if changed:
+            left, column, right, to, *_ = changed[0]
             return Stop(
-                f"with_relationships({written})",
-                f"{metric} changes the join its parts are read through",
-                f"Leave the join from {join[0]} to {parent} out of with_relationships",
+                f"with_relationships({left}.{column} > {right}.{to})",
+                f"{metric} changes a join its parts are read through",
+                f"Leave the joins of {left} out of with_relationships",
             )
-        if left_out & {join[0], finer}:
+        second = self._above(data, reached, skip=bridges[0]) & self._above(data, facts)
+        if second:
+            shared = sorted(second)[0]
+            return Stop(
+                shared,
+                f"{part} narrows {metric} through {shared} as well as through "
+                f"{parent}, so the parts have no one meaning",
+                f"Write the join towards {shared} from the side of {join[0]} as "
+                "'one_way'",
+            )
+        if left_out & reached:
             return Stop(
                 "of_all",
                 f"{metric} leaves {finer} out, so every part would repeat the row's "

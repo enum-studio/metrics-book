@@ -84,7 +84,17 @@ export function tablePartsGap(
     (value) => typeof value === "number" && !Number.isInteger(value),
   );
   const largest = Math.max(...values.map((value) => Math.abs(Number(value))));
-  return gap <= (rounded ? largest * 1e-9 : 0) ? null : sum;
+  return gap <= (rounded ? largest * 1e-9 : 0) ? null : plain(sum);
+}
+
+/** A sum as its digits, never as `855801e-2`: a reader sees it. */
+function plain(sum: number | string): number | string {
+  if (typeof sum === "number") return sum;
+  const [units = "", power = "0"] = sum.split("e");
+  const places = -Number(power);
+  if (places === 0) return units;
+  const digits = units.replace("-", "").padStart(places + 1, "0");
+  return `${units.startsWith("-") ? "-" : ""}${digits.slice(0, -places)}.${digits.slice(-places)}`;
 }
 
 /** What a table says under one row's parts. */

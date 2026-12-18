@@ -13,6 +13,11 @@
     gap: 0.25rem;
   }
 
+  /* A long word breaks rather than widen the card. */
+  .data-fold > div {
+    min-width: 0;
+  }
+
   .data-fold > button {
     display: grid;
     flex: none;

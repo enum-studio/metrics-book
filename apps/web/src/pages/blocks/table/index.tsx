@@ -333,6 +333,7 @@ function SplitTable({
                 onClick={() => {
                   if (rows === inputs.rows) return;
                   setHeld(box.current?.offsetHeight);
+                  setBlankToggled(false);
                   // A search and a page are of these rows, and so is a sort by
                   // the column that names them; one by a number carries over.
                   choose(rows, [
@@ -341,6 +342,7 @@ function SplitTable({
                     `${prefix}page`,
                     `${prefix}open`,
                     `${prefix}openall`,
+                    `${prefix}closed`,
                     ...(sortColumn === undefined ||
                     sortColumn.kind === "dimension"
                       ? [`${prefix}sort`, `${prefix}direction`]
@@ -410,12 +412,14 @@ function SplitTable({
   // opens too, on this screen alone.
   const breakdown = print === null && !pdf ? tableBreakdown(inputs) : undefined;
   const foldId = useId();
-  const [blankOpen, setBlankOpen] = useState(false);
+  const [blankToggled, setBlankToggled] = useState(false);
   const allOpen = text(state[`${prefix}openall`]) === "1";
-  const named = new Set([state[`${prefix}open`]].flat().map(text));
+  // The rows a reader toggled: opened one by one, or closed after "Open all".
+  const toggled = allOpen ? "closed" : "open";
+  const named = new Set([state[`${prefix}${toggled}`]].flat().map(text));
   const isOpen = (row: TableRow) => {
     const name = text(row[key]);
-    return allOpen || (name === "" ? blankOpen : named.has(name));
+    return (name === "" ? blankToggled : named.has(name)) !== allOpen;
   };
   const partsQuery = tableBreakdownQuery(
     query,
@@ -858,18 +862,14 @@ function SplitTable({
     breakdown === undefined ? "" : label(breakdown.by).toLowerCase();
   const toggle = (row: TableRow) => {
     const name = text(row[key]);
-    if (name === "" && !allOpen) {
-      setBlankOpen(!blankOpen);
+    if (name === "") {
+      setBlankToggled(!blankToggled);
       return;
     }
-    // Closing one of every row leaves the others on this page open.
-    const open = allOpen ? shown.map((each) => text(each[key])) : [...named];
-    if (allOpen) setBlankOpen(name !== "" && open.includes(""));
-    const next = open.filter((each) => each !== "" && each !== name);
-    if (!isOpen(row)) next.push(name);
+    const next = [...named].filter((each) => each !== "" && each !== name);
+    if (!named.has(name)) next.push(name);
     set({
-      open: next.length === 0 ? undefined : next.slice(-OPEN_ROWS),
-      openall: undefined,
+      [toggled]: next.length === 0 ? undefined : next.slice(-OPEN_ROWS),
     });
   };
   const noteText = (row: TableRow, note: PartsNote): string => {
@@ -894,6 +894,18 @@ function SplitTable({
       sum === total ? [String(note.sum), text(whole)] : [sum, total];
     return `Does not add up: the parts make ${made ?? ""} in ${headed(note.column)}, not ${not ?? ""}.`;
   };
+  // What stands in the place of every open row's parts, announced once.
+  const partsState =
+    breakdown === undefined || !rows.some(isOpen)
+      ? null
+      : folded.error !== null
+        ? (partsFailure(folded.error) ??
+          "These parts are not available right now.")
+        : folded.data === undefined
+          ? `Loading the parts by ${partWords}`
+          : folded.data.cut
+            ? `There are too many parts by ${partWords} to read at once. Narrow the period or a filter.`
+            : null;
   /** An open row's parts, in the order the table's rows have, and what to know of them. */
   const partsOf = (row: TableRow): ReactNode => {
     if (breakdown === undefined || !isOpen(row)) return undefined;
@@ -902,12 +914,11 @@ function SplitTable({
         <div className="text-meta text-ink-secondary">{words}</div>
       </DataNote>
     );
-    if (folded.error !== null) {
-      const refusal = partsFailure(folded.error);
+    if (partsState !== null) {
       return say(
-        refusal === undefined ? (
-          <span role="alert" className="flex flex-wrap items-center gap-2">
-            These parts are not available right now.
+        folded.error !== null && partsFailure(folded.error) === undefined ? (
+          <span className="flex flex-wrap items-center gap-2">
+            {partsState}
             <button
               type="button"
               className="mb-button"
@@ -917,22 +928,16 @@ function SplitTable({
             </button>
           </span>
         ) : (
-          <span role="alert" data-refusal>
-            {refusal}
+          <span
+            data-refusal={folded.error !== null || undefined}
+            data-loading={folded.isPending || undefined}
+          >
+            {partsState}
           </span>
         ),
       );
     }
-    if (folded.data === undefined)
-      return (
-        <DataNote>
-          <Loading what={`the parts by ${partWords}`} />
-        </DataNote>
-      );
-    if (folded.data.cut)
-      return say(
-        `There are too many parts by ${partWords} to read at once. Narrow the period or a filter.`,
-      );
+    if (folded.data === undefined || folded.data.cut) return undefined;
     const { parts, type } = folded.data;
     const own = parts.get(partsKey(row, key)) ?? [];
     const { by, kind } = breakdown;
@@ -1148,12 +1153,21 @@ function SplitTable({
             )}
         {!staticGrouped && dates}
         {breakdown !== undefined && (
+          <p role="status" className="sr-only">
+            {partsState}
+          </p>
+        )}
+        {breakdown !== undefined && (
           <button
             type="button"
             className="mb-button"
             onClick={() => {
-              setBlankOpen(false);
-              set({ open: undefined, openall: allOpen ? undefined : "1" });
+              setBlankToggled(false);
+              set({
+                open: undefined,
+                closed: undefined,
+                openall: allOpen ? undefined : "1",
+              });
             }}
           >
             {allOpen ? "Close all" : "Open all"}

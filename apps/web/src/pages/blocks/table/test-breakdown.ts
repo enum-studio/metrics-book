@@ -16,6 +16,8 @@ export const served: {
   answer?: ((query: Query) => Answered) | undefined;
   /** What the page read adds to the table's own answer. */
   table?: Record<string, unknown> | undefined;
+  /** The rows of the comparison period, for a table that shows a change. */
+  comparison?: unknown[][] | undefined;
 } = { queries: [] };
 /** The client of these tests: one page whose table is read, and every query a row opened sends. */
 export const breakdownClient = (
@@ -75,6 +77,15 @@ const pageAnswer = () =>
         ...served.table,
       },
     },
+    ...(served.comparison === undefined
+      ? []
+      : [
+          {
+            block: "0.0",
+            part: "table_comparison:shop",
+            answer: answer(["kind", "visits"], served.comparison),
+          },
+        ]),
     { done: true, queries: 1 },
   ]
     .map((line) => `${JSON.stringify(line)}\n`)
@@ -95,6 +106,7 @@ afterEach(() => {
   served.queries.length = 0;
   served.answer = undefined;
   served.table = undefined;
+  served.comparison = undefined;
 });
 
 export const TABLE = {
@@ -113,6 +125,7 @@ export const open = async (
   table: Record<string, unknown> = TABLE,
   page: Partial<Page> = {},
   seed: (client: QueryClient) => void = () => undefined,
+  viewer = "person:viewer",
 ) => {
   const metric = (label: string, rollup: string) => ({
     label,
@@ -124,7 +137,7 @@ export const open = async (
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
       metric_descriptors: {
-        viewer: "person:viewer",
+        viewer,
         items: {
           "shop.visits": metric("Visits", "sum"),
           "shop.members": metric("Members", "distinct"),

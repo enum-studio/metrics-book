@@ -149,17 +149,23 @@ it("holds an anonymous reader's parts to the public demo's rows", async () => {
       Array.from({ length: limit }, (_, at) => ["Gym", String(at), 1, 1, 1]),
     ),
   });
-  await open("?table.0.0.open=Gym", TABLE, {}, (client) => {
-    client.setQueryData(meQuery.queryKey, {
-      kind: "anonymous",
-      id: "anonymous",
-      name: "Public demo",
-      email: "",
-      may_admin: false,
-      access_version: "v1",
-      theme: "system",
-    });
-  });
+  await open(
+    "?table.0.0.open=Gym",
+    TABLE,
+    {},
+    (client) => {
+      client.setQueryData(meQuery.queryKey, {
+        kind: "anonymous",
+        id: "anonymous",
+        name: "Public demo",
+        email: "",
+        may_admin: false,
+        access_version: "v1",
+        theme: "system",
+      });
+    },
+    "anonymous",
+  );
   expect(served.queries[0]?.limit).toBe(2001);
   expect(document.querySelector(".data-part")).toBeNull();
   expect(rows()[1]?.[0]).toMatch(/^There are too many parts/u);

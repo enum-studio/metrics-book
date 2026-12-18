@@ -30,7 +30,13 @@ MODELS = {
         "venues", [("venue_id", "number"), ("kind", "text"), ("sub_kind", "text")]
     ),
     "facilities": model(
-        "facilities", [("id", "number"), ("venue_id", "number"), ("facility", "text")]
+        "facilities",
+        [
+            ("id", "number"),
+            ("venue_id", "number"),
+            ("facility", "text"),
+            ("added", "date"),
+        ],
     ),
     "tags": model(
         "tags", [("tag_id", "number"), ("tag", "text"), ("tag_group", "text")]
@@ -80,7 +86,7 @@ REFUSED = {
 FINER = ("facilities.facility", "tags.tag", "tags.tag_group")
 
 
-def dataset(name: str, bridge: str, tags: str) -> str:
+def dataset(name: str, bridge: str, tags: str, added: str = "") -> str:
     joins = [
         "relationship(visits.venue_id > venues.venue_id, true, 'one_way')",
         "relationship(visits.visit_date > dates.calendar_date, true, 'one_way')",
@@ -89,6 +95,10 @@ def dataset(name: str, bridge: str, tags: str) -> str:
         f"relationship(venue_tags.venue_id > venues.venue_id, true, '{bridge}')",
         f"relationship(venue_tags.tag_id > tags.tag_id, true, '{tags}')",
     ]
+    if added:
+        joins.append(
+            f"relationship(facilities.added > dates.calendar_date, true, '{added}')"
+        )
     fields = "\n".join(
         f"  metric {metric} {{ label: '{metric}' type: 'number' "
         f"definition: @aql {definition} ;; }}"
@@ -114,9 +124,10 @@ def venues() -> duckdb.DuckDBPyConnection:
         ),
         (
             "facilities",
-            "id, venue_id, facility",
-            "(1,1,'Sauna'),(2,1,'Steam'),(3,2,'Sauna'),(4,3,'Sauna'),(5,3,'Pool'),"
-            "(6,1,'Sauna')",
+            "id, venue_id, facility, added",
+            "(1,1,'Sauna',date '2026-01-01'),(2,1,'Steam',date '2026-01-01'),"
+            "(3,2,'Sauna',date '2026-01-02'),(4,3,'Sauna',date '2026-01-01'),"
+            "(5,3,'Pool',date '2026-01-03'),(6,1,'Sauna',date '2026-01-02')",
         ),
         (
             "tags",
@@ -155,6 +166,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         "both_ways": ("two_way", "two_way"),
         "tags_one_way": ("two_way", "one_way"),
         "bridge_one_way": ("one_way", "two_way"),
+        "added_one_way": ("two_way", "two_way", "one_way"),
+        "added_both_ways": ("two_way", "two_way", "two_way"),
     }
     repo = write_files(
         tmp_path / "repo",
@@ -187,7 +200,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             )
             return rows.execute(compiled_sql(client, name, query)).fetchall()[0][0]
 
-        for name in ("both_ways", "tags_one_way"):
+        for name in ("both_ways", "tags_one_way", "added_one_way"):
             for metric in ACCEPTED:
                 for field in FINER:
                     kind = proof.part_kind(name, metric, "venues.kind", field)
@@ -231,3 +244,5 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             assert alone("both_ways", metric, "facilities.facility", *steam) == right
         assert refused("both_ways", "cut_off").startswith("with_relationships(")
         assert refused("both_ways", "whole") == "of_all"
+        # A filter on a facility would reach a visit by its date as well.
+        assert refused("added_both_ways", "n") == "dates"
