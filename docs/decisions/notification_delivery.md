@@ -1,0 +1,101 @@
+# One message per alert and period
+
+A breakdown alert used to send one email and one Slack message per value over
+its limit. A person now gets one message per alert and period on each channel,
+and it lists the values. Spec:
+[notification delivery, D5 and D8](../specs/2026-12-18-notification-delivery.md).
+
+## Decision
+
+- **A queue per message, beside the old one.** `alert_message` is one row per
+  person, channel, rule and period, with the state last sent and the
+  provider's reference. `alert_message_event` is one row per send. The older
+  `notification_delivery` queue keeps daily digests and question events and did
+  not change. Beside the new objects, the migration only extends
+  `delivery_reconcile`.
+- **A later check compares sets, not numbers.** An alert that finds the same
+  values over the limit, with other numbers, sends nothing. A value that was
+  not over it before is one reply in the Slack thread. On email it is one more
+  message with the same subject, the new values first, at most one per person,
+  rule and local day, counted on the day it is due. A unique index keeps that
+  limit. A value that went back within its limit and returns the same period
+  sends nothing: the inbox adds no row for it either.
+- **A thread is one metric and one severity.** An alert edited from warning to
+  critical, or to another metric, starts a new first message when a value is new
+  to the inbox. It never replies under the old headline. The inbox groups its
+  entries the same way. Values told at the old severity or metric do not count
+  as told at the new one.
+- **The api renders, the lane checks.** The api holds the formats, the value
+  names and the decision about what this person may see. The lane holds the
+  credential. The lane accepts a closed list of block forms and tags, so a
+  mistake in the renderer is a message not sent, never markup from data.
+- **Every send is a new decision.** The snapshot says which values the
+  recipient's own evaluation found. Whether they may still see them is decided
+  and audited when the message is sent. A personal or team alert is refused,
+  not shortened, when that decision is no or a newer catalog overtook it
+  ([team alerts](team_alerts.md)). A project alert then says only that it
+  fired, with a link to the metric and without the alert's name.
+- **The numbers are the alert's.** The message formats each value with the
+  metric's own format and computes none. Its link opens the alert on the same
+  period.
+- **An uncertain send is never repeated, an unsent one is.** The values of an
+  event the database released to the lane count as told, whatever the provider
+  answered. A message sent without its numbers told nobody a value, so the
+  values follow once the person may see them. An event that ended before its
+  release told nobody, also when the api could not decide it: the next check
+  queues its values again, and it uses up no day's email. An alert with more than 500 values over its limit is the
+  exception: only 500 are stored, so a later message also needs a new inbox
+  row.
+- **The inbox decides what is new.** A first message needs a new inbox row, so a
+  person who adds a channel, leaves the digest or is upgraded to this queue is
+  not sent the alerts they had. A value the older queue carries on the same
+  channel, such as in a digest, counts as told. One that failed there does not,
+  so a digest whose answer timed out can be followed by a message with the same
+  value.
+- **One extra email a day follows the day it is due.** A change to quiet hours
+  moves an email that waits to another day. Around that moment two can leave on
+  one day, or a later one can wait a day longer.
+- **Content has an end.** The rendered text is kept only while its send is under
+  way; a constraint refuses it on any other event. The message and the values it
+  showed are deleted 90 days after the message was created. A period is a day, a
+  week or a month, so no check still compares with them by then. The api does
+  this every ten seconds with the rest of reconciliation, because a project that
+  turned its last channel off runs no lane. The same pass ends what waits on a
+  channel the project turned off.
+- **A check during a send waits for the next check.** While a first message is
+  being sent, a check that finds another value queues nothing. The value goes
+  out with the check after it, usually the next data run.
+- **The two queues take turns.** Each child of the lane sends one thing and
+  picks at random which queue it asks first, so a long line of alerts holds up
+  no question or digest.
+- **At most 20 values are listed.** The rest is counted in one line. A name is
+  cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
+
+## Not built yet
+
+- The first Slack message is not updated in place and not rewritten when its
+  reader loses access. Both need `chat.update`, a new outbound operation with
+  its own security review. Until then `withdrawn_at` only closes a message: a
+  change that is refused sets it, and nothing more goes to that message. The
+  function that rewrites one comes with `chat.update`.
+- A value back within its limit sends nothing.
+- A daily digest is still a count from the old queue, not a list of values.
+
+## When the old queue goes
+
+`notification_delivery` goes when digests and question events are rendered by
+the api on the message queue. Until then both exist.
+
+## Rolling back
+
+An api from before this queue does not review it. A lane of this version then
+ends each waiting message as a failed send after eight seconds, and the older
+api does not send it again. Roll back the jobs image with the api, or expect
+the alerts waiting at that moment in the inbox only.
+
+## Stops being right when
+
+- a message needs something outside the closed list of forms, such as a button;
+- Slack or the email provider offers an idempotency key that makes a retry
+  safe;
+- a person wants every new value by email the same day.

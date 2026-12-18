@@ -52,6 +52,7 @@ def test_example_entity_routes_do_not_shadow_each_other() -> None:
 def test_inbox_seed_covers_read_unread_and_withheld_across_days(
     testkit_postgres: Database,
 ) -> None:
+    from datetime import date
     from uuid import uuid4
 
     import psycopg
@@ -88,19 +89,31 @@ def test_inbox_seed_covers_read_unread_and_withheld_across_days(
         seed_inbox(owner, person)
         rows = owner.execute(
             'select withheld,value,change,"group",read_at is not null,'
-            "created_at::date,severity,catalog_sync_id,semantic_source_digest "
+            "created_at::date,severity,catalog_sync_id,semantic_source_digest,"
+            "rule,period "
             "from notification where recipient_user_id=%s",
             (person,),
         ).fetchall()
-        assert len(rows) == 3
-        assert sum(row[4] for row in rows) == 1
-        assert sum(not row[4] and row[1] is not None for row in rows) == 1
+        # Three alerts of one value, and one alert with a value per channel.
+        assert len(rows) == 6
+        assert sum(row[4] for row in rows) == 2
+        assert sum(not row[4] and row[1] is not None for row in rows) == 3
+        channels = [row for row in rows if row[3]]
+        assert sorted(next(iter(row[3].values())) for row in channels) == [
+            "app",
+            "store",
+            "web",
+        ]
+        assert {row[9:] for row in channels} == {
+            ("channel_sales_down", date(2026, 11, 16))
+        }
         hidden = next(row for row in rows if row[0])
         assert hidden[1:4] == (None, None, {})
         assert hidden[7:9] == (None, None)
         # Every numeric row names the current catalog, so the api shows its value.
         assert {row[7:9] for row in rows if not row[0]} == {(current[0], digest)}
-        assert len({row[5] for row in rows}) == 2
+        # Just after midnight a value of 25 hours ago falls on a third day.
+        assert len({row[5] for row in rows}) >= 2
         assert len({row[6] for row in rows}) == 2
         owner.rollback()
 

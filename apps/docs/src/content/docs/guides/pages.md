@@ -449,7 +449,7 @@ The largest group wins every ranking by size. `change` on a metric column adds i
       - number_of_orders
 ```
 
-- The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value.
+- The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value. A `percent_of_total` part is its share of the same whole as the row, never 100%.
 - Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40.
 - Open rows stand in the address, so a shared link opens the same ones. An address too long to send drops the rows opened first. "Open all" opens every row. The CSV, the Markdown export, PDF, PowerPoint and `get_page` show the rows closed.
 - An open row shows its first 50 parts in the table's order, then how many more there are.
@@ -463,7 +463,7 @@ The largest group wins every ranking by size. `change` on a metric column adds i
 
 It refuses what it cannot prove:
 
-- `pages.table_breakdown_dataset`: a metric that does not split by both dimensions, with what stopped the proof. For a dimension with several values that includes:
+- `pages.table_breakdown_dataset`: a metric that does not split by both dimensions at once, with what stopped the proof. A column's own `where` counts: every table the metric reads must reach its field. For a dimension with several values that includes:
   - a join written `'one_way'`, which would repeat the row's number in every part
   - a join from the metric's own rows written without `'one_way'`, which would let a filter on one column change the parts of another
   - a metric read on one day, such as a balance or the latest number
@@ -471,6 +471,7 @@ It refuses what it cannot prove:
   - a model whose filter reaches the metric and the finer dimension apart, such as the calendar, where the page's period would hide the parts dated outside it
 - `pages.table_breakdown_fan_out`: more than one many-to-one join leads from the finer dimension to the rows.
 - `pages.table_breakdown_same`: the finer dimension is the rows' own.
+- `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
 - `pages.table_breakdown_unsupported`: `segments`, `actions`, `draw`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
 
 ## Show places on a map

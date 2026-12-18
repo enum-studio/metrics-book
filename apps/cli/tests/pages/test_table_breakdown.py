@@ -49,7 +49,7 @@ def semantic(direction: str = "", extra: str = "") -> str:
             },
         )
         + model("seasons", {"season_id": "number", "season": "text"})
-        + model("dates", {"day": "date"})
+        + model("dates", {"day": "date", "month": "text"})
         + model("stores", {"store_id": "number", "store": "text"})
         + model(
             "sales",
@@ -170,6 +170,49 @@ def test_a_table_without_the_key_is_built_as_before(page_project: Path) -> None:
 
 
 SEVERAL = {"breakdown": "collections.collection"}
+
+
+@pytest.mark.parametrize(
+    ("table", "name", "code"),
+    [
+        # What a column is limited by is proved with the metric, for both levels.
+        ({}, "category", None),
+        (SEVERAL, "sub_category", None),
+        (SEVERAL, "month", None),
+        # The sales reach a season through the products' collections alone, as a
+        # metric with this filter in its definition is refused.
+        ({}, "season", "pages.table_breakdown_dataset"),
+        (SEVERAL, "season", "pages.table_breakdown_dataset"),
+        # Every other part would be empty, under a row that is not.
+        ({}, "sub_category", "pages.where_is_breakdown"),
+    ],
+)
+def test_what_a_column_is_limited_by_is_part_of_the_proof(
+    page_project: Path, table: dict[str, Any], name: str, code: str | None
+) -> None:
+    fields = {
+        "category": "products.category",
+        "sub_category": "products.sub_category",
+        "season": "seasons.season",
+        "month": "dates.month",
+    }
+    (page_project / "semantic/metric_values.yml").write_text(
+        yaml.safe_dump(
+            {
+                "datasets": {
+                    "product_sales": {"date": "dates.day", "breakdowns": fields}
+                },
+                "metrics": {
+                    "product_sales.number_of_sales": {"breakdowns": list(fields)}
+                },
+            }
+        )
+    )
+    limited = {"metric": "number_of_sales", "where": {name: "x"}, "label": "Some"}
+    found = check(page_project, TABLE | table | {"columns": [limited]})
+    assert [problem.code for problem in found] == ([code] if code else [])
+    if code is None:
+        assert built(page_project)["breakdown"]["by"] == (TABLE | table)["breakdown"]
 
 
 @pytest.mark.parametrize(

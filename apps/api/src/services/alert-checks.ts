@@ -13,7 +13,9 @@ import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { appOfClient } from "../auth/client-ids.js";
+import { jsonBytes, type AlertMessageState } from "./alert-message-render.js";
 import type { AlertWindow, createAlertService } from "./alerts.js";
+import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import type { MetricOwners } from "./metric-owners.js";
@@ -46,6 +48,43 @@ export async function maskedNow(
   } catch (cause) {
     throw unavailable(cause);
   }
+}
+
+/** What the database keeps of one evaluation at most: values, and bytes of text. */
+const STATE_VALUES = 500;
+const STATE_BYTES = 262_144;
+
+/** The state with the first ranked values that fit; its count stays whole. */
+function withOver(
+  state: Omit<AlertMessageState, "over" | "over_count">,
+  ranked: readonly AlertGroup[],
+): AlertMessageState {
+  const bounded: AlertMessageState = {
+    ...state,
+    over_count: ranked.length,
+    over: [],
+  };
+  let room = STATE_BYTES - jsonBytes(bounded);
+  for (const { by, value, change } of ranked.slice(0, STATE_VALUES)) {
+    // A missing value never triggers.
+    if (value === null) continue;
+    const entry = {
+      // jsonb holds no NUL, and one in a name must not cost the person the
+      // whole message.
+      group: Object.fromEntries(
+        Object.entries(by).map(([field, member]) => [
+          field,
+          typeof member === "string" ? member.replaceAll("\0", "") : member,
+        ]),
+      ),
+      value,
+      change: change === null ? null : String(change),
+    };
+    room -= jsonBytes(entry) + 2;
+    if (room < 0) break;
+    bounded.over.push(entry);
+  }
+  return bounded;
 }
 
 function withoutTags<T extends { unmasked_tags: string[] }>(
@@ -560,10 +599,12 @@ export function createAlertChecks(deps: {
     asOf: Date,
     recipients: Recipients,
     preview?: Principal,
-    personal?: { owner: string },
-    team?: { id: string; role: string },
+    personal?: { id: string; owner: string; revision: string },
+    team?: { id: string; role: string; revision: string },
   ): Promise<{
     notices: Notice[];
+    /** Per recipient with a notice, what this evaluation gives their message. */
+    states: Map<string, { period: string; state: AlertMessageState }>;
     evaluated: number;
     failures: number;
     catalogSyncId: string | null;
@@ -620,6 +661,7 @@ export function createAlertChecks(deps: {
     if (calculationDigest === null)
       return {
         notices: [],
+        states: new Map(),
         evaluated: 0,
         failures: resources.length ? 1 : 0,
         catalogSyncId,
@@ -629,6 +671,25 @@ export function createAlertChecks(deps: {
     let evaluated = 0;
     let failures = 0;
     const notices: Notice[] = [];
+    const states = new Map<
+      string,
+      { period: string; state: AlertMessageState }
+    >();
+    // A state that tells nothing but that the alert fired, as a withheld notice.
+    const withheld: AlertMessageState = {
+      metric,
+      severity: rule.severity,
+      format: null,
+      withheld: true,
+      over_count: 0,
+      over: [],
+      unmasked_tags: [],
+      catalog_sync_id: catalogSyncId,
+      semantic_source_digest: calculationDigest,
+      personal_rule_id: personal?.id ?? null,
+      team_rule_id: team?.id ?? null,
+      rule_revision: personal?.revision ?? team?.revision ?? null,
+    };
     const denied: typeof people = [];
     const triggered = new Map<string, Notice>();
     for (const user of people) {
@@ -715,7 +776,32 @@ export function createAlertChecks(deps: {
           )
         )
           denied.push(user);
-        for (const answer of answers)
+        for (const answer of answers) {
+          const over = rankGroups(
+            answer.when,
+            answer.groups.filter((group) => group.triggered),
+            answer.expected,
+          );
+          if (over.length > 0)
+            states.set(user.id, {
+              period: answer.period.start,
+              state: rowScoped
+                ? withheld
+                : withOver(
+                    {
+                      ...withheld,
+                      withheld: false,
+                      // The database keeps 64 characters of format; a longer
+                      // one shows the plain number.
+                      format:
+                        answer.format !== null && answer.format.length <= 64
+                          ? answer.format
+                          : null,
+                      unmasked_tags: [...shown].sort(),
+                    },
+                    over,
+                  ),
+            });
           for (const group of answer.groups.filter(
             (group) => group.triggered,
           )) {
@@ -743,6 +829,7 @@ export function createAlertChecks(deps: {
               notice,
             );
           }
+        }
       } catch (error) {
         failures++;
         failure(check, rule.name, error);
@@ -751,6 +838,7 @@ export function createAlertChecks(deps: {
     if (personal || team || rowScoped || triggered.size === 0)
       return {
         notices,
+        states,
         evaluated,
         failures,
         catalogSyncId,
@@ -759,7 +847,8 @@ export function createAlertChecks(deps: {
       };
     const first = triggered.values().next().value;
     if (!first) throw new Error("Missing triggered alert");
-    for (const user of denied)
+    for (const user of denied) {
+      states.set(user.id, { period: first.period, state: withheld });
       notices.push({
         ...first,
         recipient: user.id,
@@ -771,8 +860,10 @@ export function createAlertChecks(deps: {
         follow_up: null,
         unmasked_tags: [],
       });
+    }
     return {
       notices,
+      states,
       evaluated,
       failures,
       catalogSyncId,
@@ -875,35 +966,66 @@ export function createAlertChecks(deps: {
               );
               evaluated += result.evaluated;
               failures += result.failures;
-              for (const notice of result.notices) {
+              for (const [recipient, { period, state }] of result.states) {
+                // The inbox rows of one person and their message are queued
+                // together or not at all, so the next check sees them as new.
+                const queued: typeof deliveries = [];
                 try {
-                  const applied = await client.query<{ id: string | null }>(
-                    "select notification_queue(notification_apply($1,$2,$3),$4) as id",
+                  await client.query("begin");
+                  for (const notice of result.notices) {
+                    if (notice.recipient !== recipient) continue;
+                    await client.query("savepoint notice");
+                    try {
+                      const applied = await client.query<{ id: string | null }>(
+                        "select notification_apply($1,$2,$3) as id",
+                        [
+                          check.id,
+                          recipient,
+                          JSON.stringify({
+                            ...notice,
+                            ...(scoped && {
+                              personal_rule_id: scoped.id,
+                              personal_alert_revision: scoped.revision,
+                            }),
+                            ...(team && {
+                              team_rule_id: team.id,
+                              team_alert_revision: team.revision,
+                            }),
+                            catalog_sync_id: result.catalogSyncId,
+                            semantic_source_digest: result.sourceDigest,
+                            row_scope_subject: result.rowScoped
+                              ? recipient
+                              : null,
+                          }),
+                        ],
+                      );
+                      await client.query("release savepoint notice");
+                      const id = applied.rows[0]?.id;
+                      if (id) queued.push({ rule, notice, id });
+                    } catch (error) {
+                      await client.query("rollback to savepoint notice");
+                      failures++;
+                      failure(check.id, rule.name, error);
+                    }
+                  }
+                  // Called without a new value too: a message still waiting
+                  // then sends this evaluation instead of an older one.
+                  await client.query(
+                    "select alert_message_queue($1,$2,$3,$4,$5,$6,$7)",
                     [
                       check.id,
-                      notice.recipient,
-                      JSON.stringify({
-                        ...notice,
-                        ...(scoped && {
-                          personal_rule_id: scoped.id,
-                          personal_alert_revision: scoped.revision,
-                        }),
-                        ...(team && {
-                          team_rule_id: team.id,
-                          team_alert_revision: team.revision,
-                        }),
-                        catalog_sync_id: result.catalogSyncId,
-                        semantic_source_digest: result.sourceDigest,
-                        row_scope_subject: result.rowScoped
-                          ? notice.recipient
-                          : null,
-                      }),
+                      recipient,
+                      rule.name,
+                      period,
+                      queued.map(({ id }) => id),
+                      JSON.stringify(state),
                       deps.notificationChannels ?? ["inbox"],
                     ],
                   );
-                  const id = applied.rows[0]?.id;
-                  if (id) deliveries.push({ rule, notice, id });
+                  await client.query("commit");
+                  deliveries.push(...queued);
                 } catch (error) {
+                  await client.query("rollback");
                   failures++;
                   failure(check.id, rule.name, error);
                 }

@@ -1,43 +1,30 @@
 import { Link } from "@tanstack/react-router";
-import { CircleX, Minus } from "lucide-react";
-import type { ReactNode } from "react";
-import { DataRow, DataTable } from "../../shell/data-table";
-import { LINK_CARD_TARGET } from "../../shell/link-card";
+import { LINK_CARD_TARGET, LinkCard } from "../../shell/link-card";
 import { usePhone } from "../../shell/phone";
 import { readable } from "../../shell/text";
-import type { SourcesState } from "../../url-state";
 import {
+  ageWords,
   clockIn,
   dayLabel,
   lengthWords,
   momentWords,
-  periodWords,
   readerZone,
-  stampIn,
   utcClock,
   zoneName,
 } from "./period";
 import type { Sources } from "./queries";
-import {
-  nextRun,
-  placeAt,
-  STAGE_CLASS,
-  useScheduleClock,
-} from "./source-schedules";
+import { plannedWithin } from "./source-schedules";
+import { sourceState } from "./source-state";
 import { count, StatusPill } from "./status";
 
 type Source = Sources["sources"][number];
 type Activity = NonNullable<Source["activity"]>;
 type PeriodRun = Activity["runs"][number];
-type Schedule = NonNullable<Source["refresh_schedules"]>[number];
 type Day = NonNullable<Sources["period"]>["days"][number];
 
-const STAGE_TITLE = {
-  load: "Load",
-  transform: "Transform",
-  publish: "Publish",
-};
-const STAGE_ORDER = ["load", "transform", "publish"] as const;
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const STAGES = ["load", "transform", "publish"] as const;
 const TRIGGER = {
   schedule: "Schedule",
   manual: "Started by hand",
@@ -45,7 +32,7 @@ const TRIGGER = {
 } as Record<string, string>;
 const triggerWords = (trigger: string) => TRIGGER[trigger] ?? readable(trigger);
 
-const name = (source: Source) => source.label ?? readable(source.name);
+export const name = (source: Source) => source.label ?? readable(source.name);
 const detailLink = (source: Source, failed: boolean) =>
   ({
     to: "/catalog/data-sources/$source",
@@ -53,128 +40,40 @@ const detailLink = (source: Source, failed: boolean) =>
     search: failed ? { tab: "history", only: "failed" } : { tab: "history" },
   }) as const;
 
-const growAt = (grow: number) => (element: HTMLElement | null) => {
-  element?.style.setProperty("--grow", String(Math.max(1, Math.round(grow))));
+/** Sets custom properties through the CSSOM; the CSP refuses style attributes. */
+const vars =
+  (values: Record<`--${string}`, string>) => (element: HTMLElement | null) => {
+    for (const [key, value] of Object.entries(values))
+      element?.style.setProperty(key, value);
+  };
+
+/** What a mark on the timeline says. Each has its own shape, so colour never carries it alone. */
+const MARKS = {
+  loaded: "Loaded",
+  failed: "Failed",
+  missed: "Did not run",
+  skipped: "Skipped",
+  models: "Models only",
+  planned: "Planned",
+} as const;
+type Mark = keyof typeof MARKS;
+
+/** Where a run broke after its load, as the api tells it. */
+const BROKE = {
+  transform: "before the models were built",
+  publish: "to publish the reports",
+  finish: "after publishing",
 };
 
-/** A schedule once per job and cron, however many pipelines carry it. */
-function distinctSchedules(sources: readonly Source[]): Schedule[] {
-  const seen = new Map<string, Schedule>();
-  for (const source of sources)
-    for (const schedule of source.refresh_schedules ?? [])
-      seen.set(`${schedule.job}:${schedule.cron}`, schedule);
-  return [...seen.values()];
-}
-
-/** What a job does, without naming a pipeline it does not load. */
-function jobWords(schedule: Schedule, pipelines: number): string {
-  const stages = (schedule.stages ?? []).map((stage) => stage);
-  const loads =
-    schedule.loads_pipelines === false
-      ? ""
-      : ` · loads ${pipelines === 1 ? "this pipeline" : `all ${String(pipelines)} pipelines`}`;
-  if (schedule.loads_pipelines === false)
-    return stages.length === 1 && stages[0] === "publish"
-      ? "Publishes the built models"
-      : "Rebuilds the models from the rows already loaded";
-  return `${stages
-    .map((stage) => STAGE_TITLE[stage])
-    .join(", then ")
-    .toLowerCase()
-    .replace(/^./u, (first) => first.toUpperCase())}${loads}`;
-}
-
-function ScheduleStrip({
-  sources,
-  now,
-}: {
-  sources: readonly Source[];
-  now: number;
-}) {
-  const defined = sources.filter((source) => source.refresh_schedules);
-  if (!defined.length) return null;
-  const schedules = distinctSchedules(defined);
-  const zone = readerZone();
-  if (!schedules.length)
-    return (
-      <p className="mb-3 text-ink-secondary">
-        Nothing is scheduled. Runs start by hand.
-      </p>
-    );
-  const upcoming = nextRun(schedules, now);
-  return (
-    <div className="mb-3 grid gap-1">
-      <ul className="grid gap-1">
-        {schedules.map((schedule) => (
-          <li
-            key={`${schedule.job}:${schedule.cron}`}
-            className="flex flex-wrap items-baseline gap-x-2 text-ink-secondary"
-          >
-            <span className="font-medium text-ink">
-              {schedule.example && "Example: "}
-              {schedule.summary ?? schedule.cron}
-            </span>
-            <span className="text-ink-muted">
-              {jobWords(schedule, defined.length)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {upcoming && (
-        <p className="text-meta text-ink-muted">
-          Next run{" "}
-          <time dateTime={upcoming} title={utcClock(upcoming)}>
-            {stampIn(upcoming, zone)} {zoneName(zone, Date.parse(upcoming))}
-          </time>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function StateLegend({ days }: { days: boolean }) {
-  return (
-    <p className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-meta text-ink-secondary">
-      {!days &&
-        STAGE_ORDER.map((stage) => (
-          <span key={stage} className="inline-flex items-center gap-2">
-            <span
-              className={`refresh-stage ${STAGE_CLASS[STAGE_TITLE[stage] as "Load"]}`}
-              aria-hidden="true"
-            />
-            {STAGE_TITLE[stage]}
-          </span>
-        ))}
-      <span className="inline-flex items-center gap-2">
-        <span className="refresh-key refresh-run-failed" aria-hidden="true" />
-        Failed
-      </span>
-      <span className="inline-flex items-center gap-2">
-        <span className="refresh-key refresh-planned" aria-hidden="true" />
-        Planned
-      </span>
-      <span className="inline-flex items-center gap-2">
-        <span className="refresh-key refresh-missed" aria-hidden="true" />
-        Planned, no load
-      </span>
-      {!days && (
-        <span className="inline-flex items-center gap-2">
-          <span className="refresh-key refresh-run-manual" aria-hidden="true" />
-          Started by hand
-        </span>
-      )}
-      {!days && (
-        <span className="inline-flex items-center gap-2">
-          <span
-            className="refresh-key refresh-run-partial"
-            aria-hidden="true"
-          />
-          Only some models
-        </span>
-      )}
-    </p>
-  );
-}
+/** An anonymous reader is told only of the stages a run recorded. */
+const brokeAt = (run: PeriodRun) =>
+  run.broke_at ??
+  (["transform", "publish"] as const).find((name) =>
+    run.stages.some(
+      ({ stage, status }) => stage === name && status === "failed",
+    ),
+  ) ??
+  null;
 
 const runEnd = (run: PeriodRun) =>
   Date.parse(run.started_at) +
@@ -185,160 +84,453 @@ const runEnd = (run: PeriodRun) =>
     run.duration_ms ?? 0,
   );
 
-function Axis({ day, zone }: { day: Day; zone: string }) {
+const runMark = (run: PeriodRun): Mark =>
+  run.status === "failed"
+    ? "failed"
+    : run.status === "skipped"
+      ? "skipped"
+      : run.loaded
+        ? "loaded"
+        : "models";
+
+const stageWords = (stages: ReadonlySet<string>) =>
+  STAGES.filter((stage) => stages.has(stage))
+    .join(", ")
+    .replace(/^./u, (first) => first.toUpperCase());
+
+type Placed = {
+  key: string;
+  mark: Mark;
+  at: number;
+  end: number;
+  title: string;
+};
+
+/** A source's runs and planned loads on one day, in the order they come. */
+function placedOn(
+  source: Source,
+  day: Day,
+  now: number,
+  zone: string,
+): Placed[] {
   const start = Date.parse(day.start);
-  const span = Date.parse(day.end) - start;
-  return (
-    <div className="refresh-row refresh-axis-row" aria-hidden="true">
-      <span />
-      <div className="refresh-axis text-meta">
-        {[0, 6, 12, 18, 24].map((hour) => (
-          <span key={hour} ref={placeAt(((hour * 3_600_000) / span) * 100)}>
-            {hour === 24 ? "24:00" : clockIn(start + hour * 3_600_000, zone)}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
+  const end = Date.parse(day.end);
+  const within = (at: number) => at >= start && at < end;
+  const clocks = (at: number) => `${clockIn(at, zone)} (${utcClock(at)})`;
+  const activity = source.activity;
+  const planned = activity
+    ? activity.planned
+        .filter((entry) => entry.missed || !entry.ran)
+        .map((entry) => ({
+          at: Date.parse(entry.at),
+          missed: entry.missed,
+        }))
+    : plannedWithin(source.refresh_schedules ?? [], start, end).map((at) => ({
+        at,
+        missed: false,
+      }));
+  return [
+    ...planned
+      .filter(({ at }) => within(at))
+      .map(({ at, missed }) => ({
+        key: `planned:${String(at)}`,
+        mark: missed ? ("missed" as const) : ("planned" as const),
+        at,
+        end: at,
+        title: `${clocks(at)} · ${missed ? "the planned load did not run" : at > now ? "planned" : "no load"}`,
+      })),
+    ...(activity?.runs ?? [])
+      .filter((run) => within(Date.parse(run.started_at)))
+      .map((run) => {
+        const at = Date.parse(run.started_at);
+        const mark = runMark(run);
+        const stages = new Set<string>(run.stages.map(({ stage }) => stage));
+        if (run.loaded) stages.add("load");
+        const broke = brokeAt(run);
+        return {
+          key: run.run_id,
+          mark,
+          at,
+          end: runEnd(run),
+          title: [
+            clocks(at),
+            MARKS[mark].toLowerCase(),
+            stages.size > 0 && stageWords(stages).toLowerCase(),
+            broke && `failed ${BROKE[broke]}`,
+            run.partial && "only some models",
+            triggerWords(run.trigger).toLowerCase(),
+            runEnd(run) > at && `took ${lengthWords(runEnd(run) - at)}`,
+          ]
+            .filter((part) => typeof part === "string")
+            .join(" · "),
+        };
+      }),
+  ].sort((left, right) => left.at - right.at);
 }
+
+/** Thin bars where a day holds many, so neighbours stay apart. */
+const barWidth = (marks: number) =>
+  marks <= 30 ? "0.4375rem" : marks <= 60 ? "0.25rem" : "0.125rem";
 
 function DayTrack({
   source,
+  marks,
   day,
   now,
-  zone,
 }: {
   source: Source;
+  marks: readonly Placed[];
   day: Day;
   now: number;
-  zone: string;
 }) {
-  const activity = source.activity;
-  if (!activity) return null;
   const start = Date.parse(day.start);
   const span = Date.parse(day.end) - start;
   const percent = (time: number) =>
     Math.min(100, Math.max(0, ((time - start) / span) * 100));
-  const runs = activity.runs.filter(
-    (run) =>
-      Date.parse(run.started_at) >= start &&
-      Date.parse(run.started_at) < start + span,
-  );
-  const planned = activity.planned.filter((entry) => {
-    const at = Date.parse(entry.at);
-    return entry.missed || at > now || !entry.ran;
-  });
-  const upcoming = planned.find((entry) => Date.parse(entry.at) > now);
-  const failed = runs.filter((run) => run.status === "failed").length;
-  const missed = planned.filter((entry) => entry.missed).length;
-  const label = `${name(source)}: ${count(runs.length, "run")}${
-    failed ? `, ${String(failed)} failed` : ""
-  }${missed ? `, ${count(missed, "planned load")} did not happen` : ""}`;
+  const number = (mark: Mark) =>
+    marks.filter((entry) => entry.mark === mark).length;
+  const planned = number("planned");
+  const label = [
+    count(marks.length - planned - number("missed"), "run"),
+    number("failed") && `${String(number("failed"))} failed`,
+    number("missed") &&
+      `${count(number("missed"), "planned load")} did not run`,
+    planned && `${String(planned)} planned`,
+  ]
+    .filter((part) => typeof part === "string")
+    .join(", ");
   return (
     <div
-      className="refresh-track"
-      role="img"
-      aria-label={label}
-      data-refresh-track={name(source)}
+      className="source-track"
+      role="group"
+      aria-label={`${name(source)}: ${label}`}
+      data-source-track={name(source)}
+      ref={vars({ "--bar": barWidth(marks.length) })}
     >
-      {planned.map((entry) => {
-        const at = Date.parse(entry.at);
+      {[6, 12, 18].map((hour) => (
+        <i
+          key={hour}
+          className="source-grid"
+          ref={vars({ "--x": `${String(percent(start + hour * HOUR))}%` })}
+        />
+      ))}
+      {now >= start && now < start + span && (
+        <i
+          className="source-now"
+          ref={vars({ "--x": `${String(percent(now))}%` })}
+        />
+      )}
+      {marks.map(({ key, mark, at, end, title }) => {
+        const place = vars({
+          "--x": `${String(percent(at))}%`,
+          "--w": `${String(percent(end) - percent(at))}%`,
+        });
+        const className = `source-mark source-mark-${mark}`;
+        if (mark === "planned" || mark === "missed")
+          return (
+            <span key={key} ref={place} className={className} title={title} />
+          );
+        // The keyboard stops at failed runs; the rest open the same history.
+        const failed = mark === "failed";
         return (
-          <span
-            key={entry.at + entry.job}
-            ref={placeAt(percent(at))}
-            className={[
-              "refresh-mark",
-              entry.missed ? "refresh-missed" : "refresh-planned",
-              entry === upcoming && "refresh-run-next",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            title={`${entry.missed ? "No load at " : "Planned "}${clockIn(at, zone)} (${utcClock(at)})`}
+          <Link
+            key={key}
+            {...detailLink(source, failed)}
+            ref={place}
+            className={className}
+            title={title}
+            {...(failed
+              ? { "aria-label": `Open the failed run: ${title}` }
+              : { "aria-hidden": true, tabIndex: -1 })}
           />
         );
       })}
-      {runs.map((run) => {
-        const begin = Date.parse(run.started_at);
-        const width = Math.max(0.6, percent(runEnd(run)) - percent(begin));
-        const stages = [
-          ...(run.loaded
-            ? [{ stage: "load", status: run.status, ms: run.duration_ms ?? 0 }]
-            : []),
-          ...run.stages.map((entry) => ({
-            stage: entry.stage,
-            status: entry.status,
-            ms: entry.duration_ms,
-          })),
-        ];
-        const classes = [
-          "refresh-run",
-          "refresh-actual",
-          run.status === "failed" && "refresh-run-failed",
-          run.status === "skipped" && "refresh-run-skipped",
-          run.trigger === "manual" && "refresh-run-manual",
-          run.partial && "refresh-run-partial",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        const title = `${clockIn(begin, zone)} (${utcClock(begin)}) · ${stages
-          .filter((entry) => entry.ms > 0 || entry.stage === "load")
-          .map((entry) => STAGE_TITLE[entry.stage as "load"].toLowerCase())
-          .join(", then ")} · ${triggerWords(run.trigger)}${
-          run.partial ? " · only some models" : ""
-        }${run.loaded ? "" : " · loaded nothing"} · ${
-          run.status === "passed" ? "Succeeded" : readable(run.status)
-        }`;
-        const body = stages.map((entry) => (
+    </div>
+  );
+}
+
+function DayAxis({ day, now, zone }: { day: Day; now: number; zone: string }) {
+  const start = Date.parse(day.start);
+  const span = Date.parse(day.end) - start;
+  const here =
+    now >= start && now < start + span ? ((now - start) / span) * 100 : null;
+  return (
+    <>
+      {[0, 6, 12, 18, 24].map((hour) => {
+        const at = hour === 24 ? 100 : ((hour * HOUR) / span) * 100;
+        // The time now takes the place of an hour it would sit on.
+        if (here !== null && Math.abs(at - here) < 12) return null;
+        return (
           <span
-            key={entry.stage}
-            ref={growAt(entry.ms / 1000)}
-            className={
-              STAGE_CLASS[STAGE_TITLE[entry.stage as "load"] as "Load"]
-            }
-          />
-        ));
-        return run.status === "failed" ? (
-          <Link
-            key={run.run_id}
-            {...detailLink(source, true)}
-            ref={placeAt(percent(begin), width)}
-            className={classes}
-            title={title}
-            aria-label={`Open the failed run: ${title}`}
+            key={hour}
+            ref={vars({ "--x": `${String(at)}%` })}
+            data-edge={hour === 0 ? "start" : hour === 24 ? "end" : undefined}
           >
-            {body}
-          </Link>
-        ) : (
-          <span
-            key={run.run_id}
-            ref={placeAt(percent(begin), width)}
-            className={classes}
-            title={title}
-          >
-            {body}
+            {hour === 24 ? "24:00" : clockIn(start + hour * HOUR, zone)}
           </span>
         );
       })}
-      {now >= start && now < start + span && (
-        <span className="refresh-now" ref={placeAt(percent(now))} />
+      {here !== null && (
+        <span
+          className="source-axis-now"
+          ref={vars({ "--x": `${String(here)}%` })}
+          data-edge={here < 5 ? "start" : here > 95 ? "end" : undefined}
+        >
+          {clockIn(now, zone)}
+        </span>
       )}
+    </>
+  );
+}
+
+/** What a day held, worst first, with how many of each. */
+function dayParts(day: Activity["days"][number] | undefined): [Mark, number][] {
+  if (!day) return [];
+  const parts: [Mark, number][] = [
+    ["missed", day.missed],
+    ["failed", day.failed],
+    ["skipped", day.skipped],
+    ["loaded", day.passed],
+  ];
+  return parts.filter(([, number]) => number > 0);
+}
+
+const dayWords = (day: Activity["days"][number] | undefined) =>
+  !day
+    ? "no data"
+    : `${count(day.runs, "run")}${day.failed ? `, ${String(day.failed)} failed` : ""}${
+        day.missed ? `, ${count(day.missed, "planned load")} did not run` : ""
+      }`;
+
+function DaysTrack({ source, days }: { source: Source; days: readonly Day[] }) {
+  // Thirty cells have no room for a thumb on a phone: the day picker drills in.
+  const tappable = !(usePhone() && days.length > 14);
+  return (
+    <div
+      className="source-days"
+      role="group"
+      aria-label={`${name(source)} by day`}
+      data-source-track={name(source)}
+      ref={vars({ "--days": String(days.length) })}
+    >
+      {days.map((day) => {
+        const entry = source.activity?.days.find(
+          (item) => item.date === day.date,
+        );
+        const parts = dayParts(entry).map(([mark, number]) => (
+          <i
+            key={mark}
+            className={`source-part source-mark-${mark}`}
+            ref={vars({ "--n": String(number) })}
+          />
+        ));
+        const words = `${dayLabel(day.date)}: ${dayWords(entry)}`;
+        return tappable ? (
+          <Link
+            key={day.date}
+            to="/catalog/data-sources"
+            search={{ period: "day", day: day.date }}
+            className="source-day"
+            title={words}
+            aria-label={`${name(source)}, ${words}. Open the day.`}
+          >
+            {parts}
+          </Link>
+        ) : (
+          <span
+            key={day.date}
+            className="source-day"
+            role="img"
+            aria-label={`${name(source)}, ${words}`}
+          >
+            {parts}
+          </span>
+        );
+      })}
     </div>
+  );
+}
+
+function DaysAxis({ days }: { days: readonly Day[] }) {
+  return (
+    <span className="source-days" ref={vars({ "--days": String(days.length) })}>
+      {days.map((day, index) => {
+        const last = index === days.length - 1;
+        const label =
+          days.length <= 8
+            ? dayLabel(day.date).slice(0, 3)
+            : (days.length - 1 - index) % 7 === 0
+              ? dayLabel(day.date).slice(4)
+              : "";
+        return (
+          <span
+            key={day.date}
+            className={`flex min-w-0 whitespace-nowrap ${
+              last && days.length > 8 ? "justify-end" : "justify-center"
+            }`}
+          >
+            {label}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** The days to draw when an answer names none: the UTC day around now. */
+const utcDay = (now: number): Day => {
+  const start = Math.floor(now / DAY) * DAY;
+  return {
+    date: new Date(start).toISOString().slice(0, 10),
+    start: new Date(start).toISOString(),
+    end: new Date(start + DAY).toISOString(),
+  };
+};
+
+const tableCount = (source: Source) =>
+  source.resources.reduce(
+    (total, resource) => total + resource.tables.length,
+    0,
+  );
+
+/**
+ * One row a source: where it stands, what ran and what is planned over the
+ * period, and the rows it brought. The ones that need attention come first.
+ * One day is a 24-hour timeline; several days are a cell each.
+ */
+export function SourcesPanel({ data, now }: { data: Sources; now: number }) {
+  const zone = readerZone();
+  const { period } = data;
+  const days = period?.days.length ? period.days : [utcDay(now)];
+  const first = days[0] ?? utcDay(now);
+  const one = days.length === 1;
+  const rows = data.sources
+    .map((source) => ({
+      source,
+      state: sourceState(source, now, zone),
+      marks: one ? placedOn(source, first, now, zone) : [],
+    }))
+    .sort(
+      (left, right) =>
+        Number(right.state.tone === "bad") - Number(left.state.tone === "bad"),
+    );
+  const drawn = new Set(
+    one
+      ? rows.flatMap(({ marks }) => marks.map(({ mark }) => mark))
+      : rows.flatMap(({ source }) =>
+          (source.activity?.days ?? []).flatMap((day) =>
+            dayParts(day).map(([mark]) => mark),
+          ),
+        ),
+  );
+  const activity = data.sources.flatMap((source) => source.activity ?? []);
+  return (
+    <section aria-label="Sources" className="source-panel">
+      <div className="source-row source-head text-meta" aria-hidden="true">
+        <span className="source-name">Source</span>
+        <span className="source-state">Latest load</span>
+        <span className={one ? "source-axis" : "min-w-0"}>
+          {one ? (
+            <DayAxis day={first} now={now} zone={zone} />
+          ) : (
+            <DaysAxis days={days} />
+          )}
+        </span>
+        <span className="source-rows">Rows</span>
+      </div>
+      <ul>
+        {rows.map(({ source, state: stands, marks }) => (
+          <LinkCard
+            as="li"
+            key={source.id}
+            className="source-row"
+            data-tone={stands.tone}
+          >
+            <span className="source-name">
+              <Link
+                to="/catalog/data-sources/$source"
+                params={{ source: source.id }}
+                search={
+                  stands.tone === "bad"
+                    ? {
+                        tab: "history",
+                        ...(stands.kind === "failed" && { only: "failed" }),
+                      }
+                    : {}
+                }
+                className={`row-link font-semibold wrap-anywhere ${LINK_CARD_TARGET}`}
+              >
+                {name(source)}
+              </Link>
+              <span className="source-note">
+                {count(tableCount(source), "table")}
+              </span>
+            </span>
+            <span className="source-state">
+              <span className="source-state-words">{stands.words}</span>
+              <span className="source-note">
+                {stands.note ??
+                  (stands.at
+                    ? ageWords((now - Date.parse(stands.at)) / 1000)
+                    : null)}
+              </span>
+            </span>
+            {one ? (
+              <DayTrack source={source} marks={marks} day={first} now={now} />
+            ) : (
+              <DaysTrack source={source} days={days} />
+            )}
+            <span className="source-rows">
+              {source.activity?.rows_loaded.toLocaleString("en-GB")}
+              <span className="source-rows-label">
+                {source.activity && " rows"}
+              </span>
+            </span>
+          </LinkCard>
+        ))}
+      </ul>
+      <div className="source-foot text-meta">
+        <span className="flex flex-wrap gap-x-4 gap-y-1">
+          {(Object.keys(MARKS) as Mark[])
+            .filter((mark) => drawn.has(mark))
+            .map((mark) => (
+              <span key={mark} className="inline-flex items-center gap-1.5">
+                <i className={`source-key source-mark-${mark}`} />
+                {MARKS[mark]}
+              </span>
+            ))}
+        </span>
+        <span title={zone}>{zoneName(zone, Date.parse(first.start))}</span>
+        {period?.counts_since && (
+          <p className="basis-full">
+            This period has more runs than one read counts. The counts cover
+            what ran after {momentWords(period.counts_since, zone)}.
+          </p>
+        )}
+        {activity.some(({ runs_truncated }) => runs_truncated) && (
+          <p className="basis-full">
+            Some sources ran more often than the timeline holds
+            {period?.counts_since ? "." : "; the rows cover every run."}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 
 type RunGroup = {
   id: string;
-  job: string;
   trigger: string;
   started_at: string;
   took: number;
   stages: Set<string>;
+  status: string;
+  broke: PeriodRun["broke_at"];
   partial: boolean;
   outcomes: { source: Source; status: string; loaded: boolean }[];
 };
 
-/** One row per run, however many pipelines it loaded. */
+/** One row per run, however many sources it loaded, newest first. */
 function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
   const groups = new Map<string, RunGroup>();
   for (const source of sources)
@@ -347,306 +539,102 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
       if (at < Date.parse(day.start) || at >= Date.parse(day.end)) continue;
       const group = groups.get(run.run_id) ?? {
         id: run.run_id,
-        job: run.job,
         trigger: run.trigger,
         started_at: run.started_at,
         took: 0,
         stages: new Set<string>(),
+        status: run.run_status,
+        broke: null,
         partial: false,
         outcomes: [],
       };
       group.took = Math.max(group.took, runEnd(run) - at);
       if (run.loaded) group.stages.add("load");
       if (run.partial) group.partial = true;
-      for (const stage of run.stages) group.stages.add(stage.stage);
-      group.outcomes.push({
-        source,
-        status: run.status,
-        loaded: run.loaded,
-      });
+      for (const { stage } of run.stages) group.stages.add(stage);
+      group.broke ??= brokeAt(run);
+      group.outcomes.push({ source, status: run.status, loaded: run.loaded });
       groups.set(run.run_id, group);
     }
-  return [...groups.values()].sort((left, right) =>
-    right.started_at.localeCompare(left.started_at),
+  return [...groups.values()].sort(
+    (left, right) => Date.parse(right.started_at) - Date.parse(left.started_at),
   );
 }
 
 const RUN_LIST_LIMIT = 100;
 
-function RunList({
-  sources,
-  day,
-  zone,
-}: {
-  sources: readonly Source[];
-  day: Day;
-  zone: string;
-}) {
-  const runs = groupRuns(sources, day);
+function RunRow({ run, zone }: { run: RunGroup; zone: string }) {
+  const failing = run.outcomes.filter(({ status }) => status === "failed");
+  const status =
+    failing.length || run.broke || run.status === "failed"
+      ? "failed"
+      : run.status === "running"
+        ? "running"
+        : run.outcomes.every((outcome) => outcome.status === "skipped")
+          ? "skipped"
+          : "passed";
+  // A run that failed before its first load failed in no source.
+  const failedIn = failing.filter(({ loaded }) => loaded);
+  const target = failing[0]?.source ?? run.outcomes[0]?.source;
+  if (!target) return null;
+  const where = failedIn.length
+    ? `in ${failedIn.map(({ source }) => name(source)).join(", ")}`
+    : run.broke && BROKE[run.broke];
+  return (
+    <LinkCard as="li" className="run-row" data-run={run.id}>
+      <Link
+        className={`row-link tabular-nums ${LINK_CARD_TARGET}`}
+        {...detailLink(target, failing.length > 0)}
+      >
+        <time dateTime={run.started_at} title={utcClock(run.started_at)}>
+          {clockIn(run.started_at, zone)}
+        </time>
+      </Link>
+      <span className="run-outcome">
+        <StatusPill status={status} />
+        {where && <span className="text-ink-secondary">{where}</span>}
+      </span>
+      <span>
+        {stageWords(run.stages)}
+        {run.partial && " (some models)"}
+      </span>
+      <span>{triggerWords(run.trigger)}</span>
+      <span className="source-rows">
+        {run.took > 0 ? lengthWords(run.took) : "Under 1 s"}
+      </span>
+    </LinkCard>
+  );
+}
+
+/** The day's runs, one row each; a period of several days has no list. */
+export function RunList({ data }: { data: Sources }) {
+  const day = data.period?.days[0];
+  if (!day || data.period?.days.length !== 1) return null;
+  const zone = readerZone();
+  const runs = groupRuns(data.sources, day);
   if (!runs.length) return null;
   return (
-    <div className="mt-4">
-      <DataTable
-        label="Runs"
-        head={["Started", "Ran", "Started by", "Took", "Outcome"]}
-      >
-        {runs.slice(0, RUN_LIST_LIMIT).map((run) => {
-          const failing = run.outcomes.filter(
-            (outcome) => outcome.status === "failed",
-          );
-          const status = failing.length
-            ? "failed"
-            : run.outcomes.every((outcome) => outcome.status === "skipped")
-              ? "skipped"
-              : "passed";
-          // A run that failed before its first load failed in no pipeline.
-          const failedIn = failing.filter((outcome) => outcome.loaded);
-          const target = failing[0]?.source ?? run.outcomes[0]?.source;
-          const time: ReactNode = target ? (
-            <Link
-              className={`link ${LINK_CARD_TARGET}`}
-              {...detailLink(target, status === "failed")}
-              title={utcClock(run.started_at)}
-            >
-              <time dateTime={run.started_at}>
-                {clockIn(run.started_at, zone)}
-              </time>
-            </Link>
-          ) : (
-            clockIn(run.started_at, zone)
-          );
-          return (
-            <DataRow
-              key={run.id}
-              linked
-              cells={[
-                time,
-                STAGE_ORDER.filter((stage) => run.stages.has(stage))
-                  .map((stage) => STAGE_TITLE[stage])
-                  .join(", then ")
-                  .toLowerCase()
-                  .replace(/^./u, (first) => first.toUpperCase())
-                  .concat(run.partial ? " (some models)" : ""),
-                triggerWords(run.trigger),
-                run.took > 0 ? lengthWords(run.took) : "Under a second",
-                <span
-                  key="outcome"
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1"
-                >
-                  <StatusPill status={status} />
-                  {failedIn.length > 0 && (
-                    <span className="text-ink-secondary">
-                      in{" "}
-                      {failedIn
-                        .map((outcome) => name(outcome.source))
-                        .join(", ")}
-                    </span>
-                  )}
-                </span>,
-              ]}
-            />
-          );
-        })}
-      </DataTable>
+    <section aria-labelledby="day-runs" className="mt-2 min-w-0">
+      <h2 id="day-runs" className="section-title mb-2">
+        Runs <span className="tab-count">{runs.length}</span>
+      </h2>
+      <div className="source-panel">
+        <div className="run-row source-head text-meta" aria-hidden="true">
+          <span>Started</span>
+          <span>Outcome</span>
+          <span>Ran</span>
+          <span>Started by</span>
+          <span className="source-rows">Took</span>
+        </div>
+        <ul>
+          {runs.slice(0, RUN_LIST_LIMIT).map((run) => (
+            <RunRow key={run.id} run={run} zone={zone} />
+          ))}
+        </ul>
+      </div>
       {runs.length > RUN_LIST_LIMIT && (
         <p className="mt-2 text-meta text-ink-muted">
           The latest {String(RUN_LIST_LIMIT)} of {String(runs.length)} runs.
-        </p>
-      )}
-    </div>
-  );
-}
-
-type CellState = "failed" | "missed" | "passed" | "none";
-const cellState = (day: Activity["days"][number] | undefined): CellState =>
-  !day
-    ? "none"
-    : day.failed
-      ? "failed"
-      : day.missed
-        ? "missed"
-        : day.passed
-          ? "passed"
-          : "none";
-
-const cellWords = (day: Activity["days"][number] | undefined) =>
-  !day
-    ? "no data"
-    : `${count(day.runs, "run")}${day.failed ? `, ${String(day.failed)} failed` : ""}${
-        day.missed
-          ? `, ${count(day.missed, "planned load")} did not happen`
-          : ""
-      }`;
-
-const columnsAt = (columns: number) => (element: HTMLElement | null) => {
-  element?.style.setProperty("--days", String(columns));
-};
-
-function DaysGrid({
-  sources,
-  days,
-}: {
-  sources: readonly Source[];
-  days: readonly Day[];
-}) {
-  const phone = usePhone();
-  // Thirty cells have no room for a thumb on a phone: the day picker drills in.
-  const tappable = !(phone && days.length > 14);
-  return (
-    <div className="refresh-tracks">
-      <StateLegend days />
-      <div className="refresh-row refresh-axis-row" aria-hidden="true">
-        <span />
-        <div className="refresh-days text-meta" ref={columnsAt(days.length)}>
-          {days.map((day, index) => (
-            <span key={day.date} className="text-center">
-              {index === 0 ||
-              index === days.length - 1 ||
-              days.length <= 8 ||
-              index % 7 === 0
-                ? String(Number(day.date.slice(8)))
-                : ""}
-            </span>
-          ))}
-        </div>
-      </div>
-      {sources.map((source) => {
-        const activity = source.activity;
-        return (
-          <div key={source.id} className="refresh-row">
-            <span className="grid min-w-0">
-              <Link
-                to="/catalog/data-sources/$source"
-                params={{ source: source.id }}
-                className="link wrap-anywhere font-medium pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
-              >
-                {name(source)}
-              </Link>
-              {activity && (
-                <span className="text-meta text-ink-muted">
-                  {count(activity.run_count, "run")}
-                  {activity.failed > 0 && `, ${String(activity.failed)} failed`}
-                </span>
-              )}
-            </span>
-            <div
-              className="refresh-days"
-              ref={columnsAt(days.length)}
-              role="group"
-              aria-label={`${name(source)} by day`}
-            >
-              {days.map((day) => {
-                const entry = activity?.days.find(
-                  (item) => item.date === day.date,
-                );
-                const state = cellState(entry);
-                const words = `${dayLabel(day.date)}: ${cellWords(entry)}`;
-                const body =
-                  state === "failed" ? (
-                    <CircleX size={12} strokeWidth={2.25} aria-hidden="true" />
-                  ) : state === "missed" ? (
-                    <Minus size={12} strokeWidth={2.25} aria-hidden="true" />
-                  ) : null;
-                const className = `refresh-cell refresh-cell-${state}`;
-                return tappable ? (
-                  <Link
-                    key={day.date}
-                    to="/catalog/data-sources"
-                    search={{ period: "day", day: day.date }}
-                    className={className}
-                    title={words}
-                    aria-label={`${name(source)}, ${words}. Open the day.`}
-                  >
-                    {body}
-                  </Link>
-                ) : (
-                  <span
-                    key={day.date}
-                    className={className}
-                    role="img"
-                    aria-label={`${name(source)}, ${words}`}
-                  >
-                    {body}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * What ran and what is planned over the period: a 24-hour track per pipeline
- * for one day, a cell per day for several. A project with no schedule says so
- * once and still shows what ran.
- */
-export function RefreshesCard({
-  sources,
-  period,
-  state,
-}: {
-  sources: readonly Source[];
-  period: NonNullable<Sources["period"]>;
-  state: SourcesState;
-}) {
-  const now = useScheduleClock();
-  const zone = readerZone();
-  const read = sources.filter((source) => source.activity);
-  const first = period.days[0];
-  const one = period.days.length === 1 && first !== undefined;
-  const nothingRan = read.every(
-    ({ activity }) => activity?.run_count === 0 && activity.without_load === 0,
-  );
-  const nothingPlanned = read.every(
-    (source) => (source.refresh_schedules ?? []).length === 0,
-  );
-  return (
-    <section
-      aria-labelledby="todays-refreshes"
-      className="min-w-0 rounded-card border border-border px-4 py-3 sm:px-5"
-    >
-      <h2 id="todays-refreshes" className="section-title mb-2">
-        {periodWords(state).title}
-      </h2>
-      <ScheduleStrip sources={sources} now={now} />
-      {one && nothingRan && nothingPlanned ? (
-        <p className="text-ink-muted">Nothing ran {periodWords(state).rows}.</p>
-      ) : one ? (
-        <div className="refresh-tracks">
-          <StateLegend days={false} />
-          <Axis day={first} zone={zone} />
-          {read.map((source) => (
-            <div key={source.id} className="refresh-row">
-              <span className="grid min-w-0">
-                <Link
-                  to="/catalog/data-sources/$source"
-                  params={{ source: source.id }}
-                  className="link wrap-anywhere font-medium pointer-coarse:inline-flex pointer-coarse:min-h-(--tap) pointer-coarse:items-center"
-                >
-                  {name(source)}
-                </Link>
-              </span>
-              <DayTrack source={source} day={first} now={now} zone={zone} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <DaysGrid sources={read} days={period.days} />
-      )}
-      {one && <RunList sources={read} day={first} zone={zone} />}
-      {period.counts_since && (
-        <p className="mt-2 text-meta text-ink-muted">
-          This period has more runs than one read counts. The counts cover what
-          ran after {momentWords(period.counts_since, zone)}.
-        </p>
-      )}
-      {read.some((source) => source.activity?.runs_truncated) && (
-        <p className="mt-2 text-meta text-ink-muted">
-          Some pipelines ran more often than the list holds
-          {period.counts_since ? "." : "; the counts cover every run."}
         </p>
       )}
     </section>
