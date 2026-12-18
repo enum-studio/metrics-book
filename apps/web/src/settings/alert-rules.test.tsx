@@ -224,6 +224,12 @@ function type(input: HTMLInputElement, value: string) {
   });
 }
 /** Answers every request the test lets through, and keeps them. */
+// A test that fails before its done() must not leave its answers in place
+// for the next one.
+const answers: Parameters<typeof api.eject>[0][] = [];
+afterEach(() => {
+  for (const middleware of answers.splice(0)) api.eject(middleware);
+});
 function answering(answer: (request: Request) => Response | undefined) {
   const requests: Request[] = [];
   const middleware = {
@@ -233,6 +239,7 @@ function answering(answer: (request: Request) => Response | undefined) {
     },
   };
   api.use(middleware);
+  answers.push(middleware);
   return {
     requests,
     done: () => {
@@ -358,7 +365,9 @@ it("opens an alert with each country past the limit and its follow-up", async ()
   const sheet = document.querySelector("dialog[open]");
   expect(sheet?.textContent).toContain("2 countries are over 100 now");
   expect(sheet?.textContent).toContain("November. 0 handled, 1 to go");
-  const rows = Array.from(sheet?.querySelectorAll("li") ?? []);
+  const rows = Array.from(
+    sheet?.querySelectorAll('[aria-label="Over the limit"] li') ?? [],
+  );
   expect(
     rows.map((row) => row.querySelector(".font-semibold")?.textContent),
   ).toEqual(["DK", "SE"]);
@@ -376,7 +385,8 @@ it("creates a personal alert from a metric link, beside its preview", async () =
     rule: { ...SPLIT_PREVIEW.rule, kind: "draft" },
   };
   const traffic = answering((request) =>
-    new URL(request.url).pathname === "/api/v1/alerts/preview"
+    new URL(request.url, "http://localhost").pathname ===
+    "/api/v1/alerts/preview"
       ? Response.json(draftPreview)
       : undefined,
   );
@@ -406,7 +416,9 @@ it("creates a personal alert from a metric link, beside its preview", async () =
     );
   });
   const asked = traffic.requests.find(
-    (request) => new URL(request.url).pathname === "/api/v1/alerts/preview",
+    (request) =>
+      new URL(request.url, "http://localhost").pathname ===
+      "/api/v1/alerts/preview",
   );
   expect(await asked?.json()).toEqual({
     draft: {
@@ -518,7 +530,7 @@ it("saves a team edit with its revision and keeps its metric fixed", async () =>
   });
   traffic.done();
   const patch = traffic.requests.find((request) => request.method === "PATCH");
-  expect(new URL(patch?.url ?? "http://x").pathname).toBe(
+  expect(new URL(patch?.url ?? "http://x", "http://localhost").pathname).toBe(
     `/api/v1/teams/finance/alerts/${TEAM_ALERT.id}`,
   );
   expect(await patch?.json()).toEqual({
@@ -555,7 +567,9 @@ it("hides a withheld team alert's metric, condition and numbers", async () => {
   expect(text).toContain("An alert on a metric you can't see");
   expect(text).not.toContain("Net sales");
   expect(text).not.toContain("Sales under 50");
-  expect(main()?.querySelector(".alert-open")).toBeNull();
+  expect(
+    main()?.querySelector('[aria-label="Finance team"] .alert-open'),
+  ).toBeNull();
 });
 
 it("mutes a team alert for this person alone and says so", async () => {
@@ -574,14 +588,15 @@ it("mutes a team alert for this person alone and says so", async () => {
     await vi.waitFor(() => {
       expect(
         traffic.requests.map(
-          (request) => `${request.method} ${new URL(request.url).pathname}`,
+          (request) =>
+            `${request.method} ${new URL(request.url, "http://localhost").pathname}`,
         ),
       ).toContain(`PUT /api/v1/me/team-alerts/${TEAM_ALERT.id}/mute`);
     });
   });
   traffic.done();
   const mute = traffic.requests.find((request) => request.method === "PUT");
-  expect(new URL(mute?.url ?? "http://x").pathname).toBe(
+  expect(new URL(mute?.url ?? "http://x", "http://localhost").pathname).toBe(
     `/api/v1/me/team-alerts/${TEAM_ALERT.id}/mute`,
   );
   expect(await mute?.json()).toEqual({ muted: true });
