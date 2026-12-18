@@ -1,8 +1,11 @@
 """The core's page layouts, resolved into the three widths a page is drawn at.
 
-packages/layouts/README.md is the contract: the file format, the merge rules and
-the exact shape `resolve_layout` returns. The web app draws a page from that
-answer alone."""
+packages/layouts/README.md is the contract: the file format, the merge rules
+and the exact shape `resolve_layout` returns. The web app reads only parts of
+`widths.desktop` so far. These keys do nothing yet: tablet, phone, top_bar,
+top.row, top.sticky, top.scroll, top.class, top.groups, top.views,
+top.freshness, parts.title.size, parts.title.subtitle, parts.title.crumb,
+parts.freshness.size, parts.actions.labels and parts.actions.counts."""
 
 import copy
 from functools import cache

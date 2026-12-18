@@ -157,6 +157,7 @@ body:
   scroll: page
 below: [questions]
 parts:
+  freshness: { size: icon }
   actions: { labels: auto }
 tablet:
   top:
@@ -827,6 +828,7 @@ below: []
 parts:
   title: { size: heading, crumb: inline, facts: inline }
   filters: { order: as_listed, name_when_stuck: false }
+  freshness: { size: icon }
 tablet:
   top_bar: [actions.save]
 phone:

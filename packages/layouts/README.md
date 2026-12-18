@@ -7,8 +7,33 @@ fill`. The CLI ships a copy of each in `metrics_book/assets/layouts/`, which
 `apps/cli/scripts/sync_assets.py` keeps equal to these.
 
 `mb build` resolves the page's layout into the page catalog as
-`layout_definition`, and the api serves it with the page. The web app draws the
-page from that answer alone and holds no copy of these files.
+`layout_definition`, and the api serves it with the page. The web app holds no
+copy of these files, but it does not yet draw all that answer says (below).
+
+## What does nothing yet
+
+The web app reads only parts of `widths.desktop` so far, and its stylesheet draws
+the narrower widths. It reads the row `title`, `tabs`, `filters` and `actions`
+stand in, `body.scroll`, `below`, `parts.filters` and `parts.title.facts`. These
+do nothing yet:
+
+- `tablet`: the whole tablet arrangement.
+- `phone`: the whole phone arrangement.
+- `top_bar`: what the shell's top bar carries.
+- `top.row`: a row's name.
+- `top.sticky`: a row's `sticky`.
+- `top.scroll`: a row's `scroll`.
+- `top.class`: a row's `class`.
+- `top.groups`: whether a part is in `start`, `middle` or `end`, and the order
+  inside them.
+- `top.views`: the row `views` stands in.
+- `top.freshness`: the row `freshness` stands in.
+- `parts.title.size`
+- `parts.title.subtitle`
+- `parts.title.crumb`
+- `parts.freshness.size`
+- `parts.actions.labels`
+- `parts.actions.counts`
 
 ## A file
 
@@ -63,7 +88,7 @@ uv run python -c 'import json; from metrics_book.layouts import NAMES, resolve_l
         "tabs": {},
         "filters": {"order": "period_first", "name_when_stuck": true},
         "views": {},
-        "freshness": {"size": "chip"},
+        "freshness": {"size": "icon"},
         "actions": {"labels": "auto", "counts": "shown"},
         "questions": {}
       }

@@ -231,6 +231,8 @@ register(
                 "packages/layouts/fill.yml",
                 "apps/cli/src/metrics_book/assets/layouts/standard.yml",
                 "apps/cli/src/metrics_book/assets/layouts/fill.yml",
+                # Both resolved, which the TypeScript tests read.
+                "packages/layouts/resolved.json",
             }
         ),
     )
