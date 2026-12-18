@@ -471,7 +471,10 @@ file and grants no read or write operation.
   SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
   body of each read it sent whose filters are all in the page's address, so a
   record is a function of the address alone and never holds stored shared
-  values. On a later load of that exact address, with the shared filters
+  values. An address holds row keys where a reader opened rows of a table
+  (`open`, `closed`), as the api gave them to that reader: a masked key as
+  masked. They travel with a shared link and stay in the browser's history,
+  as a filter's values do, and go in no query. On a later load of that exact address, with the shared filters
   unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like
@@ -3606,8 +3609,8 @@ from reviewed AML reaches anfra (rule 4).
 Each image allow-lists only the semantic files it reads. Anfra runs with
 `--no-apps` and admits AML in every letter case plus `metric_tree.schema.json`.
 Jobs admits lowercase AML, HTML and `_meta.yaml` under `apps/`,
-`metric_tree/**/metric_tree.yml` and the root `metric_values.yml`, selected by
-`definition_paths.json`. Golden queries and the project metric-tree schema have
+`metric_tree/**/metric_tree.yml` and the root `metric_tree.yml` and
+`metric_values.yml`, selected by `definition_paths.json`. Golden queries and the project metric-tree schema have
 no runtime jobs reader and are excluded. The API admits only HTML
 under `semantic/apps/`. Each re-include excludes immediate children with `/*`.
 Direct `/**/*` exclusions cover descendants of hidden and generated semantic folders.
@@ -8030,7 +8033,12 @@ Daily digests and question events stay on the queue above.
   encodes the rule name in that link itself.
 - A later Slack change is a reply in the first message's thread. The thread
   comes from the reference the database stored after Slack's answer, never
-  from a payload.
+  from a payload. The Slack account is stored with it, and the lane looks the
+  sign-in address up again before each reply. When the address finds another
+  account, such as after it was given to someone else, the reply is not sent
+  and the database drops the reference: the next new value is a new first
+  message to the account the address finds then. Slack could still move the
+  address between that lookup and the post.
 - A person who may no longer see the numbers gets nothing more for that
   period. For a project rule's first message they get the line without
   numbers. The reviewer refuses a personal or team alert outright, because the

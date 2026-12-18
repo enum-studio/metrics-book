@@ -1157,8 +1157,7 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   split by both dimensions, one that more than one many-to-one join reaches, the
   rows' own dimension, and one beside `segments`, `actions`, `draw`, a dimension
   column or a second dataset. `pages.where_is_breakdown` also refuses a column
-  limited by the `breakdown`'s own field. No screen draws a `breakdown` yet: a
-  table that has one shows its rows as before.
+  limited by the `breakdown`'s own field.
 - 2026-12-18: `pages.table_dataset` accepts three more forms in a table with
   several `rows` or a `change`: a value under `with_relationships` inside a
   wrapper such as `coalesce`, a balance on a calendar's last day kept with

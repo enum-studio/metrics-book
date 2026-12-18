@@ -3643,7 +3643,7 @@ export const notificationDelivery = pgTable(
 
 /**
  * One message per person, channel, alert rule and period. `state` is the last
- * state a send was acknowledged for; the functions of 0144 alone write it.
+ * state a send was acknowledged for; the functions of 0144 and 0146 alone write it.
  */
 export const alertMessage = pgTable(
   "alert_message",
@@ -3657,6 +3657,8 @@ export const alertMessage = pgTable(
     period: date("period").notNull(),
     slackChannel: text("slack_channel"),
     slackTs: text("slack_ts"),
+    /** The Slack account that conversation is with: a reply goes to it alone. */
+    slackUser: text("slack_user"),
     emailId: text("email_id"),
     sequence: integer("sequence").notNull().default(0),
     state: jsonb("state"),
@@ -3686,7 +3688,7 @@ export const alertMessage = pgTable(
     check("alert_message_sequence", sql`${table.sequence} >= 0`),
     check(
       "alert_message_slack_reference",
-      sql`(${table.slackChannel} is null) = (${table.slackTs} is null) and (${table.slackChannel} is null or (${table.channel}='slack' and ${table.slackChannel} ~ '^[DCG][A-Z0-9]{2,20}$' and ${table.slackTs} ~ '^[0-9]{10}\\.[0-9]{6}$'))`,
+      sql`(${table.slackChannel} is null) = (${table.slackTs} is null) and (${table.slackUser} is null) = (${table.slackTs} is null) and (${table.slackUser} is null or ${table.slackUser} ~ '^[UW][A-Z0-9]{2,63}$') and (${table.slackChannel} is null or (${table.channel}='slack' and ${table.slackChannel} ~ '^[DCG][A-Z0-9]{2,20}$' and ${table.slackTs} ~ '^[0-9]{10}\\.[0-9]{6}$'))`,
     ),
     check(
       "alert_message_email_reference",
@@ -3760,7 +3762,7 @@ export const alertMessageEvent = pgTable(
     ),
     check(
       "alert_message_event_reason",
-      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed')`,
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed')`,
     ),
     check(
       "alert_message_event_lifecycle",

@@ -1186,6 +1186,49 @@ three pages of the same columns.
 This stops being right when the semantic layer answers a metric and its change
 in one query.
 
+## A table's row opens into one finer level
+
+`breakdown: model.field` on a table, or on one of its splits, lets a reader open
+"Footwear" and see its sub categories with the same columns.
+
+- **The kind is proved, never declared.** `mb check` works out whether each row
+  has one value of the finer dimension (`one`) or may have several (`several`),
+  and `mb build` writes it beside the key. A page file that could say "these add
+  up" would one day say it wrongly.
+- **Over a one-to-many join, what anfra answers wrongly is refused.** Each shape
+  was measured on the pinned anfra. A join written `'one_way'` repeats the row's
+  number in every part, for one, and a date the finer dimension shares with the
+  metric hides the parts dated outside the page's period. The full list is in
+  `test_table_breakdown_kinds_against_anfra.py`.
+- **One read on the first opened row, for every row at once.** A closed table
+  costs nothing, a reader cannot cause a query per click, and no row's value is
+  sent to the server. It is an ordinary query, so masks, row rules, the page's
+  filters and the audit apply to it as to any read.
+- **The row keeps the metric's own number.** Parts of a `rollup:sum` metric are
+  added up and compared with it, and a difference is said with both numbers. The
+  rows are read again first: a publish between the page's read and the opened
+  row would look the same. After one, nothing is said and the page asks whether
+  its answers still hold. The anonymous demo is told no version, so its rows
+  follow at their next read. Parts that overlap are said to overlap and never
+  added, and a metric without a `rollup:` tag is said to be unchecked.
+- **An open row shows 50 parts and says how many more,** and all of them are in
+  the sum.
+- **A read that reaches its row limit shows no parts.** Which rows it holds whole
+  cannot be told.
+- **Open rows stand in the address by their key,** as a filter's values do, so a
+  link shows what its sender saw. Past 1,800 characters the row opened first
+  closes, since the api refuses an address over 2,048. A key masked for the
+  reader is in the address as masked.
+- **Two rows with one key show no parts.** A `label` with several values per key
+  makes such rows, and every part would land under both.
+- **The metric's own rows join one way where a row has several values.** Over a
+  two-way join anfra let the page's filter on a tag drop its period: 4 sales
+  shown where 3 were in it.
+- **One level.** A third is a page of its own behind `link`.
+
+This stops being right when a query's answer names the publish it read. The
+table can then compare the two without reading its rows again.
+
 ## A reader without one of a table's datasets keeps the rest of it
 
 A table of several datasets used to go as a whole when the reader might not open

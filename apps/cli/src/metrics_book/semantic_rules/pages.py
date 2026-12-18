@@ -1213,7 +1213,12 @@ def check_pages(
                 )
                 in dimension_fields
             }
-            for name, field in limits.items():
+            kind = (
+                table_breakdowns.part_kind(dataset, metric, matches[0], part)
+                if len(matches) == 1
+                else table_breakdowns.ambiguous(rows, matches)
+            )
+            for name, field in limits.items() if isinstance(kind, str) else ():
                 if field == part:
                     refuse_at(
                         document,
@@ -1224,13 +1229,22 @@ def check_pages(
                         "is limited by",
                         "Name another breakdown, or limit the column by another field",
                     )
-            kind = (
-                table_breakdowns.part_kind(
-                    dataset, metric, matches[0], part, list(limits.values())
+                    continue
+                limited = table_breakdowns.part_kind(
+                    dataset, metric, matches[0], part, [field]
                 )
-                if len(matches) == 1
-                else table_breakdowns.ambiguous(rows, matches)
-            )
+                if not isinstance(limited, str):
+                    refuse_at(
+                        document,
+                        (*column_at, "where", name),
+                        codes.PAGES_TABLE_BREAKDOWN_DATASET,
+                        name,
+                        f"A part of {metric} limited by {field} must be proved too: "
+                        + limited.reason,
+                        f"Limit {metric} by a stored column that every model it reads "
+                        "reaches through active many-to-one or one-to-one "
+                        "relationships, or remove this where or the breakdown",
+                    )
             if isinstance(kind, str):
                 kinds.add(kind)
                 continue

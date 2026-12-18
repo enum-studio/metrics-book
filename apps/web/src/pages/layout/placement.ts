@@ -60,10 +60,12 @@ export function placement(
   }
   const inHead = (row: number) => row >= title && row <= last;
   // Rows as they stand; in one row the header leads and the filters end.
+  // Tabs or filters that no row holds come last, never above the title.
+  const after = (row: number) => (row === -1 ? top.length : row);
   const order: [Piece, number][] = [
     ["head", title],
-    ["tabs", tabs],
-    ["filters", filters],
+    ["tabs", after(tabs)],
+    ["filters", after(filters)],
   ];
   return {
     fills: body.scroll === "block",
@@ -71,8 +73,16 @@ export function placement(
     bar,
     filtersFirst: filters !== -1 && filters < title,
     filtersInHead: filters !== -1 && inHead(filters),
-    actionsWithFilters: !inHead(filters) && rowOf("actions") === filters,
-    tabs: tabs === title ? "beside" : inHead(tabs) ? "under" : "apart",
+    actionsWithFilters:
+      filters !== -1 && !inHead(filters) && rowOf("actions") === filters,
+    tabs:
+      tabs === -1
+        ? "apart"
+        : tabs === title
+          ? "beside"
+          : inHead(tabs)
+            ? "under"
+            : "apart",
     questionsBelow: below.includes("questions"),
     parts,
   };

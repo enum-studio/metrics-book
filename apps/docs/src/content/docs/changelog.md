@@ -13,7 +13,7 @@ To upgrade:
 
 - Run `mb access policies sync` to get the new rule. Until then nobody may start a run.
 - Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
-- Migration 0146 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` first.
+- Migration 0147 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` first.
 
 ## 0.5.23 (2026-12-18)
 

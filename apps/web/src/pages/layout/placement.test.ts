@@ -75,3 +75,19 @@ it("draws one bar for the rows of class mb-bar, and no bar without it", () => {
   const placed = placement(plain, "phone");
   expect([placed.bar, placed.filtersInHead]).toEqual([false, false]);
 });
+
+it("puts tabs and filters that no row holds after the title", () => {
+  const without = structuredClone(STANDARD_LAYOUT);
+  const [controls, heading] = without.widths.desktop.top;
+  if (controls === undefined || heading === undefined) throw new Error("rows");
+  heading.start = ["title"];
+  const noTabs = placement(without);
+  expect(noTabs.order).toEqual(["filters", "head", "tabs"]);
+  expect(noTabs.tabs).toBe("apart");
+  controls.start = ["views"];
+  controls.end = ["freshness"];
+  const neither = placement(without);
+  expect(neither.order).toEqual(["head", "tabs", "filters"]);
+  expect([neither.filtersFirst, neither.filtersInHead]).toEqual([false, false]);
+  expect(neither.actionsWithFilters).toBe(false);
+});

@@ -194,7 +194,10 @@ first 100 keys, and names unpublished types as not checked.
 Change the company plan in git at `goals/<year>.yml`, or a team's plan at
 `goals/<year>/<team>.yml`. A team is a snake_case access role referenced in
 `access/policies/` or `shell.yml` groups' `teams`. Team plans use the same
-rules and may start at any node of `metric_tree.yml`. A plan is a view;
+rules and may start at any node of `metric_tree.yml`. The project's tree is
+`semantic/metric_tree.yml`; each `metric_tree.yml` below `semantic/metric_tree/`,
+such as a template's, adds to it. One anywhere else passes `mb check` but does
+not reach the server. A plan is a view;
 access is decided per metric. Use `mb goals show --plan marketing` to choose
 a team plan. Each plan's keys are `title`,
 `objective`, `root`, `show`, `guardrails`, `levels`, `vs_last_year` and optional
@@ -1275,18 +1278,23 @@ the biggest one: the largest group always leads on size alone. `change_min: 1000
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
 
-`breakdown: orders.city` on a table names a finer dimension its rows will open
-into, with the same columns. **No screen draws it yet**: the table, an export and
-`get_page` show its rows closed. In a list of `rows` it goes in the entry it
-belongs to. `mb check` proves the level now. It groups each metric by the row and
-the part at once, with the column's own `where`, and refuses one whose parts it
-cannot prove (`pages.table_breakdown_dataset`), a part more than one many-to-one
-join reaches (`pages.table_breakdown_fan_out`), the rows' own dimension
+`breakdown: orders.city` lets a reader open a row and see its values of a finer
+dimension under it, with the same columns. In a list of `rows` it goes in the
+entry it belongs to. The row keeps its own number, and each part is the metric
+narrowed to the row and that value. The parts are read when a reader opens
+the first row, outside the page's limit of 40, and an export or `get_page` shows
+the rows closed. An open row shows 50 parts and how many more there are.
+`mb check` works out whether each row has one value of it, so the parts of a
+`rollup:sum` metric add up, or several through one many-to-one join, so parts
+overlap. The table says where parts overlap, where they do not add up, and which
+metric it cannot check because it has no `rollup:` tag. `mb check` groups each
+metric by the row and the part at once, with the column's own `where`. It refuses
+one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
+such join (`pages.table_breakdown_fan_out`), the rows' own dimension
 (`pages.table_breakdown_same`), a column limited by the part's own field
 (`pages.where_is_breakdown`), and `segments`, `actions`, `draw`, a dimension
 column, a metric of another dataset than the table's, or no metric column
-(`pages.table_breakdown_unsupported`). `mb pages plan` names what opening a row
-will read under `opens`; no page read runs it.
+(`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
 metric has when the answer is narrowed to that group. `mb check` proves that
