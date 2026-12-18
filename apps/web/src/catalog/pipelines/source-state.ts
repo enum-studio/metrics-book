@@ -28,7 +28,7 @@ export type SourceState = {
   tone: "bad" | "good" | "idle";
   words: string;
   note: string | null;
-  /** The moment `words` names, for its tooltip. */
+  /** The moment `words` names, to say how long ago it was. */
   at: string | null;
 };
 

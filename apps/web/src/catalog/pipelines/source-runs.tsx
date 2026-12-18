@@ -215,17 +215,23 @@ function DayTrack({
           "--w": `${String(percent(end) - percent(at))}%`,
         });
         const className = `source-mark source-mark-${mark}`;
-        return mark === "failed" ? (
+        if (mark === "planned" || mark === "missed")
+          return (
+            <span key={key} ref={place} className={className} title={title} />
+          );
+        // The keyboard stops at failed runs; the rest open the same history.
+        const failed = mark === "failed";
+        return (
           <Link
             key={key}
-            {...detailLink(source, true)}
+            {...detailLink(source, failed)}
             ref={place}
             className={className}
             title={title}
-            aria-label={`Open the failed run: ${title}`}
+            {...(failed
+              ? { "aria-label": `Open the failed run: ${title}` }
+              : { "aria-hidden": true, tabIndex: -1 })}
           />
-        ) : (
-          <span key={key} ref={place} className={className} title={title} />
         );
       })}
     </div>
@@ -447,12 +453,7 @@ export function SourcesPanel({
               </span>
             </span>
             <span className="source-state">
-              <span
-                className="source-state-words"
-                title={stands.at ? momentWords(stands.at, zone) : undefined}
-              >
-                {stands.words}
-              </span>
+              <span className="source-state-words">{stands.words}</span>
               <span className="source-note">
                 {stands.note ??
                   (stands.at
