@@ -131,8 +131,11 @@ class TableBreakdowns:
         # The calendars whose own first or last day the last proved metric is
         # read on. Only a period on that calendar moves the day.
         self.calendars: set[str] = set()
-        # Each fact the last metric reads, with every set of joins it is read on.
+        # Each fact the last metric reads inside an expression, with every set
+        # of joins it is read on there, and the facts it reads as a balance on
+        # the latest date or a daily total, which anfra works out on their own.
         self.read_on: dict[str, set[object]] = {}
+        self.apart: set[str] = set()
 
     def _no(self, value: str, reason: str, suggestion: str = GROUPS) -> None:
         """Keep the first construct that stopped the proof: the innermost one."""
@@ -198,6 +201,7 @@ class TableBreakdowns:
         self.stop = None
         self.calendars = set()
         self.read_on = {}
+        self.apart = set()
         data = self.datasets[dataset]
         group = self._dimension(data, rows)
         field = self.fields.get(f"{dataset}.{metric}")
@@ -208,8 +212,14 @@ class TableBreakdowns:
         ):
             # anfra works out values of one fact on different joins apart only
             # when the group is another model's. Grouped by the fact's own
-            # field it reads them all in one query, on the first value's joins.
-            if len(self.read_on.get(group, ())) < 2:
+            # field it reads the values of one expression in one query, on the
+            # first value's joins. A balance on the latest date and a daily
+            # total are each a query of their own, also beside a value read on
+            # the dataset's joins: measured for both, with every group equal to
+            # its narrowed answer. Beside a pinned value they are not measured.
+            inline = self.read_on.get(group, set())
+            pinned = inline - {data.relationships}
+            if len(inline) < 2 and not (group in self.apart and pinned):
                 return None
             self._no(
                 "with_relationships",
@@ -270,7 +280,7 @@ class TableBreakdowns:
                     return None
                 if not self._reaches(scope, measure.owner, keys):
                     return None
-                self.read_on.setdefault(measure.owner, set()).add(scope.relationships)
+                self.apart.add(measure.owner)
                 return {measure.owner}
         head, *tail = stages
         if (
@@ -288,8 +298,7 @@ class TableBreakdowns:
                 tail[1],
                 reading.filters,
             )
-            for fact in daily or ():
-                self.read_on.setdefault(fact, set()).add(tail[-1])
+            self.apart.update(daily or ())
             return daily
         if head[:1] == ("unique",) or any(stage[:1] == ("group",) for stage in tail):
             reads = self._pipeline(data, field, stages, keys, seen)

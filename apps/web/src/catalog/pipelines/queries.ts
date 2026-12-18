@@ -1,9 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, read } from "../../api/client";
 import type { paths } from "../../api/schema";
+import type { SourcesState } from "../../url-state";
+import { periodRequest, readerZone, type SourcesRequest } from "./period";
 
-const readSources = (signal?: AbortSignal) =>
-  read(api.GET("/api/v1/catalog/sources", { signal }));
+const readSources = (
+  signal?: AbortSignal,
+  query: SourcesRequest = { tz: readerZone() },
+) => read(api.GET("/api/v1/catalog/sources", { signal, params: { query } }));
 
 const readSyncs = (signal?: AbortSignal) =>
   read(api.GET("/api/v1/catalog/syncs", { signal }));
@@ -11,10 +15,22 @@ const readSyncs = (signal?: AbortSignal) =>
 export type Sources = Awaited<ReturnType<typeof readSources>>;
 export type Syncs = Awaited<ReturnType<typeof readSyncs>>;
 
+/** Today, in the reader's zone: what the navigation and the detail pages read. */
 export const sourcesQuery = queryOptions({
   queryKey: ["catalog", "data-sources"],
   queryFn: ({ signal }) => readSources(signal),
 });
+
+/** The sources over the period the address names; today shares sourcesQuery's. */
+export function sourcesFor(state: SourcesState, now = Date.now()) {
+  if (!state.period || (state.period === "day" && !state.day))
+    return sourcesQuery;
+  const request = periodRequest(state, now, readerZone());
+  return queryOptions({
+    queryKey: [...sourcesQuery.queryKey, JSON.stringify(request)],
+    queryFn: ({ signal }) => readSources(signal, request),
+  });
+}
 
 /**
  * What a node feeds or what a model holds, from the catalog's lineage: the
