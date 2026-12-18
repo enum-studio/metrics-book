@@ -5485,7 +5485,7 @@ mb skills sync --update --json
 
 ### `mb source list`
 
-List visible dlt sources, resources, raw tables and load history.
+List visible dlt sources, resources, raw tables and what ran.
 
 **Usage**
 
@@ -5497,16 +5497,20 @@ mb source list [OPTIONS]
 
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--day VALUE`: One calendar day (YYYY-MM-DD) in --tz, at most 400 days back. Default: today.
+- `--since VALUE`: First day of a period (YYYY-MM-DD), with --until.
+- `--until VALUE`: Last day of a period (YYYY-MM-DD), at most 31 days.
+- `--tz VALUE`: IANA time zone the days are in. Default: UTC.
 
 **Example**
 
 ```bash
-mb source list --json
+mb source list --day 2026-12-17 --tz Europe/Copenhagen --json
 ```
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
 
 ### `mb source preview`
 

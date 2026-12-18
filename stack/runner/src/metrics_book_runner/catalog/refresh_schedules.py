@@ -6,6 +6,8 @@ from croniter import croniter
 
 from metrics_book.project import Schedule
 
+LOOKBACK_DAYS = 400
+
 
 def refresh_schedules(
     schedules: tuple[Schedule, ...], now: datetime
@@ -32,9 +34,11 @@ def refresh_schedules(
         }
         if days != ["*", "*", "*"]:
             midnight = anchor.replace(hour=0, minute=0, second=0, microsecond=0)
+            # Back as well as forward: the Data sources screen reads past days
+            # and must know which of them the schedule planned a run on.
             calendar = croniter(
                 "0 0 " + " ".join(days),
-                midnight - timedelta(seconds=1),
+                midnight - timedelta(days=LOOKBACK_DAYS, seconds=1),
                 ret_type=datetime,
             )
             dates = []
