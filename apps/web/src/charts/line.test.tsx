@@ -701,7 +701,7 @@ it("dashes the piece that leads to a step still running, and says so in words", 
     "Net sales: €1,000",
   ]);
   expect(element.getAttribute("aria-label")).toContain(
-    "to 30 Nov 2026 to date, from €1,200 to €1,000",
+    "to 30 Nov 2026 (to date), from €1,200 to €1,000",
   );
   // The last point sits on the dashed piece, so its tooltip opens there.
   act(() => {

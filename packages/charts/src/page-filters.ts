@@ -412,7 +412,7 @@ function yearEarlier(range: Range, grain: TrendGrain): Range {
 
 type TrendPage = Pick<
   PageFilters,
-  "range" | "comparison" | "compare" | "weekStarts"
+  "period" | "range" | "comparison" | "compare" | "weekStarts"
 >;
 type TrendInputs = Readonly<Record<string, unknown>>;
 
@@ -790,12 +790,20 @@ export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
       ? undefined
       : trendSteps(inputs, page).find((each) => each === inputs.shown_grain)) ??
     own;
-  const range = rangeAt(inputs, page, grain);
+  // A period that is over draws whole steps only (`wholeSteps`); the window
+  // and the comparison follow the days that stay.
+  const whole = wholeSteps(page.range, grain, page);
+  const drawn = { ...page, range: whole };
+  const range = rangeAt(inputs, drawn, grain);
   if (page.comparison === null) return { grain, range, comparison: null };
   if (MONTHS[grain] !== null || MONTHS[own] !== null)
     return { grain, range, comparison: yearEarlier(range, grain) };
   if (windowSteps(inputs) === null && (grain === own || grain === "day"))
-    return { grain, range, comparison: page.comparison };
+    return {
+      grain,
+      range,
+      comparison: movedWith(page.comparison, page.range, whole),
+    };
   if (page.compare === "prior_year")
     return { grain, range, comparison: yearEarlier(range, grain) };
   const length =
@@ -859,6 +867,63 @@ export function unfinishedStep(
   const running = !ENDED.includes(period);
   if (end < range.end || (end === range.end && !running)) return null;
   return running ? "running" : "cut";
+}
+
+/** `compared` moved by as many days at each end as `from` was cut to `to`, so the two stay aligned. */
+function movedWith(compared: Range, from: Range, to: Range): Range {
+  const days = (a: string, b: string) =>
+    Math.round((date(b).getTime() - date(a).getTime()) / DAY);
+  return {
+    start: addDays(compared.start, days(from.start, to.start)),
+    end: addDays(compared.end, days(from.end, to.end)),
+  };
+}
+
+/**
+ * The days of a period that is over, cut to the steps it holds whole. A step
+ * the period's start or end cuts holds some of its days: a rate over one day
+ * of seven is noise, and a count over one reads as a collapse. A running
+ * period keeps every step, its last one so far (`unfinishedStep`). A period
+ * that holds no whole step keeps its days.
+ */
+export function wholeSteps(
+  range: Range,
+  grain: TrendGrain,
+  { period, weekStarts }: Pick<PageFilters, "period" | "weekStarts">,
+): Range {
+  if (grain === "day" || !ENDED.includes(period)) return range;
+  const first = stepStart(range.start, grain, weekStarts);
+  const months = MONTHS[grain];
+  const start =
+    first === range.start
+      ? first
+      : months === null
+        ? addDays(first, grain === "week" ? 7 : 1)
+        : addMonths(first, months);
+  const last = stepStart(range.end, grain, weekStarts);
+  const end =
+    stepEnd(last, grain) <= range.end
+      ? stepEnd(last, grain)
+      : addDays(last, -1);
+  return start <= end ? { start, end } : range;
+}
+
+/**
+ * The weekly points a tile's sparkline draws, and those of its comparison: the
+ * page's period and comparison cut to whole weeks (`wholeSteps`). The tile's
+ * number stays the period's total.
+ */
+export function sparkRanges(
+  filters: Pick<PageFilters, "period" | "range" | "comparison" | "weekStarts">,
+): { range: Range; comparison: Range | null } {
+  const range = wholeSteps(filters.range, "week", filters);
+  return {
+    range,
+    comparison:
+      filters.comparison === null
+        ? null
+        : movedWith(filters.comparison, filters.range, range),
+  };
 }
 
 /**

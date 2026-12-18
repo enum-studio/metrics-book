@@ -12,7 +12,9 @@ import {
   trendGrains,
   trendRanges,
   trendSteps,
+  sparkRanges,
   unfinishedStep,
+  wholeSteps,
   withTrendGrain,
   withTrendGrains,
   type FilterSearch,
@@ -503,5 +505,69 @@ describe("a reader's step", () => {
     expect(unfinishedStep("2026-10-01", "quarter", filters)).toBe("running");
     expect(unfinishedStep("2026-07-01", "quarter", filters)).toBeNull();
     expect(unfinishedStep("2026-01-01", "year", filters)).toBe("running");
+  });
+});
+
+describe("a period that is over draws whole steps only", () => {
+  // November 2026 starts on a Sunday and ends on a Monday: its first and last
+  // weeks hold one day each.
+  const november = (extra: FilterSearch = {}) =>
+    pageFilters(
+      SHELL,
+      { period: "last_month", ...extra },
+      { today: "2026-12-05", weekStarts: "monday" },
+    );
+
+  it("leaves out the week each end cuts, for a trend and a tile's sparkline alike", () => {
+    const filters = november();
+    expect(filters.range).toEqual({ start: "2026-11-01", end: "2026-11-30" });
+    const drawn = { start: "2026-11-02", end: "2026-11-29" };
+    expect(trendRanges({ grain: "week" }, filters).range).toEqual(drawn);
+    expect(sparkRanges(filters).range).toEqual(drawn);
+    expect(wholeSteps(filters.range, "week", filters)).toEqual(drawn);
+  });
+
+  it("moves the comparison by the days each end was cut, so the two stay aligned", () => {
+    const filters = november();
+    // October, a day in at the start and a day short at the end.
+    const moved = { start: "2026-10-02", end: "2026-10-30" };
+    expect(trendRanges({ grain: "week" }, filters).comparison).toEqual(moved);
+    expect(sparkRanges(filters).comparison).toEqual(moved);
+    expect(sparkRanges({ ...filters, comparison: null }).comparison).toBeNull();
+  });
+
+  it("keeps a window's steps, ending on the last whole one", () => {
+    expect(trendRanges({ grain: "week", window: 6 }, november())).toEqual({
+      grain: "week",
+      range: { start: "2026-10-19", end: "2026-11-29" },
+      comparison: { start: "2026-09-07", end: "2026-10-18" },
+    });
+  });
+
+  it("starts a month step on the first of the next month when the period starts inside one", () => {
+    expect(
+      wholeSteps({ start: "2026-02-15", end: "2026-11-20" }, "month", {
+        period: "last_year",
+        weekStarts: "monday",
+      }),
+    ).toEqual({ start: "2026-03-01", end: "2026-10-31" });
+  });
+
+  it("leaves a running period, a day step and a period with no whole step as they are", () => {
+    const running = pageFilters(
+      SHELL,
+      { period: "month_to_date" },
+      { today: "2026-12-09", weekStarts: "monday" },
+    );
+    expect(trendRanges({ grain: "week" }, running).range).toEqual(
+      running.range,
+    );
+    expect(sparkRanges(running).range).toEqual(running.range);
+    const filters = november();
+    expect(wholeSteps(filters.range, "day", filters)).toEqual(filters.range);
+    // Three days of a Monday-to-Sunday week hold no whole week.
+    expect(
+      wholeSteps({ start: "2026-11-03", end: "2026-11-05" }, "week", filters),
+    ).toEqual({ start: "2026-11-03", end: "2026-11-05" });
   });
 });

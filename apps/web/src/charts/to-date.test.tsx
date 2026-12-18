@@ -12,7 +12,7 @@ it("says how far the last step reaches, and nothing where the data stops before 
   );
   expect(lastToDate(steps, "week", { period: "last_month", range })).toEqual({
     category: "2026-11-30",
-    words: "to 30 Nov 2026",
+    words: "(1 of 7 days)",
   });
   // The last day with a value is a whole day.
   expect(

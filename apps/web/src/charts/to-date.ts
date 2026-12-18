@@ -1,5 +1,6 @@
 import type { ValuesAnswer } from "@metrics-book/charts";
 import {
+  pointDays,
   unfinishedStep,
   type PageFilters,
   type TrendGrain,
@@ -36,7 +37,12 @@ export function valuesToDate(
   };
 }
 
-/** The last of a trend's steps when the page's period ends before the step does. */
+/**
+ * The last of a trend's steps when the page's period ends before the step
+ * does. A period that is over draws whole steps (`wholeSteps`), so a step cut
+ * short is only left where the period holds no whole one: it says how many of
+ * its days it holds.
+ */
 export function lastToDate(
   steps: readonly { date: string }[],
   grain: TrendGrain,
@@ -46,11 +52,16 @@ export function lastToDate(
   if (category === undefined) return undefined;
   const unfinished = unfinishedStep(category, grain, filters);
   if (unfinished === null) return undefined;
-  return {
-    category,
-    words:
-      unfinished === "running"
-        ? "to date"
-        : `to ${calendarDate(filters.range.end)}`,
-  };
+  if (unfinished === "running") return { category, words: "to date" };
+  const days = (range: { start: string; end: string }) =>
+    Math.round((Date.parse(range.end) - Date.parse(range.start)) / 86_400_000) +
+    1;
+  const held = days(pointDays(category, { grain, range: filters.range }));
+  const whole = days(
+    pointDays(category, {
+      grain,
+      range: { start: "0001-01-01", end: "9999-12-31" },
+    }),
+  );
+  return { category, words: `(${String(held)} of ${String(whole)} days)` };
 }

@@ -1,3 +1,4 @@
+import { calendarDate } from "../shell/dates";
 import { expect, it } from "vitest";
 import {
   placeTooltip,
@@ -123,4 +124,20 @@ it("keeps the plain label when no point has a value", () => {
       brand,
     }),
   ).toBe("Sales over the period");
+});
+
+it("gives a step that holds part of its days beside its date, not on the end of the range", () => {
+  expect(
+    rangeSummary({
+      label: "Renewal rate over the period",
+      categories: ["2026-10-26", "2026-11-02", "2026-11-30"],
+      values: [0.768, 0.9, 0.698],
+      dateGrain: "week",
+      format: "0.0%",
+      brand,
+      toDate: { category: "2026-11-30", words: "to date" },
+    }),
+  ).toBe(
+    `Renewal rate over the period: ${calendarDate("2026-10-26", "week")} to ${calendarDate("2026-11-30", "week")} (to date), from 76.8% to 69.8%, low 69.8%, high 90.0%`,
+  );
 });

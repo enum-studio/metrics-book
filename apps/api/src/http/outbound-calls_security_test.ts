@@ -91,6 +91,8 @@ const FILE_IMPORTS = new Set(
     // The page read's planner. page-queries.ts builds AQL text and imports
     // only page-filters.ts; this test scans both files for network calls too.
     ["@metrics-book/charts/page-filters", "services/page-asks.ts", "trendRanges"],
+    // The weeks a tile's sparkline holds whole: date arithmetic, no transport.
+    ["@metrics-book/charts/page-filters", "services/page-asks.ts", "sparkRanges"],
     ["@metrics-book/charts/page-filters", "services/page-plan.ts", "rangeFilter"],
     ["@metrics-book/charts/page-filters", "services/page-read.ts", "pageFilters"],
     // A reader's step for a trend and split for a table: the address's word

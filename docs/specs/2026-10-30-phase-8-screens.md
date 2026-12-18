@@ -487,6 +487,9 @@ Reports, the Values page and Operations follow the same rules:
   comparison, a plan or an unfinished last step; sparklines have neither. The
   charts that draw their own lines (the Usage and data quality screens) have no
   end labels yet.
+- A trend or a tile's sparkline over a period that is over draws whole steps
+  only (docs/decisions/pages.md, "A period that is over draws whole steps
+  only"), so a week holding one day never ends a line.
 - An end label is written in the format the metric's KPI tile shows (`€29.7K`,
   not `€29,739.50`; a percentage stays as it is), and the tooltip keeps the full
   value. Two ends that would read alike take one more digit each. A small marker
