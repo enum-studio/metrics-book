@@ -61,7 +61,7 @@ type Mark = keyof typeof MARKS;
 /** Where a run broke after its load, as the api tells it. */
 const BROKE = {
   transform: "before the models were built",
-  publish: "to publish the reports",
+  publish: "before the reports were published",
   finish: "after publishing",
 };
 

@@ -133,14 +133,9 @@ failures are explained.
 
 - **The index** was redesigned on 18 December 2026: one line says whether the
   data is fresh, then one panel holds a row per source on a shared timeline,
-  then the day's runs. The design it replaced opened with counts and two pills:
-  last load failed, and behind its target.
-  - "Needs attention" comes first and names the reason for each pipeline in it.
-  - "Today's refreshes" puts every pipeline on one 24-hour track. It has a Now
-    line, the next run outlined, and the load, transform and publish stages in
-    their own colours, with a legend.
-  - Then one card per pipeline: what it reads, how often, the latest load and
-    the last good load.
+  then the day's runs. A source that needs attention comes first. It replaced
+  counts, a "Needs attention" section, a track of the day's refreshes and a
+  card per pipeline.
 - **A pipeline** has three tabs, held in `?tab=`:
   - **Overview:** a plain-language notice when it failed or is behind, four
     numbers, the refresh track, its resources and the models it feeds.

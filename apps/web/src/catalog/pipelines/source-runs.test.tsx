@@ -627,7 +627,7 @@ it("says how a run ended, not only its load: failed models, a stopped runner, on
     const outcome = (id: string) =>
       host.querySelector(`[data-run$="${id}"] .run-outcome`)?.textContent;
     expect(outcome("1")).toBe("Failedbefore the models were built");
-    expect(outcome("2")).toBe("Failedto publish the reports");
+    expect(outcome("2")).toBe("Failedbefore the reports were published");
     expect(outcome("3")).toBe("Failedafter publishing");
     expect(outcome("4")).toBe("Running");
     expect(outcome("5")).toBe("Failedbefore the models were built");
@@ -719,7 +719,7 @@ it.each<
     ["fresh"],
     "publish",
     "bad",
-    "The latest run failed to publish the reports",
+    "The latest run failed before the reports were published",
   ],
   [
     "rebuilt, not published",

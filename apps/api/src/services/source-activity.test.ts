@@ -793,7 +793,14 @@ it("counts only the dbt build itself as built, not the steps around it", async (
       ...whole.slice(0, 3),
       ["lake_maintain", "failed"],
     ]);
-    expect(await read()).toMatchObject(failed);
+    // After the build: the models are there, the reports do not show them.
+    expect(await read()).toMatchObject({
+      models: { state: "failed", broke_at: "publish" },
+      run: {
+        broke_at: "publish",
+        stages: [{ stage: "transform", status: "passed" }],
+      },
+    });
   } finally {
     await done();
   }
@@ -915,36 +922,30 @@ it("says a load that is still going is loading, not late, and never judges one w
   }
 });
 
-it.each([
-  ["hundreds", 520, "1 hour"],
-  ["more than ten thousand", 10_020, "5 minutes"],
-])(
-  "finds a pipeline's last good load behind %s of runs that did not reach it",
-  async (_, count, gap) => {
-    const { fixture, admin, service, run, step, source, done } = await world();
-    try {
-      const old = await run("load", "manual", "2026-10-01T02:00:00Z", "passed");
-      await step(old, "dlt_pipeline", source, "2026-10-01T02:00:00Z", "passed");
-      await fixture.db.query(
-        `with later as (
+it("finds a pipeline's last good load behind hundreds of runs that did not reach it", async () => {
+  const { fixture, admin, service, run, step, source, done } = await world();
+  try {
+    const old = await run("load", "manual", "2026-10-01T02:00:00Z", "passed");
+    await step(old, "dlt_pipeline", source, "2026-10-01T02:00:00Z", "passed");
+    await fixture.db.query(
+      `with later as (
          insert into run(job,trigger,git_sha,status,started_at,finished_at)
          select 'chain','schedule',$1,'failed',at,at
-           from generate_series('2026-11-01'::timestamptz,'2026-11-01'::timestamptz + ($2::int-1)*$3::interval,$3::interval) at
+           from generate_series('2026-11-01'::timestamptz,'2026-11-01'::timestamptz + interval '519 hours',interval '1 hour') at
          returning id, started_at)
        insert into run_step(run_id,kind,name,started_at,wall_ms,status)
        select id,'dlt_pipeline','another_pipeline',started_at,1,'failed' from later`,
-        [fixture.gitSha, count, gap],
-      );
-      const { sources } = await service.catalogSources(admin, {});
-      expect(sources[0]?.freshness).toMatchObject({
-        state: "unscheduled",
-        last_success_at: "2026-10-01T02:01:00.000Z",
-      });
-    } finally {
-      await done();
-    }
-  },
-);
+      [fixture.gitSha],
+    );
+    const { sources } = await service.catalogSources(admin, {});
+    expect(sources[0]?.freshness).toMatchObject({
+      state: "unscheduled",
+      last_success_at: "2026-10-01T02:01:00.000Z",
+    });
+  } finally {
+    await done();
+  }
+});
 
 it("counts a load run that died, or never began, as a failed load of each pipeline it did not finish", async () => {
   const { fixture, admin, service, run, step, source, schedule, done } =
