@@ -169,6 +169,7 @@ export function HeatSwitch({
       className={className}
       data-map-heat
       aria-pressed={shown}
+      aria-label={`Heat: ${name}`}
       title={shown ? `Hide the heat of ${name}` : `Show the heat of ${name}`}
       onClick={() => {
         onShown(!shown);
