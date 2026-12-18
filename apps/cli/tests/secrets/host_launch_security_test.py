@@ -733,6 +733,10 @@ PROJECT_PROBES = sorted(
             "SOPS_AGE_KEY_FILE",
             "MB_JOBS_IMAGE",
             "MB_ALERT_SMARTHOST",
+            # Neither is in compose.yml: the runner sets one for its own child,
+            # and the operator the other in a Compose override.
+            "DBT_ENGINE_WARN_ERROR",
+            "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
             "TMPDIR",
         ]
     )
