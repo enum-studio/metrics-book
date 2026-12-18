@@ -1080,7 +1080,8 @@ describe("a map on a page", () => {
       ]);
       const { points, heat } = await heatRead(viewer, "sales/heat");
       // The whole line on failure, so a refusal names its own cause.
-      expect(points).toHaveProperty("answer");
+      if (points === undefined || !("answer" in points))
+        throw new Error(`The points did not plot: ${JSON.stringify(points)}`);
       expect(heat).toHaveLength(1);
       expect(heat[0]).toMatchObject({
         error: {
