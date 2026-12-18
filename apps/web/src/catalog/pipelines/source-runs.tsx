@@ -258,13 +258,22 @@ function DayAxis({ day, now, zone }: { day: Day; now: number; zone: string }) {
     <>
       {[0, 6, 12, 18, 24].map((hour) => {
         const at = hour === 24 ? 100 : ((hour * HOUR) / span) * 100;
-        // The time now takes the place of an hour it would sit on.
-        if (here !== null && Math.abs(at - here) < 12) return null;
+        // The time now takes the place of an hour it would sit on: always this
+        // close, and further off where the axis is narrow.
+        const away = here === null ? Infinity : Math.abs(at - here);
+        if (away < 12) return null;
         return (
           <span
             key={hour}
             ref={vars({ "--x": `${String(at)}%` })}
             data-edge={hour === 0 ? "start" : hour === 24 ? "end" : undefined}
+            data-crowded={
+              away < 25
+                ? "narrow"
+                : hour === 6 || hour === 18 || away < 38
+                  ? "narrowest"
+                  : undefined
+            }
           >
             {hour === 24 ? "24:00" : clockIn(start + hour * HOUR, zone)}
           </span>

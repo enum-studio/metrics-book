@@ -178,6 +178,7 @@
 }
 
 .source-axis {
+  container: source-axis / inline-size;
   position: relative;
   height: 1.25rem;
   line-height: 1.25rem;
@@ -197,6 +198,17 @@
 .source-axis > .source-axis-now {
   color: var(--mb-ink);
   font-weight: 600;
+}
+/* Labels that would touch on a narrow axis (source-runs.tsx, DayAxis). */
+@container source-axis (width < 32rem) {
+  .source-axis > [data-crowded="narrow"] {
+    display: none;
+  }
+}
+@container source-axis (width < 16rem) {
+  .source-axis > [data-crowded] {
+    display: none;
+  }
 }
 
 .source-track {
