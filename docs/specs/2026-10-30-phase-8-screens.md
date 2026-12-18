@@ -480,6 +480,30 @@ Reports, the Values page and Operations follow the same rules:
   sign, never a series colour.
 - A 2px gap between stacked segments and adjacent bars; money axis labels
   without decimals.
+- A dot on a line takes the line's colour (a note's dot is ringed in the
+  surface to stay apart from it), and the last point of a full chart's line
+  carries its value in the chart's own number format: a solid dot and the value
+  in `ink` for the current line, a ring and the value in `chart-text` for a
+  comparison, a plan or an unfinished last step; sparklines have neither. The
+  charts that draw their own lines (the Usage and data quality screens) have no
+  end labels yet.
+- An end label is written in the format the metric's KPI tile shows (`€29.7K`,
+  not `€29,739.50`; a percentage stays as it is), and the tooltip keeps the full
+  value. Two ends that would read alike take one more digit each. A small marker
+  in the line's colour, the shape of its end dot (filled when finished, a ring
+  when not), stands before the words, so a label moved away from its dot or from
+  an overlapping one still names its line; the words keep the text colour.
+- Wherever a line's unfinished last step is drawn dashed, the chart carries a
+  plain key for it, "Partial period", a dashed swatch in the line's colour with
+  the words, also on a chart with one line. It is no legend item: it has no
+  pointer, hover or click, and hides nothing. A plan keeps its own legend entry
+  in the plan's colour, so a dash is never left to guess at.
+- End labels get room on the right for the widest. Labels whose boxes overlap
+  sideways move a line of text at most to stay apart and are dropped rather than
+  overlapped, from the group furthest out: comparisons and plans first, then
+  later lines, never the first. A label that would cover another line's stroke
+  is left out and its dot stays. A zoom that cuts a line off before its end
+  drops that line's dot and label.
 - Every chart has its numbers as a table or a CSV.
 - A palette that fails the colour checks (CVD separation, contrast,
   lightness band) is refused by `mb check`, as `palettes.md` specifies.

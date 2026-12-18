@@ -128,3 +128,23 @@ export function Stat({
 
 export const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString("en-GB")} ${value === 1 ? one : many}`;
+
+/** Whether the newest good load is older than the schedule implies. */
+export const behindSchedule = (source: Source) =>
+  source.freshness?.state === "late";
+
+/** Why a pipeline is behind, in a sentence. */
+export function behindWords(source: Source): string {
+  const fresh = source.freshness;
+  const expected = fresh?.expected_after;
+  const lastGood = fresh?.last_success_at;
+  return `${
+    expected
+      ? `A load was planned for ${utcDateTime(expected)}.`
+      : "A load was planned."
+  } ${
+    lastGood
+      ? `The raw tables hold what the load at ${utcDateTime(lastGood)} brought.`
+      : "No load has succeeded yet."
+  }`;
+}

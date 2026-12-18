@@ -1,10 +1,26 @@
-"""Prove that each fact in a grouped table metric can be grouped by its row field."""
+"""Prove that each fact in a grouped table metric can be grouped by its row field.
+
+The proof is what lets a table regroup its rows or compare two periods: for
+every value of the row field, the number in that row is the metric over the
+fact rows that belong to the value, the number the metric gives when the answer
+is narrowed to it. It holds when every fact the metric reads reaches the row
+field's model through joins in force that are one column equal to one column,
+many-to-one or one-to-one: each fact row then belongs to one value at most, so
+the groups never share or repeat a row. Scalar wrappers (coalesce, round,
+arithmetic, a ratio) are applied to each group's own aggregates and keep that.
+Anything the proof cannot read is refused, with the construct that stopped it.
+"""
 
 from collections.abc import Sequence
 
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField
 from metrics_book.semantic_rules.breakdown_metric import grouped_expression
-from metrics_book.semantic_rules.table_intervals import TableIntervals
+from metrics_book.semantic_rules.table_intervals import (
+    ROW_SQL,
+    Stop,
+    TableIntervals,
+    show,
+)
 from metrics_book.semantic_rules.unique_source import unique_listing_model
 
 _REDUCERS = {"sum", "min", "max", "avg", "count", "count_distinct", "median"}
@@ -16,6 +32,18 @@ _GROUPED = _REDUCERS | {
     "percent_of_total",
     "case",
 }
+
+PIPELINE = (
+    "Write <model> | group(<dimension>) | select(<name>: <value>) | "
+    "<sum, min, max, avg, count, count_distinct or median>(<name>), or the same "
+    "after unique(<dimension>), over a fact that reaches the table's group "
+    "through active many-to-one or one-to-one relationships."
+)
+
+GROUPS = (
+    "Use a metric whose facts reach this group through active many-to-one or "
+    "one-to-one relationships."
+)
 
 Tokens = tuple[str, ...]
 
@@ -61,12 +89,80 @@ def _receiver(terms: Tokens, end: int) -> Tokens:
     return terms[start:end]
 
 
+def _close(terms: Tokens, opening: int) -> int | None:
+    """Where the bracket opened here closes."""
+    depth = 0
+    for i in range(opening, len(terms)):
+        depth += (terms[i] == "(") - (terms[i] == ")")
+        if not depth:
+            return i
+    return None
+
+
+def _pin(terms: Tokens, start: int) -> tuple[int, int] | None:
+    """The last with_relationships piped onto the value that starts here: its
+    pipe and its closing bracket. Everything from start to the pipe is what it
+    applies to, earlier modifiers included."""
+    end: int | None = start
+    if terms[start] == "(":
+        end = _close(terms, start)
+    elif terms[start + 1 : start + 2] == ("(",):
+        end = _close(terms, start + 1)
+    found = None
+    while (
+        end is not None
+        and terms[end + 1 : end + 2] == ("|",)
+        and terms[end + 3 : end + 4] == ("(",)
+    ):
+        close = _close(terms, end + 3)
+        if close is not None and terms[end + 2] == "with_relationships":
+            found = (end + 1, close)
+        end = close
+    return found
+
+
 class TableBreakdowns:
     def __init__(self, blocks: Sequence[AmlBlock]) -> None:
         self.datasets = {b.name: b for b in blocks if b.kind == "dataset"}
         self.fields = {f"{b.name}.{f.name}": f for b in blocks for f in b.fields}
         self.intervals = TableIntervals(self.fields)
         self.sources: dict[tuple[str, str, tuple[bool, ...]], set[str]] = {}
+        self.stop: Stop | None = None
+        # The calendars whose own first or last day the last proved metric is
+        # read on. Only a period on that calendar moves the day.
+        self.calendars: set[str] = set()
+        # Each fact the last metric reads inside an expression, with every set
+        # of joins it is read on there, and the facts it reads as a balance on
+        # the latest date or a daily total, which anfra works out on their own.
+        self.read_on: dict[str, set[object]] = {}
+        self.apart: set[str] = set()
+
+    def _no(self, value: str, reason: str, suggestion: str = GROUPS) -> None:
+        """Keep the first construct that stopped the proof: the innermost one."""
+        self.stop = self.stop or Stop(value, reason, suggestion)
+
+    def _pinned(self, data: AmlBlock) -> bool:
+        return data is not self.datasets[data.name]
+
+    def _reaches(self, data: AmlBlock, source: str, keys: set[str]) -> bool:
+        """Whether each row of a fact belongs to one value of every key at most."""
+        for key in sorted(keys):
+            if source not in self._sources(data, key):
+                pinned = self._pinned(data)
+                self._no(
+                    f"{source} to {key}",
+                    f"{source} has no many-to-one or one-to-one path in force to "
+                    f"{key}" + (" under its with_relationships" if pinned else ""),
+                    f"Split by a field {source} reaches through active joins of one "
+                    "column equal to one column"
+                    + (
+                        f", or leave the join towards {key} switched on"
+                        if pinned
+                        else ""
+                    ),
+                )
+                return False
+        return True
 
     def _sources(self, data: AmlBlock, model: str) -> set[str]:
         """All models with an active, single-column many-to-one path to this model."""
@@ -90,25 +186,70 @@ class TableBreakdowns:
         return self.sources[key]
 
     def splits(self, dataset: str, metric: str, rows: str) -> bool:
+        return self.refusal(dataset, metric, rows) is None
+
+    def ambiguous(self, rows: str, matches: Sequence[str]) -> Stop:
+        return Stop(
+            rows,
+            f"{rows} names {len(matches)} fields: " + ", ".join(sorted(matches)),
+            f"Write the field with its model, such as {sorted(matches)[0]}",
+        )
+
+    def refusal(self, dataset: str, metric: str, rows: str) -> Stop | None:
+        """Why the metric cannot be grouped by the row field, or None when each
+        group's number is proved to be the metric narrowed to that group."""
+        self.stop = None
+        self.calendars = set()
+        self.read_on = {}
+        self.apart = set()
         data = self.datasets[dataset]
         group = self._dimension(data, rows)
         field = self.fields.get(f"{dataset}.{metric}")
-        if group is None or field is None:
-            return False
-        return bool(self._reads(data, field, {group}, set()))
+        if (
+            group is not None
+            and field is not None
+            and self._reads(data, field, {group}, set())
+        ):
+            # anfra works out values of one fact on different joins apart only
+            # when the group is another model's. Grouped by the fact's own
+            # field it reads the values of one expression in one query, on the
+            # first value's joins. A balance on the latest date and a daily
+            # total are each a query of their own, also beside a value read on
+            # the dataset's joins: measured for both, with every group equal to
+            # its narrowed answer. Beside a pinned value they are not measured.
+            inline = self.read_on.get(group, set())
+            pinned = inline - {data.relationships}
+            if len(inline) < 2 and not (group in self.apart and pinned):
+                return None
+            self._no(
+                "with_relationships",
+                f"{metric} reads {group} on more than one set of joins, and a "
+                f"table grouped by a field of {group} itself reads every value "
+                "on the first",
+                f"Split by a field of another model, or read every value of "
+                f"{group} under the same with_relationships",
+            )
+        return self.stop or Stop(
+            metric,
+            "the check cannot prove that its definition is grouped by it",
+            GROUPS,
+        )
 
     def _reads(
         self, data: AmlBlock, field: AmlField, keys: set[str], seen: set[AmlField]
     ) -> set[str] | None:
         if field.kind == "dimension":
             source = field.model or field.owner
-            return (
-                {source}
-                if self.intervals.row_local(field)
-                and all(source in self._sources(data, key) for key in keys)
-                else None
-            )
+            if (why := self.intervals.row_stop(field)) is not None:
+                self._row_stop(f"{field.owner}.{field.name}", why)
+                return None
+            self.read_on.setdefault(source, set()).add(data.relationships)
+            return {source} if self._reaches(data, source, keys) else None
         if field in seen or not field.definition or not field.aql:
+            self._no(
+                field.name,
+                f"{field.name} has no @aql definition the check can follow",
+            )
             return None
         reading = grouped_expression(field.definition)
         terms = reading.rest
@@ -122,20 +263,25 @@ class TableBreakdowns:
             scoped = self.intervals.balance_snapshot(
                 data, stages[0][0], reading.filters, _parts(stages[1][2:-1], ",")
             )
-            if scoped is None:
-                return None
-            scope, measure = scoped
-            reached = {
-                model
-                for model in scope.models
-                if measure.owner in self._sources(scope, model)
-            }
-            if (
-                not self.intervals.direct_aggregate(measure, reached)
-                or not keys <= reached
-            ):
-                return None
-            return {measure.owner}
+            # Any other pinned value is read below, on the joins its pins leave.
+            if scoped is not None:
+                scope, measure = scoped
+                reached = {
+                    model
+                    for model in scope.models
+                    if measure.owner in self._sources(scope, model)
+                }
+                if not self.intervals.direct_aggregate(measure, reached):
+                    self._no(
+                        stages[0][0],
+                        f"{stages[0][0]} is not one aggregate of a column of "
+                        f"{measure.owner}",
+                    )
+                    return None
+                if not self._reaches(scope, measure.owner, keys):
+                    return None
+                self.apart.add(measure.owner)
+                return {measure.owner}
         head, *tail = stages
         if (
             _call(head, {"unique"})
@@ -143,7 +289,7 @@ class TableBreakdowns:
             and len(tail) == 3
             and _call(tail[-1], {"with_relationships"})
         ):
-            return self.intervals.daily_total(
+            daily = self.intervals.daily_total(
                 data,
                 head[2],
                 keys,
@@ -152,16 +298,48 @@ class TableBreakdowns:
                 tail[1],
                 reading.filters,
             )
+            self.apart.update(daily or ())
+            return daily
         if head[:1] == ("unique",) or any(stage[:1] == ("group",) for stage in tail):
             reads = self._pipeline(data, field, stages, keys, seen)
         else:
             reads = self._scalar(data, field, terms, keys, seen, {})
         if not reads:
+            self._no(field.name, f"{field.name} reads no fact the check can follow")
             return None
+        spans = [
+            (pipe - len(_receiver(terms, pipe)), pipe, close)
+            for pipe in range(len(terms))
+            if terms[pipe : pipe + 3] == ("|", "with_relationships", "(")
+            and (close := _close(terms, pipe + 2)) is not None
+        ]
         # A where on one operand of a multi-fact expression must be proved
         # from that operand, even when a sibling reads the predicate's model.
         for end, condition in reading.filter_ends:
             receiver = _receiver(terms, end)
+            first = end - len(receiver)
+            # A filter written before a with_relationships is read on the joins
+            # its pins leave. One written after it is proved on those joins and
+            # on the dataset's own, so it holds whichever anfra reads it on.
+            around = [span for span in spans if span[0] < end <= span[1]]
+            inside = [span for span in spans if first <= span[0] and span[2] < end]
+            scopes = [data]
+            for _, pipe, close in around + inside:
+                pinned = self.intervals.pinned_scope(
+                    data, _parts(terms[pipe + 3 : close], ",")
+                )
+                if isinstance(pinned, Stop):
+                    self.stop = self.stop or pinned
+                    return None
+                if len(around) > 1 or self._pinned(data):
+                    self._no(
+                        "with_relationships",
+                        "one with_relationships is written inside another",
+                        "Write one with_relationships around the value it changes",
+                    )
+                    return None
+                scopes.append(pinned)
+            base = scopes[1] if around else data
             sources: set[str] | None
             if receiver == reading.rest:
                 sources = reads
@@ -171,31 +349,79 @@ class TableBreakdowns:
                 group = self._dimension(data, receiver[2])
                 sources = {group} if group and group in reads else None
             else:
-                sources = self._scalar(data, field, receiver, keys, seen, {})
-            if not sources or not self._filter_applies(data, condition, sources):
+                sources = self._scalar(base, field, receiver, keys, seen, {})
+            if not sources or not all(
+                self._filter_applies(scope, condition, sources, keys)
+                for scope in scopes[bool(around) :]
+            ):
                 return None
         return reads
 
     def _filter_applies(
-        self, data: AmlBlock, condition: str, sources: set[str]
+        self, data: AmlBlock, condition: str, sources: set[str], keys: set[str]
     ) -> bool:
-        if date := self.intervals.snapshot(data, condition):
-            return sources <= self._sources(
-                data, date.partition(".")[0]
-            ) | self.intervals.snapshot_sources(data, date)
-        if fact := self.intervals.own_latest_date(data, condition):
-            return sources == {fact}
+        if calendar := self.intervals.calendar_bound(data, condition):
+            # A split by the calendar's own field would keep that grain on the
+            # bound, so each group would read another day. Any other split
+            # reads one day for every group.
+            if calendar in keys:
+                self._no(
+                    f"keep_grains({calendar})",
+                    f"the day is kept for each group of {calendar}, so its groups "
+                    "would not read the same day",
+                    f"Split by a field outside {calendar}",
+                )
+                return False
+            self.calendars.add(calendar)
+            return all(self._reaches(data, source, {calendar}) for source in sources)
+        # A latest date under with_relationships is proved only in the two
+        # forms above: balance_snapshot and the calendar's own bound.
+        if not self._pinned(data):
+            if date := self.intervals.snapshot(data, condition):
+                return sources <= self._sources(
+                    data, date.partition(".")[0]
+                ) | self.intervals.snapshot_sources(data, date)
+            if fact := self.intervals.own_latest_date(data, condition):
+                return sources == {fact}
         models = self.intervals.predicate_models(condition)
-        return models is not None and all(
-            sources <= self._sources(data, model) for model in models
+        if models is None:
+            self._no(
+                self.intervals.predicate_stop(condition),
+                f"the filter {show(condition)} is not a comparison of columns "
+                "the check can read",
+                "Filter on columns with comparisons, and, or, not, in and "
+                "coalesce, or on a calendar's day as <date> == (max(<calendar> "
+                "| filter(<its own column>), <date>) | keep_grains(<calendar>))",
+            )
+            return False
+        return all(
+            self._reaches(data, source, {model})
+            for model in sorted(models)
+            for source in sorted(sources)
         )
+
+    def _row_stop(self, name: str, why: str) -> None:
+        self._no(
+            why,
+            f"{name} is not worked out from its own row alone",
+            f"Define {name} as a column, or as @sql of {ROW_SQL}. Work anything "
+            "else out in the dbt model",
+        )
+        return None
 
     def _dimension(self, data: AmlBlock, name: str) -> str | None:
         field = self.fields.get(name)
-        if field is None or not self.intervals.row_local(field):
+        if field is None:
+            self._no(name, f"{name} is no field of a model")
+            return None
+        if (why := self.intervals.row_stop(field)) is not None:
+            self._row_stop(name, why)
             return None
         model = field.model or field.owner
-        return model if model in data.models else None
+        if model not in data.models:
+            self._no(name, f"{data.name} does not hold {model}")
+            return None
+        return model
 
     def _pipeline(
         self,
@@ -208,6 +434,25 @@ class TableBreakdowns:
         # Only a model grouped on one governed dimension, or unique on one
         # governed dimension, followed by projections and one final reducer.
         head, *tail = stages
+        reads = self._listing(data, field, head, tail, keys, seen)
+        if reads is None:
+            self._no(
+                " ".join(head),
+                f"the check cannot follow the rows {field.name} lists before it "
+                "adds them up",
+                PIPELINE,
+            )
+        return reads
+
+    def _listing(
+        self,
+        data: AmlBlock,
+        field: AmlField,
+        head: Tokens,
+        tail: list[Tokens],
+        keys: set[str],
+        seen: set[AmlField],
+    ) -> set[str] | None:
         unique = _call(head, {"unique"}) and len(head) == 4
         if unique:
             group = self._dimension(data, head[2])
@@ -215,6 +460,12 @@ class TableBreakdowns:
                 return None
             source = unique_listing_model(data, group, keys)
             if source is None or source != group:
+                self._no(
+                    f"unique({head[2]})",
+                    f"the rows of unique({head[2]}) are not proved to come from "
+                    f"{group} alone when the table groups by this field",
+                    PIPELINE,
+                )
                 return None
         else:
             if len(head) != 1 or head[0] not in data.models or not tail:
@@ -275,14 +526,71 @@ class TableBreakdowns:
         i = 0
         while i < len(terms):
             term = terms[i]
+            start = i
             i += 1
             following = terms[i : i + 1]
+            # A value, not a modifier's name or a case's keyword, may carry a
+            # with_relationships. It is then read on the joins the pins leave:
+            # anfra works out that value alone with them, the wrapper around it
+            # is applied per group afterwards, and every fact in it must reach
+            # the groups on those joins, not on the dataset's own.
+            if (
+                (term == "(" or term[0].isalpha() or term.startswith("_"))
+                and terms[max(start - 1, 0) : start] != ("|",)
+                and following != (":",)
+                and (pin := _pin(terms, start)) is not None
+            ):
+                scope = self.intervals.pinned_scope(
+                    data, _parts(terms[pin[0] + 3 : pin[1]], ",")
+                )
+                if self._pinned(data):
+                    self._no(
+                        "with_relationships",
+                        "one with_relationships is written inside another",
+                        "Write one with_relationships around the value it changes",
+                    )
+                    return None
+                # anfra applies a pipe to everything before it, up to the
+                # bracket or comma: a + b | with_relationships(...) reads a on
+                # the pinned joins too. So a pinned value stands alone between
+                # brackets or commas, where what it applies to is plain.
+                before = terms[start - 1] if start else "("
+                after = terms[pin[1] + 1 : pin[1] + 2] or (")",)
+                if before not in ("(", ",", ":") or after[0] not in (")", ",", "|"):
+                    written = terms[max(start - 1, 0) : pin[1] + 2]
+                    self._no(
+                        show(" ".join(written)),
+                        "a pipe applies to everything before it, so the check "
+                        "reads a with_relationships only on a value that stands "
+                        "alone between brackets or commas",
+                        "Put the value and its pipe in brackets: "
+                        "(<value> | with_relationships(...))",
+                    )
+                    return None
+                if isinstance(scope, Stop):
+                    self.stop = self.stop or scope
+                    return None
+                found = self._scalar(
+                    scope, field, terms[start : pin[0]], keys, seen, aliases
+                )
+                if found is None:
+                    return None
+                reads.update(found)
+                i = pin[1] + 1
+                continue
             if term == "|" and terms[i : i + 1] != ("of_all",):
                 if (
                     not following
                     or following[0] not in _GROUPED
                     or terms[i + 1 : i + 2] != ("(",)
                 ):
+                    self._no(
+                        f"| {' '.join(following) or term}",
+                        f"the check cannot read | {' '.join(following)} after a value",
+                        "After a value write | where(...), | of_all(<dimension>), "
+                        "| with_relationships(...) or one of "
+                        + ", ".join(sorted(_GROUPED)),
+                    )
                     return None
             elif term == "|":
                 # Excluding one unrelated dimension leaves the outer split and
@@ -290,17 +598,39 @@ class TableBreakdowns:
                 if terms[i : i + 2] != ("of_all", "(") or terms[i + 3 : i + 4] != (
                     ")",
                 ):
+                    self._no(
+                        "| of_all",
+                        "the check reads of_all only with one dimension",
+                        "Write | of_all(<model>.<dimension>), or work the total "
+                        "out in a measure of the model",
+                    )
                     return None
                 excluded = self._dimension(data, terms[i + 2])
-                if excluded is None or excluded in keys:
+                if excluded is None:
+                    return None
+                if excluded in keys:
+                    self._no(
+                        f"of_all({terms[i + 2]})",
+                        f"its total leaves out {excluded}, the model this table "
+                        "groups by, so each group would not read its own rows",
+                        f"Split by a field outside {excluded}",
+                    )
                     return None
                 i += 4
             elif term[0].isalpha() or term.startswith("_"):
                 if following == ("(",):
                     if term not in _GROUPED:
+                        self._no(
+                            f"{term}(",
+                            f"the check cannot prove {term}() for each group",
+                            "Use one of "
+                            + ", ".join(sorted(_GROUPED))
+                            + ", or work the value out in a measure of the model",
+                        )
                         return None
                 elif following == (":",):
                     if term not in {"when", "then", "else"}:
+                        self._no(f"{term}:", f"the check cannot read {term}: here")
                         return None
                 elif term in aliases:
                     reads.update(aliases[term])
@@ -311,6 +641,7 @@ class TableBreakdowns:
                     if target is None or (
                         target.kind == "metric" and target.owner != data.name
                     ):
+                        self._no(term, f"{term} is no field of {data.name}")
                         return None
                     found = self._reads(data, target, keys, seen)
                     if found is None:
@@ -330,5 +661,6 @@ class TableBreakdowns:
                 "/",
                 "*",
             } and not (term[0].isdigit() or term.startswith(("'", '"'))):
+                self._no(term, f"the check cannot read {term} in a metric")
                 return None
         return reads

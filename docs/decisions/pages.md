@@ -1125,6 +1125,60 @@ three pages of the same columns.
   through the measured fact after its declared date-join switches are applied.
   Matching rows across answers requires the same
   unmasked or consistently hashed key in each answer.
+- **The proof is that each group's number is the metric narrowed to that
+  group.** It holds when every fact row belongs to one value of the row field at
+  most, so no group shares or repeats a row. Three forms are read on that
+  argument, and a refusal's `value` names the function, token or join that
+  stopped it:
+  - A value under `| with_relationships(...)`, also inside a wrapper such as
+    `coalesce(..., 0)`, is read on the joins its pins leave. anfra works out
+    that value alone with the pins and applies the wrapper to each group
+    afterwards. A pin that is not one declared join, that switches on anything
+    but one column equal to one column, or that sits inside another pin is
+    refused. So is a pin that switches off the join towards the row field:
+    every group would then repeat the total. A latest date under a pin is read
+    only in the two forms below. Two limits come from how anfra reads a pipe,
+    both measured against the pinned anfra. A pipe applies to everything before
+    it up to the bracket or comma: `a + b | with_relationships(...)` pins `a`
+    too, so a pinned value must stand alone between brackets or commas. And
+    anfra works out values of one fact on different joins apart only when the
+    table is grouped by another model's field. Grouped by a field of the fact's
+    own model it reads the values of one expression in one query on the first
+    value's joins, so a metric whose expression reads one fact on two sets of
+    joins is refused for those rows. A balance on the fact's latest date
+    (`<measure> | where(<date> == max(<date>)) | with_relationships(...)`) and
+    a daily total (`unique(<day>) | ... | sum(...) | with_relationships(...)`)
+    are not such values: anfra works each out in a query of its own. Beside a
+    value read on the dataset's joins, and beside each other, every group
+    equals its narrowed answer, also grouped by the fact's own field, so those
+    stay accepted as before. Beside a value under a pin of its own they are not
+    measured and are refused for those rows.
+  - A balance on a calendar's first or last day passing the calendar's own row
+    filter, `<date> == (max(<calendar> | filter(...), <date>) |
+    keep_grains(<calendar>))`. `keep_grains` drops every grouping and filter on
+    another model from the day, so every group reads one day and reads the same
+    day when asked for alone. A period on the calendar's date stays and moves
+    the day. Without `keep_grains` a filter that reaches the calendar gives each
+    group its own last day, so that form stays refused. A split by a field of
+    the calendar keeps that grain on the day and is refused too, although its
+    groups agree with their own narrowed answers: a table whose rows read
+    different days is not one balance.
+  - A `change` on such a balance is the balance on the comparison period's last
+    such day. The comparison query is the same grouped query over the
+    comparison range, so the proof carries over when the period narrows the
+    calendar: the metric's date must be a date of that calendar
+    (`pages.table_change`).
+  - A row field written as `@sql` may hold its own `#SOURCE` columns, text and
+    number literals, comparisons, arithmetic, `and`, `or`, `not`, `is`, `in`,
+    `between`, `coalesce` and `case when then else end`, and no other token. No
+    expression built from those can name another table, a subquery, a window,
+    an aggregate or a function whose answer changes between calls, so the field
+    is a function of its row, like a stored column. A quoted identifier, `::`,
+    a backslash in a literal and any other function are refused.
+  The api and the web have no second copy of this proof. The page read refuses
+  a split or change table only when an answer carries `breakdown_not_applied`,
+  and those warnings are not worked out for `with_relationships` or
+  `keep_grains`, so `mb check` is the guard for these forms.
 - **`change_min` is a floor on the comparison's number, not on the change.** A
   floor of 100 leaves the percentage empty for a comparison value of −200.
   Number differences and changes in percentage points keep their values.

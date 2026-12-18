@@ -199,11 +199,12 @@
 .fresh {
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--space-1) * 1.5);
-  min-inline-size: 0;
-  max-inline-size: 100%;
+  justify-content: center;
+  /* A round icon, never squeezed by the row it sits in. */
+  flex: none;
   block-size: calc(var(--space-8) - 2px);
-  padding-inline: calc(var(--space-1) * 2.5);
+  aspect-ratio: 1;
+  padding: 0;
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-pill);
   background: var(--mb-surface);

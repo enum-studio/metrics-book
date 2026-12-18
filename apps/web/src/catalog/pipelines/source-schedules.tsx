@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, CalendarClock } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { readable } from "../../shell/text";
+import { readerZone, stampIn, zoneName } from "./period";
 import type { Sources } from "./queries";
 
 type Source = Sources["sources"][number];
@@ -60,9 +61,13 @@ export function useScheduleClock() {
   return useSyncExternalStore(subscribeClock, clockSnapshot, clockSnapshot);
 }
 
+/** A planned moment in the reader's zone, with UTC on hover. */
 export function PlannedTime({ value }: { value: string }) {
+  const zone = readerZone();
   return (
-    <time dateTime={value}>{PLANNED_TIME.format(new Date(value))} UTC</time>
+    <time dateTime={value} title={`${stampIn(value, "UTC")} UTC`}>
+      {stampIn(value, zone)} {zoneName(zone, Date.parse(value))}
+    </time>
   );
 }
 
@@ -151,7 +156,7 @@ export function scheduleCadence(schedules: ScheduleList): string {
 }
 
 const STAGES: Stage[] = ["Load", "Transform", "Publish"];
-const STAGE_CLASS = {
+export const STAGE_CLASS = {
   Load: "refresh-load",
   Transform: "refresh-transform",
   Publish: "refresh-publish",
@@ -200,14 +205,14 @@ function dayMarks(schedules: ScheduleList, now: number): Mark[] {
 }
 
 /** Places a mark along the day through the CSSOM; the CSP refuses style attributes. */
-const placeAt =
+export const placeAt =
   (percent: number, width?: number) => (element: HTMLElement | null) => {
     element?.style.setProperty("--x", `${String(percent)}%`);
     if (width !== undefined)
       element?.style.setProperty("--w", `${String(width)}%`);
   };
 
-const dayPercent = (minute: number) => (minute / 1440) * 100;
+export const dayPercent = (minute: number) => (minute / 1440) * 100;
 
 export function StageLegend() {
   return (
@@ -305,6 +310,27 @@ function RefreshTrack({
 /** Every pipeline on one 24-hour UTC track, with the time now as a line. */
 export function TodaysRefreshes({ sources }: { sources: readonly Source[] }) {
   const now = useScheduleClock();
+  // Nine bars that all say the same help no one: say it once.
+  if (
+    sources.every(
+      ({ refresh_schedules }) =>
+        refresh_schedules === undefined || refresh_schedules.length === 0,
+    ) &&
+    sources.some(({ refresh_schedules }) => refresh_schedules !== undefined)
+  )
+    return (
+      <section
+        aria-labelledby="todays-refreshes"
+        className="min-w-0 rounded-card border border-border px-4 py-3 sm:px-5"
+      >
+        <h2 id="todays-refreshes" className="section-title mb-2">
+          Today's refreshes
+        </h2>
+        <p className="text-ink-secondary">
+          Nothing is scheduled. Runs start by hand.
+        </p>
+      </section>
+    );
   return (
     <section
       aria-labelledby="todays-refreshes"

@@ -17,6 +17,15 @@ const folder = resolve(
   process.cwd(),
   "../../templates/ecommerce/semantic/datasets",
 );
+// Every metric the template declares, counted apart from the reading below, so
+// a metric that reading misses fails the test however many the template holds.
+const declared = readdirSync(folder).reduce(
+  (count, file) =>
+    count +
+    [...readFileSync(join(folder, file), "utf8").matchAll(/\bmetric \w+\s*\{/g)]
+      .length,
+  0,
+);
 const metrics = readdirSync(folder).flatMap((file) =>
   [
     ...readFileSync(join(folder, file), "utf8").matchAll(
@@ -95,10 +104,11 @@ async function show(
   return container;
 }
 it("typesets every template metric as readable formulas with no self-links and snapshots five", async () => {
-  expect(metrics).toHaveLength(116);
+  expect(declared).toBeGreaterThan(100);
+  expect(metrics).toHaveLength(declared);
   const container = await show(metrics);
   expect(container.querySelectorAll('[data-formula="typeset"]')).toHaveLength(
-    116,
+    declared,
   );
   for (const metric of metrics) {
     const article = container.querySelector(`[data-metric="${metric.name}"]`);
