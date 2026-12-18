@@ -27,16 +27,20 @@ button.map-heat:focus-visible {
   outline-offset: 2px;
 }
 .map-heat.city-chip {
-  /* The chip gives way before the type chips do, which the bar scrolls to: its
-     name ends in an ellipsis inside the bar, never under its edge. */
+  /* The chip gives way before the type chips do, which the bar scrolls to,
+     but keeps the start of its name: it ends in an ellipsis inside the bar. */
   flex: 0 1 auto;
-  min-width: 5.5rem;
+  min-width: 11rem;
   max-width: 22rem;
   padding-left: var(--space-3);
 }
-/* Too narrow a bar for a word of the name: the flame and the ramp stand for
-   it, and the button still says its name to a screen reader and on hover. */
-@container city-bar (max-width: 17.5rem) {
+/* A phone's bar has no room for the name beside the place: the flame and the
+   ramp stand for it, and the button still says its name to a screen reader
+   and on hover. */
+@container city-bar (max-width: 22rem) {
+  .map-heat.city-chip {
+    min-width: 0;
+  }
   .map-heat.city-chip .map-heat-name {
     display: none;
   }
