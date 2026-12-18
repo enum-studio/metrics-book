@@ -406,6 +406,36 @@ it("opens an alert with each country past the limit and lists only its follow-up
   expect(sheet?.textContent).toContain("Edit alert");
 });
 
+it("opens the alert a notification links to, on the period it was sent for", async () => {
+  const at = {
+    ...savedPreviewInput({ kind: "personal", id: MINE.id }),
+    period: "2026-11-01",
+  };
+  await openAt(
+    `/settings/alerts?alert=${MINE.name}&period=2026-11-01`,
+    (client) => {
+      seed(client);
+      client.setQueryData(alertPreviewQuery(at).queryKey, SPLIT_PREVIEW);
+    },
+  );
+  const sheet = document.querySelector("dialog[open]");
+  expect(sheet?.textContent).toContain(MINE.label);
+  // The period it was sent for, not now.
+  expect(sheet?.textContent).toContain("2 countries were over 100");
+  expect(sheet?.textContent).not.toContain("over 100 now");
+});
+
+it("opens the plain list for an alert the reader does not have, saying nothing", async () => {
+  await openAt(
+    "/settings/alerts?alert=personal_00000000000000000000000000000000&period=2026-11-01",
+    (client) => {
+      seed(client);
+    },
+  );
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(main()?.textContent).toContain(MINE.label);
+});
+
 it("creates a personal alert from a metric link, beside its preview", async () => {
   const draftPreview = {
     ...SPLIT_PREVIEW,

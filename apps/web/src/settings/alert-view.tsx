@@ -36,6 +36,8 @@ export type OpenRule = {
   /** What it is limited to, in words. */
   filtersText?: string;
   onEdit?: () => void;
+  /** Opened from a notification's link on the period it was sent for. */
+  period?: string;
 };
 
 type Notification = Extract<
@@ -292,6 +294,7 @@ export function AlertView({
               rule={rule.shape}
               facts={facts}
               filtersText={rule.filtersText}
+              past={rule.period !== undefined}
             />
             {notifications.length > 0 && handled !== undefined && (
               <p className="text-ink-secondary">

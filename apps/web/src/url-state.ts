@@ -138,7 +138,24 @@ export type UsageState = {
   measure?: Exclude<(typeof USAGE_MEASURES)[number], "cpu">;
 };
 
-export type AlertRulesState = { metric?: string; starter?: AlertRuleStarter };
+export type AlertRulesState = {
+  metric?: string;
+  starter?: AlertRuleStarter;
+  /** One alert opened, by the rule name its notifications carry. */
+  alert?: string;
+  /** The first day of the period it opens on, as its notification names it. */
+  period?: string;
+};
+/** A rule name as notifications carry it: personal_…, team_… or a project rule's. */
+const ALERT_NAME = /^[a-z0-9][a-z0-9_-]{0,199}$/u;
+/** A real calendar day, written YYYY-MM-DD. */
+const calendarDay = (value: unknown): string | undefined =>
+  typeof value === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+  !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+  new Date(`${value}T00:00:00Z`).toISOString().startsWith(value)
+    ? value
+    : undefined;
 export const alertRulesSearch = (
   search: Input<AlertRulesState>,
 ): AlertRulesState => {
@@ -151,6 +168,13 @@ export const alertRulesSearch = (
       ? { metric }
       : {}),
     ...(starter && { starter }),
+    ...(typeof search.alert === "string" &&
+      ALERT_NAME.test(search.alert) && {
+        alert: search.alert,
+        ...(calendarDay(search.period) && {
+          period: calendarDay(search.period),
+        }),
+      }),
   };
 };
 
