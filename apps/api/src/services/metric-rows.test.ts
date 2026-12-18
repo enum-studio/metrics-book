@@ -7,6 +7,7 @@ import { NO_CHOICE } from "./metric-rows-layout.js";
 import { auditedFilters, createMetricRows } from "./metric-rows.js";
 import { type RowsAnswer, rowsInput } from "./metric-rows-shapes.js";
 import type { ResultTally } from "./query-results-store.js";
+import type { LeaveOut, LeftOut } from "./row-sieve.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { ServiceError } from "./service-error.js";
 
@@ -111,7 +112,9 @@ function rowsOf(
     /** Its columns that came in the clear under a masked tag, as a total does. */
     clear?: string[];
     /** What each list answers, in turn, beside `tally`: a refusal, or how many rows. */
-    lists?: (ServiceError | (Partial<ResultTally> & { more?: boolean }))[];
+    lists?: (
+      ServiceError | (Partial<ResultTally> & { more?: boolean; left?: LeftOut })
+    )[];
     /** Whether the reader may open the entity page. */
     open?: boolean;
     direction?: "one_way" | "two_way";
@@ -121,6 +124,9 @@ function rowsOf(
 ) {
   const ran: Ran[] = [];
   const minted: string[] = [];
+  /** Which rows each list left out. */
+  const leaving: LeaveOut[] = [];
+  const chosenFor: string[] = [];
   const answered = (
     record: Record<string, string | null>,
     fields: string[] = [],
@@ -153,21 +159,24 @@ function rowsOf(
     if (options?.tally === undefined) return Promise.resolve(answered(figures));
     const next = lists.shift() ?? {};
     if (next instanceof ServiceError) return Promise.reject(next);
-    const { more = false, ...own } = next;
+    const { more = false, left = { rows: 0, keys: 0 }, ...own } = next;
+    leaving.push(options.tally.leaveOut);
     if (maskedFields.length === 0)
-      options.tally.read({
-        rows: 2,
-        keys: 2,
-        adding: 2,
-        sum: "2",
-        size: "2",
-        average: "1",
-        median: "1",
-        lowest: "1",
-        highest: "1",
-        ...tally,
-        ...own,
-      });
+      options.tally.read(
+        {
+          rows: 2,
+          keys: 2,
+          sum: "2",
+          size: "2",
+          average: "1",
+          median: "1",
+          lowest: "1",
+          highest: "1",
+          ...tally,
+          ...own,
+        },
+        left,
+      );
     // A query masks every plain column whose field is masked.
     const plain = MODELS[aql.includes("staff.") ? "staff" : "orders"].filter(
       ({ name, tags }) =>
@@ -236,8 +245,10 @@ function rowsOf(
     },
     choice: {
       ...NO_CHOICE,
-      columns: (model) =>
-        model === "lines" ? ["stock.place", "lines.units"] : undefined,
+      columns: (model, metric) => {
+        chosenFor.push(metric);
+        return model === "lines" ? ["stock.place", "lines.units"] : undefined;
+      },
       named: (label) =>
         label === "stock.place"
           ? { page: "stock/[stock_id]", key: "stock.stock_id", label }
@@ -249,6 +260,8 @@ function rowsOf(
   return {
     ran,
     minted,
+    leaving,
+    chosenFor,
     read: (metric: keyof typeof METRICS, input: object = {}) =>
       service.read(principal, metric, rowsInput.parse(input)),
   };
@@ -266,15 +279,39 @@ describe("the queries of a list", () => {
     expect(lowest.ran[1]?.aql).toContain("sorts { lowest asc nulls last,");
   });
 
+  it("leaves out a 0 where it adds nothing, and an empty value everywhere", async () => {
+    for (const [metric, value, leaveOut] of [
+      ["sales", "2", "zero"],
+      ["headcount", "2", "zero"],
+      ["customers", "2", "zero"],
+      ["average_units", "1", "empty"],
+      ["lowest", "1", "empty"],
+    ] as const) {
+      const { read, leaving } = rowsOf(
+        { value, rows: "2" },
+        { lists: [{ left: { rows: 3, keys: 3 } }] },
+      );
+      const { rows } = await read(metric);
+      expect(leaving[0], metric).toBe(leaveOut);
+      expect(rows, metric).toMatchObject({ total: 5, listed: 2, left_out: 3 });
+    }
+  });
+
+  it("asks which columns are chosen for the metric, not for its part", async () => {
+    const { read, chosenFor } = rowsOf({ value: "1", part: "2" });
+    await read("per_order");
+    expect(new Set(chosenFor)).toEqual(new Set(["shop.per_order"]));
+  });
+
   it("neither sorts nor filters by a masked thing it counts", async () => {
     const { read, ran } = rowsOf(
       { value: "2" },
-      // One row stands for the orders without a customer.
-      { masked: ["pii"], tally: { rows: 3, keys: 3, adding: 2 } },
+      // One row stood for the orders without a customer, and added 0.
+      { masked: ["pii"], lists: [{ left: { rows: 1, keys: 1 } }] },
     );
     const answer = await read("customers");
     expect(answer).toMatchObject({ status: "adds_up", reason: null });
-    expect(answer.rows?.listed).toBe(3);
+    expect(answer.rows).toMatchObject({ total: 3, listed: 2, left_out: 1 });
     expect(ran[1]?.aql).not.toMatch(/sorts|filters/u);
   });
 
@@ -356,6 +393,17 @@ describe("a column of another model", () => {
       expect(ran[1]?.aql).toContain("stock.place");
       expect(ran[2]?.aql).not.toContain("stock.");
     }
+  });
+
+  it("stays where the rows it seems to lack only add nothing", async () => {
+    const { read, ran } = rowsOf(
+      { value: "2", rows: "5" },
+      { lists: [{ left: { rows: 3, keys: 3 } }] },
+    );
+    const answer = await read("units");
+    expect(answer.rows).toMatchObject({ total: 5, dropped_columns: [] });
+    expect(shown(answer)).toContain("place");
+    expect(ran).toHaveLength(2);
   });
 
   it("is checked by a count's own value, and stays where no row was lost", async () => {

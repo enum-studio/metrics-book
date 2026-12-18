@@ -89,7 +89,7 @@ because it says which order a line is on.
   things counted, so its columns are those of the model the counted field
   points at, where each value finds one row.
 - The screen shows the first eight columns and the CSV holds them all.
-- Largest contribution first.
+- Largest contribution first. Rows that add nothing are left out (R17).
 
 A model without a `primary_key: true` dimension has no row to show. The answer
 says so. Every model of the template has one.
@@ -293,8 +293,25 @@ rows:
 - **The key is the model a row stands for.** For a distinct count that is the
   model of the things counted, so ordering customers use the customers' list.
 - **One choice per model**, for every metric and dataset that lists its rows.
-  There is no choice per metric until a project shows two metrics over one model
-  that need different columns.
+- **A metric can have its own**, in the same shape, beside its other settings. It
+  goes before the model's choice, for that metric alone. Refunds and sales are
+  both sums over the order lines, and a reader asks other things of each:
+
+  ```yaml
+  metrics:
+    ecommerce_sales.total_refunds_excl_vat:
+      rows:
+        fct_orders_base__order_lines:
+          - fct_orders_base__orders.order_number
+          - fct_orders_base__order_lines.refunded_quantity
+  ```
+
+  It names the model too, because the parts of a ratio can stand for different
+  rows. A model it does not name keeps the choice under `rows`. The metric is the
+  one the reader asked for, also when the list shows one of its parts. The checks
+  and codes of R11 hold for it, read over the metric's own dataset, and name it as
+  `metrics.<dataset>.<metric>.rows.<model>`.
+- A hidden dimension can be chosen. `hidden` is about display, not access.
 - The screen shows one to seven chosen columns in the order written, then what
   the row adds, so eight at most. It shows no key and no id that was not chosen.
   Where none of them is this reader's, it shows the key. A count shows no value
@@ -308,7 +325,8 @@ rows:
 
 `mb metric columns [MODEL] --json` reads the project's files and needs no
 deployment. It lists every column the model could take by the model it is of,
-with its label, its place in the choice and its tags. For each dataset it gives
+with its label, its place in the choice and its tags. `chosen_by_metric` lists the
+metrics with a choice of their own. For each dataset it gives
 the joins that lead there, whether every row keeps its place, and whether the
 dataset's row rules leave those columns out. It says what a reader who may not
 see a column's tags gets, the value's hash or nothing, and names the models whose
@@ -325,7 +343,7 @@ and a suggestion that passes:
 
 | Code | Refused |
 |---|---|
-| `metric_values.rows_unknown_model` | a key under `rows` that is no model of a dataset |
+| `metric_values.rows_unknown_model` | a key under `rows` that is no model of a dataset, or of the metric's own |
 | `metric_values.rows_no_key` | a model without one `primary_key: true` dimension, which has no rows to list |
 | `metric_values.unknown_field` | a column that is no dimension of a model |
 | `metric_values.rows_repeat` | a column whose join finds several rows, such as an order's lines |
@@ -452,11 +470,43 @@ The build measures the whole click again, on a server with nothing else on it.
 The design fits R9. The choice is made on the server by the row's model, so a
 frame sends nothing more than its metric and filters, and gets the same columns.
 
+### R17. Rows that add nothing are left out
+
+A sum is often read from rows most of which add 0: on most order lines nothing
+was refunded. Those rows say nothing about the number, and they stand between
+the reader and the ones that do.
+
+| The number | Left out |
+|---|---|
+| a sum, a count, a distinct count | a row whose value is 0 or empty |
+| an average, a median, a lowest, a highest | a row whose value is empty; a 0 counts |
+
+- **The answer says how many.** `rows.listed` is how many rows the list holds and
+  `rows.left_out` how many it left out. `rows.total` is both. The panel says
+  "812 of 2,340 rows · 1,528 add nothing and are left out".
+- **Each row is judged by itself.** Two rows of 5 and -5 cancel out and both stay.
+- **The check of R2 is as strict as before.** A row of 0 changes no sum, and an
+  empty one no average. A join that repeats a row is looked for among all the
+  rows, and so is a row that a join lost (R11).
+- **The CSV and the pages hold the same rows as the panel.** A row is left out as
+  it arrives from anfra and before it is stored, so there is one list.
+- **The count gives away nothing.** It is taken from the reader's own rows, after
+  the row rules and the masks, and from the same query. A list that is refused, as
+  for a masked value, gives no count.
+- The query in `rows.aql` is unchanged, so running it returns the rows of 0 too.
+- Past the cap, the 50,000 rows read still hold the rows of 0 among them. They are
+  left out, and `rows.total` is then not known for a sum.
+
+A filter in the query itself would spare the transfer and spend the cap on rows
+that count. It was not chosen. How many rows it left out would take a query more on
+every click, with a condition that the proof refuses under a row rule.
+
 ### Upgrade
 
-`rows` is optional, so no project has to change. The default list changes where
-R12 finds a name: an answer and a CSV gain a column, and no column goes away.
-That goes in the changelog, and no `mb upgrade` migration is needed.
+`rows` is optional, so no project has to change. Two things change without a
+choice. Where R12 finds a name, an answer and a CSV gain a column, and no column
+goes away. Rows that add nothing leave every list and its CSV (R17). Both go in
+the changelog, and no `mb upgrade` migration is needed.
 
 ### How the choice is proved
 
@@ -473,7 +523,10 @@ reader may not see, a page they may not open, and a join that repeats a row.
 - The plugin for HTML reports and custom blocks (R9). Until then a report can
   copy the AQL in the answer into a query of its own.
 - A reader choosing, sorting or filtering the panel's columns themselves.
-- A choice of columns per metric, and a label of its own for a column (R10).
+- A label of its own for a column, and a way to say which of two joins a column
+  comes over (R10). A model reached two ways is refused as `unreachable_field`.
+- An order of the rows other than largest first, such as a balance that runs out.
+- A list for a number worked out from totals, such as a fee spread over days.
 - A switch that turns the rows off for one metric. The same rows stay one query
   away, so it would look like protection without giving any.
 

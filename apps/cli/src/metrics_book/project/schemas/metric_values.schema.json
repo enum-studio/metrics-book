@@ -38,19 +38,8 @@
       }
     },
     "rows": {
-      "description": "The columns the list of rows behind a number shows, in order, by the model one row stands for, as model: [model.field, ...]. A column may come from another model that each row finds one of. What the row adds follows on its own, and the CSV holds the key, the ids and the other columns too. mb metric columns shows what a model can take. Without a choice the list shows the key, the date, the value and the model's own columns.",
-      "type": "object",
-      "propertyNames": { "$ref": "#/$defs/name" },
-      "additionalProperties": {
-        "type": "array",
-        "minItems": 1,
-        "maxItems": 7,
-        "uniqueItems": true,
-        "items": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
-        }
-      }
+      "description": "The columns the list of rows behind a number shows, in order, by the model one row stands for, as model: [model.field, ...]. A column may come from another model that each row finds one of. What the row adds follows on its own, and the CSV holds the key, the ids and the other columns too. mb metric columns shows what a model can take. metrics.<metric>.rows chooses for one metric alone. Without a choice the list shows the key, the date, the value and the model's own columns.",
+      "$ref": "#/$defs/rows"
     },
     "datasets": {
       "description": "Keys name existing AML datasets; mb check refuses unknown keys with metric_values.unknown_dataset.",
@@ -93,6 +82,10 @@
             "type": "array",
             "uniqueItems": true,
             "items": { "$ref": "#/$defs/name" }
+          },
+          "rows": {
+            "description": "The columns this metric's own lists show in place of the model's choice under rows, in the same shape: by the model one row stands for. A model left out keeps its choice there.",
+            "$ref": "#/$defs/rows"
           }
         },
         "unevaluatedProperties": false
@@ -100,6 +93,20 @@
     }
   },
   "$defs": {
+    "rows": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 7,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+        }
+      }
+    },
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "field": {
       "type": "string",

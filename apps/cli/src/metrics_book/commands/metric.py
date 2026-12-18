@@ -23,6 +23,7 @@ from metrics_book.project.policy_tags import dbt_columns, load_policy_tags
 from metrics_book.project.row_columns import (
     MOST,
     choices,
+    chosen_by_metric,
     chosen_rows,
     holding,
     key_of,
@@ -374,7 +375,8 @@ def _rows_text(data: JsonValue) -> str:
         return "\n".join(lines)
     columns, records = rows["columns"], rows["records"]
     assert isinstance(columns, list) and isinstance(records, list)
-    lines += [f"{key}: {literal(rows[key])}" for key in ("total", "listed", "sum")]
+    keys = ("total", "listed", "left_out", "sum")
+    lines += [f"{key}: {literal(rows[key])}" for key in keys]
     for key in ("hidden_columns", "dropped_columns", "unchecked_columns"):
         if isinstance(named := rows[key], list) and named:
             lines.append(f"{key}: {', '.join(cell(each) for each in named)}")
@@ -437,11 +439,14 @@ def rows(
     the rows come to the number: adds_up, summary (it is their average, median,
     lowest or highest), capped (more than 50,000 rows), differs or none. The
     last two carry a reason, and their rows must not be shown as the number's.
-    Rows come largest first. Read later pages with mb query-results show.
+    Rows come largest first. Those that add nothing are left out: a 0 or an empty
+    value, or for an average, median, lowest or highest an empty one alone.
+    left_out says how many, out of total. Read later pages with mb query-results show.
 
     Text prints the columns a person sees. --json and the CSV hold the ids and the
     others too. A project chooses the columns under rows: in
-    semantic/metric_values.yml; mb metric columns shows what it can take.
+    semantic/metric_values.yml, or under metrics.<dataset>.<metric>.rows for one
+    metric; mb metric columns shows what it can take.
     dropped_columns were left out because joining them lost rows, and
     unchecked_columns may have lost some.
 
@@ -523,12 +528,15 @@ def columns(
 
     Choose them in semantic/metric_values.yml, as rows: {<model>: [model.field]},
     one to seven in the order they are shown; what each row adds follows on its
-    own. The columns come by the model they are of, with the joins each dataset
-    has there and whether every row keeps its place (keeps_rows). without_the_tag
-    is what a reader who may not see a column's policy tags gets: shown, hash or
-    left_out. A two-way join drops a row that finds nothing, and
-    the list is then made again without that column. Models whose columns a list
-    cannot take come last, with the reason.
+    own. metrics.<dataset>.<metric>.rows takes the same for one metric alone;
+    chosen_by_metric lists those.
+
+    The columns come by the model they are of, with the joins each dataset has
+    there and whether every row keeps its place (keeps_rows). without_the_tag is
+    what a reader who may not see a column's policy tags gets: shown, hash or
+    left_out. A two-way join drops a row that finds nothing, and the list is then
+    made again without that column. Models whose columns a list cannot take come
+    last, with the reason.
 
     Example: mb metric columns fct_orders_base__order_lines --json
 
@@ -547,8 +555,12 @@ def columns(
                 Result(details={"models": listed}),
                 json_output=json_output,
                 text="\n".join(
-                    f"{each['model']}: {_chosen_text(each['chosen'])}"
+                    line
                     for each in listed
+                    for line in (
+                        f"{each['model']}: {_chosen_text(each['chosen'])}",
+                        *_metric_lines(each["chosen_by_metric"]),
+                    )
                 ),
             )
         tags = load_policy_tags(root)
@@ -590,6 +602,7 @@ def columns(
                 "model": model,
                 "key": f"{model}.{key.name}",
                 "chosen": chosen_rows(document).get(model),
+                "chosen_by_metric": chosen_by_metric(document, model),
                 "most": MOST,
                 "models": found,
                 "not_possible": refused,
@@ -599,6 +612,7 @@ def columns(
         text="\n".join(
             [
                 f"chosen: {_chosen_text(chosen_rows(document).get(model))}",
+                *_metric_lines(chosen_by_metric(document, model)),
                 *_columns_lines(found),
                 *(
                     f"{each['model']}: not possible ({REASONS[str(each['reason'])]})"
@@ -617,6 +631,13 @@ REASONS = {
 
 def _chosen_text(chosen: object) -> str:
     return ", ".join(map(str, chosen)) if isinstance(chosen, list) else "the default"
+
+
+def _metric_lines(chosen: object) -> list[str]:
+    assert isinstance(chosen, dict)
+    return [
+        f"  {metric}: {_chosen_text(columns)}" for metric, columns in chosen.items()
+    ]
 
 
 def _columns_lines(found: list[dict[str, Any]]) -> list[str]:

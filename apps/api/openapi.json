@@ -39841,7 +39841,7 @@
     },
     "/api/v1/metrics/{name}/rows": {
       "post": {
-        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, and a link to them as CSV; later pages come from read_query_result.",
+        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.",
         "operationId": "list_metric_rows",
         "parameters": [
           {
@@ -40254,6 +40254,11 @@
                               },
                               "type": "array"
                             },
+                            "left_out": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
                             "listed": {
                               "maximum": 9007199254740991,
                               "minimum": -9007199254740991,
@@ -40302,6 +40307,7 @@
                           "required": [
                             "total",
                             "listed",
+                            "left_out",
                             "sum",
                             "share",
                             "columns",

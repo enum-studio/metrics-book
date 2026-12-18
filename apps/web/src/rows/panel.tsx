@@ -99,6 +99,20 @@ const count = (value: number) => new Intl.NumberFormat("en").format(value);
 const rowsText = (value: number) =>
   `${count(value)} ${value === 1 ? "row" : "rows"}`;
 
+/** What became of the rows that add nothing: a 0 counts towards an average. */
+const leftOutText = ({ how }: RowsAnswer["part"], rows: number) => {
+  const one = rows === 1;
+  return `${count(rows)} ${
+    how !== null && how in SUMMARY
+      ? one
+        ? "has no value and is"
+        : "have no value and are"
+      : one
+        ? "adds nothing and is"
+        : "add nothing and are"
+  } left out`;
+};
+
 const SUMMARY = {
   average: "average",
   median: "median",
@@ -137,7 +151,7 @@ function Said({ answer, brand }: { answer: RowsAnswer; brand: NumberBrand }) {
       </p>
     );
   if (status === "differs" && reason !== null) {
-    // The sum can be right while some rows add nothing to it.
+    // The sum can be right while a join repeats a row.
     const sum = rows?.sum ?? null;
     const right = sum !== null && Number(sum) === Number(part.value);
     return (
@@ -330,7 +344,9 @@ function List({
   if (records.length === 0)
     return (
       <p className="text-ink-secondary">
-        No rows: nothing adds to this number.
+        {rows.left_out === 0
+          ? "No rows: nothing adds to this number."
+          : `No rows: ${leftOutText(part, rows.left_out)}.`}
       </p>
     );
   return (
@@ -405,9 +421,10 @@ function List({
               : `Not listed: ${rows.hidden_columns.join(", ")}`
           }
         >
-          {left
-            ? `${count(records.length)} of ${count(rows.listed)} rows`
+          {left || rows.left_out > 0
+            ? `${count(records.length)} of ${rowsText(rows.listed + rows.left_out)}`
             : rowsText(records.length)}
+          {rows.left_out > 0 && ` · ${leftOutText(part, rows.left_out)}`}
           {columns > shown.length
             ? ` · ${String(shown.length)} of ${String(columns)} columns, all in the CSV`
             : ""}

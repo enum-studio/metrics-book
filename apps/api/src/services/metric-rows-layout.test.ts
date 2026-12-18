@@ -123,7 +123,7 @@ function lay(
     definition,
     schema,
     fields,
-    { ...NO_CHOICE, ruled: [], ...choice },
+    { ...NO_CHOICE, columns: () => undefined, ruled: [], ...choice },
     taken,
   );
 }

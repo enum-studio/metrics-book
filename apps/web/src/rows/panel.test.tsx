@@ -59,6 +59,7 @@ const column = (
 const ROWS: NonNullable<RowsAnswer["rows"]> = {
   total: 2,
   listed: 2,
+  left_out: 0,
   sum: "1200",
   share: null,
   columns: [column("Order", "key"), column("Sales", "value")],
@@ -194,15 +195,39 @@ it("compares no two figures that are the same", async () => {
     status: "differs",
     rows: { ...ROWS, sum: ANSWER.part.value },
     reason: {
-      code: "does_not_add_up",
-      message: "Some of these rows add nothing to the number.",
+      code: "rows_repeat",
+      message: "Some rows are listed more than once.",
       suggestion: null,
       tag: null,
     },
   }));
-  expect(text()).toContain("Some of these rows add nothing to the number.");
+  expect(text()).toContain("Some rows are listed more than once.");
   expect(text()).not.toContain("The rows come to");
   expect(text()).not.toContain("do not add up");
+});
+
+it("says how many rows of how many it shows, and what became of the others", async () => {
+  const some = { ...ANSWER, rows: { ...ROWS, total: 1242, left_out: 1240 } };
+  const sum = await panel(() => some);
+  expect(sum.text()).toContain(
+    "2 of 1,242 rows · 1,240 add nothing and are left out",
+  );
+  act(() => root?.unmount());
+  const average = await panel(() => ({
+    ...some,
+    status: "summary",
+    part: { ...some.part, how: "average" as const },
+    rows: { ...some.rows, total: 3, left_out: 1 },
+  }));
+  expect(average.text()).toContain(
+    "2 of 3 rows · 1 has no value and is left out",
+  );
+  act(() => root?.unmount());
+  const none = await panel(() => ({
+    ...some,
+    rows: { ...some.rows, records: [], total: 1240, listed: 0 },
+  }));
+  expect(none.text()).toContain("No rows: 1,240 add nothing and are left out.");
 });
 
 it("says how much of a sum the largest rows cover, and nothing for a distinct count", async () => {

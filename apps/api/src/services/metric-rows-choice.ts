@@ -11,8 +11,11 @@ import { authorizeEach } from "./visibility.js";
  * what the catalog shows the reader, and the list is their own query.
  */
 export type RowsChoice = {
-  /** The columns chosen for a model's rows, as `model.field`. */
-  columns: (model: string) => readonly string[] | undefined;
+  /**
+   * The columns chosen for a model's rows, as `model.field`: by the metric
+   * asked for, as dataset.metric, or else for every metric.
+   */
+  columns: (model: string, metric: string) => readonly string[] | undefined;
   /** The entity page named by a field, where one alone is. */
   named: (label: string) => EntityPage | undefined;
   /** The entity page of a key, where one alone is. */
@@ -39,11 +42,16 @@ export function createRowsChoice({
   authorizer,
   datasets,
 }: {
-  pages: Pick<PageCatalog, "pages" | "rows" | "shell">;
+  pages: Pick<PageCatalog, "pages" | "rows" | "metric_rows" | "shell">;
   authorizer: Authorizer;
   datasets: Pick<DatasetCatalog, "rowRules">;
 }): RowsChoice {
   const chosen = new Map(Object.entries(catalog.rows ?? {}));
+  const own = new Map(
+    Object.entries(catalog.metric_rows ?? {}).map(
+      ([metric, rows]) => [metric, new Map(Object.entries(rows))] as const,
+    ),
+  );
   const entities = catalog.pages.flatMap(
     ({ path, parent, dimension, entity_label }): EntityPage[] =>
       parent === null && dimension !== null && entity_label !== undefined
@@ -59,7 +67,8 @@ export function createRowsChoice({
   };
   const resourcesOf = pageResourcesOf(catalog);
   return {
-    columns: (model) => chosen.get(model),
+    columns: (model, metric) =>
+      own.get(metric)?.get(model) ?? chosen.get(model),
     named: only("label"),
     entity: only("key"),
     ruled: (dataset) => [

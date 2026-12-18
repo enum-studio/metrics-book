@@ -1,5 +1,6 @@
 import { isDecimal } from "@metrics-book/charts";
 import type { ResultTally } from "./query-results-store.js";
+import type { LeftOut } from "./row-sieve.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
 import type { How, NoRows, RowList } from "./metric-rows-plan.js";
 import type {
@@ -136,26 +137,28 @@ export function judge(
   {
     capped = false,
     ignores = false,
-    countsMasked = false,
     called = null,
+    left = { rows: 0, keys: 0 },
   }: {
     capped?: boolean;
     /** The number leaves out a filter of its rows (leavesOut). */
     ignores?: boolean;
-    /** The rows are the masked things counted, which no filter can narrow. */
-    countsMasked?: boolean;
     /** What the number is called where it is a part of the one asked for. */
     called?: string | null;
+    /** The rows that add nothing, which `tally` does not hold. */
+    left?: LeftOut;
   } = {},
 ): Pick<RowsAnswer, "status" | "reason"> {
   const number = called ?? "the number";
   const first = called ?? "The number";
-  if (tally.keys < tally.rows)
+  const rows = tally.rows + left.rows;
+  const keys = tally.keys + left.keys;
+  if (keys < rows)
     return {
       status: "differs",
       reason: reason(
         "rows_repeat",
-        `Some rows are listed more than once: ${String(tally.rows)} rows hold ${String(tally.keys)} different ones, so they do not add up to ${number}.`,
+        `Some rows are listed more than once: ${String(rows)} rows hold ${String(keys)} different ones, so they do not add up to ${number}.`,
       ),
     };
   const leftOut: Pick<RowsAnswer, "status" | "reason"> = {
@@ -197,22 +200,14 @@ export function judge(
             `The ${NOUN[how] ?? "sum"} of these rows is not ${number}. ${first} is worked out over the whole period at once, and these rows one at a time.`,
           ),
         };
-  // A row without a counted value adds 0: a masked value cannot be filtered
-  // on, so its list keeps the one row that stands for none.
-  const counted = countsMasked ? tally.adding : tally.rows;
-  if (counts && !sameNumber(String(counted), value))
+  // Every row listed adds something, so fewer of them add more than 1 each.
+  if (counts && !sameNumber(String(tally.rows), value))
     return {
       status: "differs",
-      reason:
-        counted > Number(value ?? 0)
-          ? reason(
-              "does_not_add_up",
-              `Some of these rows add nothing to ${number}: it is ${value ?? "0"}, and there are ${String(counted)} rows.`,
-            )
-          : reason(
-              "rows_repeat",
-              `${first} counts some rows more than once: it is ${value ?? "0"}, and there are ${String(counted)} different rows.`,
-            ),
+      reason: reason(
+        "rows_repeat",
+        `${first} counts some rows more than once: it is ${value ?? "0"}, and there are ${String(tally.rows)} different rows.`,
+      ),
     };
   return {
     status: how === "sum" || counts ? "adds_up" : "summary",

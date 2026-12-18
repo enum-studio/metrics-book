@@ -231,7 +231,11 @@ export function layOut(
   definition: ShowDataset,
   schema: RowSchema,
   fields: ReadonlyMap<string, Field>,
-  choice: Omit<RowsChoice, "open" | "ruled"> & { ruled: readonly string[] },
+  choice: Omit<RowsChoice, "open" | "ruled" | "columns"> & {
+    /** The columns chosen for a model's rows, for the metric asked for. */
+    columns: (model: string) => readonly string[] | undefined;
+    ruled: readonly string[];
+  },
   taken: Taken = "all",
 ): Layout | null {
   const joins = joinsOf(schema.relationships);

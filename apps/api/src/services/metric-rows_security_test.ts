@@ -45,6 +45,7 @@ const LINES = "fct_orders_base__order_lines";
 const PRODUCTS = "dim_products_base__products";
 const DAY = "dim_ecommerce_high_level__dates.calendar_date";
 const NET_SALES = `${dataset}.total_net_sales_excl_vat`;
+const REFUNDS = `${dataset}.total_refunds_excl_vat`;
 const ORDER_COUNT = `${dataset}.number_of_orders`;
 const CUSTOMER_COUNT = "ecommerce_customers.number_of_ordering_customers";
 const CITY = "dim_orders_base__shipping_cities.shipping_city";
@@ -181,11 +182,14 @@ function service(
   shown?: { model: string; name: string },
   {
     chosen,
+    chosenFor,
     pages = [],
     joined = (rows) => rows,
   }: {
     /** The columns metric_values.yml names for a model's rows. */
     chosen?: Record<string, string[]>;
+    /** Those it names for one metric's own lists. */
+    chosenFor?: Record<string, Record<string, string[]>>;
     /** The project's entity pages. */
     pages?: { path: string; key: string; label: string; audience: unknown }[];
     /**
@@ -285,6 +289,7 @@ function service(
     choice: createRowsChoice({
       pages: {
         ...(chosen && { rows: chosen }),
+        ...(chosenFor && { metric_rows: chosenFor }),
         pages: pages.map(({ path, key, label, audience }) => ({
           path,
           parent: null,
@@ -416,6 +421,72 @@ describe("a list adds up to its number, or says it does not", () => {
       page_size: 100,
     });
     expect(own.total_rows).toBe(answer.rows?.listed);
+  });
+
+  it("leaves out the rows that add nothing to a sum, and says how many", async () => {
+    const { read, queries } = service();
+    const principal = viewer();
+    const days = { from: "2026-08-01", to: "2026-08-03", page_size: 1000 };
+    const { rows, ...answer } = await read(principal, REFUNDS, days);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    const own = await queries.queryDataset(principal, {
+      dataset,
+      aql: rows?.aql ?? "",
+      limit: 50_000,
+      page_size: 1000,
+    });
+    expect([own.next_cursor, rows?.next_cursor]).toEqual([null, null]);
+    const at = own.result.fields.indexOf(
+      rows?.columns.find(({ role }) => role === "value")?.name ?? "",
+    );
+    const all = own.result.records.length;
+    const adding = own.result.records.filter(
+      (record) => Number(record[at] ?? 0) !== 0,
+    ).length;
+    expect(adding).toBeGreaterThan(0);
+    expect(adding).toBeLessThan(all);
+    expect(rows).toMatchObject({
+      total: all,
+      listed: adding,
+      left_out: all - adding,
+    });
+    expect(rows?.records).toHaveLength(adding);
+    // The CSV and every page are read from what is stored.
+    const { rows: stored } = await migrator.query(
+      "select total_rows from query_result where id = $1",
+      [rows?.result_id],
+    );
+    expect(stored).toEqual([{ total_rows: adding }]);
+  });
+
+  it("keeps rows that cancel out, since neither is 0 itself", async () => {
+    const chosen = { [LINES]: [`${ORDERS}.order_number`] };
+    const plain = await service(undefined, undefined, undefined, {
+      chosen,
+    }).read(viewer(), REFUNDS);
+    const { read } = service(undefined, undefined, undefined, {
+      chosen,
+      // Two rows of 0 come as 5 and -5, whose sum is the same.
+      joined: (rows) => {
+        let turned = 0;
+        return rows.map((row) => {
+          const cells = [...(row as unknown as (string | null)[])];
+          if (turned === 2 || Number(cells.at(-1) ?? 1) !== 0) return row;
+          cells[cells.length - 1] = ["5", "-5"][turned++] ?? null;
+          return cells as unknown as typeof row;
+        });
+      },
+    });
+    const answer = await read(viewer(), REFUNDS);
+    expect(answer).toMatchObject({
+      status: "adds_up",
+      value: plain.value,
+      rows: {
+        total: plain.rows?.total,
+        listed: (plain.rows?.listed ?? 0) + 2,
+        left_out: (plain.rows?.left_out ?? 0) - 2,
+      },
+    });
   });
 
   it("never says rows add up when a join repeats them", async () => {
@@ -898,8 +969,49 @@ describe("a column of another model", () => {
         page_size: 1,
       });
       const at = figures.result.fields.indexOf("rows");
-      expect(Number(figures.result.records[0]?.[at])).toBe(plain.rows?.listed);
+      expect(Number(figures.result.records[0]?.[at])).toBe(plain.rows?.total);
     }
+  });
+
+  it("is the metric's own where it has a choice, for its rows alone", async () => {
+    const made = withChoice({
+      chosenFor: {
+        [REFUNDS]: { [LINES]: [NUMBER], [ORDERS]: [`${ORDERS}.channel`] },
+      },
+    });
+    expect(shown(await made.read(viewer(), REFUNDS))).toEqual([NUMBER, null]);
+    expect(shown(await made.read(viewer(), NET_SALES))).toEqual([
+      TITLE,
+      NUMBER,
+      CHANNEL,
+      null,
+    ]);
+    // A choice for other rows leaves the model's in place.
+    const other = withChoice({
+      chosenFor: { [REFUNDS]: { [ORDERS]: [`${ORDERS}.channel`] } },
+    });
+    expect(shown(await other.read(viewer(), REFUNDS))).toHaveLength(4);
+  });
+
+  it("gives away nothing more where one metric chooses it", async () => {
+    const choosing = {
+      chosen: { [LINES]: [CHANNEL] },
+      chosenFor: { [NET_SALES]: { [LINES]: [TITLE, NUMBER] } },
+    };
+    const open = await withChoice(choosing).read(viewer(), NET_SALES);
+    await tag(TITLE, { mask: "null", aggregates: "count_only" });
+    await tag(NUMBER, { mask: "sha256", aggregates: "count_only" }, "place");
+    const { read, asked } = withChoice(choosing);
+    const answer = await read(viewer(), NET_SALES);
+    expect(shown(answer)).toEqual([NUMBER, null]);
+    expect(column(answer, NUMBER)?.mask).toBe("sha256");
+    expect(asked.join("\n")).not.toContain("product_title");
+    const told = JSON.stringify(answer);
+    for (const value of [
+      ...(valuesOf(open, TITLE) ?? []),
+      ...(valuesOf(open, NUMBER) ?? []),
+    ])
+      expect(told).not.toContain(JSON.stringify(value));
   });
 
   it("names an id by its entity page where nothing is chosen", async () => {
@@ -1023,16 +1135,16 @@ describe("a column of another model", () => {
     });
     const limited = (value: string) =>
       caller(["viewer"], "person", { allowed: [value] });
-    const scope = async () => {
+    const scope = async (metric = NET_SALES) => {
       await patch(`dataset:${dataset}`, {
         row_scoped: true,
         semantic_source_digest: fixtureSemanticDigest(),
       });
       const { rows } = await migrator.query<{ values: object | null }>(
         "select attrs->'values' as values from catalog_node where id = $1",
-        [`metric:${NET_SALES}`],
+        [`metric:${metric}`],
       );
-      await patch(`metric:${NET_SALES}`, {
+      await patch(`metric:${metric}`, {
         values: { ...rows[0]?.values, date: `${LINES}.order_created_date` },
       });
     };
@@ -1068,6 +1180,30 @@ describe("a column of another model", () => {
         if (kept === TITLE)
           expect(new Set(valuesOf(answer, TITLE))).toEqual(new Set([value]));
       }
+    });
+
+    it("counts as left out only the rows the rule lets them read", async () => {
+      const whole = await withChoice().read(viewer(), REFUNDS);
+      await scope(REFUNDS);
+      const rule = ruleOn(ORDERS, "shipping_country_code");
+      const { read, queries } = withChoice({}, (name) =>
+        name === dataset ? [rule] : [],
+      );
+      const principal = limited("DK");
+      const answer = await read(principal, REFUNDS);
+      expect(answer).toMatchObject({ status: "adds_up", reason: null });
+      const own = await queries.queryDataset(principal, {
+        dataset,
+        aql: answer.rows?.aql ?? "",
+        limit: 50_000,
+        page_size: 1,
+      });
+      expect(answer.rows?.left_out).toBeGreaterThan(0);
+      expect(answer.rows?.total).toBe(own.total_rows);
+      expect(answer.rows?.left_out).toBe(
+        own.total_rows - (answer.rows?.listed ?? 0),
+      );
+      expect(answer.rows?.left_out).toBeLessThan(whole.rows?.left_out ?? 0);
     });
 
     it("lists nothing again without it that the rule keeps from them", async () => {

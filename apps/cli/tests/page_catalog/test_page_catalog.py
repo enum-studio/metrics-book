@@ -291,11 +291,19 @@ def test_api_loads_the_exact_python_output(
     catalog_project: Path, repo_root: Path
 ) -> None:
     # The columns chosen for a model's rows reach the API in the order written.
+    # So do those of one metric's own lists, beside its other settings.
     rows = {"orders": ["orders.status", "orders.order_id"]}
+    own = {"orders": ["orders.order_id"]}
     path = catalog_project / "semantic/metric_values.yml"
     values = yaml.safe_load(path.read_text()) if path.is_file() else {}
-    path.write_text(yaml.safe_dump({**values, "rows": rows}))
-    assert json.loads(page_catalog_json(catalog_project))["rows"] == rows
+    metrics = {
+        "sales.net_sales": {"rows": own, "matures_after_days": 3},
+        "sales.number_of_orders": {"matures_after_days": 3},
+    }
+    path.write_text(yaml.safe_dump({**values, "rows": rows, "metrics": metrics}))
+    written = json.loads(page_catalog_json(catalog_project))
+    assert written["rows"] == rows
+    assert written["metric_rows"] == {"sales.net_sales": own}
     catalog = page_catalog_json(catalog_project)
     (catalog_project / "catalog").mkdir()
     (catalog_project / "catalog/pages.json").write_text(catalog)

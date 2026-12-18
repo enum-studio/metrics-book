@@ -33,6 +33,7 @@ import {
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import type { QueryResultLinks } from "./query-result-links.js";
 import type { ResultTally } from "./query-results-store.js";
+import type { LeftOut } from "./row-sieve.js";
 import type { PrepaidRead, QueryAnswer, QueryService } from "./query.js";
 import { literalOf } from "./filter-literal.js";
 import { ServiceError } from "./service-error.js";
@@ -225,6 +226,8 @@ export function createMetricRows(deps: {
         filters: auditedFilters(filters, fields),
       };
       const whole = plan.kind === "whole";
+      const adds = part.how === "sum";
+      const counts = part.how === "count" || part.how === "distinct";
       const laid = (taken: Taken) =>
         layOut(
           { name: chosen.name, label: chosen.label, part },
@@ -232,7 +235,12 @@ export function createMetricRows(deps: {
           definition,
           schema,
           fields,
-          { ...choice, ruled: choice.ruled(dataset) },
+          {
+            ...choice,
+            columns: (model) =>
+              choice.columns(model, `${dataset}.${metric.name}`),
+            ruled: choice.ruled(dataset),
+          },
           taken,
         );
       const layout = laid("all");
@@ -388,6 +396,7 @@ export function createMetricRows(deps: {
         aql: string;
         listed: QueryAnswer;
         tally: ResultTally;
+        left: LeftOut;
       };
       /** The rows with these columns, or why this reader gets none. */
       const list = async (
@@ -412,7 +421,7 @@ export function createMetricRows(deps: {
         const aql = fitting(
           `explore { dimensions { ${dimensions.join(", ")} } measures { ${valueColumn.name}: ${part.aql} }${filtersOf(rowClauses)}${sorts.length === 0 ? "" : ` sorts { ${sorts.join(", ")} }`} }`,
         );
-        let tally: ResultTally | undefined;
+        let read: { tally: ResultTally; left: LeftOut } | undefined;
         let listed: QueryAnswer;
         try {
           listed = await queries.queryDataset(
@@ -423,8 +432,10 @@ export function createMetricRows(deps: {
               tally: {
                 value: valueColumn.name,
                 key: keyColumn.name,
-                read: (read) => {
-                  tally = read;
+                // A 0 counts towards an average and a lowest value.
+                leaveOut: adds || counts ? "zero" : "empty",
+                read: (tally, left) => {
+                  read = { tally, left };
                 },
               },
             },
@@ -449,8 +460,8 @@ export function createMetricRows(deps: {
           if (tag !== undefined && maskedTag(listed, column) === null)
             return { refused: maskedReason("masked_value", tag), query: false };
         }
-        if (tally === undefined) throw new Error("The rows were not added up");
-        return { layout, aql, listed, tally };
+        if (read === undefined) throw new Error("The rows were not added up");
+        return { layout, aql, listed, ...read };
       };
       /** The list again, without the joined columns `taken` leaves out. */
       const again = async (taken: Taken) => {
@@ -478,25 +489,26 @@ export function createMetricRows(deps: {
         lossy && counted !== null && !found.listed.has_more
           ? Number(counted)
           : null;
-      const rowsOf = (tally: ResultTally) =>
-        countsMasked ? tally.adding : tally.keys;
+      // A count counts no row that adds nothing.
+      const rowsOf = ({ tally, left }: Pick<Listed, "tally" | "left">) =>
+        counts ? tally.keys : tally.keys + left.keys;
       // A column only describes a row, so one whose join took a row away goes.
       // A number that counts a row twice is larger too, and loses none.
       let lost = false;
-      if (before !== null && rowsOf(found.tally) < before) {
+      if (before !== null && rowsOf(found) < before) {
         const fuller = await again("lossless");
         if ("refused" in fuller) return none(fuller.refused);
-        lost = rowsOf(fuller.tally) > rowsOf(found.tally);
+        lost = rowsOf(fuller) > rowsOf(found);
         if (lost) found = fuller;
       }
-      const { listed, tally, aql } = found;
+      const { listed, tally, left, aql } = found;
       const { columns } = found.layout;
       const capped = listed.has_more;
       const verdict = judge(part.how, partValue, tally, {
         capped,
         ignores: leavesOut(part, filters),
-        countsMasked,
         called: whole ? null : chosen.label,
+        left,
       });
       const [csv, mayOpen] = await Promise.all([
         links.mint(listed.result_id, principal, principal.connection),
@@ -505,8 +517,6 @@ export function createMetricRows(deps: {
           columns.flatMap(({ link }) => (link === null ? [] : [link.page])),
         ),
       ]);
-      const adds = part.how === "sum";
-      const counts = part.how === "count" || part.how === "distinct";
       const stored = new Map(listed.columns.map((each) => [each.name, each]));
       return answer({
         value,
@@ -519,11 +529,12 @@ export function createMetricRows(deps: {
             : { field: pins[0].field, value: pins[0].value },
         rows: {
           total: !capped
-            ? tally.rows
+            ? tally.rows + left.rows
             : counts && partValue !== null
               ? Number(partValue)
               : null,
           listed: tally.rows,
+          left_out: left.rows,
           sum: adds || counts ? (tally.sum ?? "0") : null,
           share:
             verdict.status === "capped"

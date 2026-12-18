@@ -113,6 +113,65 @@ def chosen_rows(document: dict[str, Any]) -> dict[str, list[str]]:
     return rows if isinstance(rows, dict) else {}
 
 
+def metric_rows(document: dict[str, Any]) -> dict[str, dict[str, list[str]]]:
+    """The columns a metric's own lists show in place of their model's."""
+    return {
+        metric: chosen_rows(settings)
+        for metric, settings in sorted((document.get("metrics") or {}).items())
+        if isinstance(settings, dict) and chosen_rows(settings)
+    }
+
+
+@dataclass(frozen=True)
+class Chosen:
+    """One list of columns, as the file names it."""
+
+    setting: str
+    model: str
+    columns: list[str]
+    # The metric that chooses them, as dataset.metric, or None for every metric.
+    metric: str | None = None
+
+    @property
+    def dataset(self) -> str | None:
+        return None if self.metric is None else self.metric.partition(".")[0]
+
+    def datasets(self, blocks: Sequence[AmlBlock]) -> list[AmlBlock]:
+        return [
+            each
+            for each in holding(blocks, self.model)
+            if self.dataset in (None, each.name)
+        ]
+
+
+def every_choice(document: dict[str, Any]) -> list[Chosen]:
+    """Each model's choice, then each metric's."""
+    return [
+        *(
+            Chosen(f"rows.{model}", model, columns)
+            for model, columns in sorted(chosen_rows(document).items())
+        ),
+        *(
+            Chosen(
+                f"metrics.{metric}.rows.{model}",
+                model,
+                columns,
+                metric,
+            )
+            for metric, rows in metric_rows(document).items()
+            for model, columns in sorted(rows.items())
+        ),
+    ]
+
+
+def chosen_by_metric(document: dict[str, Any], model: str) -> dict[str, list[str]]:
+    return {
+        metric: rows[model]
+        for metric, rows in metric_rows(document).items()
+        if model in rows
+    }
+
+
 def lists(
     blocks: Sequence[AmlBlock], document: dict[str, Any]
 ) -> list[dict[str, object]]:
@@ -124,6 +183,7 @@ def lists(
             "key": f"{block.name}.{key.name}",
             "datasets": [each.name for each in datasets],
             "chosen": chosen.get(block.name),
+            "chosen_by_metric": chosen_by_metric(document, block.name),
         }
         for block in sorted(blocks, key=lambda block: block.name)
         if block.kind == "model"

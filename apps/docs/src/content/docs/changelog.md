@@ -24,6 +24,25 @@ take, and `mb check` refuses one that would repeat rows. Ids that were not
 chosen leave the panel and stay in the CSV. The panel, `get_metric_rows`,
 `mb metric rows` and the CSV share the choice. A name links to its entity page.
 
+One metric can have its own columns, which go before the model's:
+
+```yaml
+metrics:
+  sales.total_refunds:
+    rows:
+      fct_order_lines:
+        - fct_orders.order_number
+        - fct_order_lines.refunded_quantity
+```
+
+**Rows that add nothing leave the list.** This changes every project's lists and
+their CSV files. The rows behind a sum or a count no longer hold those whose value
+is 0 or empty, and the panel says how many of how many it shows. Behind an
+average, a median, a lowest and a highest value a 0 counts and stays, and only
+rows without a value go. The check against the number is unchanged. In the API,
+`rows.listed` counts the rows in the list, the new `rows.left_out` those left out,
+and `rows.total` both.
+
 **What changes without a choice.** Where a foreign key leads to an entity page's
 model over a `one_way` relationship, the list now shows that page's label in the
 place of the id, and links it. The id stays in the CSV. `mb metric rows` as text

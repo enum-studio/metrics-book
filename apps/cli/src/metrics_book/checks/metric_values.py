@@ -4,8 +4,8 @@ import argparse
 import json
 import sys
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -31,8 +31,7 @@ from metrics_book.project.metric_values import (
     resolve,
 )
 from metrics_book.project.row_columns import (
-    chosen_rows,
-    holding,
+    every_choice,
     key_of,
     related,
     way_to,
@@ -212,7 +211,13 @@ def check_root(root: Path) -> list[Finding]:
                         )
             if resolved.fields:
                 probes.append((dataset.name, metric.name, list(resolved.fields)))
-    row_probes = list(_row_findings(document, blocks, described, refuse))
+    # Several choices may ask for one list, which is compiled once.
+    row_probes: dict[tuple[str, str, tuple[str, ...]], list[str]] = {}
+    for setting, dataset_name, key, columns in _row_findings(
+        document, blocks, described, known, refuse
+    ):
+        asked = (dataset_name, key, tuple(columns))
+        row_probes.setdefault(asked, []).append(setting)
     if probes or freshness_probes or row_probes:
         unreachable: dict[tuple[str, str, str, str], dict[str, list[str]]] = {}
         image = anfra_image(root)
@@ -279,15 +284,17 @@ def check_root(root: Path) -> list[Finding]:
                         unreachable.setdefault((dataset_name, field, value, name), {})[
                             metric_name
                         ] = passed
-                for dataset_name, key, columns in row_probes:
-                    if _lists(container, dataset_name, key, columns):
+                for (dataset_name, key, joined), settings in row_probes.items():
+                    if _lists(container, dataset_name, key, joined):
                         continue
-                    for column in columns:
-                        if not _lists(container, dataset_name, key, [column]):
-                            model = key.partition(".")[0]
+                    for column in joined:
+                        if _lists(container, dataset_name, key, [column]):
+                            continue
+                        model = key.partition(".")[0]
+                        for setting in settings:
                             refuse(
                                 "unreachable_field",
-                                f"rows.{model}",
+                                setting,
                                 column,
                                 f"A list of rows of {model} must compile with this "
                                 f"column in {dataset_name}",
@@ -335,20 +342,30 @@ def _row_findings(
     document: dict[str, Any],
     blocks: Sequence[AmlBlock],
     described: Mapping[str, AmlField],
+    known: Collection[str],
     refuse: Callable[[str, str, str, str, str], None],
-) -> Iterator[tuple[str, str, list[str]]]:
+) -> Iterator[tuple[str, str, str, list[str]]]:
     """Refuses a choice of columns no list can show, and gives what anfra has to
-    compile: each dataset, the key of its rows and the columns joined to them."""
+    compile: the setting, each dataset, the key of its rows and the columns
+    joined to them."""
     models = {block.name: block for block in blocks if block.kind == "model"}
-    held = {name for name in models if holding(blocks, name)}
-    for name, columns in sorted(chosen_rows(document).items()):
-        setting = f"rows.{name}"
-        if name not in held:
+    for choice in every_choice(document):
+        if choice.metric is not None and choice.metric not in known:
+            continue
+        setting, name = choice.setting, choice.model
+        datasets = choice.datasets(blocks)
+        if name not in models or not datasets:
+            held = {
+                model
+                for model in models
+                if replace(choice, model=model).datasets(blocks)
+            }
             refuse(
                 "rows_unknown_model",
                 setting,
                 name,
-                "Rows are those of a model that a dataset holds",
+                "Rows are those of a model that "
+                + (f"{choice.dataset} holds" if choice.metric else "a dataset holds"),
                 ", ".join(get_close_matches(name, sorted(held), n=3))
                 or f"Remove {setting}",
             )
@@ -364,9 +381,8 @@ def _row_findings(
                 f"or remove {setting}",
             )
             continue
-        datasets = holding(blocks, name)
         joined: dict[str, list[str]] = {}
-        for column in columns:
+        for column in choice.columns:
             owner = column.partition(".")[0]
             if column not in described or owner not in models:
                 refuse(
@@ -418,7 +434,7 @@ def _row_findings(
                     f"to a dataset, or remove {column}",
                 )
         for dataset_name, taken in joined.items():
-            yield dataset_name, f"{name}.{key.name}", taken
+            yield setting, dataset_name, f"{name}.{key.name}", taken
 
 
 def row_notes(root: Path) -> list[Finding]:
@@ -426,17 +442,17 @@ def row_notes(root: Path) -> list[Finding]:
     made again without the column, so this is worth knowing and fails nothing."""
     path = root / FILE
     document = read_metric_values(root)
-    chosen = chosen_rows(document)
-    if not chosen:
+    if not every_choice(document):
         return []
     blocks = read_repo(root)
     found = []
-    for name, columns in sorted(chosen.items()):
-        for column in columns:
+    for choice in every_choice(document):
+        name = choice.model
+        for column in choice.columns:
             owner = column.partition(".")[0]
             losing = {
                 dataset.name: [str(join) for join in way.joins if not join.keeps_rows]
-                for dataset in holding(blocks, name)
+                for dataset in choice.datasets(blocks)
                 if (way := way_to(dataset, name, owner)) and not way.keeps_rows
             }
             if not losing:
@@ -445,7 +461,7 @@ def row_notes(root: Path) -> list[Finding]:
             found.append(
                 Finding(
                     codes.METRIC_VALUES_ROWS_TWO_WAY,
-                    f"rows.{name}",
+                    choice.setting,
                     column,
                     f"{column} is joined two ways in {', '.join(losing)} "
                     f"({'; '.join(joins)}), which drops a row that finds nothing. "

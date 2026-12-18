@@ -55,6 +55,25 @@ Dataset sales {
     relationship(refunds.order_id > orders.order_id, true),
     relationship(lines.channel > stores.store_id, false)
   ]
+  metric line_count {
+    label: 'Lines'
+    type: 'number'
+    definition: @aql count(lines.line_id) ;;
+  }
+  metric order_count {
+    label: 'Orders'
+    type: 'number'
+    definition: @aql count(orders.order_id) ;;
+  }
+}
+Dataset traffic {
+  data_source_name: 'serve'
+  models: [visits, stores]
+  metric visitors {
+    label: 'Visitors'
+    type: 'number'
+    definition: @aql sum(visits.visitors) ;;
+  }
 }
 """
 )
@@ -68,10 +87,18 @@ def project(tmp_path: Path, repo_root: Path) -> Path:
     return tmp_path
 
 
-def choose(project: Path, **rows: object) -> Path:
+def write(project: Path, **document: object) -> Path:
     semantic = project / "semantic"
-    (semantic / "metric_values.yml").write_text(yaml.safe_dump({"rows": rows}))
+    (semantic / "metric_values.yml").write_text(yaml.safe_dump(document))
     return semantic
+
+
+def choose(project: Path, **rows: object) -> Path:
+    return write(project, rows=rows)
+
+
+def choose_for(project: Path, metric: str, **rows: object) -> Path:
+    return write(project, metrics={metric: {"rows": rows}})
 
 
 def answering(monkeypatch: pytest.MonkeyPatch, *refused: str) -> list[str]:
@@ -167,6 +194,30 @@ def test_refuses_a_column_no_list_can_show(
     )
     assert finding.rule
     assert suggested in finding.suggestion
+    # One metric's own choice is held to the same, and named by its setting.
+    metric = "metrics.sales.line_count"
+    [own] = check_root(choose_for(project, "sales.line_count", **rows))
+    assert (own.code, own.field, own.value) == (
+        finding.code,
+        f"{metric}.{field}",
+        value,
+    )
+
+
+def test_holds_a_metrics_choice_to_the_models_of_its_own_dataset(
+    project: Path,
+) -> None:
+    rows = {"lines": ["lines.channel"]}
+    [finding] = check_root(choose_for(project, "traffic.visitors", **rows))
+    assert (finding.code, finding.field, finding.value) == (
+        "metric_values.rows_unknown_model",
+        "metrics.traffic.visitors.rows.lines",
+        "lines",
+    )
+    assert "traffic" in finding.rule
+    # A metric no dataset has is one mistake, not two.
+    [unknown] = check_root(choose_for(project, "sales.lines", **rows))
+    assert unknown.code == "metric_values.unknown_metric"
 
 
 @pytest.mark.parametrize(
@@ -179,8 +230,12 @@ def test_refuses_a_column_no_list_can_show(
     ],
 )
 def test_takes_one_to_seven_fields_once_each(project: Path, columns: list[str]) -> None:
-    findings = check_root(choose(project, lines=columns))
-    assert {each.code for each in findings} == {"metric_values.schema"}
+    for semantic in (
+        choose(project, lines=columns),
+        choose_for(project, "sales.line_count", lines=columns),
+    ):
+        findings = check_root(semantic)
+        assert {each.code for each in findings} == {"metric_values.schema"}
 
 
 def test_asks_anfra_for_the_list_and_names_the_column_it_refuses(
@@ -203,6 +258,35 @@ def test_asks_anfra_for_the_list_and_names_the_column_it_refuses(
         "rows.lines",
         "cities.city",
     )
+
+
+def test_asks_anfra_once_for_a_list_several_settings_choose(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = {"lines": ["cities.city"]}
+    semantic = write(project, rows=rows, metrics={"sales.line_count": {"rows": rows}})
+    asked = answering(monkeypatch)
+    assert check_root(semantic) == []
+    assert len(asked) == 1
+    answering(monkeypatch, "cities.city")
+    assert {each.field for each in check_root(semantic)} == {
+        "rows.lines",
+        "metrics.sales.line_count.rows.lines",
+    }
+    # Both can drop a row, and each is noted where it is written.
+    assert len(row_notes(semantic)) == 2
+
+
+def test_takes_a_hidden_field(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = project / "semantic/all.aml"
+    path.write_text(
+        path.read_text().replace(
+            "dimension city { label", "dimension city { hidden: true label"
+        )
+    )
+    assert "hidden: true" in path.read_text()
+    answering(monkeypatch)
+    assert check_root(choose(project, lines=["cities.city"])) == []
 
 
 def test_notes_a_join_that_can_drop_a_row_and_fails_nothing(
@@ -272,6 +356,27 @@ def test_columns_lists_what_a_model_can_take(project: Path) -> None:
         for column in each["columns"]
         if column["chosen"] is not None
     } == {"orders.order_number": 1, "products.title": 2}
+
+
+def test_columns_names_the_metrics_with_a_choice_of_their_own(project: Path) -> None:
+    write(
+        project,
+        rows={"lines": ["lines.channel"]},
+        metrics={
+            "sales.line_count": {"rows": {"lines": ["products.title"]}},
+            "sales.order_count": {"matures_after_days": 3},
+        },
+    )
+    own = {"sales.line_count": ["products.title"]}
+    answer = columns(project, "lines")
+    assert (answer["chosen"], answer["chosen_by_metric"]) == (["lines.channel"], own)
+    listed = columns(project)["models"]
+    assert isinstance(listed, list)
+    assert {
+        each["model"]: each["chosen_by_metric"]
+        for each in listed
+        if each["chosen_by_metric"]
+    } == {"lines": own}
 
 
 def test_columns_says_what_a_reader_without_the_tag_gets(project: Path) -> None:

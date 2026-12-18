@@ -12,7 +12,6 @@ describe("whether the rows come to the number", () => {
   const tally = {
     rows: 3,
     keys: 3,
-    adding: 3,
     sum: "60",
     size: "60",
     average: "20",
@@ -66,19 +65,26 @@ describe("whether the rows come to the number", () => {
     ).toMatchObject({ status: "differs", reason: { code: "ignores_filters" } });
   });
 
-  it("counts the rows that add something, not the one that stands for no value", () => {
-    const counted = { ...tally, sum: "2", adding: 2 };
-    const masked = { countsMasked: true };
-    expect(judge("distinct", "2", counted, masked).status).toBe("adds_up");
-    expect(judge("distinct", "3", counted, masked).status).toBe("differs");
-    // Any other list is held to rows that each add 1.
-    expect(judge("count", "2", counted)).toMatchObject({
+  it("holds the number to every row, those left out as they add nothing among them", () => {
+    const left = { left: { rows: 2, keys: 2 } };
+    expect(judge("sum", "60", tally, left).status).toBe("adds_up");
+    expect(judge("sum", "61", tally, left).status).toBe("differs");
+    expect(judge("average", "20", tally, left).status).toBe("summary");
+    // Two rows of 0 for one key are a join that repeats it all the same.
+    expect(
+      judge("sum", "60", tally, { left: { rows: 2, keys: 1 } }),
+    ).toMatchObject({
       status: "differs",
       reason: {
-        code: "does_not_add_up",
-        message: expect.stringContaining("add nothing to the number") as string,
+        code: "rows_repeat",
+        message: expect.stringContaining("5 rows hold 4") as string,
       },
     });
+    // Every row added 0, or none had a value.
+    const none = { ...tally, rows: 0, keys: 0, sum: null, size: null };
+    for (const value of ["0", "0.00", null])
+      expect(judge("sum", value, none, left).status).toBe("adds_up");
+    expect(judge("sum", "1", none, left).status).toBe("differs");
   });
 
   it("names the part its rows are compared with", () => {

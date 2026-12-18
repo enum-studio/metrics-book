@@ -732,6 +732,10 @@ file and grants no read or write operation.
     catalog's `rowSchema` reads hidden fields to find keys and foreign keys, in
     the same visibility and audit scope as `getDataset`. A value that must not
     be read per row needs a policy tag.
+  - Rows that add nothing to the number are left out and counted (18 December
+    2026). `services/row-sieve.ts` takes both from the reader's own batches, after
+    the masks and before anything is stored, so the count covers no row that the
+    caller's own query would not return. A list that is refused gives no count.
   - A column may come from another model (18 December 2026): one the project
     chose in `semantic/metric_values.yml`, or an entity page's label over a
     `one_way` join. It is one more field of the same query, so it carries its own

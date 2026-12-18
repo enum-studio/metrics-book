@@ -148,10 +148,18 @@ export const rowsAnswer = z.object({
   held_to: z.object({ field: z.string(), value: z.string() }).nullable(),
   rows: z
     .object({
-      /** How many rows there are; null past the cap when it is not known. */
+      /**
+       * How many rows there are, those that add nothing among them; null past
+       * the cap when it is not known.
+       */
       total: z.number().int().nullable(),
-      /** How many of them this answer holds, over all its pages. */
+      /** How many of them this answer holds, over all its pages and in the CSV. */
       listed: z.number().int(),
+      /**
+       * How many were left out because they add nothing: their value is 0 or
+       * empty, or for an average, median, lowest or highest it is empty.
+       */
+      left_out: z.number().int(),
       /** What the listed rows add up to; null where they are not added up. */
       sum: z.string().nullable(),
       /** The listed rows' part of the value, past the cap of a sum only. */

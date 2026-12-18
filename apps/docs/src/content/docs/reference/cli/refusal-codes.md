@@ -1150,7 +1150,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   `metric_values.rows_repeat` and `metric_values.rows_unreachable` added.
   `mb check` refuses a choice of `rows` in `semantic/metric_values.yml` for a
   model no dataset holds or that has no one key, and a column whose model a row
-  may find several rows of or that no active join leads to. `mb metric columns`
+  may find several rows of or that no active join leads to. The same holds for a
+  metric's own choice, `metrics.<dataset>.<metric>.rows`. `mb metric columns`
   returns the first two.
 - 2026-12-18: `metric_values.rows_two_way` added, a note from `mb check` that
   fails nothing. A chosen column comes over a two-way join, which drops a row

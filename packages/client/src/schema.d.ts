@@ -1775,7 +1775,7 @@ export interface paths {
     put?: never;
     /**
      * List the rows behind a number
-     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, and a link to them as CSV; later pages come from read_query_result.
+     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.
      */
     post: operations["list_metric_rows"];
     delete?: never;
@@ -21437,6 +21437,7 @@ export interface operations {
               csv_url: string;
               dropped_columns: string[];
               hidden_columns: string[];
+              left_out: number;
               listed: number;
               next_cursor: string | null;
               records: (string | boolean | null)[][];

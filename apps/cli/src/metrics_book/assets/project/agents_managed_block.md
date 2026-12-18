@@ -769,14 +769,17 @@ behind one number of a metric; `get_metric_rows` does the same over MCP. Add
 the number's filters with `--filter`. `status` says whether the rows add up to
 it: never show the rows of `differs` or `none` as the number's, and give the
 reader `reason` instead. `--part` picks one side of a ratio and `--csv FILE`
-saves up to 50,000 rows. Pages open the same list on a click. Choose its columns
-in `semantic/metric_values.yml`, by the model one row stands for:
+saves up to 50,000 rows. Rows that add nothing are left out of the list and the
+CSV: `rows.left_out` says how many, out of `rows.total`. Pages open the same
+list on a click. Choose its columns in `semantic/metric_values.yml`, by the
+model one row stands for:
 `rows: {fct_order_lines: [fct_orders.order_number, dim_products.product_title]}`,
-one to seven in the order they are shown. What the row adds follows on its own,
-and the ids stay in the CSV. A column may come from a model each row finds one
-of; `mb metric columns MODEL --json` shows which, over which joins, and what a
-reader without a policy tag gets. `mb check` refuses a column that would repeat
-rows (`metric_values.rows_repeat`). It notes one over a two-way join
+one to seven in the order they are shown. The same `rows:` under
+`metrics: {<dataset>.<metric>: ...}` is for that metric alone and goes first.
+What the row adds follows on its own, and the ids stay in the CSV. A column may
+come from a model each row finds one of; `mb metric columns MODEL --json` shows
+which, over which joins, and what a reader without a policy tag gets.
+`mb check` refuses a column that would repeat rows (`metric_values.rows_repeat`). It notes one over a two-way join
 (`metric_values.rows_two_way`): that join drops a row that finds nothing, and
 the list is then made again without the column, named in `dropped_columns`.
 Without a choice the list shows the key, the date, the value, then the model's
