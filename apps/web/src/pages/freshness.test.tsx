@@ -253,12 +253,12 @@ it("says it in full as a tip on hover, and takes it back when the pointer leaves
   expect(tip()).toBeNull();
   pointer("pointerover");
   expect(tip()?.textContent).toBe("Meta ads spend is behind · through 22 Nov");
-  expect(tip()?.id).toBe(pill()?.getAttribute("aria-describedby"));
+  // The chip's own name already says it: the tip adds no second description.
+  expect(pill()?.hasAttribute("aria-describedby")).toBe(false);
   // It takes no focus and no click, so it never covers what is under it.
   expect(document.activeElement).not.toBe(tip());
   pointer("pointerout");
   expect(tip()).toBeNull();
-  expect(pill()?.hasAttribute("aria-describedby")).toBe(false);
 });
 
 it("leaves a finger's touch to the click: it shows no tip, and the tap opens the list", async () => {
@@ -297,4 +297,56 @@ it("shows no tip for a press, and none while the list is open", async () => {
   openList();
   expect(tip()).toBeNull();
   expect(pill()?.getAttribute("aria-expanded")).toBe("true");
+});
+
+const escapeFrom = (target: Element) => {
+  act(() => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+};
+
+it("puts a hover tip away on Escape wherever focus is", async () => {
+  await openWith(LATE);
+  pointer("pointerover");
+  expect(tip()).not.toBeNull();
+  escapeFrom(document.body);
+  expect(tip()).toBeNull();
+  // Leaving and coming back says it again.
+  pointer("pointerout");
+  pointer("pointerover");
+  expect(tip()).not.toBeNull();
+});
+
+it("shows no tip when the list closes and gives the chip its focus back, and shows it the next time the keyboard arrives", async () => {
+  await openWith(LATE);
+  const panel = openList();
+  escapeFrom(panel);
+  expect(document.querySelector(".pop")).toBeNull();
+  expect(document.activeElement).toBe(pill());
+  expect(tip()).toBeNull();
+  act(() => pill()?.blur());
+  act(() => pill()?.focus());
+  expect(tip()).not.toBeNull();
+});
+
+it("shows the tip on the next keyboard focus after the list closed to a press elsewhere", async () => {
+  await openWith(LATE);
+  openList();
+  act(() => {
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(document.querySelector(".pop")).toBeNull();
+  act(() => pill()?.blur());
+  act(() => pill()?.focus());
+  expect(tip()?.textContent).toBe("Meta ads spend is behind · through 22 Nov");
+});
+
+it("does not keep a press for a browser that never focuses a pressed button", async () => {
+  await openWith(LATE);
+  pointer("pointerdown");
+  pointer("pointerup");
+  act(() => pill()?.focus());
+  expect(tip()).not.toBeNull();
 });

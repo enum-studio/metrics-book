@@ -117,11 +117,10 @@ export function FreshnessPill({
   // Hover and keyboard focus each hold the tip; it shows while either does.
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  // Put away (Escape, or the list closed) until the pointer and focus have left.
   const [dismissed, setDismissed] = useState(false);
   /** A press is about to focus the chip; its click answers it, so no tip. */
   const pressing = useRef(false);
-  /** The list just closed and gave the chip its focus back: no tip for that. */
-  const returned = useRef(false);
   const now = useMinuteClock();
   const showTip = (hovered || focused) && !open && !dismissed;
   useLayoutEffect(() => {
@@ -130,16 +129,28 @@ export function FreshnessPill({
   }, [showTip]);
   useEffect(() => {
     if (!showTip) return;
+    // A tip shown by hover alone is put away by Escape too, wherever focus is.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDismissed(true);
+    };
+    document.addEventListener("keydown", escape);
     const follow = () => {
       if (tip.current !== null) placeUnder(tip.current, anchor.current);
     };
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", follow);
     return () => {
+      document.removeEventListener("keydown", escape);
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
     };
   }, [showTip]);
+  // A list closed by a press elsewhere gave the chip no focus back: the next
+  // time the keyboard arrives it shows its tip.
+  useEffect(() => {
+    if (!open && !hovered && document.activeElement !== anchor.current)
+      setDismissed(false);
+  }, [open, hovered]);
   if (freshness === undefined || freshness.inputs.length === 0) return null;
   const summary = freshnessSummary(freshness, now);
   const late = summary.behind.length > 0;
@@ -158,7 +169,6 @@ export function FreshnessPill({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={said}
-        aria-describedby={showTip ? tipId : undefined}
         onClick={() => {
           setOpen(!open);
         }}
@@ -170,26 +180,26 @@ export function FreshnessPill({
         }}
         onPointerLeave={() => {
           setHovered(false);
+          if (!focused) setDismissed(false);
         }}
         onPointerDown={() => {
           pressing.current = true;
         }}
-        onFocus={() => {
-          const pressed = pressing.current || returned.current;
+        // Safari does not focus a pressed button, so nothing else ends a press.
+        onPointerUp={() => {
           pressing.current = false;
-          returned.current = false;
-          if (pressed) return;
-          setDismissed(false);
-          setFocused(true);
+        }}
+        onPointerCancel={() => {
+          pressing.current = false;
+        }}
+        onFocus={() => {
+          const pressed = pressing.current;
+          pressing.current = false;
+          if (!pressed) setFocused(true);
         }}
         onBlur={() => {
           setFocused(false);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && showTip) {
-            event.stopPropagation();
-            setDismissed(true);
-          }
+          if (!hovered) setDismissed(false);
         }}
       >
         <Icon size={16} aria-hidden="true" />
@@ -213,7 +223,7 @@ export function FreshnessPill({
         open={open}
         title="Data freshness"
         onClose={() => {
-          returned.current = true;
+          setDismissed(true);
           setOpen(false);
         }}
       >

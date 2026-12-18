@@ -242,7 +242,7 @@
 /* A tip takes no focus and no click: it only says what the chip means. */
 .fresh-tip {
   inline-size: max-content;
-  max-inline-size: min(22rem, calc(100vw - var(--space-6)));
+  max-inline-size: min(calc(var(--space-8) * 10), calc(100vw - var(--space-6)));
   padding: var(--space-2) calc(var(--space-1) * 2.5);
   font-size: var(--type-meta);
   pointer-events: none;

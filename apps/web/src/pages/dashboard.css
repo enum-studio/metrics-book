@@ -359,12 +359,24 @@
     display: contents;
   }
 
+  /* The strip fades both ends while there is more to scroll; with buttons
+     stuck at its end only the start fades, so they never sit under a fade. */
+  @supports (animation-timeline: scroll()) {
+    .page-controls:has(.filter-actions) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        var(--mask-opaque) var(--edge-start)
+      );
+    }
+  }
+
   .filter-actions {
     position: sticky;
     inset-inline-end: 0;
     z-index: 1;
-    margin-inline-start: auto;
-    padding-inline-start: var(--space-2);
+    margin-inline: auto calc(var(--sheet-pad-x) * -1);
+    padding-inline: var(--space-2) var(--sheet-pad-x);
     background: var(--mb-surface);
   }
 
