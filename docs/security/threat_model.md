@@ -3577,8 +3577,8 @@ from reviewed AML reaches anfra (rule 4).
 Each image allow-lists only the semantic files it reads. Anfra runs with
 `--no-apps` and admits AML in every letter case plus `metric_tree.schema.json`.
 Jobs admits lowercase AML, HTML and `_meta.yaml` under `apps/`,
-`metric_tree/**/metric_tree.yml` and the root `metric_values.yml`, selected by
-`definition_paths.json`. Golden queries and the project metric-tree schema have
+`metric_tree/**/metric_tree.yml` and the root `metric_tree.yml` and
+`metric_values.yml`, selected by `definition_paths.json`. Golden queries and the project metric-tree schema have
 no runtime jobs reader and are excluded. The API admits only HTML
 under `semantic/apps/`. Each re-include excludes immediate children with `/*`.
 Direct `/**/*` exclusions cover descendants of hidden and generated semantic folders.

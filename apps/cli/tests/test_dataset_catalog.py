@@ -306,7 +306,10 @@ def test_generated_policy_words(
     assert metric["who_may_see"] == expected
 
 
-def test_generated_tree_root_leaf_and_absent_and_digest(tmp_path: Path) -> None:
+@pytest.mark.parametrize("place", ["semantic", "semantic/metric_tree/shop"])
+def test_generated_tree_root_leaf_and_absent_and_digest(
+    tmp_path: Path, place: str
+) -> None:
     project = project_with(
         tmp_path,
         {
@@ -318,8 +321,8 @@ def test_generated_tree_root_leaf_and_absent_and_digest(tmp_path: Path) -> None:
             + "\n}\n"
         },
     )
-    folder = project / "semantic/metric_tree/shop"
-    folder.mkdir(parents=True)
+    folder = project / place
+    folder.mkdir(parents=True, exist_ok=True)
     tree = folder / "metric_tree.yml"
     tree.write_text(
         "roots: [total]\nedges:\n  - parent: total\n    operator: sum\n"
