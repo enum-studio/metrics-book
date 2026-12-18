@@ -1456,8 +1456,8 @@ def check_pages(
             )
         )
         if inputs.get("period") is False:
-            # A list of rows has metric columns alone, which check_splits says.
-            if at["rows"] == (*where, "rows"):
+            # check_splits already refuses another column beside a list of rows.
+            if at["rows"] == (*where, "rows") or not inputs.get("columns"):
                 found.extend(
                     table_undated_problems(
                         document, where, inputs, row_datasets, metric_datasets

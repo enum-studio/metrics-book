@@ -151,6 +151,9 @@ def test_a_table_without_a_period_or_a_metric_names_its_dataset(
     assert problem.severity == "warning"
     assert problem.field.endswith(".table.period")
     assert problem.suggestion == "Set dataset to one of profit, sales"
+    listed = {"rows": ["partners.partner", "partners.country"], "period": False}
+    write(dated_project, {"table": listed}, filters=())
+    assert {p.severity for p in period_findings(dated_project)} == {"warning"}
     write(dated_project, {"table": {**table, "dataset": "sales"}}, filters=())
     assert period_findings(dated_project) == []
     (dated_project / "semantic/models/profit.aml").unlink()
