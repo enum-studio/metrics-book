@@ -11817,6 +11817,7 @@ export interface operations {
               freshness?: {
                 age_seconds: number | null;
                 expected_after: string | null;
+                failed_at: string | null;
                 failed_run_id: string | null;
                 grace_seconds: number | null;
                 last_success_at: string | null;

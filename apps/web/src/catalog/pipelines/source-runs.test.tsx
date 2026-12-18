@@ -483,6 +483,7 @@ it("writes the moments of a failure or a late load in the reader's zone", () => 
       expected_after: "2026-12-17T02:00:00Z",
       grace_seconds: 900,
       failed_run_id: null,
+      failed_at: null,
       loading_since: null,
     },
   } satisfies Source;
@@ -525,6 +526,7 @@ it("says where each source stands, and what the reader can still trust", () => {
         expected_after: "2026-12-18T02:00:00Z",
         grace_seconds: 900,
         failed_run_id: null,
+        failed_at: null,
         loading_since: null,
         ...more,
       },
@@ -561,6 +563,16 @@ it("says where each source stands, and what the reader can still trust", () => {
     "Failed 03:00",
     "In Refunds. Holds data from yesterday 03:01",
   ]);
+  // A load that died recorded no step: its run says when, not the older failure listed.
+  expect(
+    stands(
+      fresh({
+        state: "failed",
+        failed_run_id: "00000000-0000-4000-8000-000000000009",
+        failed_at: "2026-12-18T06:00:00Z",
+      }),
+    ),
+  ).toEqual(["bad", "Failed 07:00", "Holds data from 03:01"]);
   // A long load that is still going is no alarm, and says what is there meanwhile.
   expect(
     stands(
@@ -595,6 +607,17 @@ it("says how a run ended, not only its load: failed models, a stopped runner, on
     run("2", { run_status: "failed", broke_at: "publish" }),
     run("3", { run_status: "failed", broke_at: "finish" }),
     run("4", { run_status: "running", stages: [] }),
+    // An anonymous reader gets the recorded stage and no more.
+    run("5", {
+      stages: [
+        {
+          stage: "transform",
+          status: "failed",
+          started_at: "2026-12-17T02:03:00.000Z",
+          duration_ms: 1000,
+        },
+      ],
+    }),
   ];
   const { host, close } = await show(
     [source("Orders", [nightly], runs, [])],
@@ -607,6 +630,7 @@ it("says how a run ended, not only its load: failed models, a stopped runner, on
     expect(outcome("2")).toBe("Failedto publish the reports");
     expect(outcome("3")).toBe("Failedafter publishing");
     expect(outcome("4")).toBe("Running");
+    expect(outcome("5")).toBe("Failedto build the models");
   } finally {
     close();
   }
@@ -626,6 +650,7 @@ const known = (label: string, state: Freshness["state"] | "hidden"): Source =>
           expected_after: null,
           grace_seconds: null,
           failed_run_id: null,
+          failed_at: null,
           loading_since: state === "loading" ? "2026-12-18T07:00:00Z" : null,
         },
       };
@@ -759,12 +784,13 @@ it.each<
     return { tone, words };
   };
   expect(read()).toEqual({ tone, words });
-  // A reader who is not told of the models hears only about the loads.
+  // Whatever period the page shows.
+  expect(read(yesterday)).toEqual({ tone, words });
+  // Not told of the models, or none built yet: only the loads are fine.
   if (words?.endsWith("up to date")) {
     delete data.models;
     expect(read().words).toMatch(/loaded on time$/u);
-    data.models = MODELS[models];
+    data.models = null;
+    expect(read().words).toMatch(/loaded on time$/u);
   }
-  // Whatever period the page shows.
-  expect(read(yesterday)).toEqual({ tone, words });
 });

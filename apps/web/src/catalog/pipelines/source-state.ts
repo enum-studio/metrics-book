@@ -78,7 +78,13 @@ export function sourceState(
         at: null,
       };
     case "failed": {
-      const run = latest?.status === "failed" ? latest : null;
+      const failedRun = source.freshness?.failed_run_id;
+      const run =
+        latest?.status === "failed" &&
+        (!failedRun || failedRun === latest.run_id)
+          ? latest
+          : null;
+      const failedAt = source.freshness?.failed_at ?? run?.started_at ?? null;
       const steps = run ? failedSteps(run) : [];
       const where = steps.length
         ? `In ${steps.length > 2 ? `${String(steps.length)} resources` : listed(steps)}. `
@@ -86,9 +92,9 @@ export function sourceState(
       return {
         kind,
         tone: "bad",
-        words: run ? `Failed ${at(run.started_at)}` : "Failed",
+        words: failedAt ? `Failed ${at(failedAt)}` : "Failed",
         note: loading ? `Loading again. ${holds}` : `${where}${holds}`,
-        at: run?.started_at ?? null,
+        at: failedAt,
       };
     }
     case "late":
@@ -191,8 +197,8 @@ export function verdict(
   if (models?.state === "waiting")
     return { tone: "idle", words: "Some reports still show an earlier build" };
   const fresh = of("fresh");
-  // Without the state of the models, only the loads are known to be fine.
-  const told = models !== undefined;
+  // Unless the models are known to be built and published, only the loads are fine.
+  const told = models?.state === "current";
   if (fresh.length === data.sources.length && !data.truncated)
     return {
       tone: "good",

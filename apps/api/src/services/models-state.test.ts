@@ -82,6 +82,9 @@ describe("the state of the models, from the newest run", () => {
     ],
     // A publish with no build of its own refuses, and changes nothing.
     ["a refused publish", [run("publish", "failed"), full], "current", null],
+    ["a build of its own after a full run", [models, full], "waiting", null],
+    ["some models published after a full run", [some, full], "current", null],
+    ["a first build not published", [models], "waiting", null],
     ["a rollback", [run("rollback", "passed"), full], "waiting", null],
     [
       "a full run after a rollback",

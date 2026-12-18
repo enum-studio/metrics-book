@@ -45,7 +45,8 @@ def list_sources(
     asked, `loading` when a run is loading it late, `unscheduled` when nothing
     plans it, else `fresh`. `models` says the same of what was built from the
     loads, whatever the period: `failed`, `waiting` while reports still show an
-    earlier build, or `current`.
+    earlier build, or `current`; null before the first such run, absent without
+    access to load history. Past days are drawn with today's schedule.
     The runs themselves (`activity.runs`, with trigger, stages, `loaded` and
     `partial`) come back for one day only. `run_status` is the whole run's
     outcome and `broke_at` how far a failed one got. A run started by hand has

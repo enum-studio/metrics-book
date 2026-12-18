@@ -65,6 +65,16 @@ const BROKE = {
   finish: "after publishing",
 };
 
+/** An anonymous reader is told only of the stages a run recorded. */
+const brokeAt = (run: PeriodRun) =>
+  run.broke_at ??
+  (["transform", "publish"] as const).find((name) =>
+    run.stages.some(
+      ({ stage, status }) => stage === name && status === "failed",
+    ),
+  ) ??
+  null;
+
 const runEnd = (run: PeriodRun) =>
   Date.parse(run.started_at) +
   Math.max(
@@ -136,6 +146,7 @@ function placedOn(
         const mark = runMark(run);
         const stages = new Set<string>(run.stages.map(({ stage }) => stage));
         if (run.loaded) stages.add("load");
+        const broke = brokeAt(run);
         return {
           key: run.run_id,
           mark,
@@ -145,7 +156,7 @@ function placedOn(
             clocks(at),
             MARKS[mark].toLowerCase(),
             stages.size > 0 && stageWords(stages).toLowerCase(),
-            run.broke_at && `failed ${BROKE[run.broke_at]}`,
+            broke && `failed ${BROKE[broke]}`,
             run.partial && "only some models",
             triggerWords(run.trigger).toLowerCase(),
             runEnd(run) > at && `took ${lengthWords(runEnd(run) - at)}`,
@@ -541,7 +552,7 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
       if (run.loaded) group.stages.add("load");
       if (run.partial) group.partial = true;
       for (const { stage } of run.stages) group.stages.add(stage);
-      group.broke ??= run.broke_at;
+      group.broke ??= brokeAt(run);
       group.outcomes.push({ source, status: run.status, loaded: run.loaded });
       groups.set(run.run_id, group);
     }
@@ -555,7 +566,7 @@ const RUN_LIST_LIMIT = 100;
 function RunRow({ run, zone }: { run: RunGroup; zone: string }) {
   const failing = run.outcomes.filter(({ status }) => status === "failed");
   const status =
-    failing.length || run.status === "failed"
+    failing.length || run.broke || run.status === "failed"
       ? "failed"
       : run.status === "running"
         ? "running"

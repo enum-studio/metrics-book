@@ -723,9 +723,11 @@ this credential. Add `--day 2026-12-17` (at most 400 days back), or `--since`
 and `--until` (at most 31 days), with `--tz Europe/Copenhagen`, to read one
 period; the default is today. Each source then carries its schedule in words,
 per-day counts with planned loads that did not happen (from its first run on),
-and `freshness`: `failed` when its latest load failed, `late` when nothing loaded since the schedule asked.
-`models` says whether the newest runs built and published the models: `failed`,
-`waiting` while reports still show an earlier build, or `current`.
+and `freshness`: `failed` when its latest load failed, `late` when nothing loaded since the schedule asked, `loading` when a run is
+loading it late. `models` says whether the newest runs built and published the
+models: `failed`, `waiting` while reports still show an earlier build, or
+`current`. It is null before the first such run, and absent when this
+credential may not read load history. Past days use today's schedule.
 One day also lists every run with its trigger (`schedule`, `manual` or `deploy`)
 and its load, transform and publish stages; a run with `loaded: false` loaded no
 source and `partial: true` built only some models. A run counts only for the

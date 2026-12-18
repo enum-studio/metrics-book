@@ -834,7 +834,7 @@ it("finds a pipeline's last good load behind hundreds of runs that did not reach
     await fixture.db.query(
       `with later as (
          insert into run(job,trigger,git_sha,status,started_at,finished_at)
-         select 'load','schedule',$1,'failed',at,at
+         select 'chain','schedule',$1,'failed',at,at
            from generate_series('2026-11-01'::timestamptz,'2026-11-01'::timestamptz + interval '519 hours','1 hour') at
          returning id, started_at)
        insert into run_step(run_id,kind,name,started_at,wall_ms,status)
@@ -845,6 +845,107 @@ it("finds a pipeline's last good load behind hundreds of runs that did not reach
     expect(sources[0]?.freshness).toMatchObject({
       state: "unscheduled",
       last_success_at: "2026-10-01T02:01:00.000Z",
+    });
+  } finally {
+    await done();
+  }
+});
+
+it("counts a load run that died, or never began, as a failed load of each pipeline it did not finish", async () => {
+  const { fixture, admin, service, run, step, source, schedule, done } =
+    await world();
+  const freshness = async () =>
+    (await service.catalogSources(admin, {})).sources[0]?.freshness;
+  try {
+    await schedule(120);
+    const good = await run(
+      "load",
+      "schedule",
+      "2026-12-19T02:00:10Z",
+      "passed",
+    );
+    await step(good, "dlt_pipeline", source, "2026-12-19T02:00:10Z", "passed");
+    expect(await freshness()).toMatchObject({
+      state: "fresh",
+      failed_at: null,
+    });
+    // Killed in the middle of this pipeline, and not marked by a later run yet.
+    const killed = await run(
+      "load",
+      "manual",
+      "2026-12-19T06:00:00Z",
+      "running",
+    );
+    await step(
+      killed,
+      "ops",
+      "load_started",
+      "2026-12-19T06:00:00Z",
+      "passed",
+      null,
+      {
+        sources: [source],
+      },
+    );
+    const failed = {
+      state: "failed",
+      failed_run_id: killed,
+      failed_at: "2026-12-19T06:00:00.000Z",
+      last_success_at: "2026-12-19T02:01:10.000Z",
+    };
+    expect(await freshness()).toMatchObject(failed);
+    await fixture.db.query("update run set status='failed' where id=$1", [
+      killed,
+    ]);
+    expect(await freshness()).toMatchObject(failed);
+    // One that had finished this pipeline before it died is no failure here.
+    await step(
+      killed,
+      "dlt_pipeline",
+      source,
+      "2026-12-19T06:00:05Z",
+      "passed",
+    );
+    expect(await freshness()).toMatchObject({ state: "fresh" });
+    // Refused before it recorded anything, as when the disk is full.
+    const refused = await run(
+      "load",
+      "manual",
+      "2026-12-19T07:00:00Z",
+      "failed",
+    );
+    expect(await freshness()).toMatchObject({
+      state: "failed",
+      failed_run_id: refused,
+    });
+    // The next good load clears it.
+    const next = await run("chain", "manual", "2026-12-19T08:00:00Z", "passed");
+    await step(next, "dlt_pipeline", source, "2026-12-19T08:00:00Z", "passed");
+    expect(await freshness()).toMatchObject({ state: "fresh" });
+  } finally {
+    await done();
+  }
+});
+
+it("says a source planned every hour is late at any minute, once nothing loads", async () => {
+  const { fixture, admin, service, run, step, source, done } = await world(
+    "2026-12-19T09:08:00Z",
+  );
+  try {
+    await fixture.db.query(
+      `update catalog_node set attrs = attrs || jsonb_build_object('refresh_schedules', jsonb_build_array(
+         jsonb_build_object('job','chain','cron','5 * * * *','timezone','UTC','example',false,'upcoming','[]'::jsonb,
+           'daily_minutes',(select jsonb_agg(h*60+5) from generate_series(0,23) h)))) where id=$1`,
+      [fixture.id.source],
+    );
+    const id = await run("chain", "schedule", "2026-12-16T09:05:10Z", "passed");
+    await step(id, "dlt_pipeline", source, "2026-12-16T09:05:10Z", "passed");
+    // Three minutes after the newest planned load.
+    expect(
+      (await service.catalogSources(admin, {})).sources[0]?.freshness,
+    ).toMatchObject({
+      state: "late",
+      expected_after: "2026-12-19T08:05:00.000Z",
     });
   } finally {
     await done();

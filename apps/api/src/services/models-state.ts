@@ -120,15 +120,17 @@ const CURRENT: ModelsState = {
 };
 
 /**
- * Whether the reports show models built from everything that ran, from the
- * newest runs first. `failed`: the newest run to build them did not publish.
- * `waiting`: something passed since, but no full build has been published, so
- * reports still show an earlier one; so does a rollback. Null before any run.
+ * Whether the reports show the newest build of the models, from the newest runs
+ * first. `failed`: the newest run to build them did not publish. `waiting`: a
+ * rollback ran, models were rebuilt and not published, or only some were rebuilt
+ * after a failed run. The run named is the failed one, the rollback, or the
+ * newest build that waits. Null before any run.
  */
 export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
   let served = false;
   let since = false;
   let ended = false;
+  let pending: ModelsState | null = null;
   for (const run of runs) {
     if (run.status === "running" || run.status === "skipped") continue;
     ended = true;
@@ -142,7 +144,7 @@ export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
     const built =
       passed(run, "transform") ||
       (run.job === "chain" && run.status === "passed");
-    if (built && !run.partial && served) return CURRENT;
+    if (built && !run.partial && served) return pending ?? CURRENT;
     const broke = brokeAt(run);
     if (broke === "transform" || broke === "publish")
       return {
@@ -150,9 +152,11 @@ export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
         broke_at: broke,
         ...at,
       };
+    if (built && !served)
+      pending ??= { state: "waiting", broke_at: null, ...at };
     since ||= built || published(run);
   }
-  return ended ? CURRENT : null;
+  return ended ? (pending ?? CURRENT) : null;
 }
 
 /** The state of the models now, whatever period the caller looks at. */

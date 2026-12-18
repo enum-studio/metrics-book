@@ -342,18 +342,33 @@ it("says the data is up to date when every source is on time, and nothing more w
       expected_after: "2026-11-24T05:00:00Z",
       grace_seconds: 900,
       failed_run_id: null,
+      failed_at: null,
       loading_since: null,
     },
   };
-  const seed = (source: Source) => (client: QueryClient) =>
-    client.setQueryData(sourcesQuery.queryKey, {
-      truncated: false,
-      sources: [source],
-      models: null,
-    });
-  await openAt("/catalog/data-sources", seed(onTime));
+  const seed =
+    (source: Source, models: Sources["models"] = null) =>
+    (client: QueryClient) =>
+      client.setQueryData(sourcesQuery.queryKey, {
+        truncated: false,
+        sources: [source],
+        models,
+      });
+  const current = {
+    state: "current" as const,
+    broke_at: null,
+    run_id: null,
+    started_at: null,
+  };
+  await openAt("/catalog/data-sources", seed(onTime, current));
   expect(text('main section[aria-label="Status"] h2')).toBe(
     "All sources are up to date",
+  );
+  close();
+  // Nothing has been built from the loads yet: that is all it may say.
+  await openAt("/catalog/data-sources", seed(onTime));
+  expect(text('main section[aria-label="Status"] h2')).toBe(
+    "All sources loaded on time",
   );
   close();
   await openAt(

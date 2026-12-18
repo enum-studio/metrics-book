@@ -71,12 +71,12 @@ const periodRun = z.object({
   trigger: z.string(),
   /** This pipeline's load outcome, or the run's own when it never got to it. */
   status: z.string(),
-  /** The whole run's outcome: `failed` too when its runner was stopped. */
+  /** The whole run's outcome: `failed` too when its runner was stopped. An anonymous caller gets `status`. */
   run_status: z.string(),
   /**
    * How far a failed run got, when its load of this pipeline did not fail:
    * `transform` ended before its models were built, `publish` before they were
-   * published, `finish` after that.
+   * published, `finish` after that. Null for an anonymous caller.
    */
   broke_at: z.enum(["transform", "publish", "finish"]).nullable(),
   started_at: z.string(),
@@ -135,7 +135,8 @@ const sourceActivity = z.object({
 });
 const freshness = z.object({
   /**
-   * `failed` when the pipeline's latest load failed, whatever the schedule says;
+   * `failed` when the pipeline's latest load failed, or the newest `load` run
+   * ended before it had loaded this one, whatever the schedule says;
    * `loading` when it is behind, or never loaded, and a run is loading it now.
    */
   state: z.enum(["fresh", "late", "loading", "never", "unscheduled", "failed"]),
@@ -144,14 +145,15 @@ const freshness = z.object({
   expected_after: z.string().nullable(),
   grace_seconds: z.number().nullable(),
   failed_run_id: z.uuid().nullable(),
+  failed_at: z.string().nullable(),
   loading_since: z.string().nullable(),
 });
 /** The models after the loads, now, whatever period was asked for. */
 const modelsState = z.object({
   /**
-   * `failed`: the newest run did not publish its models. `waiting`: something
-   * was rebuilt since, or a rollback ran, and no full build has been published,
-   * so reports still show an earlier one.
+   * `failed`: the newest run did not build or publish its models. `waiting`:
+   * reports show an earlier build, since a rollback ran, models were rebuilt and
+   * not published, or only some were rebuilt after a failed run.
    */
   state: z.enum(["current", "failed", "waiting"]),
   broke_at: z.enum(["transform", "publish"]).nullable(),

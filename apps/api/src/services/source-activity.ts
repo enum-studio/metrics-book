@@ -22,12 +22,17 @@ export const RUNS_LISTED = 500;
 const RUNS_COUNTED = 20_000;
 /** The newest runs searched first for each pipeline's latest loads. */
 const RECENT_RUNS = 500;
+/** How far back a pipeline with no good load among them is looked up: a year of hourly runs, and more. */
+const OLDER_RUNS = 10_000;
 
 type LoadsRow = {
   id: string;
   finished_at: string | null;
   latest_status: string | null;
   latest_run_id: string | null;
+  latest_at: Date | null;
+  died_run_id: string | null;
+  died_at: Date | null;
   first_run: Date | null;
   loading_since: Date | null;
 };
@@ -60,7 +65,9 @@ type Row = {
  * first load) is listed and counted in `without_load`.
  *
  * The state of the models is set on the answer whatever the period, for a caller
- * who may read the history of at least one pipeline.
+ * who may read the history of at least one pipeline. The anonymous demo gets
+ * neither it nor how a run ended after the sample's load, only the stages that
+ * run recorded, and no run that did not load the sample.
  *
  * Answers the start of the oldest run read when the period holds more than
  * `limit`, so the counts cover only what came after it; null when they cover
@@ -88,16 +95,24 @@ export async function addSourceActivity(
       and not (n.attrs @> '{"hidden":true}'::jsonb)`;
   const visibleArguments = [[...sources.keys()], unrestricted, names];
   const runs = await db.query<Row>(
-    `select n.id as source_id, r.id as run_id, r.job, r.trigger, r.status as run_status,
+    // The runs and their rows are read once, then matched to each pipeline.
+    `with r as materialized (
+       select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status
+         from run r where r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5
+     ), brought as materialized (
+       select n.id as source_id, rs.run_id, sum(rs.rows) as rows
+         from run_step rs join catalog_node n on n.id=any($1::text[]) and starts_with(rs.name, n.name||'.')
+        where rs.kind='dlt_resource' and rs.status='passed' and rs.name=any($3::text[])
+          and rs.run_id=any(array(select id from r))
+        group by n.id, rs.run_id)
+     select n.id as source_id, r.id as run_id, r.job, r.trigger, r.status as run_status,
         r.started_at, r.finished_at, p.status as load_status, p.wall_ms as load_ms,
-        (select sum(rs.rows) from run_step rs
-          where rs.run_id=r.id and rs.kind='dlt_resource' and rs.status='passed'
-            and starts_with(rs.name, n.name||'.') and rs.name=any($3::text[])) as rows,
+        brought.rows,
         exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb) as load_skipped
        from catalog_node n
-       join (select r.id, r.job, r.trigger, r.started_at, r.finished_at, ${RUN_STATUS} as status
-               from run r where r.job in ('load','chain') and r.started_at >= $4 and r.started_at < $5) r on true
+       join r on true
+       left join brought on brought.source_id=n.id and brought.run_id=r.id
        left join lateral (
          select s.status, s.wall_ms from run_step s
           where s.run_id=r.id and s.kind='dlt_pipeline' and s.name=n.name
@@ -119,7 +134,8 @@ export async function addSourceActivity(
       ? (read.at(-1)?.started_at.getTime() ?? null)
       : null;
   const byId = new Map<string, Row[]>();
-  for (const row of read)
+  // The demo is shown only runs that loaded the sample.
+  for (const row of read.filter((row) => !demo || row.load_status !== null))
     byId.set(row.source_id, [...(byId.get(row.source_id) ?? []), row]);
   // The runs themselves, with their stages, are for one day; several days
   // come back as counts per day, so a month of hourly loads stays small.
@@ -131,21 +147,25 @@ export async function addSourceActivity(
       : [],
   );
   const stages = await readStages(db, [...listed]);
-  const readLoads = (ids: string[], newest: number | null) =>
+  const readLoads = (ids: string[], newest: number) =>
     db.query<LoadsRow>(
       // A pipeline with runs before the period counts its planned loads from the
       // period's start, so its whole history is not read for the first one.
       `with recent as materialized (
-         select r.id, r.started_at, ${RUN_STATUS} as status from run r
+         select r.id, r.job, r.started_at, ${RUN_STATUS} as status from run r
           where r.job in ('load','chain') order by r.started_at desc, r.id limit $4
        ), going as materialized (
          select recent.id, recent.started_at, begun.detail->'sources' as sources
            from recent join run_step begun on begun.run_id=recent.id
             and begun.kind='ops' and begun.name='load_started'
-          where recent.status='running')
+          where recent.status='running'
+       ), died as materialized (
+         select id, started_at from recent where job='load' and status='failed'
+          order by started_at desc limit 1)
        select n.id, to_char(good.finished_at at time zone 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
               latest.status as latest_status, latest.run_id as latest_run_id,
+              latest.started_at as latest_at, died.id as died_run_id, died.started_at as died_at,
               case when exists (
                 select 1 from run_step x join run xr on xr.id=x.run_id
                  where x.kind='dlt_pipeline' and x.name=n.name and xr.job in ('load','chain')
@@ -158,13 +178,18 @@ export async function addSourceActivity(
          from catalog_node n
          left join lateral (
            select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
-             from recent join run_step s on s.run_id=recent.id
+             from run_step s
             where s.kind='dlt_pipeline' and s.name=n.name and s.status='passed'
+              and s.run_id=any(array(select id from recent))
             order by s.started_at desc, s.id desc limit 1) good on true
          left join lateral (
-           select s.status, s.run_id from recent join run_step s on s.run_id=recent.id
+           select s.status, s.run_id, s.started_at from run_step s
             where s.kind='dlt_pipeline' and s.name=n.name
+              and s.run_id=any(array(select id from recent))
             order by s.started_at desc, s.id desc limit 1) latest on true
+         left join died on not exists (
+           select 1 from run_step done where done.kind='dlt_pipeline'
+             and done.name=n.name and done.run_id=died.id)
          left join lateral (
            select going.started_at from going
             where going.sources ? n.name and not exists (
@@ -175,12 +200,12 @@ export async function addSourceActivity(
       [ids, unrestricted, new Date(period.since), newest],
     );
   // The newest runs answer for nearly every pipeline, however long its history;
-  // one with no good load among them is looked up in all of it.
+  // one with no good load among them is looked up further back.
   const { rows: loads } = await readLoads([...sources.keys()], RECENT_RUNS);
   const older = loads.filter((row) => !row.finished_at).map((row) => row.id);
   const good = new Map(loads.map((row) => [row.id, row]));
   if (older.length)
-    for (const row of (await readLoads(older, null)).rows)
+    for (const row of (await readLoads(older, OLDER_RUNS)).rows)
       good.set(row.id, row);
   // It covers runs that never reached the sample, so the demo does not get it.
   if (good.size && !demo) answer.models = await readModelsState(db);
@@ -222,8 +247,10 @@ export async function addSourceActivity(
           job: row.job,
           trigger: row.trigger,
           status: row.load_status ?? row.run_status,
-          run_status: row.run_status,
-          broke_at: row.load_status === "failed" ? null : brokeAt(ran),
+          run_status: demo
+            ? (row.load_status ?? row.run_status)
+            : row.run_status,
+          broke_at: demo || row.load_status === "failed" ? null : brokeAt(ran),
           started_at: ran.started_at,
           finished_at: row.finished_at?.toISOString() ?? null,
           duration_ms: row.load_ms,
@@ -248,13 +275,37 @@ export async function addSourceActivity(
       schedules,
       last?.finished_at ?? null,
       now,
-      last?.latest_status && last.latest_run_id
-        ? { status: last.latest_status, run_id: last.latest_run_id }
-        : null,
+      last ? newestLoad(last, demo) : null,
       last?.loading_since?.toISOString() ?? null,
     );
   }
   return countsSince;
+}
+
+/**
+ * A pipeline's newest load. A `load` run that was stopped, or refused before it
+ * began, records no step for a pipeline it did not finish, so the run itself is
+ * that pipeline's failed load. The demo is told only of runs that reached it.
+ */
+function newestLoad(row: LoadsRow, demo: boolean) {
+  if (
+    !demo &&
+    row.died_run_id &&
+    row.died_at &&
+    (!row.latest_at || row.died_at > row.latest_at)
+  )
+    return {
+      status: "failed",
+      run_id: row.died_run_id,
+      at: row.died_at.toISOString(),
+    };
+  return row.latest_status && row.latest_run_id && row.latest_at
+    ? {
+        status: row.latest_status,
+        run_id: row.latest_run_id,
+        at: row.latest_at.toISOString(),
+      }
+    : null;
 }
 
 /** Gives each schedule its words (the reader's time first), the stages it runs and whether it loads. */

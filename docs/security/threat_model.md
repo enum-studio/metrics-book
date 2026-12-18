@@ -402,9 +402,11 @@ file and grants no read or write operation.
   the newest runs built and published the models, with the id and start of the
   run that did not. That run may have stopped at a source the caller cannot
   see: the answer names no source, but a failed run is visible. An
-  impersonated or anonymous caller is not told. The anonymous demo can display
-  load history only for its checked sample ecommerce source and never returns
-  live delivery receipts.
+  impersonated caller is not told. The anonymous demo can display load history
+  only for its checked sample ecommerce source: its loads, and the transform
+  and publish stages recorded by the runs that reached it, a failed one
+  included. It is not told how such a run ended otherwise, nor of any other
+  run, and never gets live delivery receipts.
 
 - Metrics, datasets and lineage can return refresh evidence for the current
   serving generation. Reading timestamps requires describe and query on every

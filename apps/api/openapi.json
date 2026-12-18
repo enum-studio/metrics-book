@@ -21021,6 +21021,9 @@
                               "expected_after": {
                                 "type": ["string", "null"]
                               },
+                              "failed_at": {
+                                "type": ["string", "null"]
+                              },
                               "failed_run_id": {
                                 "anyOf": [
                                   {
@@ -21061,6 +21064,7 @@
                               "expected_after",
                               "grace_seconds",
                               "failed_run_id",
+                              "failed_at",
                               "loading_since"
                             ],
                             "type": "object"
