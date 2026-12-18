@@ -421,8 +421,9 @@ def test_counts_a_join_with_another_operator_as_a_way(
         "rows.buys",
         "buyers.name",
     )
-    assert f"buyers.buyer_id {operator} buys.payer_id" in finding.rule
-    assert f"Write each {operator} of them with > or -" in finding.suggestion
+    written = f"buyers.buyer_id {operator} buys.payer_id"
+    assert finding.rule.count(written) == 1
+    assert f"Write {written} with > or -" in finding.suggestion
     assert columns(project, "buys")["not_possible"] == [
         {"model": "buyers", "reason": "unreachable_field"},
         {"model": "countries", "reason": "rows_unreachable"},

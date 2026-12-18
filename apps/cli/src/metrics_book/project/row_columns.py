@@ -29,16 +29,13 @@ class Join:
     # anfra writes a two-way join as an INNER JOIN, which drops a row that finds
     # nothing, and a one_way one as a LEFT JOIN.
     keeps_rows: bool
-    # What it is written with, where that is not > or -. The catalog does not say
+    # How it is written, where that is not with > or -. The catalog does not say
     # whether such a join is active, so it may always be one more way.
     other: str = ""
 
     def __str__(self) -> str:
         if self.other:
-            return (
-                f"{self.source}.{self.source_field} {self.other} "
-                f"{self.target}.{self.target_field}"
-            )
+            return self.other
         return (
             f"{self.source}.{self.source_field} > {self.target}.{self.target_field}"
             + ("" if self.keeps_rows else " (two-way)")
@@ -76,9 +73,10 @@ def joins_of(dataset: AmlBlock, *, composite: bool = False) -> list[Join]:
 def _unsure(join: Sequence[str], operator: str) -> list[Join]:
     """A join that may be in force, or not, from each of its sides."""
     one, one_field, two, two_field = join
+    written = f"{one}.{one_field} {operator} {two}.{two_field}"
     return [
-        Join(one, one_field, two, two_field, keeps_rows=True, other=operator),
-        Join(two, two_field, one, one_field, keeps_rows=True, other=operator),
+        Join(one, one_field, two, two_field, keeps_rows=True, other=written),
+        Join(two, two_field, one, one_field, keeps_rows=True, other=written),
     ]
 
 

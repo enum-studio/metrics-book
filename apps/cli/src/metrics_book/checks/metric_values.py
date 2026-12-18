@@ -426,8 +426,8 @@ def _row_findings(
                         f"{dataset.name} several do, over "
                         + ", ".join(map(str, joins)),
                         (
-                            f"Write each {' or '.join(others)} of them with > or -, as "
-                            "it counts even where it is inactive. "
+                            f"Write {' and '.join(others)} with > or -, as it counts "
+                            "even where it is inactive. "
                             if others
                             else ""
                         )
