@@ -428,7 +428,10 @@ file and grants no read or write operation.
   the read, the exports and MCP `get_page` see it, with the sort that names
   one, and a split whose dataset they may not read is cut from its list
   (`tableInView`, `apps/api/src/services/table-in-view_security_test.ts`).
-  Nothing says a column is missing. A table whose rows that dataset decides
+  A map's `heat` whose dataset or metric's dataset the person may not both
+  describe and query is cut the same way, and the map's points stay
+  (`mapInView`, `apps/api/src/services/page-export-masking_security_test.ts`).
+  Nothing says a column or a heat is missing. A table whose rows that dataset decides
   goes as a whole. Every read is written
   to `audit_event` as a `page` view, the same way a report read is; a
   nonexistent path is audited as a digest of the text sent, never the text.
@@ -5168,7 +5171,10 @@ the route in `apps/api/src/rest/pages.ts`.
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
-  plotting it. Tests: `page-export-masking_security_test.ts`.
+  plotting it. A map's heat layer is its own part, `map_heat:current`, with
+  the same cap of its own: a masked heat coordinate or metric, or a withheld
+  heat metric, refuses that part alone while the points still read. Tests:
+  `page-export-masking_security_test.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first

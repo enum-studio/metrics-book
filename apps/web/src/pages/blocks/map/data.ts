@@ -2,6 +2,7 @@ import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   mapDataset,
   mapPointLimit,
+  type MapHeat,
   mapPhotosQuery,
   mapQuery as mapAql,
   partNames,
@@ -47,6 +48,12 @@ export type MapAnswer = {
   dated: boolean;
   csv: PageCsv | null;
   data: { columns: QueryAnswer["columns"]; rows: unknown[][] };
+  /**
+   * The answer masked a place's latitude or longitude, or its value, for this
+   * reader. The points draw as they always have; a heat layer cannot weigh
+   * what it shows, so it draws none.
+   */
+  masked?: boolean;
 };
 
 const text = (value: unknown) =>
@@ -69,6 +76,25 @@ function numberOf(cell: unknown): number | null {
 function valueCell(cell: unknown): MapPoint["value"] {
   if (cell === null || cell === undefined) return null;
   return numberOf(cell) ?? text(cell);
+}
+
+/**
+ * An answer's points, and whether it masked where they are or what they weigh.
+ * The points are the rows as they came, masked or not, as a map without a heat
+ * has always drawn them; only a heat layer leaves masked places out.
+ */
+export function placedPoints(
+  fields: MapFields,
+  answer: Pick<QueryAnswer, "masked_fields" | "result">,
+  rows: readonly (readonly unknown[])[],
+): { points: MapPoint[]; missing: number; masked: boolean } {
+  const placed = [fields.latitude, fields.longitude, fields.value];
+  const masked =
+    answer.masked_fields?.some(({ field }) => placed.includes(field)) === true;
+  return {
+    ...mapPoints(fields, { fields: answer.result.fields, records: rows }),
+    masked,
+  };
 }
 
 /**
@@ -180,6 +206,7 @@ export const mapQuery = (
           capped: false,
           csv: null,
           data: { columns: [], rows: [] },
+          masked: false,
         };
       const rows: unknown[][] = [];
       const collect = async (answer: QueryAnswer) => {
@@ -232,15 +259,17 @@ export const mapQuery = (
             );
       const capped = rows.length > cap;
       if (capped) rows.length = cap;
-      const { points, missing } = mapPoints(built.fields, {
-        fields: answer.result.fields,
-        records: rows,
-      });
+      const { points, missing, masked } = placedPoints(
+        built.fields,
+        answer,
+        rows,
+      );
       return {
         ...base,
         points,
         missing,
         capped,
+        masked,
         csv: pageCsv(
           answer,
           source,
@@ -250,6 +279,39 @@ export const mapQuery = (
       };
     },
   });
+
+/** The fields a heat layer's query reads, as a map block's own inputs name them. */
+const heatInputs = (heat: MapHeat): Readonly<Record<string, unknown>> => ({
+  points: heat.points,
+  latitude: heat.latitude,
+  longitude: heat.longitude,
+  ...(heat.label !== undefined && { label: heat.label }),
+  dataset: heat.dataset,
+});
+
+/**
+ * A map's heat layer: its places weighted by its metric over the page's
+ * period, through the same query a map's points send, from the page read's
+ * `map_heat` part when `source` names it. It reads no comparison.
+ */
+export const heatQuery = (
+  heat: MapHeat,
+  filters: PageFilters,
+  parameter: Parameter,
+  descriptor?: PageMetricRead,
+  source?: PartSource,
+  anonymous = false,
+) =>
+  mapQuery(
+    heat.metric,
+    heatInputs(heat),
+    filters,
+    parameter,
+    "current",
+    descriptor,
+    source,
+    anonymous,
+  );
 
 /**
  * The photos of these points, by key: what the list asks for as it comes into

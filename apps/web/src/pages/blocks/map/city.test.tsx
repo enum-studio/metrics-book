@@ -773,7 +773,7 @@ it("folds the list away beside the map, and a point on the map brings it back", 
   }
 });
 
-it("lowers the list on a narrow block to its search, and raises it for whoever goes in", async () => {
+it("opens the list on a narrow block at its search, and raises it for whoever goes in", async () => {
   const height = vi
     .spyOn(HTMLElement.prototype, "clientHeight", "get")
     .mockReturnValue(600);
@@ -783,10 +783,12 @@ it("lowers the list on a narrow block to its search, and raises it for whoever g
       document
         .querySelector<HTMLElement>("[data-map]")
         ?.style.getPropertyValue("--sheet");
+    expect(sheet()).toBe("86px");
+    expect(map.last?.padding.bottom).toBe(110);
+    await press("Show the list");
     expect(sheet()).toBe("300px");
     await press("Hide the list");
     expect(sheet()).toBe("86px");
-    expect(map.last?.padding.bottom).toBe(110);
     await act(async () => {
       named("Sort by").focus();
       await Promise.resolve();

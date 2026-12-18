@@ -492,6 +492,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
+| `pages.map_heat_dataset` | current |
+| `pages.map_heat_views` | current |
 | `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
@@ -1138,6 +1140,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-18: `pages.map_heat_dataset` and `pages.map_heat_views` added.
+  `mb check` refuses a map's `heat` whose fields no one dataset holds, whose
+  named dataset does not hold them, or whose metric that dataset cannot answer,
+  and a `heat` beside `views: [heatmap]` or a `draw` script.
 - 2026-12-16: `pages.table_splits` added. `mb check` refuses a table whose
   `rows` are a list when it names a dimension or a button twice, when it has a
   `label`, `link`, `segments`, `actions` or `draw` of its own, or when a column
