@@ -487,6 +487,12 @@ Reports, the Values page and Operations follow the same rules:
   comparison, a plan or an unfinished last step; sparklines have neither. The
   charts that draw their own lines (the Usage and data quality screens) have no
   end labels yet.
+- An end label is written in the format the metric's KPI tile shows (`€29.7K`,
+  not `€29,739.50`; a percentage stays as it is), and the tooltip keeps the full
+  value. Two ends that would read alike take one more digit each. A small marker
+  in the line's colour, the shape of its end dot (filled when finished, a ring
+  when not), stands before the words, so a label moved away from its dot or from
+  an overlapping one still names its line; the words keep the text colour.
 - Wherever a line's unfinished last step is drawn dashed, the chart carries a
   plain key for it, "Partial period", a dashed swatch in the line's colour with
   the words, also on a chart with one line. It is no legend item: it has no

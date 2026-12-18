@@ -503,11 +503,11 @@ it("starts the plot under every row of a legend that wraps, also after a resize"
   expect(last()).toMatchObject({ top: 72 });
   width = 369;
   act(resized);
-  // The last values, 1 and 2, are one letter each: 4 + 6 + 7 px of labels.
-  expect(last()).toEqual({ top: 40, right: 21 });
+  // The last values, 1 and 2, are one letter each: 4 + 6 + 11 + 7 px of labels.
+  expect(last()).toEqual({ top: 40, right: 32 });
   width = 368;
   act(resized);
-  expect(last()).toEqual({ top: 72, right: 21 });
+  expect(last()).toEqual({ top: 72, right: 32 });
   wide.mockRestore();
 });
 
@@ -742,6 +742,9 @@ it("gives a sparkline no summary: its tile says it", () => {
   expect(document.querySelector("[data-mb-summary]")).toBeNull();
 });
 
+/** An end label's text as the chart writes it: a marker, a gap, the words. */
+const marked = (words: string) => `{m| }{g| }{t|${words}}`;
+
 type EndSeries = {
   id: string;
   data: (number | null)[];
@@ -752,6 +755,7 @@ type EndSeries = {
     color: string;
     fontWeight: number;
     offset: [number, number];
+    rich: { m: Record<string, unknown>; t: { color: string } };
   };
 };
 
@@ -852,15 +856,16 @@ it("ends a line in a dot of its colour and writes its value beside it, in the ch
     {
       label: {
         show: true,
-        formatter: "€3,238",
+        formatter: marked("€3,238"),
         color: "ink-role",
         fontWeight: 500,
         offset: [0, 0],
       },
     },
   ]);
-  // The room is the dot's half, the gap and the label: 4 + 6 + 6 * 7, plus 4.
-  expect(first?.grid).toMatchObject({ right: 56 });
+  // The room is the dot's half, the gap, the marker and its gap, and the label:
+  // 4 + 6 + 11 + 6 * 7, plus 4.
+  expect(first?.grid).toMatchObject({ right: 67 });
 });
 
 it("ends a comparison or a plan in a ring of its colour and a quieter label", async () => {
@@ -882,15 +887,60 @@ it("ends a comparison or a plan in a ring of its colour and a quieter label", as
       },
       label: {
         show: true,
-        formatter: "25",
+        formatter: marked("25"),
         color: "text-role",
         fontWeight: 400,
       },
     },
     {
       itemStyle: { color: "surface-role", borderColor: "plan-role" },
-      label: { show: true, formatter: "9", color: "text-role" },
+      label: { show: true, formatter: marked("9"), color: "text-role" },
     },
+  ]);
+});
+
+it("marks every end label with its line's colour, filled when finished and hollow when not, so a displaced label keeps its line", async () => {
+  // Two ends one pixel apart: the labels stack, and each carries its marker.
+  const { finish, ends } = renderEnds(
+    [
+      { name: "Sales", values: [10, 20, 29_739.5] },
+      { name: "Last year", values: [8, 9, 29_401.51], previous: true },
+    ],
+    { "end-0": 100, "end-1": 101 },
+  );
+  const [current, last] = ends(await finish());
+  // The words a KPI tile shows, not the cents.
+  expect(current?.label.formatter).toBe(marked("29.7K"));
+  expect(last?.label.formatter).toBe(marked("29.4K"));
+  expect(current?.label.rich.m).toMatchObject({
+    backgroundColor: "current-role",
+    borderColor: "current-role",
+    borderWidth: 0,
+  });
+  expect(last?.label.rich.m).toMatchObject({
+    backgroundColor: "surface-role",
+    borderColor: "previous-role",
+    borderWidth: 1.5,
+  });
+  // Spread apart in the order of their values, current above.
+  expect(current?.label.offset[1]).toBeLessThan(0);
+  expect(last?.label.offset[1]).toBeGreaterThan(0);
+  // The words keep their text colour; only the marker is coloured.
+  expect(current?.label.rich.t.color).toBe("ink-role");
+  expect(last?.label.rich.t.color).toBe("text-role");
+});
+
+it("writes two ends that would read alike with more digits, in full where that is no longer", async () => {
+  const { finish, ends } = renderEnds(
+    [
+      { name: "Sales", values: [1, 2, 29_740] },
+      { name: "Last year", values: [1, 2, 29_710], previous: true },
+    ],
+    { "end-0": 100, "end-1": 200 },
+  );
+  expect(ends(await finish()).map((each) => each.label.formatter)).toEqual([
+    marked("29,740"),
+    marked("29,710"),
   ]);
 });
 
@@ -917,7 +967,7 @@ it("draws a chart of one point as a dot with its value", async () => {
     { categories: ["Jan"] },
   );
   expect(ends(await finish())).toMatchObject([
-    { data: [14], label: { show: true, formatter: "14" } },
+    { data: [14], label: { show: true, formatter: marked("14") } },
   ]);
 });
 
@@ -927,7 +977,7 @@ it("negative values keep their sign in the label", async () => {
     {},
   );
   expect(ends(await finish())).toMatchObject([
-    { label: { show: true, formatter: "-250" } },
+    { label: { show: true, formatter: marked("-250") } },
   ]);
 });
 
@@ -959,12 +1009,13 @@ it("moves close labels apart, and drops the quieter one that cannot stay near it
 
 it("leaves the labels out of a chart too narrow for them, after trying compact numbers", async () => {
   const lines = [{ name: "Sales", values: [1, 2, 1_234_567] }];
-  // 35% of 160 is 56: "1,234,567" needs 4 + 6 + 63, "1.235M" 4 + 6 + 42.
+  // 35% of 160 is 56: "1,234,567" needs 4 + 6 + 11 + 63, but the tile's
+  // "1.2M" only 4 + 6 + 11 + 28.
   const compact = renderEnds(lines, {}, { width: 160 });
   expect(compact.ends(await compact.finish())[0]?.label.formatter).toBe(
-    "1.235M",
+    marked("1.2M"),
   );
-  expect(compact.first?.grid).toMatchObject({ right: 56 });
+  expect(compact.first?.grid).toMatchObject({ right: 53 });
   document.body.replaceChildren();
   chart.setOption.mockClear();
   const none = renderEnds(lines, {}, { width: 80 });
@@ -1169,7 +1220,7 @@ it("ends an unfinished step in a ring and a quiet label, on the last point", asy
       },
       label: {
         show: true,
-        formatter: "30",
+        formatter: marked("30"),
         color: "text-role",
         fontWeight: 400,
       },
@@ -1188,8 +1239,8 @@ it("keeps the label of a line that ends mid-plot where it is, beside labels it i
     { xs: { "end-0": 100, "end-1": 200 } },
   );
   expect(ends(await finish())).toMatchObject([
-    { label: { show: true, formatter: "6", offset: [0, 0] } },
-    { label: { show: true, formatter: "5", offset: [0, 0] } },
+    { label: { show: true, formatter: marked("6"), offset: [0, 0] } },
+    { label: { show: true, formatter: marked("5"), offset: [0, 0] } },
   ]);
 });
 
@@ -1206,7 +1257,7 @@ it("leaves out the label of an end that would sit on another line's stroke, and 
   );
   expect(ends(await finish())).toMatchObject([
     { data: [null, 100, null], label: { show: false } },
-    { label: { show: true, formatter: "100" } },
+    { label: { show: true, formatter: marked("100") } },
   ]);
 });
 

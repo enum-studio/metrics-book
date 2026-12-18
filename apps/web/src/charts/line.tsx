@@ -8,6 +8,7 @@ import { X } from "lucide-react";
 import { calendarDate } from "../shell/dates";
 import { useEffect, useRef, useState } from "react";
 import { pointTooltip, type Direction } from "./change";
+import { compactValue } from "./compact-value";
 import { echarts, type ChartOption } from "./echarts";
 import { LEGEND, legendFlow } from "./legend-rows";
 import { redrawOnResize } from "./resize";
@@ -154,6 +155,9 @@ const ZOOM_POINTS = 5;
 const END_DOT = 8;
 const END_GAP = 6;
 const END_TEXT = 12;
+/** The marker before an end label, in its line's colour, and the space after it. */
+const END_MARK = 7;
+const END_MARK_GAP = 4;
 /** A label's height, and how far one may move from its dot: one line of text. */
 const END_LINE = 15;
 /** The share of a chart's width the labels may take; past it they are left out. */
@@ -363,9 +367,31 @@ export function LineView({
                 },
               ];
         });
-    // A label's words, as the tooltip says the value; a chart too narrow for
-    // them takes the axis's compact form, and one too narrow for that leaves
-    // the labels out. Their widest sets the room kept right of the plot.
+    // A label's words, as a KPI tile shows the value (the tooltip keeps the
+    // whole of it); two ends that would read alike take one more digit each.
+    // A chart too narrow for them takes the axis's compact form, and one too
+    // narrow for that leaves the labels out. Their widest sets the room kept
+    // right of the plot.
+    const tileWording = () => {
+      const written = (value: number, digits: number) =>
+        compactValue(value, format, brand, digits) ??
+        formatValue(value, format, brand);
+      const texts = ends.map((end) => written(end.value, 1));
+      // Judged on what each wrote before this digit, so a pair moves together.
+      for (const digits of [2, 3]) {
+        const before = [...texts];
+        ends.forEach((end, at) => {
+          const alike = ends.some(
+            (other, to) =>
+              to !== at &&
+              other.value !== end.value &&
+              before[to] === before[at],
+          );
+          if (alike) texts[at] = written(end.value, digits);
+        });
+      }
+      return texts;
+    };
     const labelsFor = (width: number) => {
       const wording = (compact: boolean) =>
         ends.map((end) =>
@@ -384,9 +410,11 @@ export function LineView({
               : brand,
           ),
         );
-      for (const texts of [wording(false), wording(true)]) {
+      for (const texts of [tileWording(), wording(true)]) {
         const widths = texts.map(
           (text, at) =>
+            END_MARK +
+            END_MARK_GAP +
             echarts.format.getTextRect(
               text,
               `${ends[at]?.hollow === true ? "400" : "500"} ${String(END_TEXT)}px ${theme.font}`,
@@ -428,10 +456,30 @@ export function LineView({
             position: "right" as const,
             distance: END_GAP,
             offset: [0, offset ?? 0],
-            formatter: text ?? "",
+            // A marker of the line's colour before the words, as the end dot
+            // is drawn, so the pair reads as one wherever the label lands.
+            formatter: `{m| }{g| }{t|${(text ?? "").replace(/[{}|]/g, "")}}`,
             fontSize: END_TEXT,
             fontWeight: end.hollow ? 400 : 500,
             color: end.hollow ? roles["chart-text"] : roles.ink,
+            rich: {
+              m: {
+                width: END_MARK,
+                height: END_MARK,
+                borderRadius: END_MARK / 2,
+                verticalAlign: "middle" as const,
+                backgroundColor: end.hollow ? roles.surface : own,
+                borderColor: own,
+                borderWidth: end.hollow ? 1.5 : 0,
+              },
+              g: { width: END_MARK_GAP, height: END_MARK },
+              t: {
+                fontSize: END_TEXT,
+                fontWeight: end.hollow ? 400 : 500,
+                color: end.hollow ? roles["chart-text"] : roles.ink,
+                verticalAlign: "middle" as const,
+              },
+            },
           },
         };
       });
