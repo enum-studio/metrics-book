@@ -13,6 +13,8 @@ const HOSTILE = [
   "https://evil.example/x",
   "*bold*",
   "<!channel>",
+  "@channel",
+  "@here",
   "<@U123>",
   "Tom & Jerry",
   "<script>alert(1)</script>",

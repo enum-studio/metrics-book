@@ -93,7 +93,7 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 
 | What happened | What to do |
 |---|---|
-| The app is not in the channel | Add it under the channel's integrations. |
+| The app is not in the channel | In Slack, write `/invite @Metrics Book` in the channel, with the name your app has. |
 | Slack finds no such channel | A private channel is hidden until the app is added to it. Otherwise correct the ID in `stack.yml`. |
 | The channel is archived | Unarchive it, or list another channel. |
 | The channel is shared with another organisation | Use a channel that only your own organisation can join. Metrics Book sends no numbers to a shared one. |

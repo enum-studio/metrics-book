@@ -317,7 +317,7 @@ it("tells the admins a refusal of the policy, and only a reason it knows", async
   await expect(refuse("row_rule")).rejects.toMatchObject({ code: "42501" });
 });
 
-it("sends nothing the api refused, could not decide, or decided before access or the catalog changed, and tells the admins unless a newer check follows", async () => {
+it("sends nothing the api refused, could not decide, or decided before access or the catalog changed, and tells the admins", async () => {
   const ended = async (
     reason: string,
     change: (claimed: string) => Promise<unknown>,
@@ -348,19 +348,18 @@ it("sends nothing the api refused, could not decide, or decided before access or
   });
   await ended("superseded", (claimed) => approve(claimed, "nothing"), false);
   const newer = randomUUID();
-  await ended(
-    "superseded",
-    async (claimed) => {
-      await approve(claimed);
-      await owner.query(
-        "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 hour',now()+interval '1 hour')",
-        [newer],
-      );
-    },
-    false,
-  );
-  // An evaluation on the older catalog is not queued at all.
+  // No later check need follow a run's own catalog, so this is told too.
+  await ended("not_reviewed", async (claimed) => {
+    await approve(claimed);
+    await owner.query(
+      "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 hour',now()+interval '1 hour')",
+      [newer],
+    );
+  });
+  // An evaluation on the older catalog is not queued at all, and is told.
+  await owner.query("delete from notification where kind='delivery'");
   expect(await queue(["DK"])).toBe(false);
+  expect(await notices()).toEqual([notice("not_reviewed")]);
   await owner.query("delete from catalog_sync where id=$1", [newer]);
 });
 
@@ -379,6 +378,21 @@ it.each([
       payload === null ? null : JSON.stringify(payload),
     ]),
   ).rejects.toMatchObject({ code: "22023" });
+});
+
+it("says nothing about an overtaken check whose values the channel was told", async () => {
+  await queue(["DK"]);
+  await send();
+  const newer = randomUUID();
+  await owner.query(
+    "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 hour',now()+interval '1 hour')",
+    [newer],
+  );
+  expect(await queue(["DK"])).toBe(false);
+  expect(await notices()).toEqual([]);
+  expect(await queue(["DK", "SE"])).toBe(false);
+  expect(await notices()).toEqual([notice("not_reviewed")]);
+  await owner.query("delete from catalog_sync where id=$1", [newer]);
 });
 
 it("queues nothing for a dataset with a row rule", async () => {

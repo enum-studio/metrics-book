@@ -112,8 +112,9 @@ and it lists the values. Spec:
   can tell an admin that the alert fired. It is shown only while its reader is
   an admin, and the same reason comes at most once a calendar week. A message
   that the api did not decide in time is told too, because a daily alert's next
-  check looks at another day. Two ends stay quiet: a newer publication, which
-  brings a check of its own, and a message with no value left to say.
+  check looks at another day. So is one that a newer catalog overtook: a run
+  writes its catalog after its alerts are checked, so no other check follows.
+  Only a message with no value left to say ends without a notice.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. A timeout counts as told, and so does one of Slack's

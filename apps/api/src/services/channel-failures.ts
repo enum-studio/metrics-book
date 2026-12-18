@@ -17,13 +17,13 @@ export const CHANNEL_FAILURES = {
   row_rule: `The metric's data shows each person their own rows. ${NOT_ALLOWED}`,
   policy_tag: `A policy tag hides the number or its breakdown from some people. ${NOT_ALLOWED}`,
   no_longer_allowed: `The access rules changed before the message went out. ${NOT_ALLOWED}`,
-  not_reviewed: `Metrics Book could not finish the check it makes just before a message goes out. ${NOT_SENT}`,
+  not_reviewed: `Metrics Book could not finish the check it makes just before a message goes out, for example because new data came in meanwhile. ${NOT_SENT}`,
   slack_channel_unlisted:
     "stack.yml lists no such channel under notifications.slack_channels, or the alert no longer names it.",
   slack_channel_missing:
     "Slack finds no such channel for the app. If it is private, add the app to it in Slack. Otherwise check its ID in stack.yml.",
   slack_channel_not_member:
-    "The app is not in the channel. Add it in Slack, under the channel's integrations.",
+    "The app is not in the channel. In Slack, write /invite @Metrics Book in the channel, with the name your app has.",
   slack_channel_archived:
     "The channel is archived in Slack. Unarchive it, or list another channel in stack.yml.",
   slack_channel_shared:

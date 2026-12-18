@@ -239,11 +239,11 @@ it("renders only what is new for a thread, and drops an event a publication over
   } finally {
     await migrator.query("delete from catalog_sync where id=$1", [overtaking]);
   }
-  const { rowCount } = await migrator.query(
-    "select from notification where kind='delivery' and recipient_user_id=$1",
+  const { rows: told } = await migrator.query(
+    `select "group"->>'reason' as reason from notification where kind='delivery' and recipient_user_id=$1`,
     [admin.id],
   );
-  expect(rowCount).toBe(0);
+  expect(told).toEqual([{ reason: "not_reviewed" }]);
 });
 
 it("queues nothing while Slack is off", async () => {
