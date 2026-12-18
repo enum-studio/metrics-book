@@ -60,6 +60,8 @@ import {
   type SourceCatalog,
   type SourceRow,
 } from "./pipeline-catalog.js";
+import { addSourceActivity, describeSchedules } from "./source-activity.js";
+import { resolvePeriod, type SourcesPeriodQuery } from "./source-period.js";
 import { catalogSync, type Queryable, servedRun } from "./freshness.js";
 import {
   hasDataFreshness,
@@ -543,7 +545,11 @@ export interface CatalogService {
     principal: Principal,
     input: LineageInput,
   ): Promise<LineageAnswer>;
-  catalogSources(principal: Principal): Promise<SourceCatalog>;
+  /** The period defaults to today, in UTC unless `tz` names a zone. */
+  catalogSources(
+    principal: Principal,
+    query?: SourcesPeriodQuery,
+  ): Promise<SourceCatalog>;
   catalogSyncs(
     principal: Principal,
     liveSyncNames?: () => Promise<ReadonlySet<string>>,
@@ -2498,7 +2504,7 @@ function catalogService(
       );
     },
 
-    catalogSources: (principal) =>
+    catalogSources: (principal, query = {}) =>
       serve(
         principal,
         "sources",
@@ -2518,6 +2524,9 @@ function catalogService(
               ? await metricText(db, allowed)
               : (description: string | null) => description;
             const answer = groupSources(rows, text);
+            describeSchedules(answer);
+            const now = Date.now();
+            const period = resolvePeriod(query, now);
             const demo = principal.kind === "anonymous";
             const canReadHistory =
               !principal.impersonation &&
@@ -2538,6 +2547,29 @@ function catalogService(
                 ),
                 demo,
               );
+            if (canReadHistory)
+              await addSourceActivity(
+                db,
+                answer,
+                allowed[0].filter(
+                  (name) => catalog.rowRules?.(name).length === 0,
+                ),
+                demo,
+                period,
+                now,
+              );
+            if (answer.sources.length)
+              answer.period = {
+                since: new Date(period.since).toISOString(),
+                until: new Date(period.until).toISOString(),
+                tz: period.tz,
+                generated_at: new Date(now).toISOString(),
+                days: period.days.map((day) => ({
+                  date: day.date,
+                  start: new Date(day.start).toISOString(),
+                  end: new Date(day.end).toISOString(),
+                })),
+              };
             return {
               answer,
               id: "sources",

@@ -58,3 +58,40 @@ def test_commands_read_the_pipeline_catalog(
     assert result.exit_code == 0, result.stdout
     assert json.loads(result.stdout)["data"] == payload
     assert requests == [("GET", path, None)]
+
+
+def test_source_list_sends_the_period_it_is_given() -> None:
+    paths: list[str] = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        paths.append(request.path)
+        send(request, json.dumps({"sources": [], "truncated": False}).encode())
+
+    with listener(respond) as origin:
+        asked = CliRunner().invoke(
+            app,
+            [
+                "source",
+                "list",
+                "--day",
+                "2026-12-17",
+                "--tz",
+                "Europe/Copenhagen",
+                "--url",
+                origin,
+                "--json",
+            ],
+        )
+        ranged = CliRunner().invoke(
+            app,
+            [
+                *["source", "list", "--since", "2026-12-01", "--until", "2026-12-07"],
+                *["--url", origin, "--json"],
+            ],
+        )
+    assert asked.exit_code == 0, asked.stdout
+    assert ranged.exit_code == 0, ranged.stdout
+    assert paths == [
+        "/api/v1/catalog/sources?day=2026-12-17&tz=Europe%2FCopenhagen",
+        "/api/v1/catalog/sources?since=2026-12-01&until=2026-12-07",
+    ]

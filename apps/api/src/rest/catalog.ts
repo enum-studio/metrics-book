@@ -13,6 +13,7 @@ import {
   reverseEtlCatalog,
   sourceCatalog,
 } from "../services/pipeline-catalog.js";
+import { sourcesPeriodQuery } from "../services/source-period.js";
 import { catalogTree } from "../services/catalog-tree.js";
 import {
   modelFolderAnswer,
@@ -157,10 +158,15 @@ export function catalogRoutes(
     "/catalog/sources",
     credential,
     describe("list_catalog_sources", "List data sources", sourceCatalog),
-    validate("query", emptyQuery),
+    validate("query", sourcesPeriodQuery),
     (c) =>
       answer(c, async () =>
-        c.json(await catalog.catalogSources(c.get("principal"))),
+        c.json(
+          await catalog.catalogSources(
+            c.get("principal"),
+            c.req.valid("query"),
+          ),
+        ),
       ),
   );
   routes.get(

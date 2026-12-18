@@ -19972,7 +19972,41 @@
     "/api/v1/catalog/sources": {
       "get": {
         "operationId": "list_catalog_sources",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "day",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tz",
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -19980,10 +20014,247 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "period": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "days": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "end": {
+                                "type": "string"
+                              },
+                              "start": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["date", "start", "end"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "generated_at": {
+                          "type": "string"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "tz": {
+                          "type": "string"
+                        },
+                        "until": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "since",
+                        "until",
+                        "tz",
+                        "generated_at",
+                        "days"
+                      ],
+                      "type": "object"
+                    },
                     "sources": {
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "activity": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "days": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "date": {
+                                      "type": "string"
+                                    },
+                                    "end": {
+                                      "type": "string"
+                                    },
+                                    "failed": {
+                                      "type": "number"
+                                    },
+                                    "missed": {
+                                      "type": "number"
+                                    },
+                                    "passed": {
+                                      "type": "number"
+                                    },
+                                    "planned": {
+                                      "type": "number"
+                                    },
+                                    "rows_loaded": {
+                                      "type": "number"
+                                    },
+                                    "runs": {
+                                      "type": "number"
+                                    },
+                                    "skipped": {
+                                      "type": "number"
+                                    },
+                                    "start": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "date",
+                                    "start",
+                                    "end",
+                                    "runs",
+                                    "passed",
+                                    "failed",
+                                    "skipped",
+                                    "planned",
+                                    "missed",
+                                    "rows_loaded"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "failed": {
+                                "type": "number"
+                              },
+                              "passed": {
+                                "type": "number"
+                              },
+                              "planned": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "job": {
+                                      "type": "string"
+                                    },
+                                    "missed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": ["at", "job", "missed"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "rows_loaded": {
+                                "type": "number"
+                              },
+                              "run_count": {
+                                "type": "number"
+                              },
+                              "runs": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "duration_ms": {
+                                      "anyOf": [
+                                        {
+                                          "minimum": 0,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "finished_at": {
+                                      "type": ["string", "null"]
+                                    },
+                                    "job": {
+                                      "type": "string"
+                                    },
+                                    "rows_loaded": {
+                                      "minimum": 0,
+                                      "type": "number"
+                                    },
+                                    "run_id": {
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                      "type": "string"
+                                    },
+                                    "stages": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "duration_ms": {
+                                            "minimum": 0,
+                                            "type": "number"
+                                          },
+                                          "stage": {
+                                            "enum": [
+                                              "load",
+                                              "transform",
+                                              "publish"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "started_at": {
+                                            "type": "string"
+                                          },
+                                          "status": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "stage",
+                                          "status",
+                                          "started_at",
+                                          "duration_ms"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "started_at": {
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "type": "string"
+                                    },
+                                    "trigger": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "run_id",
+                                    "job",
+                                    "trigger",
+                                    "status",
+                                    "started_at",
+                                    "finished_at",
+                                    "duration_ms",
+                                    "rows_loaded",
+                                    "stages"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "runs_truncated": {
+                                "type": "boolean"
+                              },
+                              "skipped": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "runs",
+                              "runs_truncated",
+                              "days",
+                              "planned",
+                              "run_count",
+                              "passed",
+                              "failed",
+                              "skipped",
+                              "rows_loaded"
+                            ],
+                            "type": "object"
+                          },
                           "description": {
                             "type": ["string", "null"]
                           },
@@ -19998,6 +20269,40 @@
                               }
                             },
                             "required": ["latest_status", "last_success_at"],
+                            "type": "object"
+                          },
+                          "freshness": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "age_seconds": {
+                                "type": ["number", "null"]
+                              },
+                              "expected_after": {
+                                "type": ["string", "null"]
+                              },
+                              "grace_seconds": {
+                                "type": ["number", "null"]
+                              },
+                              "last_success_at": {
+                                "type": ["string", "null"]
+                              },
+                              "state": {
+                                "enum": [
+                                  "fresh",
+                                  "late",
+                                  "never",
+                                  "unscheduled"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "last_success_at",
+                              "age_seconds",
+                              "expected_after",
+                              "grace_seconds"
+                            ],
                             "type": "object"
                           },
                           "history": {
@@ -20176,6 +20481,19 @@
                                   ],
                                   "type": "string"
                                 },
+                                "loads_pipelines": {
+                                  "type": "boolean"
+                                },
+                                "stages": {
+                                  "items": {
+                                    "enum": ["load", "transform", "publish"],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "summary": {
+                                  "type": "string"
+                                },
                                 "timezone": {
                                   "const": "UTC",
                                   "type": "string"
@@ -20352,6 +20670,26 @@
               }
             },
             "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
           },
           "429": {
             "content": {
