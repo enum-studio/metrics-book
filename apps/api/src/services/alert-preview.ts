@@ -47,14 +47,14 @@ const draft = z.strictObject({
   filters: alertFilters.optional(),
   by: alertField.nullable().optional(),
 });
+/** The oldest first day a preview's `period` may name. */
+const FIRST_PERIOD = "2000-01-01";
+
 /**
  * What a preview reads: exactly one of a draft that is not saved, the
  * caller's own personal rule, a team rule they see, or a project rule by
  * name; and how many complete periods back, the latest last.
  */
-/** The oldest first day a preview's `period` may name. */
-const FIRST_PERIOD = "2000-01-01";
-
 export const alertPreviewInput = z
   .strictObject({
     draft: draft.optional(),

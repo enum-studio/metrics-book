@@ -56,7 +56,7 @@ is `apps/web/src/pages/page.tsx` and `content.tsx`; its CSS is `page-head.css`,
 | Tabs | the family's sub pages | `page-tabs.tsx`, placed by `content.tsx` |
 | Filters | period and comparison chips, dimension chips, `+ Filter`, Clear or Reset filters, the page's name once the bar is stuck | `filter-bar.tsx` |
 | Saved views | the reader's views and Save view | `views.tsx`, passed into the filter bar |
-| Freshness | the chip that says how fresh the inputs are: a clock and a word, or the warning alone when inputs are late, its sentence in a tip | `freshness.tsx`, passed as the bar's `trailing` |
+| Freshness | how fresh the inputs are: a clock, or the warning alone when inputs are late, its sentence in a tip | `freshness.tsx`, passed as the bar's `trailing` |
 | Actions | Save and the usage chip (`ResourceMeta`), Set up alert, Export and Present, and on a fill page Add to your space | `page.tsx` (`filter-actions` on a dashboard, `page-actions` beside a fill page's title) |
 | Sections | each section's title, its (?), its breakdown toggle and its fold, then its blocks | `content.tsx` (`ReportSection`) |
 | Blocks | each block in a six column grid by `width` | `content.tsx` (`PageBlock`, `SPAN`) |
@@ -157,6 +157,7 @@ body:
   scroll: page
 below: [questions]
 parts:
+  freshness: { size: icon }
   actions: { labels: auto }
 tablet:
   top:
@@ -582,7 +583,7 @@ part also takes `class:`.
 | `tabs` | the family's sub pages | none |
 | `filters` | the chips, `+ Filter`, Clear or Reset filters | `order: period_first \| as_listed`; `name_when_stuck: true \| false` |
 | `views` | the reader's saved views, Save view | none |
-| `freshness` | how fresh the page's inputs are | `size: chip \| icon` (`chip` as #761 draws it: the clock and a word, or the warning alone when inputs are late; `icon`: the clock or the warning alone, its words in the tip on hover and focus, the list on a press) |
+| `freshness` | how fresh the page's inputs are | `size: chip \| icon` (`icon` as the page draws it today: the clock or the warning alone, its words in the tip on hover and focus, the list on a press; `chip`: the clock and a word, or the warning alone when inputs are late, not drawn yet) |
 | `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
 | `questions` | the page's questions | placed in `below`, or left out: then a sheet opened from the actions |
 | `sections` | the body | placed by `body`, never in a row |
@@ -827,6 +828,7 @@ below: []
 parts:
   title: { size: heading, crumb: inline, facts: inline }
   filters: { order: as_listed, name_when_stuck: false }
+  freshness: { size: icon }
 tablet:
   top_bar: [actions.save]
 phone:

@@ -1990,6 +1990,7 @@ Agents run actions against a production project only when a person tells them to
 
 Read your inbox with `mb inbox --unread --json`.
 Use `next_cursor` with `mb inbox --cursor <cursor> --json` for another page.
+Narrow to one alert with `--rule <name>`, `--period <YYYY-MM-DD>` or both.
 Mark one of your notifications read with `mb inbox read <id> --json`.
 Mark every unread notification read with `mb inbox read-all --json`.
 These commands use your own sign-in and the same visibility as the screen.

@@ -33,6 +33,22 @@ export function notificationRoutes(
       z.strictObject({
         unread: z.enum(["true", "false"]).optional(),
         cursor: z.uuid().optional(),
+        rule: z
+          .string()
+          .min(1)
+          .max(128)
+          // Postgres holds no null character in text.
+          .refine((rule) => !rule.includes("\0"), "Name a rule.")
+          .optional()
+          .describe("Only notifications of this rule, by its name."),
+        period: z.iso
+          .date()
+          // Postgres has no year zero.
+          .refine((day) => !day.startsWith("0000"), "Use a real year.")
+          .optional()
+          .describe(
+            "Only notifications of the period that starts on this day.",
+          ),
       }),
     ),
     (c) =>
@@ -43,6 +59,12 @@ export function notificationRoutes(
             c.req.valid("query").unread === "true",
             c.req.valid("query").cursor,
             c.get("requestId"),
+            undefined,
+            undefined,
+            {
+              rule: c.req.valid("query").rule,
+              period: c.req.valid("query").period,
+            },
           ),
         ),
       ),

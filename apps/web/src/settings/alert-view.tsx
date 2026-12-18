@@ -10,9 +10,9 @@ import { useState } from "react";
 import { Refused } from "../admin/ui";
 import { api, ApiError, read } from "../api/client";
 import { followUpQuery } from "../inbox/follow-up";
-import { inboxQuery } from "../inbox/data";
+import { alertNotificationsQuery } from "../inbox/data";
 import { SideSheet } from "../shell/side-sheet";
-import { RequestFailure } from "../shell/states";
+import { ErrorState, RequestFailure } from "../shell/states";
 import { meQuery } from "../shell/theme";
 import { valueText } from "../shell/text";
 import type { AlertPreviewInput, PreviewGroup } from "./alert-preview-data";
@@ -47,8 +47,10 @@ export type OpenRule = {
 
 type Notification = Extract<
   Awaited<
-    ReturnType<NonNullable<ReturnType<typeof inboxQuery>["queryFn"]>>
-  >["notifications"][number],
+    ReturnType<
+      NonNullable<ReturnType<typeof alertNotificationsQuery>["queryFn"]>
+    >
+  >[number],
   { kind: "alert" }
 >;
 
@@ -196,14 +198,14 @@ export function AlertView({
   const facts = useMetricFacts(rule.shape.metric);
   const format = useNumbers(preview.data?.format ?? facts?.format);
   const groupName = useGroupName();
-  const inbox = useQuery(inboxQuery());
   const latest = preview.data?.periods.at(-1);
-  const notifications = (inbox.data?.notifications ?? []).filter(
+  const sent = useQuery({
+    ...alertNotificationsQuery(rule.name, latest?.start ?? ""),
+    enabled: latest !== undefined,
+  });
+  const notifications = (sent.data ?? []).filter(
     (each): each is Notification =>
       each.kind === "alert" &&
-      each.rule === rule.name &&
-      latest !== undefined &&
-      each.period === latest.start &&
       !each.withheld &&
       each.follow_up !== null &&
       each.follow_up_type !== null,
@@ -309,6 +311,13 @@ export function AlertView({
               filtersText={rule.filtersText}
               past={rule.period !== undefined}
             />
+            {sent.isError && (
+              // Not the same as none: the follow-ups could not be read.
+              <ErrorState
+                error={sent.error}
+                retry={() => void sent.refetch()}
+              />
+            )}
             {notifications.length > 0 && handled !== undefined && (
               <p className="text-ink-secondary">
                 {period.charAt(0).toUpperCase() + period.slice(1)}.{" "}

@@ -37,6 +37,7 @@ from metrics_book.dev.workspace import SHIPPED
 from metrics_book.init import STANDARDS, access_files, managed_files, write_file
 from metrics_book.init.agents import with_managed_block
 from metrics_book.init.compose import STACK
+from metrics_book.layouts import NAMES, resolve_document
 from metrics_book.monitoring_assets import MONITORING_FILES
 from metrics_book.monitoring_config import monitoring_content
 from metrics_book.monitoring_paths import validate_path
@@ -44,7 +45,7 @@ from metrics_book.output.codes import SYNC_DELIVERY_REFUSALS
 from metrics_book.perf.budgets import load_budgets
 from metrics_book.perf.format import PROJECT_RULES
 from metrics_book.perf.rules import render_rules
-from metrics_book.project import API_SCHEMA_BY_FILE, load_project
+from metrics_book.project import API_SCHEMA_BY_FILE, load_project, parse_yaml
 from metrics_book.semantic_roots import ANFRA_EXCLUDES
 from metrics_book.templates.library import installed_templates
 
@@ -231,6 +232,22 @@ def cursor_environment_template(core: str) -> str:
     return json.dumps(config, indent=2) + "\n"
 
 
+def resolved_layouts() -> str:
+    """The core's layouts as mb build resolves them, which the TypeScript tests
+    read. Prettier lays the file out, so only what it says is compared."""
+    folder = REPOSITORY / "packages/layouts"
+    resolved = {
+        name: resolve_document(
+            name, parse_yaml(f"{name}.yml", (folder / f"{name}.yml").read_text())
+        )
+        for name in NAMES
+    }
+    written = folder / "resolved.json"
+    if written.is_file() and json.loads(written.read_text()) == resolved:
+        return written.read_text()
+    return json.dumps(resolved, indent=2) + "\n"
+
+
 def expected_assets() -> dict[Path, str]:
     from metrics_book.templates.drops import OBJECTS, checked_objects
     from metrics_book.templates.library import load_template
@@ -276,6 +293,7 @@ def expected_assets() -> dict[Path, str]:
     expected = {
         copy: (REPOSITORY / source).read_text() for source, copy in COPIED_FILES
     }
+    expected[REPOSITORY / "packages/layouts/resolved.json"] = resolved_layouts()
     expected[REPOSITORY / "apps/api/src/access/sample-templates.json"] = (
         json.dumps(
             sorted(

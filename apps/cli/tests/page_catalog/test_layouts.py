@@ -2,275 +2,84 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from metrics_book.layouts import NAMES, core_layout, resolve_layout
+from metrics_book.layouts import (
+    NAMES,
+    PART_DEFAULTS,
+    core_layout,
+    resolve_document,
+    resolve_layout,
+)
 
 ROOT = Path(__file__).resolve().parents[4]
 
-STANDARD = {
-    "name": "standard",
-    "widths": {
-        "desktop": {
-            "top": [
-                {
-                    "row": "controls",
-                    "sticky": True,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["filters", "views"],
-                    "middle": [],
-                    "end": ["freshness", "actions"],
-                },
-                {
-                    "row": "heading",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["title", "tabs"],
-                    "middle": [],
-                    "end": [],
-                },
-            ],
-            "body": {"scroll": "page"},
-            "below": ["questions"],
-            "top_bar": [],
-            "parts": {
-                "title": {
-                    "size": "title",
-                    "subtitle": "hint",
-                    "crumb": "above",
-                    "facts": "line",
-                },
-                "tabs": {},
-                "filters": {"order": "period_first", "name_when_stuck": True},
-                "views": {},
-                "freshness": {"size": "chip"},
-                "actions": {"labels": "auto", "counts": "shown"},
-                "questions": {},
-            },
-        },
-        "tablet": {
-            "top": [
-                {
-                    "row": "controls",
-                    "sticky": True,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["filters", "views"],
-                    "middle": [],
-                    "end": ["freshness", "actions"],
-                },
-                {
-                    "row": "heading",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["title"],
-                    "middle": [],
-                    "end": [],
-                },
-                {
-                    "row": "tabs",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["tabs"],
-                    "middle": [],
-                    "end": [],
-                },
-            ],
-            "body": {"scroll": "page"},
-            "below": ["questions"],
-            "top_bar": ["actions.save"],
-            "parts": {
-                "title": {
-                    "size": "title",
-                    "subtitle": "hint",
-                    "crumb": "above",
-                    "facts": "line",
-                },
-                "tabs": {},
-                "filters": {"order": "period_first", "name_when_stuck": True},
-                "views": {},
-                "freshness": {"size": "chip"},
-                "actions": {"labels": "auto", "counts": "shown"},
-                "questions": {},
-            },
-        },
-        "phone": {
-            "top": [
-                {
-                    "row": "controls",
-                    "sticky": False,
-                    "scroll": "sideways",
-                    "class": [],
-                    "start": ["filters", "views", "freshness"],
-                    "middle": [],
-                    "end": ["actions"],
-                },
-                {
-                    "row": "heading",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["title"],
-                    "middle": [],
-                    "end": [],
-                },
-                {
-                    "row": "tabs",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": [],
-                    "start": ["tabs"],
-                    "middle": [],
-                    "end": [],
-                },
-            ],
-            "body": {"scroll": "page"},
-            "below": ["questions"],
-            "top_bar": ["actions.save"],
-            "parts": {
-                "title": {
-                    "size": "title",
-                    "subtitle": "hint",
-                    "crumb": "above",
-                    "facts": "line",
-                },
-                "tabs": {},
-                "filters": {"order": "period_first", "name_when_stuck": True},
-                "views": {},
-                "freshness": {"size": "chip"},
-                "actions": {"labels": "icons", "counts": "hidden"},
-                "questions": {},
-            },
-        },
+# A made-up layout that leaves out all it can.
+WRITTEN = {
+    "label": "Made up",
+    "top": [{"row": "bar", "class": "mb-bar  quiet", "start": ["title"]}],
+    "body": {"scroll": "block"},
+    "below": ["questions"],
+    "parts": {"title": {"size": "heading"}},
+    "tablet": {
+        "top": [{"row": "wide", "start": ["title", "tabs"]}],
+        "top_bar": ["actions.save"],
+        "parts": {"title": {"crumb": "inline"}},
     },
-}
-
-FILL = {
-    "name": "fill",
-    "widths": {
-        "desktop": {
-            "top": [
-                {
-                    "row": "bar",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": ["mb-bar"],
-                    "start": ["title", "tabs"],
-                    "middle": ["filters", "views", "freshness"],
-                    "end": ["actions"],
-                }
-            ],
-            "body": {"scroll": "block"},
-            "below": [],
-            "top_bar": [],
-            "parts": {
-                "title": {
-                    "size": "heading",
-                    "subtitle": "hint",
-                    "crumb": "inline",
-                    "facts": "inline",
-                },
-                "tabs": {},
-                "filters": {"order": "as_listed", "name_when_stuck": False},
-                "views": {},
-                "freshness": {"size": "chip"},
-                "actions": {"labels": "words", "counts": "shown"},
-                "questions": {},
-            },
-        },
-        "tablet": {
-            "top": [
-                {
-                    "row": "bar",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": ["mb-bar"],
-                    "start": ["title", "tabs"],
-                    "middle": ["filters", "views", "freshness"],
-                    "end": ["actions"],
-                }
-            ],
-            "body": {"scroll": "block"},
-            "below": [],
-            "top_bar": ["actions.save"],
-            "parts": {
-                "title": {
-                    "size": "heading",
-                    "subtitle": "hint",
-                    "crumb": "inline",
-                    "facts": "inline",
-                },
-                "tabs": {},
-                "filters": {"order": "as_listed", "name_when_stuck": False},
-                "views": {},
-                "freshness": {"size": "chip"},
-                "actions": {"labels": "words", "counts": "shown"},
-                "questions": {},
-            },
-        },
-        "phone": {
-            "top": [
-                {
-                    "row": "bar",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": ["mb-bar"],
-                    "start": ["title"],
-                    "middle": [],
-                    "end": ["actions"],
-                },
-                {
-                    "row": "tabs",
-                    "sticky": False,
-                    "scroll": "wrap",
-                    "class": ["mb-bar"],
-                    "start": ["tabs"],
-                    "middle": [],
-                    "end": [],
-                },
-                {
-                    "row": "controls",
-                    "sticky": False,
-                    "scroll": "sideways",
-                    "class": ["mb-bar"],
-                    "start": ["filters", "views", "freshness"],
-                    "middle": [],
-                    "end": [],
-                },
-            ],
-            "body": {"scroll": "block"},
-            "below": [],
-            "top_bar": ["actions.save"],
-            "parts": {
-                "title": {
-                    "size": "heading",
-                    "subtitle": "hint",
-                    "crumb": "inline",
-                    "facts": "inline",
-                },
-                "tabs": {},
-                "filters": {"order": "as_listed", "name_when_stuck": False},
-                "views": {},
-                "freshness": {"size": "chip"},
-                "actions": {"labels": "icons", "counts": "hidden"},
-                "questions": {},
-            },
-        },
+    "phone": {
+        "top": [{"row": "tabs", "sticky": True, "end": ["tabs"]}],
+        "below": [],
+        "parts": {"title": {"size": "title"}},
     },
 }
 
 
-def test_standard_resolves_to_three_complete_widths() -> None:
-    assert resolve_layout("standard") == STANDARD
+@pytest.fixture
+def widths() -> dict[str, Any]:
+    return resolve_document("made-up", WRITTEN)["widths"]
 
 
-def test_fill_resolves_to_three_complete_widths() -> None:
-    assert resolve_layout("fill") == FILL
+def test_desktop_is_the_file_with_every_gap_filled(widths: dict[str, Any]) -> None:
+    desktop = widths["desktop"]
+    assert desktop["top"] == [
+        {
+            "row": "bar",
+            "sticky": False,
+            "scroll": "wrap",
+            "class": ["mb-bar", "quiet"],
+            "start": ["title"],
+            "middle": [],
+            "end": [],
+        }
+    ]
+    assert desktop["top_bar"] == []
+    assert desktop["parts"] == {
+        **PART_DEFAULTS,
+        "title": {**PART_DEFAULTS["title"], "size": "heading"},
+    }
+
+
+def test_tablet_is_desktop_with_its_changes(widths: dict[str, Any]) -> None:
+    desktop, tablet = widths["desktop"], widths["tablet"]
+    assert tablet["top_bar"] == ["actions.save"]
+    assert tablet["parts"]["title"] == {
+        **desktop["parts"]["title"],
+        "crumb": "inline",
+    }
+    assert [row["row"] for row in tablet["top"]] == ["wide"]
+    for key in ("body", "below"):
+        assert tablet[key] == desktop[key]
+
+
+def test_phone_is_tablet_with_its_changes(widths: dict[str, Any]) -> None:
+    tablet, phone = widths["tablet"], widths["phone"]
+    assert [row["row"] for row in phone["top"]] == ["tabs"]
+    assert phone["below"] == []
+    assert phone["parts"]["title"] == {**tablet["parts"]["title"], "size": "title"}
+    for key in ("body", "top_bar"):
+        assert phone[key] == tablet[key]
 
 
 def test_a_resolved_layout_is_a_copy() -> None:

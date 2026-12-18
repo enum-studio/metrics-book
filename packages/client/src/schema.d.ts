@@ -16609,6 +16609,10 @@ export interface operations {
       query?: {
         unread?: "true" | "false";
         cursor?: string;
+        /** @description Only notifications of this rule, by its name. */
+        rule?: string;
+        /** @description Only notifications of the period that starts on this day. */
+        period?: string;
       };
       header?: never;
       path?: never;

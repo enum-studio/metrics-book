@@ -16,6 +16,7 @@ body:
   scroll: page
 below: [questions]
 parts:
+  freshness: { size: icon }
   actions: { labels: auto }
 tablet:
   top:
