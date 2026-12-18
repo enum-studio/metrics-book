@@ -80,8 +80,11 @@ and it lists the values. Spec:
   name a Slack channel of `stack.yml`. Who reads it is Slack's to decide, so the
   alert is read for a principal of its own kind, `channel`, with the role
   `viewer` and no attribute. Cerbos must let it describe and query every dataset
-  of the metric, none may have a row rule, and no tagged field may be in the
-  answer, also when the project lets `viewer` unmask it. A refusal sends
+  of the metric and none may have a row rule. It unmasks no policy tag, also
+  when the project lets `viewer` do so, and an answer with a masked field is
+  refused whole. A total or count that a tag shows to everyone
+  (`aggregates: allowed` or `count_only`) is no masked field, and goes out. A
+  refusal sends
   nothing, not the line without numbers that a person gets, because the line
   tells that a limit was crossed. `mb check` refuses what it can see in the
   files, and the api decides again at every read. The kind is its own so that a

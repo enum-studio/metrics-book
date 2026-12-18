@@ -102,7 +102,8 @@ message per period that lists the values, not one per value.
 `stack.yml`. Nobody knows who reads a channel, so it gets only what role
 `viewer` may see, otherwise nothing at all. `mb check` refuses a channel on a
 restricted domain (`alerts.channel_closed`), a dataset with row rules
-(`alerts.channel_row_rule`) or a policy tag (`alerts.channel_policy_tag`), and
+(`alerts.channel_row_rule`) or a number or breakdown that a policy tag hides
+(`alerts.channel_policy_tag`), and
 one that is not listed (`alerts.channel_unlisted`). Metrics Book does not send
 to a channel yet: `mb alerts test RULE --dry-run` says what one would get.
 Run `mb check` after editing any of these files.

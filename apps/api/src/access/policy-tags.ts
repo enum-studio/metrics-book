@@ -25,7 +25,9 @@ export class InvalidPolicyTag extends Error {
  * Callers pass only the tags a request touches. Duplicates count once and an
  * empty list asks nothing. Cerbos failing
  * throws AuthorizerUnavailable and never turns into an unmask, so the caller
- * refuses the request. Every principal kind is decided by the policy alone.
+ * refuses the request. Every principal kind is decided by the policy alone, but
+ * a channel: nobody knows who reads it, so it unmasks nothing, also where a
+ * project lets every viewer unmask a tag, and no policy is asked.
  */
 export async function decideTags(
   authorizer: Authorizer,
@@ -35,7 +37,8 @@ export async function decideTags(
   const asked = [...new Set(tags)];
   for (const tag of asked)
     if (!POLICY_TAG_PATTERN.test(tag)) throw new InvalidPolicyTag(tag);
-  if (asked.length === 0) return { unmasked: new Set(), masked: new Set() };
+  if (asked.length === 0 || principal.kind === "channel")
+    return { unmasked: new Set(), masked: new Set(asked) };
   const allowed = await authorizeInChunks(
     authorizer,
     principal,

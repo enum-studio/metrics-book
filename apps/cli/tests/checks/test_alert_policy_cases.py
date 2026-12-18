@@ -87,10 +87,12 @@ def test_channel_policy_cases_ask_as_a_viewer_of_kind_channel(
 
     suite, findings = channel_policy_suite(root)
 
-    assert suite["principals"]["core_channel"] == {
-        "id": "channel:core",
-        "roles": ["viewer"],
-        "attr": {"principal_kind": "channel"},
+    assert suite["principals"] == {
+        "lead": {
+            "id": "channel:lead",
+            "roles": ["viewer"],
+            "attr": {"principal_kind": "channel"},
+        }
     }
     assert suite["resources"] == {
         "ecommerce_sales": {

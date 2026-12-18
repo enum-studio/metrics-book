@@ -35,18 +35,29 @@ import { DEFAULT_UI } from "./ui.js";
 // all, on real Postgres, Cerbos and anfra. Who reads a channel is not known, so
 // a number some viewer may not see is refused whole: never masked, never
 // "open Metrics Book to see it", since that alone tells that a limit was
-// passed. No refusal below may come after a query whose answer it hides, but
-// for a policy tag, which only the compiled query proves.
+// passed. Only a policy tag is refused after a query, since the compiled query
+// is what proves it.
 const dataset = RULE.metric.dataset;
 const METRIC = `metric:${dataset}.${RULE.metric.metric}`;
 const orders = "fct_orders_base__orders";
 const CHANNEL_DIMENSION = `dimension:${orders}.channel`;
 const CHANNEL_COLUMN = `dbt_column:${orders}.channel`;
+// The column the metric adds up.
+const SALES_COLUMN =
+  "dbt_column:fct_orders_base__order_lines.net_sales_excl_vat_eur";
 const policies = new Map(
   [
     tagPolicy("fin", "Confidential figures.", {
       mask: "sha256_number",
       aggregates: "count_only",
+    }),
+    tagPolicy("pii", "Identifies a single person.", {
+      mask: "sha256",
+      aggregates: "count_only",
+    }),
+    tagPolicy("shared", "Only the total is for everyone.", {
+      mask: "sha256_number",
+      aggregates: "allowed",
     }),
   ].map((policy) => [policy.tag, policy]),
 );
@@ -91,7 +102,7 @@ afterEach(async () => {
     [`dataset:${dataset}`],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
-    [CHANNEL_DIMENSION, CHANNEL_COLUMN],
+    [CHANNEL_DIMENSION, CHANNEL_COLUMN, SALES_COLUMN],
   ]);
   await migrator.query("delete from metric_owner where metric_key=$1", [
     `${dataset}.${RULE.metric.metric}`,
@@ -190,8 +201,32 @@ it("gives nothing of a dataset with a row rule, and runs no query for it", async
   expect(runs).toBe(0);
 });
 
-it("gives nothing of a metric a policy tag masks", async () => {
+it("gives nothing of a metric a policy tag masks, and the audit says why", async () => {
   await tagMetric();
+  const requestId = randomUUID();
+  expect(await read(total, undefined, requestId)).toEqual({
+    refused: "policy_tag",
+  });
+  const { rows } = await migrator.query(
+    "select decision,status,reason from audit_event where client_id=$1 and resource_kind='alert_check_channel'",
+    [requestId],
+  );
+  expect(rows).toEqual([
+    { decision: "deny", status: "policy_tag", reason: "policy_tag" },
+  ]);
+});
+
+it("gives a total over a tagged column only where the tag shows totals to everyone", async () => {
+  const tagColumn = (tag: string) =>
+    migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'net_sales_excl_vat_eur', jsonb_build_object('policy_tags',array[$2::text]), array[$3])
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [SALES_COLUMN, tag, dataset],
+    );
+  await tagColumn("shared");
+  expect((await read(total)).refused).toBeNull();
+  await tagColumn("fin");
   expect(await read(total)).toEqual({ refused: "policy_tag" });
 });
 
@@ -202,13 +237,10 @@ it("gives nothing of a breakdown a policy tag masks", async () => {
   ])
     await migrator.query(
       `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-       values ($1, $2, $3, 'channel', '{"policy_tags":["fin"]}'::jsonb, array[$4])`,
+       values ($1, $2, $3, 'channel', '{"policy_tags":["pii"]}'::jsonb, array[$4])`,
       [id, kind, layer, dataset],
     );
-  const answer = await read(rule).catch((error: unknown) => error);
-  // Refused by name, or by the query itself: nothing of it comes back.
-  expect(answer).not.toHaveProperty("answer");
-  expect(answer).not.toMatchObject({ refused: null });
+  expect(await read(rule)).toEqual({ refused: "policy_tag" });
 });
 
 it("gives nothing of a tagged metric a project lets every viewer unmask", async () => {

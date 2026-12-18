@@ -8,7 +8,6 @@ import type { AlertService } from "./alerts.js";
 import { auditedRead } from "./audited-read.js";
 import type { Queryable } from "./freshness.js";
 import type { DatasetCatalog } from "./query.js";
-import { notFound, ServiceError } from "./service-error.js";
 import { authorizeInChunks } from "./visibility.js";
 
 /**
@@ -20,7 +19,7 @@ export const CHANNEL_REFUSALS = [
   "dataset_closed",
   /** A dataset of the metric shows each reader their own rows. */
   "row_rule",
-  /** The number or its breakdown carries a policy tag. */
+  /** A policy tag hides the number or its breakdown from some viewer. */
   "policy_tag",
   /** The metric could not be read now; the next check tries again. */
   "unavailable",
@@ -40,8 +39,9 @@ export type ChannelRead =
 /**
  * Reads one project alert as a channel: only what every viewer may see,
  * otherwise nothing at all. Cerbos decides each dataset, no dataset may have a
- * row rule, and the answer may hold no tagged field, masked or in the clear.
- * Every decision and query is audited as the channel's own.
+ * row rule, and the channel unmasks no policy tag, so an answer that would hold
+ * a masked field is refused whole. Every query is audited as the channel's own,
+ * and so is the outcome, with its reason.
  */
 export async function readForChannel(
   deps: {
@@ -59,63 +59,58 @@ export async function readForChannel(
   preview?: { actor: Principal; request_id: string },
 ): Promise<ChannelRead> {
   const reader = channelReader(channel, requestId, preview);
-  const { resources, catalogSyncId, rowScoped, calculationDigest } =
-    await metricResources(
-      deps.pool,
-      deps.datasets,
-      `${rule.metric.dataset}.${rule.metric.metric}`,
-      deps.gitSha,
-    );
-  if (resources.length === 0) return { refused: "unavailable" };
-  try {
-    await auditedRead(
-      deps.audit,
-      "alert_check_channel",
+  const read = async (): Promise<ChannelRead> => {
+    const { resources, catalogSyncId, rowScoped, calculationDigest } =
+      await metricResources(
+        deps.pool,
+        deps.datasets,
+        `${rule.metric.dataset}.${rule.metric.metric}`,
+        deps.gitSha,
+      );
+    if (resources.length === 0) return { refused: "unavailable" };
+    for (const action of ["describe", "query"]) {
+      const allowed = await authorizeInChunks(
+        deps.authorizer,
+        reader,
+        action,
+        resources,
+      );
+      if (!allowed.every(Boolean)) return { refused: "dataset_closed" };
+    }
+    // Before any query: a channel's reader has no attribute a row rule could
+    // match, and whether rows came back would already tell something.
+    if (rowScoped) return { refused: "row_rule" };
+    if (calculationDigest === null) return { refused: "unavailable" };
+    const [answer] = await deps.alerts.evaluate(
       reader,
-      rule.name,
-      async () => {
-        for (const action of ["describe", "query"])
-          if (
-            !(
-              await authorizeInChunks(
-                deps.authorizer,
-                reader,
-                action,
-                resources,
-              )
-            ).every(Boolean)
-          )
-            throw notFound("not_found");
-        return { answer: true, rows: 0 };
-      },
+      [rule.name],
+      asOf,
+      undefined,
+      calculationDigest,
     );
-  } catch (error) {
-    if (error instanceof ServiceError && error.status === 404)
-      return { refused: "dataset_closed" };
-    throw error;
-  }
-  // Before any query: a channel's reader has no attribute a row rule could
-  // match, and whether rows came back would already tell something.
-  if (rowScoped) return { refused: "row_rule" };
-  if (calculationDigest === null) return { refused: "unavailable" };
-  const shown = new Set<string>();
-  const [answer] = await deps.alerts.evaluate(
-    reader,
-    [rule.name],
-    asOf,
-    undefined,
-    calculationDigest,
-    shown,
-  );
-  if (answer === undefined) return { refused: "unavailable" };
-  // `shown` holds the tags this reader saw in the clear: a project may let
-  // viewer unmask a tag, but not decide that for people it does not know.
-  if (shown.size > 0 || (answer.masked_fields?.length ?? 0) > 0)
-    return { refused: "policy_tag" };
-  return {
-    refused: null,
-    answer,
-    catalogSyncId,
-    sourceDigest: calculationDigest,
+    if (answer === undefined) return { refused: "unavailable" };
+    // A total or count the tag shows to everyone is no masked field.
+    if ((answer.masked_fields?.length ?? 0) > 0)
+      return { refused: "policy_tag" };
+    return {
+      refused: null,
+      answer,
+      catalogSyncId,
+      sourceDigest: calculationDigest,
+    };
   };
+  return auditedRead(
+    deps.audit,
+    "alert_check_channel",
+    reader,
+    rule.name,
+    async () => {
+      const answer = await read();
+      return {
+        answer,
+        rows: answer.refused === null ? answer.answer.groups.length : 0,
+        refused: answer.refused,
+      };
+    },
+  );
 }

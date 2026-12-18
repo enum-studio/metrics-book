@@ -76,8 +76,10 @@ Metrics Book cannot know who reads a channel. A channel therefore gets only what
 
 - the metric is in a restricted domain, or the project's policies keep it from `viewer`;
 - the dataset has row rules, so each person sees their own rows;
-- the metric or its `by` dimension carries a policy tag;
+- a policy tag hides the number or its `by` dimension from some readers. A total or count that the tag shows to everyone is allowed;
 - the channel is not listed in `stack.yml`.
+
+If a policy of your own keeps some people out by an attribute, such as external consultants, it does not match a channel, which has no attributes. Add a rule that denies `principal_kind` `channel` for that data.
 
 The same is decided again each time the alert is read, so a policy changed later holds at once. The dry run lists each channel under `channels` with `would_send`, or the reason it gets nothing in `refused`.
 

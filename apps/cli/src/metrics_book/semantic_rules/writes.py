@@ -909,7 +909,8 @@ def check_writes(
                     )
 
     values = read_metric_values(root) if definitions["alerts"] else {}
-    listed = slack_channels(root.parent)
+    naming = any(channel_targets(d.document) for d in definitions["alerts"].values())
+    listed = slack_channels(root.parent) if naming else {}
     for d in definitions["alerts"].values():
         doc, metric = d.document, d.document["metric"]
         missing = unknown(d, "metric", metric, metrics, "metric")

@@ -5,6 +5,7 @@ import pytest
 import yaml
 from writes_support import BY, ENTITY, KEY, METRIC, declarations, write
 
+from metrics_book.checks import cerbos
 from metrics_book.checks.project_files import project_of
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.project import ProjectError, load_project
@@ -801,3 +802,19 @@ def test_a_channel_list_slack_could_not_use_is_refused(
     write(declared, "stack.yml", {**stack, "notifications": notifications})
     with pytest.raises(ProjectError, match="notifications"):
         load_project(declared)
+
+
+def test_renaming_a_channel_or_moving_a_dataset_checks_the_alerts_that_name_one(
+    declared: Path,
+) -> None:
+    stack, dataset = declared / "stack.yml", next(declared.glob("semantic/**/*.aml"))
+    assert not is_semantic_input(stack)
+    assert cerbos.project_of(dataset) is None
+
+    to_channel(declared, ["channel:leadership"], {"leadership": "C0123ABCD"})
+
+    assert is_semantic_input(stack)
+    assert cerbos.project_of(dataset) == declared
+    assert [
+        p.code for p in run_rules(declared / "semantic") if p.code.startswith("alerts.")
+    ] == []

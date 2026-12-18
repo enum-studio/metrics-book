@@ -10,8 +10,7 @@ PREFIX = "channel:"
 
 
 def slack_channels(root: Path) -> dict[str, str]:
-    """Each listed channel's name and Slack id. The project files check refuses a
-    stack.yml it cannot read, so this answers none for one."""
+    """Each listed channel's name and Slack id; none where stack.yml lists none."""
     path = root / STACK_FILE
     document = parse_yaml(STACK_FILE, path.read_text()) if path.is_file() else {}
     notifications = document.get("notifications") if isinstance(document, dict) else {}
@@ -29,4 +28,14 @@ def channel_targets(alert: Mapping[str, Any]) -> tuple[str, ...]:
         target.removeprefix(PREFIX)
         for target in alert.get("notify", ())
         if target.startswith(PREFIX)
+    )
+
+
+def an_alert_names_a_channel(root: Path) -> bool:
+    """Whether a change to what a channel may read or be called needs a check."""
+    folder = root / "alerts"
+    return folder.is_dir() and any(
+        PREFIX.encode() in path.read_bytes()
+        for path in folder.glob("*.yml")
+        if path.is_file()
     )

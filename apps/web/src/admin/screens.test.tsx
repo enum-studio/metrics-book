@@ -1432,7 +1432,10 @@ it("lays the audit table out as cards: time as title, action as lead, headed cel
     duration_ms: 9,
   });
   await open("/admin/audit", ["audit", {}], {
-    events: [event("a", "allow"), event("d", "deny")],
+    events: [
+      event("a", "allow"),
+      { ...event("d", "deny"), principal_kind: "channel" as const },
+    ],
     next_cursor: null,
   });
   const rows = [
@@ -1451,6 +1454,11 @@ it("lays the audit table out as cards: time as title, action as lead, headed cel
       cell.getAttribute("data-label"),
     ),
   ).toEqual(["User", "Result", "Rows", "ms"]);
+  const user = (row?: Element) =>
+    row?.querySelector('[data-label="User"]')?.textContent;
+  expect(user(allowed)).not.toContain("Slack channel");
+  expect(user(denied)).toContain("Slack channel, ");
+  expect(user(denied)).not.toContain("Service account");
   expect(denied?.classList.contains("bg-worse-soft")).toBe(true);
   expect(allowed?.classList.contains("bg-worse-soft")).toBe(false);
 });

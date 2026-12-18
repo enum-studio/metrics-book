@@ -52,7 +52,11 @@ from metrics_book.output.refusal import Refusal
 from metrics_book.project import STACK_FILE, ProjectError, parse_yaml
 from metrics_book.project.connection_operations import has_connection_actions
 from metrics_book.project.notification_operations import has_notifications
-from metrics_book.project.slack_channels import PREFIX, channel_targets
+from metrics_book.project.slack_channels import (
+    PREFIX,
+    an_alert_names_a_channel,
+    channel_targets,
+)
 from metrics_book.project.warehouse_traits import warehouse_gateway
 from metrics_book.project.writes import load_writes, read_writes
 from metrics_book.semantic_roots import SEMANTIC_FOLDER
@@ -120,6 +124,12 @@ def project_of(path: Path) -> Path | None:
             or inside in CERBOS_INPUTS
             or dotenv
             or inside.is_relative_to(MONITORING)
+            # A dataset's domain decides whether a channel reads it.
+            or (
+                inside.parts[0] == SEMANTIC_FOLDER
+                and path.suffix == ".aml"
+                and an_alert_names_a_channel(home)
+            )
         ):
             return home
         return None
@@ -352,13 +362,7 @@ def channel_policy_suite(
     each alert that names a channel, with the attributes the api sends."""
     suite: dict[str, Any] = {
         "name": "CoreAlertChannels",
-        "principals": {
-            "core_channel": {
-                "id": "channel:core",
-                "roles": ["viewer"],
-                "attr": {"principal_kind": "channel"},
-            }
-        },
+        "principals": {},
         "resources": {},
         "tests": [],
     }
@@ -405,17 +409,23 @@ def channel_policy_suite(
                 "declared": found["domain"] is not None,
             },
         }
+        for channel in channels:
+            suite["principals"][channel] = {
+                "id": f"{PREFIX}{channel}",
+                "roles": ["viewer"],
+                "attr": {"principal_kind": "channel"},
+            }
         suite["tests"].append(
             {
                 "name": item.name,
                 "input": {
-                    "principals": ["core_channel"],
+                    "principals": list(channels),
                     "resources": [dataset],
                     "actions": ["describe", "query"],
                 },
                 "expected": [
                     {
-                        "principals": ["core_channel"],
+                        "principals": list(channels),
                         "resource": dataset,
                         "actions": {
                             "describe": "EFFECT_ALLOW",
