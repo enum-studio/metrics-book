@@ -233,9 +233,12 @@ const pages: PageCatalog = {
           blocks: [
             {
               map: {
+                // The order totals carry fin in the sample's tags; the heat
+                // pages' points read an untagged column, so they plot for a
+                // reader who may not unmask fin and only the heat is masked.
                 points: PLACE,
-                latitude: LATITUDE,
-                longitude: LONGITUDE,
+                latitude: HEAT_LONGITUDE,
+                longitude: HEAT_LONGITUDE,
                 metrics: [{ dataset, metric: GROSS }],
                 heat,
               },
