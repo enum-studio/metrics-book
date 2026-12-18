@@ -31,6 +31,7 @@ import {
   type SeriesScope,
 } from "../../charts/hover-sync";
 import { changeArrow, verdict } from "../../charts/change";
+import { compactValue } from "../../charts/compact-value";
 import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
 import { arriveMorph, morphKey, startMorph } from "../../charts/morph";
@@ -156,25 +157,8 @@ export function changeHint({
   return `${lead} The biggest gap was the week of ${calendarDate(gap.date, "week")}, ${amount(gap.difference, "exceptZero")}.`;
 }
 
-/** Below this a value fits a narrow tile in full. */
-const COMPACT_FROM = 10_000;
-
-/** A value short enough for a narrow tile, or null when the full one already fits. */
-export function compactValue(
-  value: number,
-  format: string | null,
-  brand: NumberBrand,
-) {
-  if (Math.abs(value) < COMPACT_FROM) return null;
-  const full = formatValue(value, format, brand);
-  const compact = formatValue(value, format, {
-    ...brand,
-    notation: "compact",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 1,
-  });
-  return compact.length < full.length ? compact : null;
-}
+/** A value short enough for a narrow tile: the chart's own helper, kept here for its users. */
+export { compactValue };
 
 /** The number settings, and the look when the brand is known: how a change line reads. */
 type TileBrand = NumberBrand & Partial<Pick<Brand, "components">>;
