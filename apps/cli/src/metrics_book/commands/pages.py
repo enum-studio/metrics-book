@@ -130,7 +130,9 @@ def _text(data: JsonObject) -> str:
     assert isinstance(opens, list)
     for query in opens:
         assert isinstance(query, dict)
-        lines.append(f"When a row is opened: {cell(query['dataset'])}")
+        lines.append(
+            f"When a row is opened (no screen opens one yet): {cell(query['dataset'])}"
+        )
         lines.append(f"   {cell(query['block'])} {cell(query['part'])}")
         aql = query["aql"]
         assert isinstance(aql, str)
@@ -210,8 +212,9 @@ def plan(
     AQL and sql_kept, the longest its compiled SQL may be kept for the next read
     (every_day, utc_day, or undated_only: only if it compiles to no date bound;
     never if it has a timestamp bound), plus the parts refused before any query.
-    opens lists what a table with a breakdown asks when a reader opens its
-    first row: no read runs these, and they are outside the limit of 40.
+    opens lists what a table with a breakdown will ask when a reader opens its
+    first row. No screen opens a row yet, no read runs these, and they are
+    outside the limit of 40.
     dated_sql.kept is false when an AML token stops this deployment keeping
     dated SQL; its semantic.sql_not_kept code and suggestion say how to fix it.
     The plan is decided and audited as the read is, for this credential. With

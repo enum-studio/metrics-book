@@ -1199,8 +1199,35 @@ def check_pages(
             matches = [q for q in matches if dataset in datasets_holding(blocks, q)]
             if not matches:
                 continue  # check_rows reports the unresolved rows
+            column = table["columns"][index]
+            # A name the metric does not offer is refused by check_figure_where.
+            limits = {
+                name: field
+                for name in (column if isinstance(column, dict) else {}).get(
+                    "where", {}
+                )
+                if (
+                    field := breakdown_field(
+                        planner_facts().values, dataset, metric, name
+                    )
+                )
+                in dimension_fields
+            }
+            for name, field in limits.items():
+                if field == part:
+                    refuse_at(
+                        document,
+                        (*column_at, "where", name),
+                        codes.PAGES_WHERE_IS_BREAKDOWN,
+                        name,
+                        "A row folds out into another field than the one a column "
+                        "is limited by",
+                        "Name another breakdown, or limit the column by another field",
+                    )
             kind = (
-                table_breakdowns.part_kind(dataset, metric, matches[0], part)
+                table_breakdowns.part_kind(
+                    dataset, metric, matches[0], part, list(limits.values())
+                )
                 if len(matches) == 1
                 else table_breakdowns.ambiguous(rows, matches)
             )

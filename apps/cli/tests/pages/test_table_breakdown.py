@@ -49,7 +49,7 @@ def semantic(direction: str = "", extra: str = "") -> str:
             },
         )
         + model("seasons", {"season_id": "number", "season": "text"})
-        + model("dates", {"day": "date"})
+        + model("dates", {"day": "date", "month": "text"})
         + model("stores", {"store_id": "number", "store": "text"})
         + model(
             "sales",
@@ -65,7 +65,7 @@ def semantic(direction: str = "", extra: str = "") -> str:
         + "Dataset product_sales { data_source_name: 'serve' "
         "models: [sales, products, collections, seasons, dates, stores] "
         "relationships: [ "
-        "relationship(sales.product_id > products.product_id, true), "
+        "relationship(sales.product_id > products.product_id, true, 'one_way'), "
         f"relationship(collections.product_id > products.product_id, true{direction}), "
         "relationship(collections.old_product_id > products.product_id, false), "
         "relationship(collections.season_id > seasons.season_id, true), "
@@ -173,6 +173,49 @@ SEVERAL = {"breakdown": "collections.collection"}
 
 
 @pytest.mark.parametrize(
+    ("table", "name", "code"),
+    [
+        # What a column is limited by is proved with the metric, for both levels.
+        ({}, "category", None),
+        (SEVERAL, "sub_category", None),
+        (SEVERAL, "month", None),
+        # The sales reach a season through the products' collections alone, as a
+        # metric with this filter in its definition is refused.
+        ({}, "season", "pages.table_breakdown_dataset"),
+        (SEVERAL, "season", "pages.table_breakdown_dataset"),
+        # Every other part would be empty, under a row that is not.
+        ({}, "sub_category", "pages.where_is_breakdown"),
+    ],
+)
+def test_what_a_column_is_limited_by_is_part_of_the_proof(
+    page_project: Path, table: dict[str, Any], name: str, code: str | None
+) -> None:
+    fields = {
+        "category": "products.category",
+        "sub_category": "products.sub_category",
+        "season": "seasons.season",
+        "month": "dates.month",
+    }
+    (page_project / "semantic/metric_values.yml").write_text(
+        yaml.safe_dump(
+            {
+                "datasets": {
+                    "product_sales": {"date": "dates.day", "breakdowns": fields}
+                },
+                "metrics": {
+                    "product_sales.number_of_sales": {"breakdowns": list(fields)}
+                },
+            }
+        )
+    )
+    limited = {"metric": "number_of_sales", "where": {name: "x"}, "label": "Some"}
+    found = check(page_project, TABLE | table | {"columns": [limited]})
+    assert [problem.code for problem in found] == ([code] if code else [])
+    if code is None:
+        assert built(page_project)["breakdown"]["by"] == (TABLE | table)["breakdown"]
+
+
+@pytest.mark.parametrize(
     ("change", "text", "code", "field"),
     [
         (
@@ -221,6 +264,16 @@ SEVERAL = {"breakdown": "collections.collection"}
         (
             SEVERAL,
             semantic(", 'one_way'"),
+            "pages.table_breakdown_dataset",
+            "columns.0",
+        ),
+        # A join without a direction is two-way, so sales filter products back.
+        (
+            SEVERAL,
+            semantic().replace(
+                "sales.product_id > products.product_id, true, 'one_way'",
+                "sales.product_id > products.product_id, true",
+            ),
             "pages.table_breakdown_dataset",
             "columns.0",
         ),
@@ -298,3 +351,20 @@ def test_a_table_that_cannot_fold_out_is_refused_where_it_is_written(
     found = check(page_project, TABLE | change, text)
     assert (code, field) in [(p.code, p.field.split(".table.")[-1]) for p in found]
     assert all(p.suggestion and p.rule for p in found)
+
+
+def test_a_refused_join_is_the_one_to_change(page_project: Path) -> None:
+    """Each suggestion leads to a page that passes, never to the same refusal."""
+    sales = "relationship(sales.product_id > products.product_id, true"
+    two_way = semantic().replace(f"{sales}, 'one_way')", f"{sales})")
+    [problem] = check(page_project, TABLE | SEVERAL, two_way)
+    assert "sales.product_id > products.product_id as 'one_way'" in str(
+        problem.suggestion
+    )
+    # The sales already filter one way, and the date is what both sides share.
+    shared = semantic(
+        extra=", relationship(collections.added > dates.day, true, 'one_way')"
+    )
+    [problem] = check(page_project, TABLE | SEVERAL, shared)
+    assert "dates" in str(problem.suggestion)
+    assert "sales.product_id" not in str(problem.suggestion)

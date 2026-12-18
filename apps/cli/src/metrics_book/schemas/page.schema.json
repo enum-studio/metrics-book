@@ -633,7 +633,7 @@
                       "breakdown": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                        "description": "The finer dimension a row of this dimension folds out into, as a table's breakdown.",
+                        "description": "The finer dimension a row of this dimension folds out into, as a table's breakdown. No screen draws it yet.",
                         "examples": ["orders.city"]
                       }
                     },
