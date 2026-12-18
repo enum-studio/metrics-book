@@ -57,6 +57,7 @@ import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 import { ActionsPart } from "./layout/actions-part";
 import { placement } from "./layout/placement";
+import { movable } from "./layout/typing";
 import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
 
@@ -453,7 +454,11 @@ export default function PageScreen() {
     />
   );
   // Below 640 the filters and the saved views are one sideways strip.
-  const controls = <div className="page-controls edge-strip">{bar}</div>;
+  const controls = (
+    <div {...movable} className="page-controls edge-strip">
+      {bar}
+    </div>
+  );
   const body = (
     <BlockControls.Provider value={fill ? undefined : blockControls}>
       <PageReadContext.Provider value={reading ? readOptions : undefined}>
