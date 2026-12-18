@@ -638,6 +638,36 @@ file and grants no read or write operation.
   and sees `everyone` pages and pages whose audience lists a role in the
   project's `access/anonymous.yml`, as with reports. Test:
   `pages_security_test.ts`.
+- `x-mb-generation`, on every `/api/v1` answer (18 December 2026), the
+  refusals too (`apps/api/src/app.ts`, `generationOf` in
+  `apps/api/src/services/answer-version.ts`). It lets a tab that was open
+  across a deploy learn from its next answer that the menu it holds is older
+  than the pages the api serves, instead of at the next minute's version
+  check. Made of: the first 32 hex characters of a sha256 over a random id
+  made when the api process starts and a digest of the page catalog (the
+  shell and every page definition baked into the image). The random id never
+  leaves the process, so it salts the hash: nothing can be recovered from the
+  value, and nobody can confirm a guess of a page definition, a name or a
+  deploy's contents offline. It holds no version, build, host, run, reader,
+  role or definition, reads no database and is the same for every caller of
+  one process. What it reveals, and to whom: to anyone who can reach the
+  api, including a caller with no credential, that the api process restarted
+  or its pages changed, as the first answer after a deploy differs from the
+  one before. That is also visible from `/health` going away and coming back,
+  so it adds no signal worth a credential check on a refusal. It is on
+  refusals because the first request of a stale tab is often one (a session
+  that ended, a page not found). It is set only on `/api/v1/*`, not on
+  `/health`, `/api/auth/*`, `/api/mcp` or the SPA, and `Access-Control-Expose-Headers`
+  does not list it, so a frontend of another origin declared in
+  `access/apps.yml` cannot read it. A forged value, which only a party in the
+  path of the connection could set, makes a tab ask for its menu, its version
+  once for each value it has not seen, and the new version then asks its
+  answers once. The tab remembers the values it has seen, so two processes
+  answering in turn, or a forged alternation between two values, cost one
+  read each and never a loop; a party that can forge fresh values can also
+  fail or delay any request, so it gains nothing new. Tests:
+  `apps/api/src/app.test.ts` ("the api generation header"),
+  `apps/web/src/api/stale-menu.test.ts`.
 - `POST /api/v1/pages/{path}/read` (page read, 2 December 2026) checks its own
   credential before validation, decides the page as `GET /pages/{path}` does
   and runs each planned query through the query service. The public demo's

@@ -505,3 +505,47 @@ def test_page_add_of_a_deeper_orphan_suggests_a_passing_add(
     code, answer = add("partners/[partner]/detail", "--title", "Detail")
     assert code == 0, answer
     assert findings(page_project) == []
+
+
+def refusals(root: Path) -> list[Problem]:
+    return [
+        p
+        for p in check_pages(root / "semantic", read_repo(root / "semantic"))
+        if p.code in {"pages.unknown_page", "pages.subpage_missing"}
+    ]
+
+
+def test_deleting_a_family_leaves_no_menu_entry_behind(page_project: Path) -> None:
+    """A page and its sub pages go in one commit: the menu entry goes with them."""
+    family(page_project)
+    shell = page_project / "shell.yml"
+    document = yaml.safe_load(shell.read_text())
+    assert "partners/overview" in document["groups"][0]["pages"]
+    assert refusals(page_project) == []
+
+    # The files go and the shell entry stays: the check refuses the entry.
+    for name in ("overview", "overview/by-country", "overview/managers"):
+        (page_project / "pages/partners" / f"{name}.yml").unlink()
+    [problem] = refusals(page_project)
+    assert problem.code == "pages.unknown_page"
+    assert problem.path == shell
+    assert problem.value == "partners/overview"
+
+    # The entry goes too: nothing names the page any more.
+    document["groups"][0]["pages"] = [
+        entry
+        for entry in document["groups"][0]["pages"]
+        if entry != "partners/overview"
+    ]
+    shell.write_text(yaml.safe_dump(document, sort_keys=False))
+    assert refusals(page_project) == []
+
+
+def test_deleting_a_sub_page_file_but_not_its_tab_is_refused(
+    page_project: Path,
+) -> None:
+    family(page_project)
+    (page_project / "pages/partners/overview/managers.yml").unlink()
+    [problem] = refusals(page_project)
+    assert problem.code == "pages.subpage_missing"
+    assert problem.value == "managers"
