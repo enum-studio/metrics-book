@@ -16,7 +16,12 @@ import { RequestFailure } from "../shell/states";
 import { meQuery } from "../shell/theme";
 import { valueText } from "../shell/text";
 import type { AlertPreviewInput, PreviewGroup } from "./alert-preview-data";
-import { PreviewNow, useGroupName, usePreview } from "./alert-preview-pane";
+import {
+  PreviewNow,
+  SHOWN_GROUPS,
+  useGroupName,
+  usePreview,
+} from "./alert-preview-pane";
 import type { RuleShape } from "./alert-row";
 import { counted, latestName, useMetricFacts, useNumbers } from "./alert-words";
 
@@ -203,6 +208,21 @@ export function AlertView({
   const [dataset, metric] = rule.shape.metric.split(".");
   const data = preview.data;
   const over = data?.latest.groups.filter((group) => group.triggered) ?? [];
+  // The bars already show each value past the limit they draw, in colour and
+  // with its number. The list repeats them only when there are more past the
+  // limit than bars; otherwise it lists only the follow-ups the bars lack.
+  const drawn = new Set(
+    (data?.latest.groups ?? [])
+      .slice(0, SHOWN_GROUPS)
+      .map((group) => groupKey(group.by)),
+  );
+  const overCount = latest?.over ?? over.length;
+  const allDrawn =
+    overCount === over.length &&
+    over.every((group) => drawn.has(groupKey(group.by)));
+  const listed = allDrawn
+    ? over.filter((group) => byGroup.has(groupKey(group.by)))
+    : over;
   const groupText = (group: PreviewGroup) =>
     "change" in rule.shape.when
       ? group.change === null
@@ -280,17 +300,26 @@ export function AlertView({
                 {String(notifications.length - handled)} to go
               </p>
             )}
-            {over.length > 0 && preview.data.rule.by !== null && (
-              <section aria-label="Over the limit" className="grid gap-2">
+            {listed.length > 0 && preview.data.rule.by !== null && (
+              <section
+                aria-label={allDrawn ? "Follow-ups" : "Over the limit"}
+                className="grid gap-2"
+              >
                 <h3 className="section-title text-ink-secondary">
-                  {counted(
-                    preview.data.periods.at(-1)?.over ?? over.length,
-                    facts?.fieldName(preview.data.rule.by) ?? "value",
-                  )}{" "}
-                  past the limit
+                  {allDrawn ? (
+                    "Follow-ups"
+                  ) : (
+                    <>
+                      {counted(
+                        overCount,
+                        facts?.fieldName(preview.data.rule.by) ?? "value",
+                      )}{" "}
+                      past the limit
+                    </>
+                  )}
                 </h3>
                 <ul className="divide-y divide-border rounded-card border border-border">
-                  {over.map((group) => {
+                  {listed.map((group) => {
                     const notification = byGroup.get(groupKey(group.by));
                     return (
                       <li
@@ -312,11 +341,11 @@ export function AlertView({
                     );
                   })}
                 </ul>
-                {(preview.data.periods.at(-1)?.over ?? 0) > over.length && (
+                {!allDrawn && overCount > over.length && (
                   <p className="text-meta text-ink-secondary">
                     And{" "}
                     {counted(
-                      (preview.data.periods.at(-1)?.over ?? 0) - over.length,
+                      overCount - over.length,
                       facts?.fieldName(preview.data.rule.by) ?? "value",
                     )}{" "}
                     more
