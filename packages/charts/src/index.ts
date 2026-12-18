@@ -206,6 +206,22 @@ export type NumberBrand = typeof DEFAULT_NUMBER_BRAND;
 export const isDecimal = (value: string): value is `${number}` =>
   /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value);
 
+/**
+ * Whether two numbers are the same, but for what adding floating points loses.
+ * That grows with `size`, what was added up without its signs: amounts that
+ * cancel out lose as much as any others.
+ */
+export function sameNumber(
+  left: string | null,
+  right: string | null,
+  size = 0,
+) {
+  if (left === right) return true;
+  const a = Number(left ?? 0);
+  const b = Number(right ?? 0);
+  return Math.abs(a - b) <= 1e-11 * Math.max(Math.abs(a), Math.abs(b), size);
+}
+
 const CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
 const CURRENCY_SYMBOLS = new Map([
   ["$", "USD"],

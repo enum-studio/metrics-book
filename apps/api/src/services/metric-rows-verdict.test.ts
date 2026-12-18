@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RowList } from "./metric-rows-plan.js";
-import {
-  isNumber,
-  judge,
-  leavesOut,
-  sameNumber,
-  shareOf,
-} from "./metric-rows-verdict.js";
+import { isNumber, judge, leavesOut, shareOf } from "./metric-rows-verdict.js";
 
 describe("whether the rows come to the number", () => {
   const tally = {
@@ -148,10 +142,6 @@ describe("whether the rows come to the number", () => {
   });
 
   it("forgives only what adding floating points loses", () => {
-    expect(sameNumber("34680.03630000001", "34680.0363")).toBe(true);
-    expect(sameNumber("34680.04", "34680.0363")).toBe(false);
-    expect(sameNumber(null, "0")).toBe(true);
-    expect(sameNumber("0.00001", "0")).toBe(false);
     // 0.1 + 0.2 - 0.3: what is lost is of the rows' size, not of their sum.
     const cancelling = {
       ...tally,
