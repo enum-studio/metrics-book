@@ -1247,6 +1247,38 @@ Every signed-in reader can read the bounds and district names of all listed plac
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
+A `map` may lay a heat of other places under its points: customers as heat and
+stores as points, say. `heat:` names its own `points`, `latitude`, `longitude`,
+an optional `label` and one `metric`, all from one dataset, which may differ from
+the points'. Set `dataset` when several hold them; `metric` is a name of that
+dataset or `dataset.metric`:
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    metrics: [number_of_store_visits]
+    heat:
+      points: customers.customer_id
+      latitude: customers.home_latitude
+      longitude: customers.home_longitude
+      metric: number_of_customers
+```
+
+The heat follows the page's filters and its period where the metric has a date,
+never the comparison; it weighs each place by the metric against the heaviest,
+with no floor on small groups. Points stay on top and clickable, and a legend
+under the map, or in the street map's bar, names the metric and turns the heat
+off. It caps like the points, by itself (5,000 places, 2,000 in the public
+demo), keeping the heaviest, and is one more query in `mb pages plan`. A reader
+who may not open its dataset gets the map without it; one who sees its
+latitude, longitude or metric masked gets the points and a note. `mb check`
+refuses fields no one dataset holds or a metric it cannot answer
+(`pages.map_heat_dataset`), and `heat` with `views: [heatmap]` or `draw`
+(`pages.map_heat_views`). Markdown and `get_page` add its top places as a
+second table.
+
 A `pivot` block shows one metric by two dimensions: `rows: dim_ecommerce_high_level__countries.shipping_country_code`,
 `columns: dim_products_base__products.product_category` (both `model.field`, never the same) and
 `metrics:` (1 to 6; the first shows, the rest are a picker). One dataset must

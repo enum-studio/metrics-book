@@ -54,6 +54,7 @@ import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
 import { EVERYWHERE, shownPlace, type Place } from "./place";
 import { PlacePicker } from "./place-picker";
+import { HeatSwitch } from "./heat";
 import "./city.css";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
@@ -148,6 +149,14 @@ export type CityMetric = {
 /** The limits the reader set, by metric. */
 type Limits = Readonly<Record<string, Limit>>;
 
+/** A heat layer under the points: its places, its metric's name and whether it is on. */
+export type CityHeat = {
+  points: readonly MapPoint[];
+  name: string;
+  shown: boolean;
+  onShown: (shown: boolean) => void;
+};
+
 export type CityProps = {
   tiles: MapTiles & { version: string };
   places: readonly Place[];
@@ -175,6 +184,8 @@ export type CityProps = {
   onListed: (points: readonly MapPoint[]) => void;
   /** What the map leaves out, said behind a question mark. */
   notes: string;
+  /** Places drawn as heat under the points, and its switch; null when the map has none. */
+  heat?: CityHeat | null;
   actions: ReactNode;
   /** The page a point opens, drawn in the panel; null when points open nothing. */
   page: ((point: MapPoint) => ReactNode) | null;
@@ -208,6 +219,7 @@ export function City({
   photos,
   onListed,
   notes,
+  heat = null,
   actions,
   page,
   still,
@@ -424,6 +436,15 @@ export function City({
     setHot(point === null ? null : pointId(point));
   }, []);
 
+  const heatSwitch = heat !== null && heat.points.length > 0 && (
+    <HeatSwitch
+      name={heat.name}
+      shown={heat.shown}
+      onShown={heat.onShown}
+      still={still}
+      chip
+    />
+  );
   // Paper shows no button or select, so a print says the same in plain text.
   const bar = still ? (
     <div className="city-bar">
@@ -431,6 +452,7 @@ export function City({
         <MapPin size={17} aria-hidden="true" />
         {everywhere ? "Everywhere" : standing}
       </p>
+      {heatSwitch}
     </div>
   ) : (
     <div className="city-bar">
@@ -478,6 +500,7 @@ export function City({
           })}
         </div>
       )}
+      {heatSwitch}
     </div>
   );
   const count =
@@ -512,6 +535,7 @@ export function City({
               ref={map}
               tiles={tiles}
               points={shown}
+              heat={heat?.shown === true ? heat.points : undefined}
               view={view}
               lowest={lowest}
               categories={categories}

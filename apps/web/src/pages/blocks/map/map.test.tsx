@@ -6,7 +6,8 @@ import { meQuery } from "../../../shell/theme";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters, trendComparisonName } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
-import { mapPoints, mapQuery, type MapAnswer } from "./data";
+import { mapHeatOf } from "@metrics-book/charts/page-queries";
+import { heatQuery, mapPoints, mapQuery, type MapAnswer } from "./data";
 
 // ECharts needs a real layout, so the chart is a stand-in that shows what
 // the block hands it; the chart's own option is proved in charts/map.test. The
@@ -15,6 +16,7 @@ import { mapPoints, mapQuery, type MapAnswer } from "./data";
 vi.mock("../../../charts/map", async () => {
   const { useEffect } = await import("react");
   return {
+    heatRamp: () => ["aliceblue", "slategray", "navy"],
     default: (props: {
       points: readonly MapPoint[];
       view: string;
@@ -23,6 +25,7 @@ vi.mock("../../../charts/map", async () => {
       label: string;
       format: (value: MapPoint["value"]) => string;
       onBounds?: (bounds: Bounds | null) => void;
+      heat?: readonly MapPoint[];
     }) => {
       const { onBounds, points, view, colour } = props;
       useEffect(() => {
@@ -34,6 +37,7 @@ vi.mock("../../../charts/map", async () => {
           data-view={props.view}
           data-colour={props.colour}
           data-label={props.label}
+          data-heat={props.heat?.map(({ key }) => key).join("|") ?? "none"}
           data-categories={props.categories.join("|")}
           data-points={props.points
             .map((point) => `${point.label}=${props.format(point.value)}`)
@@ -496,4 +500,74 @@ it("tells an anonymous reader the map holds only the points a table gives them",
   expect(document.querySelector("[data-map-list] h4")?.textContent).toBe(
     "Top 2 by Number of store visits",
   );
+});
+
+const HEATED = {
+  ...INPUTS,
+  heat: {
+    points: "customers.customer_id",
+    latitude: "customers.latitude",
+    longitude: "customers.longitude",
+    metric: "shop.number_of_customers",
+  },
+};
+const seedHeat = (heat: MapAnswer) => (client: QueryClient) => {
+  const found = mapHeatOf(HEATED);
+  if (found === null) throw new Error("no heat");
+  client.setQueryData(
+    heatQuery(found, FILTERS, null, undefined, undefined, false).queryKey,
+    heat,
+  );
+};
+const heatSwitch = () => document.querySelector("[data-map-heat]");
+
+it("lays the heat of other places under the points, and its switch takes it off and on", async () => {
+  await show(HEATED, (client) => {
+    seed(HEATED, {
+      "number_of_store_visits:current": answer([point("1", 100)]),
+    })(client);
+    seedHeat(
+      answer([point("7", 3), point("8", 9)], { label: "Number of customers" }),
+    )(client);
+  });
+  expect(chart().getAttribute("data-heat")).toBe("7|8");
+  // The points stay the map's own, drawn over the heat.
+  expect(chart().getAttribute("data-points")).toBe("Store 1=100");
+  expect(heatSwitch()?.textContent).toContain("Heat: Number of customers");
+  expect(heatSwitch()?.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => {
+    (heatSwitch() as HTMLButtonElement).click();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(chart().getAttribute("data-heat")).toBe("none");
+  expect(heatSwitch()?.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("draws no heat where its places are masked, says why, and keeps the points", async () => {
+  await show(HEATED, (client) => {
+    seed(HEATED, {
+      "number_of_store_visits:current": answer([point("1", 100)]),
+    })(client);
+    seedHeat(answer([], { label: "Number of customers", masked: true }))(
+      client,
+    );
+  });
+  expect(chart().getAttribute("data-heat")).toBe("none");
+  expect(chart().getAttribute("data-points")).toBe("Store 1=100");
+  expect(heatSwitch()).toBeNull();
+  expect(document.querySelector("[data-map-note]")?.textContent).toContain(
+    "The heat is not shown",
+  );
+});
+
+it("draws no heat and no switch on a map without one", async () => {
+  await show(
+    INPUTS,
+    seed(INPUTS, {
+      "number_of_store_visits:current": answer([point("1", 100)]),
+    }),
+  );
+  expect(chart().getAttribute("data-heat")).toBe("none");
+  expect(heatSwitch()).toBeNull();
 });

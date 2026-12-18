@@ -507,6 +507,131 @@ def check_pages(
         )
         found[-1] = replace(found[-1], rule_id=rule_id, exception_path=path)
 
+    def check_map_heat(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, object],
+        heat: dict[str, object],
+    ) -> None:
+        """A map's heat layer: its fields are dimensions, its metric exists, and
+        one dataset holds every model its fields name and its metric
+        (pages.map_heat_dataset). A map with heat shows its points over it, so
+        it offers no heatmap of the points and no script draws it
+        (pages.map_heat_views)."""
+        at = (*where, "heat")
+        views = inputs.get("views")
+        if isinstance(views, list) and "heatmap" in views:
+            refuse_at(
+                document,
+                (*where, "views", views.index("heatmap")),
+                codes.PAGES_MAP_HEAT_VIEWS,
+                "heatmap",
+                "A map with a heat layer draws its points over the heat, "
+                "so it offers no heatmap of the points",
+                "Remove heatmap from views"
+                + (
+                    ""
+                    if [v for v in views if v != "heatmap"]
+                    else ", or leave views out"
+                ),
+            )
+        if "draw" in inputs:
+            refuse_at(
+                document,
+                at,
+                codes.PAGES_MAP_HEAT_VIEWS,
+                inputs["draw"],
+                "A map drawn by a script draws its points alone, "
+                "so it takes no heat layer",
+                "Remove heat, or remove draw to show the heat under the points",
+            )
+        fields = {
+            key: str(heat[key])
+            for key in ("points", "latitude", "longitude", "label")
+            if key in heat
+        }
+        known = True
+        for key, field in fields.items():
+            if field not in qualified:
+                known = False
+                reference(
+                    document,
+                    (*at, key),
+                    field,
+                    qualified,
+                    codes.PAGES_UNKNOWN_DIMENSION,
+                    f"A heat layer's {key} names a dimension, model.field",
+                )
+        raw = str(heat.get("metric", ""))
+        named_dataset, dot, bare = raw.rpartition(".")
+        if bare not in metrics:
+            reference(
+                document,
+                (*at, "metric"),
+                bare,
+                metrics,
+                codes.PAGES_UNKNOWN_METRIC,
+                "A heat layer's metric must exist in the project",
+            )
+            return
+        if not known:
+            return
+        models = {field.split(".")[0] for field in fields.values()}
+        holding = {
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and all(model in b.models or model == b.name for model in models)
+        }
+        holders = holding & metric_datasets.get(bare, set())
+        if dot:
+            holders &= {named_dataset}
+        chosen = heat.get("dataset")
+        listed = ", ".join(sorted(models))
+        if chosen is not None:
+            if chosen not in holders:
+                refuse_at(
+                    document,
+                    (*at, "dataset"),
+                    codes.PAGES_MAP_HEAT_DATASET,
+                    chosen,
+                    "A heat layer's dataset holds every model its fields name "
+                    "and its metric",
+                    "Set dataset to " + ", ".join(sorted(holders))
+                    if holders
+                    else f"Name fields and a metric one dataset holds: {listed} "
+                    f"and {bare}",
+                )
+        elif not holders:
+            # Which half the project lacks: a dataset with every model, or
+            # one of those with the metric.
+            refuse_at(
+                document,
+                (*at, "metric") if holding else (*at, "points"),
+                codes.PAGES_MAP_HEAT_DATASET,
+                bare if holding else fields["points"],
+                "One dataset must hold every model a heat layer's fields name "
+                "and its metric",
+                (
+                    "Use a metric of "
+                    + ", ".join(sorted(holding))
+                    + f", or add {bare} to one of them"
+                )
+                if holding
+                else f"Name the heat's fields from one dataset's models; no "
+                f"dataset holds {listed}",
+            )
+        elif len(holders) > 1:
+            refuse_at(
+                document,
+                (*at, "dataset"),
+                codes.PAGES_MAP_HEAT_DATASET,
+                ", ".join(sorted(holders)),
+                "A heat layer whose places and metric several datasets hold "
+                "names its dataset",
+                "Set dataset to " + ", ".join(sorted(holders)),
+            )
+
     def check_map(
         document: Document, where: tuple[str | int, ...], inputs: dict[str, object]
     ) -> None:
@@ -600,6 +725,9 @@ def check_pages(
                     "names its dataset",
                     "Set dataset to " + ", ".join(sorted(holders)),
                 )
+        heat = inputs.get("heat")
+        if isinstance(heat, dict):
+            check_map_heat(document, where, inputs, heat)
         places = inputs.get("places")
         sized = True
         for place in place_problems(places if isinstance(places, list) else ()):

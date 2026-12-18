@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import type { MapPoint } from "../map-layout";
+import { cityColours, readCityRoles } from "./colours";
 import {
+  heatFeatures,
+  heatLayer,
+  HEAT_POINTS,
+  heatSource,
   heatStrength,
   pointSource,
   MOST_PILLS,
@@ -48,6 +53,34 @@ it("never gives more numbers than the map can hold", () => {
     point(index, index / 500, index),
   );
   expect(pilledPoints(points, false, VIEW, wide)?.size).toBe(MOST_PILLS);
+});
+
+it("weighs each heat place against the heaviest, and one without a number at none", () => {
+  const data = heatFeatures([
+    point(1, 1, 100),
+    point(2, 2, 25),
+    { ...point(3, 3, 0), value: null },
+  ]);
+  expect(data.features.map(({ properties }) => properties.weight)).toEqual([
+    1, 0.5, 0,
+  ]);
+  expect(data.features[1]?.geometry.coordinates).toEqual([2, 5]);
+  // Gathered a few px apart as the heatmap view's points are.
+  expect(heatSource(data)).toMatchObject({ type: "geojson", cluster: true });
+});
+
+it("draws a heat layer from its own source, fainter under the points", () => {
+  const colours = cityColours(readCityRoles(false));
+  const under = heatLayer("heat-under", HEAT_POINTS, colours, [], 0.72);
+  expect(under).toMatchObject({
+    id: "heat-under",
+    type: "heatmap",
+    source: HEAT_POINTS,
+    paint: { "heatmap-opacity": 0.72 },
+  });
+  expect(heatLayer("heat", "points", colours, [])).toMatchObject({
+    paint: { "heatmap-opacity": 0.82 },
+  });
 });
 
 type Place = readonly [longitude: number, latitude: number, weight: number];

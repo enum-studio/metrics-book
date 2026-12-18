@@ -1,5 +1,7 @@
 import { color } from "echarts/core";
 import { useEffect, useRef } from "react";
+import { useShownTheme } from "../shell/theme";
+import { cityColours, readCityRoles } from "./city/colours";
 import { BASEMAP, echarts, type GeoOption } from "./geo";
 import {
   categoryColours,
@@ -17,6 +19,7 @@ import {
   type HeatCell,
   shownCategory,
   type MapPoint,
+  valueRange,
 } from "./map-layout";
 import { useChartTheme, type ChartTheme } from "./theme";
 
@@ -48,7 +51,20 @@ export type MapChartProps = {
   roam?: MapRoam | null;
   /** The reader zoomed or panned this map. */
   onRoam?: (roam: MapRoam) => void;
+  /**
+   * A second set of places drawn as heat under the points, each weighted by
+   * its value against the heaviest; none, or an empty list, draws no heat.
+   */
+  heat?: readonly MapPoint[] | undefined;
 };
+
+/**
+ * The heat layer's steps, from the first warmth to the busiest land: the
+ * street map's own, so heat reads alike on either basemap and apart from the
+ * sequential ramp the points take.
+ */
+export const heatRamp = (dark: boolean): readonly string[] =>
+  cityColours(readCityRoles(dark)).heat;
 
 /** A cluster gathers the points within this many px of each other. */
 const CLUSTER_CELL = 48;
@@ -134,6 +150,8 @@ export type PlacedHeatCell = HeatCell & { at: readonly [number, number] };
 export type ScreenLayout = {
   clusters: readonly Cluster[];
   heat: readonly PlacedHeatCell[];
+  /** The heat layer's cells, drawn under the points. */
+  under?: readonly PlacedHeatCell[];
 };
 
 /** Nothing laid out yet, before the map knows its size. */
@@ -196,6 +214,59 @@ export function mapOption(
   ramp: readonly string[],
   layout: ScreenLayout,
   place: MapPlace = { roam: null, limit: null },
+  /** The heat layer's colours, from heatRamp; its cells are `layout.under`. */
+  heatColours: readonly string[] = [],
+): GeoOption {
+  const option = viewOption(props, theme, ramp, layout, place);
+  if (heatColours.length === 0) return option;
+  // The heat's series stands first even before its cells are laid out, so a
+  // regroup's series meet the same series by their place in the list.
+  const series = Array.isArray(option.series) ? option.series : [];
+  return {
+    ...option,
+    series: [
+      heatSeries(layout.under ?? [], heatColours, theme.roles.current),
+      ...series,
+    ],
+  };
+}
+
+/**
+ * The heat layer as soft circles on a grid laid out on screen, as the
+ * heatmap view draws them: silent, so every hover and click reaches the
+ * points above it. Drawn first, it lies under them.
+ */
+function heatSeries(
+  cells: readonly PlacedHeatCell[],
+  colours: readonly string[],
+  otherwise: string,
+) {
+  return {
+    type: "scatter" as const,
+    coordinateSystem: "geo" as const,
+    silent: true,
+    tooltip: { show: false },
+    symbolSize: 2.5 * HEAT.cell,
+    data: cells.map((cell) => {
+      const step = rampStep(cell.heat, { min: 0, max: 1 }, colours.length);
+      return {
+        value: [...cell.at],
+        itemStyle: {
+          color: glow(step === null ? otherwise : (colours[step] ?? otherwise)),
+          // The basemap shows through even the hottest cell.
+          opacity: 0.25 + 0.45 * cell.heat,
+        },
+      };
+    }),
+  };
+}
+
+function viewOption(
+  props: Parameters<typeof mapOption>[0],
+  theme: ChartTheme,
+  ramp: readonly string[],
+  layout: ScreenLayout,
+  place: MapPlace,
 ): GeoOption {
   const { points, view, colour, scale, fit, categories, metric, format } =
     props;
@@ -447,7 +518,8 @@ export default function MapChart(props: MapChartProps) {
   const theme = useChartTheme();
   const { points, view, colour, scale, fit, categories } = props;
   const { label, metric, format } = props;
-  const { onBounds, onSelect, onRoam, roam = null } = props;
+  const { onBounds, onSelect, onRoam, roam = null, heat } = props;
+  const dark = useShownTheme() === "dark";
   const callbacks = useRef({ onBounds, onSelect, onRoam });
   callbacks.current = { onBounds, onSelect, onRoam };
   // Where the map opens when it draws again, as on a new view.
@@ -463,6 +535,10 @@ export default function MapChart(props: MapChartProps) {
     element.setAttribute("data-custom-settled", "pending");
     element.setAttribute("data-loading", "");
     const ramp = sequentialRamp(theme);
+    const heated = heat !== undefined && heat.length > 0;
+    const heatColours = heated ? heatRamp(dark) : [];
+    // The heaviest place heats its spot most; one without a number adds none.
+    const heatScale = heated ? valueRange(heat) : null;
     let chart: Chart | null = null;
     // The px a degree of longitude takes at zoom 1, read once laid out.
     let perDegree = 0;
@@ -493,6 +569,7 @@ export default function MapChart(props: MapChartProps) {
         ramp,
         layout,
         place,
+        heatColours,
       );
     const toPlace = (x: number, y: number) =>
       pair(chart?.convertFromPixel({ geoIndex: 0 }, [x, y]));
@@ -528,18 +605,35 @@ export default function MapChart(props: MapChartProps) {
         ? null
         : { center, zoom: degreeWidth() / perDegree };
     };
+    /** The heat layer's cells on screen, each with its middle's place. */
+    const placedUnder = (area: { width: number; height: number }) =>
+      heated
+        ? heatCells(
+            heat,
+            pixel,
+            (point) =>
+              numeric(point.value) ? heatWeight(point.value, heatScale) : 0,
+            area,
+          )
+            .map((cell) => ({ ...cell, at: toPlace(cell.x, cell.y) }))
+            .filter((cell): cell is PlacedHeatCell => cell.at !== null)
+        : [];
     // Only the series change: the geo component carries the fit and the
     // reader's zoom, and setting it again would snap them back.
     const regroup = () => {
-      if (chart === null || view === "points") return;
+      if (chart === null || (view === "points" && !heated)) return;
       const area = { width: chart.getWidth(), height: chart.getHeight() };
-      const layout =
-        view === "clusters"
+      const layout: ScreenLayout = {
+        ...(view === "clusters"
           ? {
               ...NO_LAYOUT,
               clusters: clusterPoints(points, pixel, CLUSTER_CELL, area),
             }
-          : { ...NO_LAYOUT, heat: placedHeat(area) };
+          : view === "heatmap"
+            ? { ...NO_LAYOUT, heat: placedHeat(area) }
+            : NO_LAYOUT),
+        under: placedUnder(area),
+      };
       chart.setOption({ series: option(layout).series });
     };
     const limit = () => {
@@ -657,7 +751,19 @@ export default function MapChart(props: MapChartProps) {
       observer.disconnect();
       chart?.dispose();
     };
-  }, [points, view, colour, scale, fit, categories, metric, format, theme]);
+  }, [
+    points,
+    view,
+    colour,
+    scale,
+    fit,
+    categories,
+    metric,
+    format,
+    theme,
+    heat,
+    dark,
+  ]);
   // The other half of a split map, or the block, moved the map: follow it.
   useEffect(() => {
     if (roam !== null) follow.current?.(roam);

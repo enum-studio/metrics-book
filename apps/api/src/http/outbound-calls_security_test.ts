@@ -182,6 +182,9 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapMetricPlanned"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapQuery"],
+    // A map's heat layer: its inputs read and its AQL text. Neither awaits.
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapHeatOf"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "mapHeatQuery"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "passOverHidden"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotDataset"],
     ["@metrics-book/charts/page-queries", "services/page-asks.ts", "pivotOf"],
@@ -201,6 +204,8 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesBreakDown"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapQuery"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapHeatOf"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapHeatQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "passOverHidden"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "pivotAliases"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "pivotDataset"],

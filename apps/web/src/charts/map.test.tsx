@@ -565,6 +565,33 @@ describe("the map's option", () => {
     expect(places.data.map((datum) => datum.point?.key)).toEqual(["a", "b"]);
   });
 
+  it("lays a heat layer's cells under the points, silent, and draws nothing more without one", () => {
+    const props = {
+      ...base,
+      points: [point("a", 10, 50, 400), point("b", 12, 56, 100)],
+    };
+    const plain = mapOption(props, theme, RAMP, NO_LAYOUT);
+    const heated = mapOption(
+      props,
+      theme,
+      RAMP,
+      { ...NO_LAYOUT, under: [{ x: 0, y: 0, heat: 1, at: [11, 52] }] },
+      undefined,
+      ["aliceblue", "slategray", "navy"],
+    );
+    const [under, ...above] = series(heated) as unknown as [
+      { type: string; silent: boolean; data: { value: number[] }[] },
+      ...ReturnType<typeof series>,
+    ];
+    // First, so it lies under the points; silent, so hovers and clicks pass it.
+    expect(under.type).toBe("scatter");
+    expect(under.silent).toBe(true);
+    expect(under.data.map((datum) => datum.value)).toEqual([[11, 52]]);
+    // The points are drawn exactly as on a map without heat.
+    expect(above).toEqual(series(plain));
+    expect(scatters(plain).some((each) => each.silent === true)).toBe(false);
+  });
+
   it("turns each series' tooltip on, while the countries stay silent", () => {
     const points = [point("a", 10, 50, 1, "Outlet")];
     for (const shape of [

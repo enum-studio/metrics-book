@@ -1523,6 +1523,57 @@
           "default": ["points"],
           "description": "The views a reader picks from, the first shown first: points, a heatmap weighted by the metric, or clusters that regroup as the reader zooms."
         },
+        "heat": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "points": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+              "description": "The dimension with one value per place the heat is drawn from, model.field.",
+              "examples": ["customer_areas.area_id"]
+            },
+            "latitude": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+              "description": "A dimension of the heat's places' model holding each place's latitude in degrees, -90 to 90.",
+              "examples": ["customer_areas.latitude"]
+            },
+            "longitude": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+              "description": "A dimension of the heat's places' model holding each place's longitude in degrees, -180 to 180.",
+              "examples": ["customer_areas.longitude"]
+            },
+            "label": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+              "description": "A dimension of the heat's places' model naming each place in an export's table; the place's own value without it.",
+              "examples": ["customer_areas.area_name"]
+            },
+            "metric": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The metric that weights each place: the more of it, the hotter. It follows the page's filters, and the page's period when it has a values date.",
+              "examples": ["number_of_customers"]
+            },
+            "dataset": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The dataset holding the heat's places and its metric; required when several datasets hold them. It may differ from the points' dataset."
+            }
+          },
+          "required": ["points", "latitude", "longitude", "metric"],
+          "description": "A second set of places drawn as heat under the map's points, weighted by one metric, such as where customers live under the stores they visit. The points stay on top and keep their link, label and colours; the reader turns the heat off from its legend. A map with heat offers no heatmap view of its points.",
+          "examples": [
+            {
+              "points": "customer_areas.area_id",
+              "latitude": "customer_areas.latitude",
+              "longitude": "customer_areas.longitude",
+              "metric": "number_of_customers"
+            }
+          ]
+        },
         "compare": {
           "type": "boolean",
           "default": false,

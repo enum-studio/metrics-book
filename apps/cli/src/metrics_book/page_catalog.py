@@ -90,6 +90,9 @@ def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
             inputs = block.get("map")
             if not isinstance(inputs, dict):
                 continue
+            heat = inputs.get("heat")
+            if isinstance(heat, dict):
+                place_heat(heat, blocks)
             names = [str(name) for name in inputs["metrics"]]
             if "dataset" not in inputs:
                 holders = map_datasets(
@@ -102,6 +105,32 @@ def place_maps(sections: Any, blocks: Sequence[AmlBlock]) -> Any:
                 name if "." in name else f"{inputs['dataset']}.{name}" for name in names
             ]
     return sections
+
+
+def place_heat(heat: dict[str, Any], blocks: Sequence[AmlBlock]) -> None:
+    """A heat layer with its dataset set when exactly one dataset holds every
+    model its fields name and its metric, and its metric named in it."""
+    metric = str(heat["metric"])
+    if "dataset" not in heat:
+        models = {
+            str(heat[key]).split(".")[0]
+            for key in ("points", "latitude", "longitude", "label")
+            if key in heat
+        }
+        named, _, bare = metric.rpartition(".")
+        holders = {
+            b.name
+            for b in blocks
+            if b.kind == "dataset"
+            and all(model in b.models or model == b.name for model in models)
+            and any(f.kind == "metric" and f.name == bare for f in b.fields)
+            and named in ("", b.name)
+        }
+        if len(holders) != 1:
+            return
+        heat["dataset"] = next(iter(holders))
+    if "." not in metric:
+        heat["metric"] = f"{heat['dataset']}.{metric}"
 
 
 def page_catalog_json(project_root: Path) -> str:
@@ -136,6 +165,8 @@ def page_catalog_json(project_root: Path) -> str:
             codes.PAGES_HINT_NEEDS_TITLE,
             codes.PAGES_MAP_DATASET,
             codes.PAGES_MAP_PLACES,
+            codes.PAGES_MAP_HEAT_DATASET,
+            codes.PAGES_MAP_HEAT_VIEWS,
             codes.PAGES_PIVOT_DATASET,
             codes.PAGES_PIVOT_SAME_DIMENSION,
             codes.PAGES_BOOK_GROUP_REPEATED,
