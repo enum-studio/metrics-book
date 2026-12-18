@@ -163,6 +163,21 @@ def test_rows_text_prints_every_digit_and_no_control_characters(run: Run) -> Non
     assert "\x1b" not in stdout
 
 
+def test_rows_text_reads_a_deployment_older_than_this_mb(run: Run) -> None:
+    """0.5.23 answered without these: what is there is shown."""
+    new = {"left_out", "dropped_columns", "unchecked_columns"}
+    columns = [
+        {key: value for key, value in column.items() if key not in ("shown", "link")}
+        for column in ROWS["columns"]  # type: ignore[attr-defined]
+    ]
+    older = {key: value for key, value in ROWS.items() if key not in new}
+    body = {**ANSWER, "rows": {**older, "columns": columns}}
+    code, stdout, _ = run("shop.sales", body=body)
+    assert code == 0, stdout
+    assert "listed: 2" in stdout and "left_out" not in stdout
+    assert "order_id | amount" in stdout and "900719925474.0992" in stdout
+
+
 def test_rows_text_names_the_part_its_rows_come_to(run: Run) -> None:
     part = {
         "name": "discount",

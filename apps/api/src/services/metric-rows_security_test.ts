@@ -1117,6 +1117,45 @@ describe("a column of another model", () => {
     },
   );
 
+  it("is left out for everyone where its field is locked, and gives nothing away", async () => {
+    const clear = await withChoice().read(viewer(), NET_SALES);
+    await patch(`dimension:${TITLE}`, {
+      policy_tags_lineage_untagged: ["pii"],
+      policy_tags_lineage: {
+        pii: { code: "policy_tags.lineage_untagged", origin: "a source" },
+      },
+    });
+    for (const principal of [viewer(), reader()]) {
+      const { read, asked } = withChoice();
+      const answer = await read(principal, NET_SALES);
+      expect(answer).toMatchObject({ status: "adds_up", reason: null });
+      expect(shown(answer)).toEqual([NUMBER, CHANNEL, null]);
+      expect(answer.rows?.listed).toBe(clear.rows?.listed);
+      expect(answer.rows?.hidden_columns).toContain(
+        column(clear, TITLE)?.label,
+      );
+      expect(asked.join("\n")).not.toContain("product_title");
+      const told = JSON.stringify(answer);
+      expect(told).not.toContain("product_title");
+      for (const title of new Set(valuesOf(clear, TITLE)))
+        expect(told).not.toContain(JSON.stringify(title));
+    }
+  });
+
+  it("is the counted thing's own, and never one of the row that names it", async () => {
+    const customers = "dim_customers_base__customers";
+    const country = `${customers}.customer_country_code`;
+    // An order has a day and leads to its customer. The customer has no day.
+    const made = service(undefined, undefined, undefined, {
+      chosen: { [customers]: [country, DAY, `${ORDERS}.order_number`] },
+    });
+    const answer = await made.read(viewer(), CUSTOMER_COUNT);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(shown(answer)).toEqual([country]);
+    for (const at of [DAY, `${ORDERS}.order_number`])
+      expect(column(answer, at)).toBeUndefined();
+  });
+
   it("is left out and not named where the model is not theirs to see", async () => {
     const clear = await withChoice().read(viewer(), NET_SALES);
     const { rows: nodes } = await migrator.query<{

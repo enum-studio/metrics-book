@@ -277,6 +277,141 @@ def test_asks_anfra_once_for_a_list_several_settings_choose(
     assert len(row_notes(semantic)) == 2
 
 
+# Orders name the customer they count, and may have a country of their own.
+SHAPES = """
+Dataset shop {{
+  data_source_name: 'serve'
+  models: [buys, buyers, countries]
+  relationships: [{joins}]
+  metric buyer_count {{
+    label: 'Buyers'
+    type: 'number'
+    definition: @aql count_distinct(buys.buyer_id) | where(buys.status == 'paid') ;;
+  }}
+  metric known_buyers {{
+    label: 'Known'
+    type: 'number'
+    definition: @aql count(buyers.buyer_id) ;;
+  }}
+}}
+"""
+BUYER = "relationship(buys.buyer_id > buyers.buyer_id, true)"
+PAYER = "relationship(buys.payer_id > buyers.buyer_id, true)"
+SHIPS = "relationship(buys.country_id > countries.country_id, true)"
+LIVES = "relationship(buyers.country_id > countries.country_id, true, 'one_way')"
+
+
+def shaped(project: Path, *joins: str) -> Path:
+    (project / "semantic/shop.aml").write_text(
+        model("buys", "buy_id", "buyer_id", "payer_id", "country_id", "status")
+        + model("buyers", "buyer_id", "name", "country_id")
+        + model("countries", "country_id", "country")
+        + SHAPES.format(joins=", ".join(joins))
+    )
+    return choose(project, buyers=["buyers.name", "countries.country"])
+
+
+def compiled(key: str, *columns: str) -> str:
+    return (
+        f"explore {{ dimensions {{ {', '.join([key, *columns])} }} "
+        f"measures {{ listed: count({key}) }} }}"
+    )
+
+
+def test_compiles_a_distinct_counts_list_by_the_field_it_counts(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    semantic = shaped(project, BUYER, LIVES)
+    asked = answering(monkeypatch)
+    assert check_root(semantic) == []
+    assert asked == [
+        compiled("buys.buyer_id", "buyers.name", "countries.country"),
+        compiled("buyers.buyer_id", "countries.country"),
+    ]
+    assert row_notes(semantic) == []
+    # What anfra refuses there is refused here.
+    answering(monkeypatch, "{ buys.buyer_id, buyers.name }", "buyers.name, countries")
+    [finding] = check_root(semantic)
+    assert (finding.code, finding.value) == (
+        "metric_values.unreachable_field",
+        "buyers.name",
+    )
+
+
+def test_notes_a_column_that_is_not_surely_the_counted_things(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    semantic = shaped(project, BUYER, LIVES, SHIPS)
+    asked = answering(monkeypatch)
+    assert check_root(semantic) == []
+    assert asked == [
+        compiled("buys.buyer_id", "buyers.name"),
+        compiled("buyers.buyer_id", "countries.country"),
+    ]
+    [note] = row_notes(semantic)
+    assert (note.code, note.value) == (
+        "metric_values.rows_unused",
+        "countries.country",
+    )
+    assert "buys.buyer_id" in note.rule
+    # With two ways to the buyer, none of the columns is surely theirs.
+    both = row_notes(shaped(project, BUYER, PAYER, LIVES))
+    assert [each.value for each in both] == ["buyers.name", "countries.country"]
+
+
+def test_refuses_a_column_only_the_counting_rows_reach(project: Path) -> None:
+    [finding] = check_root(shaped(project, BUYER, SHIPS))
+    assert (finding.code, finding.value) == (
+        "metric_values.rows_repeat",
+        "countries.country",
+    )
+
+
+def test_refuses_a_model_reached_two_ways(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shaped(project, BUYER, LIVES, SHIPS)
+    semantic = choose(project, buys=["countries.country", "buyers.name"])
+    answering(monkeypatch)
+    [finding] = check_root(semantic)
+    assert (finding.code, finding.field, finding.value) == (
+        "metric_values.unreachable_field",
+        "rows.buys",
+        "countries.country",
+    )
+    assert "buys.country_id > countries.country_id" in finding.rule
+    assert "buyers.country_id > countries.country_id" in finding.rule
+    assert "inactive in shop" in finding.suggestion
+    answer = columns(project, "buys")
+    assert answer["not_possible"] == [
+        {"model": "countries", "reason": "unreachable_field"}
+    ]
+    models = columns(project, "buyers")["models"]
+    assert isinstance(models, list)
+    assert {
+        each["model"]: (way["only_way"], way["left_out_of_counts"])
+        for each in models
+        for way in each["datasets"]
+    } == {"buyers": (True, []), "countries": (True, ["buys.buyer_id"])}
+
+
+def test_notes_a_metrics_choice_for_rows_it_never_lists(project: Path) -> None:
+    semantic = choose_for(project, "sales.order_count", lines=["lines.channel"])
+    [note] = row_notes(semantic)
+    assert (note.code, note.field, note.value) == (
+        "metric_values.rows_unused",
+        "metrics.sales.order_count.rows.lines",
+        "lines",
+    )
+    assert "Choose columns for" in note.suggestion and "orders" in note.suggestion
+    own = choose_for(project, "sales.line_count", lines=["lines.channel"])
+    assert row_notes(own) == []
+    # The things a distinct count counts are another model's rows.
+    shaped(project, BUYER, LIVES)
+    counted = choose_for(project, "shop.buyer_count", buyers=["buyers.name"])
+    assert row_notes(counted) == []
+
+
 def test_takes_a_hidden_field(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = project / "semantic/all.aml"
     path.write_text(

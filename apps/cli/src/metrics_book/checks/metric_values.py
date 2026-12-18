@@ -31,9 +31,13 @@ from metrics_book.project.metric_values import (
     resolve,
 )
 from metrics_book.project.row_columns import (
+    Chosen,
+    counted_joins,
     every_choice,
     key_of,
     related,
+    rows_of_metric,
+    way_from_counted,
     way_to,
 )
 from metrics_book.semantic_roots import semantic_root_of
@@ -296,8 +300,8 @@ def check_root(root: Path) -> list[Finding]:
                                 "unreachable_field",
                                 setting,
                                 column,
-                                f"A list of rows of {model} must compile with this "
-                                f"column in {dataset_name}",
+                                f"A list by {key} must compile with this column "
+                                f"in {dataset_name}",
                                 f"Remove {column}, or leave one way from {model} to "
                                 f"{column.partition('.')[0]} in {dataset_name}",
                             )
@@ -346,8 +350,9 @@ def _row_findings(
     refuse: Callable[[str, str, str, str, str], None],
 ) -> Iterator[tuple[str, str, str, list[str]]]:
     """Refuses a choice of columns no list can show, and gives what anfra has to
-    compile: the setting, each dataset, the key of its rows and the columns
-    joined to them."""
+    compile: the setting, each dataset, the field that names its rows and the
+    columns joined to them. A distinct count names the model's rows by the field
+    it counts, so its list is one more to compile."""
     models = {block.name: block for block in blocks if block.kind == "model"}
     for choice in every_choice(document):
         if choice.metric is not None and choice.metric not in known:
@@ -381,7 +386,7 @@ def _row_findings(
                 f"or remove {setting}",
             )
             continue
-        joined: dict[str, list[str]] = {}
+        joined: dict[tuple[str, str], list[str]] = {}
         for column in choice.columns:
             owner = column.partition(".")[0]
             if column not in described or owner not in models:
@@ -404,11 +409,30 @@ def _row_findings(
                     or f"Remove {column} from {setting}",
                 )
                 continue
-            if owner == name:
-                continue
+            rows = f"{name}.{key.name}"
             reached = [each for each in datasets if way_to(each, name, owner)]
             for dataset in reached:
-                joined.setdefault(dataset.name, []).append(column)
+                way = way_to(dataset, name, owner)
+                if way is None or not way.only:
+                    refuse(
+                        "unreachable_field",
+                        setting,
+                        column,
+                        f"One way alone may lead from {name} to {owner}. In "
+                        f"{dataset.name} several do, over "
+                        + ", ".join(map(str, way.joins if way else ())),
+                        f"Make all but one of these relationships inactive in "
+                        f"{dataset.name}, or remove {column}; metrics.<dataset>."
+                        f"<metric>.rows.{name} can keep it for a metric of another "
+                        "dataset",
+                    )
+                    continue
+                if owner != name:
+                    joined.setdefault((dataset.name, rows), []).append(column)
+                for join in counted_joins(blocks, dataset, models[name]):
+                    if column != rows and way_from_counted(dataset, join, owner):
+                        counted = f"{join.source}.{join.source_field}"
+                        joined.setdefault((dataset.name, counted), []).append(column)
             if reached:
                 continue
             repeats = [each.name for each in datasets if related(each, name, owner)]
@@ -433,21 +457,66 @@ def _row_findings(
                     f"Add relationship({name}.<id> > {owner}.<key>, true, 'one_way') "
                     f"to a dataset, or remove {column}",
                 )
-        for dataset_name, taken in joined.items():
-            yield setting, dataset_name, f"{name}.{key.name}", taken
+        for (dataset_name, named_by), taken in joined.items():
+            yield setting, dataset_name, named_by, taken
+
+
+def _unused_notes(
+    choice: Chosen, blocks: Sequence[AmlBlock], path: Path
+) -> Iterator[Finding]:
+    """A choice no list, or not every list, can show."""
+    if choice.metric is not None:
+        possible = rows_of_metric(blocks, choice.metric)
+        if possible and choice.model not in possible:
+            yield Finding(
+                codes.METRIC_VALUES_ROWS_UNUSED,
+                choice.setting,
+                choice.model,
+                f"No list of {choice.metric} is of rows of {choice.model}, so these "
+                "columns are never shown. A note: it does not fail the check",
+                f"Choose columns for {' or '.join(sorted(possible))}, or remove "
+                f"{choice.setting}",
+                str(path),
+            )
+            return
+    model = next(b for b in blocks if b.kind == "model" and b.name == choice.model)
+    for dataset in choice.datasets(blocks):
+        for join in counted_joins(blocks, dataset, model):
+            counted = f"{join.source}.{join.source_field}"
+            for column in choice.columns:
+                owner = column.partition(".")[0]
+                if way_from_counted(dataset, join, owner) or (
+                    owner != choice.model and not way_to(dataset, choice.model, owner)
+                ):
+                    continue
+                yield Finding(
+                    codes.METRIC_VALUES_ROWS_UNUSED,
+                    choice.setting,
+                    column,
+                    f"In {dataset.name} a list of what {counted} counts leaves "
+                    f"{column} out, as {join.source} also has it without "
+                    f"{counted} and so it might not be that of {choice.model}. A "
+                    "note: it does not fail the check",
+                    f"Nothing has to change. To show it there too, leave {counted} as "
+                    f"the one active way from {join.source} to {owner} in "
+                    f"{dataset.name}",
+                    str(path),
+                )
 
 
 def row_notes(root: Path) -> list[Finding]:
-    """The chosen columns whose join can take rows out of a list. Such a list is
-    made again without the column, so this is worth knowing and fails nothing."""
+    """What is worth knowing of the chosen columns and fails nothing: a join that
+    can take rows out of a list, which is then made again without the column, and
+    a choice that some list does not show."""
     path = root / FILE
     document = read_metric_values(root)
     if not every_choice(document):
         return []
     blocks = read_repo(root)
-    found = []
+    found: list[Finding] = []
     for choice in every_choice(document):
         name = choice.model
+        found += _unused_notes(choice, blocks, path)
         for column in choice.columns:
             owner = column.partition(".")[0]
             losing = {

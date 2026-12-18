@@ -157,7 +157,9 @@ export const rowsAnswer = z.object({
       listed: z.number().int(),
       /**
        * How many were left out because they add nothing: their value is 0 or
-       * empty, or for an average, median, lowest or highest it is empty.
+       * empty, or for an average, median, lowest or highest it is empty. Rows
+       * the number's own query skips, such as those without the field it
+       * averages, are never read, so they are in none of the counts.
        */
       left_out: z.number().int(),
       /** What the listed rows add up to; null where they are not added up. */
@@ -184,7 +186,8 @@ export const rowsAnswer = z.object({
       /**
        * Columns left out for this reader: their mask cannot name a row, they
        * would be joined on a masked field, a row rule does not cover their
-       * model, or they are a time of day under row rules.
+       * model, they are a time of day under row rules, or their join was
+       * refused. A field marked hidden in the model is not named.
        */
       hidden_columns: z.array(z.string()),
       /**

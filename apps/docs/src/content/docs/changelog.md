@@ -20,7 +20,8 @@ rows:
 
 The key is the model one row stands for. A column may come from another model
 that each row finds one of. `mb metric columns` lists the columns a model can
-take, and `mb check` refuses one that would repeat rows. Ids that were not
+take, and `mb check` refuses one that would repeat rows, or whose model more than
+one way leads to. Ids that were not
 chosen leave the panel and stay in the CSV. The panel, `get_metric_rows`,
 `mb metric rows` and the CSV share the choice. A name links to its entity page.
 
@@ -41,7 +42,8 @@ is 0 or empty, and the panel says how many of how many it shows. Behind an
 average, a median, a lowest and a highest value a 0 counts and stays, and only
 rows without a value go. The check against the number is unchanged. In the API,
 `rows.listed` counts the rows in the list, the new `rows.left_out` those left out,
-and `rows.total` both.
+and `rows.total` both. Rows the number itself skips, such as those without the
+field it averages, are in none of the three.
 
 **What changes without a choice.** Where a foreign key leads to an entity page's
 model over a `one_way` relationship, the list now shows that page's label in the

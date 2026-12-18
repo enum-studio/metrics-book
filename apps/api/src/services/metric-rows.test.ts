@@ -443,6 +443,54 @@ describe("a column of another model", () => {
     expect(ran).toHaveLength(3);
   });
 
+  it("goes where the rows could not be counted and only the list without it adds up", async () => {
+    const made = rowsOf(
+      { value: "3" },
+      {
+        uncounted: true,
+        lists: [{}, { rows: 3, keys: 3, sum: "3", size: "3" }],
+      },
+    );
+    expect(await made.read("units")).toMatchObject({
+      status: "adds_up",
+      rows: { listed: 3, dropped_columns: ["Place"], unchecked_columns: [] },
+    });
+    // The number twice and the rows twice: the most one click costs.
+    expect(made.ran).toHaveLength(4);
+    // It stays where the list without it has no more rows, and is checked then.
+    const same = rowsOf({ value: "3" }, { uncounted: true });
+    const answer = await same.read("units");
+    expect(answer).toMatchObject({
+      status: "differs",
+      rows: { dropped_columns: [], unchecked_columns: [] },
+    });
+    expect(shown(answer)).toContain("place");
+  });
+
+  it.each(["invalid_query", "unrelated_dimensions"] as const)(
+    "costs no one the list where anfra refuses its join: %s",
+    async (code) => {
+      const no = () => new ServiceError(400, code, "No.");
+      const { read, ran } = rowsOf(
+        { value: "2", rows: "2" },
+        { lists: [no()] },
+      );
+      const answer = await read("units");
+      expect(answer).toMatchObject({
+        status: "adds_up",
+        rows: { hidden_columns: ["Place"], dropped_columns: [] },
+      });
+      expect(ran[2]?.aql).not.toContain("stock.");
+      // anfra's own words reach the caller where the rows themselves fail.
+      const broken = rowsOf({ value: "2", rows: "2" }, { lists: [no(), no()] });
+      await expect(broken.read("units")).rejects.toMatchObject({ code });
+      expect(broken.ran).toHaveLength(3);
+      const plain = rowsOf({ value: "2" }, { lists: [no()] });
+      await expect(plain.read("sales")).rejects.toMatchObject({ code });
+      expect(plain.ran).toHaveLength(2);
+    },
+  );
+
   it("is not counted over a one-way join, which loses nothing", async () => {
     const { read, ran } = rowsOf({ value: "2" }, { direction: "one_way" });
     expect((await read("units")).rows).toMatchObject({

@@ -9,6 +9,7 @@ import {
   exposes,
   type Field,
   hiddenFilter,
+  labelOf,
   type Layout,
   layOut,
   maskOf,
@@ -279,11 +280,12 @@ export function createMetricRows(deps: {
       let figures: QueryAnswer;
       try {
         figures = await numbersOf(firstAql).catch((error: unknown) => {
-          // A tag that denies every total refuses a count of its model too. The
-          // number is then asked for alone, and its rows go uncounted.
+          // A tag that denies every total refuses a count of its model too, and
+          // anfra may not compile one. The number is then asked for alone, and
+          // its rows go uncounted.
           if (
             firstAql === numberAql ||
-            refusedFor(error, filters, fields) === null
+            (refusedFor(error, filters, fields) === null && !uncompiled(error))
           )
             throw error;
           counting = null;
@@ -463,24 +465,29 @@ export function createMetricRows(deps: {
         if (read === undefined) throw new Error("The rows were not added up");
         return { layout, aql, listed, ...read };
       };
+      const joinsMore = ({ columns }: Layout) =>
+        columns.some(
+          ({ field, role }) =>
+            role === "other" && !field?.startsWith(`${part.model}.`),
+        );
       /** The list again, without the joined columns `taken` leaves out. */
       const again = async (taken: Taken) => {
         const fewer = laid(taken);
         if (fewer === null) throw new Error("A list of rows lost its key");
         return list(fewer);
       };
-      let found = await list(layout);
-      // A join the proof of this reader's query does not accept is no reason to
-      // keep the rows from them: the same rows are asked for without it, and
-      // are refused again where they are not theirs.
+      const first = await list(layout).catch((error: unknown) => {
+        if (joinsMore(layout) && uncompiled(error)) return null;
+        throw error;
+      });
+      // A join that anfra does not compile, or that the proof of this reader's
+      // query does not accept, is no reason to keep the rows from them: the same
+      // rows are asked for without it, and are refused again where they are not
+      // theirs.
       const refusedJoins =
-        "refused" in found &&
-        found.query &&
-        layout.columns.some(
-          ({ field, role }) =>
-            role === "other" && !field?.startsWith(`${part.model}.`),
-        );
-      if (refusedJoins) found = await again("own");
+        first === null ||
+        ("refused" in first && first.query && joinsMore(layout));
+      let found = refusedJoins ? await again("own") : first;
       if ("refused" in found) return none(found.refused);
       const lossy = found.layout.columns.some((column) => column.loses);
       const counted =
@@ -492,24 +499,34 @@ export function createMetricRows(deps: {
       // A count counts no row that adds nothing.
       const rowsOf = ({ tally, left }: Pick<Listed, "tally" | "left">) =>
         counts ? tally.keys : tally.keys + left.keys;
+      const judged = ({ listed, tally, left }: Listed) =>
+        judge(part.how, partValue, tally, {
+          capped: listed.has_more,
+          ignores: leavesOut(part, filters),
+          called: whole ? null : chosen.label,
+          left,
+        });
       // A column only describes a row, so one whose join took a row away goes.
-      // A number that counts a row twice is larger too, and loses none.
+      // Where the rows could not be counted, a list that does not come to its
+      // number is made again to see. A number that counts a row twice is larger
+      // too, and loses none.
       let lost = false;
-      if (before !== null && rowsOf(found) < before) {
+      let compared = before !== null;
+      if (
+        before === null
+          ? lossy && judged(found).reason?.code === "does_not_add_up"
+          : rowsOf(found) < before
+      ) {
         const fuller = await again("lossless");
         if ("refused" in fuller) return none(fuller.refused);
+        compared = true;
         lost = rowsOf(fuller) > rowsOf(found);
         if (lost) found = fuller;
       }
       const { listed, tally, left, aql } = found;
       const { columns } = found.layout;
       const capped = listed.has_more;
-      const verdict = judge(part.how, partValue, tally, {
-        capped,
-        ignores: leavesOut(part, filters),
-        called: whole ? null : chosen.label,
-        left,
-      });
+      const verdict = judged(found);
       const [csv, mayOpen] = await Promise.all([
         links.mint(listed.result_id, principal, principal.connection),
         choice.open(
@@ -560,11 +577,15 @@ export function createMetricRows(deps: {
           })),
           hidden_columns: [
             ...found.layout.hidden,
-            ...(refusedJoins ? found.layout.dropped : []),
+            ...(refusedJoins
+              ? found.layout.dropped
+                  .filter(({ hidden }) => !hidden)
+                  .map(labelOf)
+              : []),
           ],
-          dropped_columns: lost ? found.layout.dropped : [],
+          dropped_columns: lost ? found.layout.dropped.map(labelOf) : [],
           unchecked_columns:
-            lossy && before === null
+            lossy && !compared
               ? columns.flatMap(({ loses, label }) => (loses ? [label] : []))
               : [],
           records: inOrder(listed, columns),
@@ -754,6 +775,11 @@ const maskedReason = (
       : `A role that may see ${tag.name} in the clear can open these rows.`,
     tag,
   );
+
+/** Whether anfra refused the query's own AQL, as it does one it cannot join. */
+const uncompiled = (error: unknown) =>
+  error instanceof ServiceError &&
+  (error.code === "invalid_query" || error.code === "unrelated_dimensions");
 
 /** A query's refusal as a reason to show, or null when it is another failure. */
 function refusedFor(

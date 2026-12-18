@@ -63,25 +63,29 @@ const MODELS: Record<string, Field[]> = {
   cohorts: [key("cohort_id"), day("month")],
 };
 const ONE_WAY = new Set(["orders.customer_id"]);
-const joins = [
+const joinsFrom = (pairs: string[][]) =>
+  pairs.map(([from = "", to = ""]) => {
+    const end = (at: string) => {
+      const [model = "", name = ""] = at.split(".");
+      return { model, field: name };
+    };
+    return {
+      from: end(from),
+      to: end(to),
+      active: true,
+      cardinality: "many_to_one" as const,
+      direction: ONE_WAY.has(from)
+        ? ("one_way" as const)
+        : ("two_way" as const),
+    };
+  });
+const joins = joinsFrom([
   ["lines.order_id", "orders.order_id"],
   ["returns.line_id", "lines.line_id"],
   ["orders.customer_id", "customers.customer_id"],
   ["orders.created", "days.day"],
   ["days.month", "cohorts.month"],
-].map(([from = "", to = ""]) => {
-  const end = (at: string) => {
-    const [model = "", name = ""] = at.split(".");
-    return { model, field: name };
-  };
-  return {
-    from: end(from),
-    to: end(to),
-    active: true,
-    cardinality: "many_to_one" as const,
-    direction: ONE_WAY.has(from) ? ("one_way" as const) : ("two_way" as const),
-  };
-});
+]);
 function lay(
   part: Partial<RowList> & { model: string },
   models = MODELS,
@@ -89,6 +93,7 @@ function lay(
   row_scoped = false,
   choice: Partial<Parameters<typeof layOut>[5]> = {},
   taken: Taken = "all",
+  relationships = joins,
 ) {
   const schema = {
     models: Object.entries(models).map(([name, fields]) => ({
@@ -96,7 +101,7 @@ function lay(
       label: null,
       fields,
     })),
-    relationships: joins,
+    relationships,
     row_scoped,
     truncated: false,
   } as unknown as RowSchema;
@@ -458,9 +463,11 @@ describe("the columns a project chooses", () => {
       taken: "lossless",
     });
     expect(fewer.shown).toEqual(["lines.color", "value"]);
-    expect(fewer.dropped).toEqual(["email", "country"]);
+    expect(fewer.dropped.map(({ name }) => name)).toEqual(["email", "country"]);
     expect(
-      laying("orders", ["customers.country"], PEOPLE, { taken: "own" }).dropped,
+      laying("orders", ["customers.country"], PEOPLE, {
+        taken: "own",
+      }).dropped.map(({ name }) => name),
     ).toEqual(["country"]);
   });
 
@@ -477,6 +484,93 @@ describe("the columns a project chooses", () => {
       page: CUSTOMER.page,
       key: "customer_id",
     });
+  });
+
+  describe("where a model is reached from the thing and from its rows", () => {
+    const WORLD = {
+      orders: [
+        key("order_id"),
+        field("customer_id"),
+        field("payer_id"),
+        field("country_id"),
+      ],
+      customers: [
+        key("customer_id"),
+        field("name"),
+        field("country_id"),
+        field("referrer_id"),
+      ],
+      countries: [key("country_id"), field("country")],
+    };
+    const BUYER = ["orders.customer_id", "customers.customer_id"];
+    const PAYER = ["orders.payer_id", "customers.customer_id"];
+    const SHIPPED_TO = ["orders.country_id", "countries.country_id"];
+    const LIVES_IN = ["customers.country_id", "countries.country_id"];
+    const REFERRED_BY = ["customers.referrer_id", "customers.customer_id"];
+    const ORDERS = { model: "orders" };
+    const BUYERS = {
+      ...ORDERS,
+      how: "distinct",
+      counted: "orders.customer_id",
+    } as const;
+    const REFERRERS = {
+      model: "customers",
+      how: "distinct",
+      counted: "customers.referrer_id",
+    } as const;
+    it.each([
+      // The order's country is not the customer's.
+      ["the rows alone", BUYERS, [BUYER, SHIPPED_TO], ["customers.name"]],
+      [
+        "the thing alone",
+        BUYERS,
+        [BUYER, LIVES_IN],
+        ["customers.name", "countries.country"],
+      ],
+      ["both", BUYERS, [BUYER, LIVES_IN, SHIPPED_TO], ["customers.name"]],
+      // Nothing says which customer anfra would take.
+      ["the thing twice", BUYERS, [BUYER, PAYER, LIVES_IN], []],
+      [
+        "two ways, for the rows",
+        ORDERS,
+        [BUYER, LIVES_IN, SHIPPED_TO],
+        ["customers.name"],
+      ],
+      [
+        "one way, for the rows",
+        ORDERS,
+        [BUYER, LIVES_IN],
+        ["customers.name", "countries.country"],
+      ],
+      // A row's own columns are not those of the row it points at.
+      ["a model that names itself", REFERRERS, [REFERRED_BY, LIVES_IN], []],
+    ])("lists only what is the thing's: %s", (_, part, pairs, expected) => {
+      const laid = lay(
+        part,
+        WORLD,
+        "orders.order_id",
+        false,
+        { columns: () => ["customers.name", "countries.country"] },
+        "all",
+        joinsFrom(pairs),
+      );
+      expect(
+        fieldsOf(laid)?.filter((at) =>
+          ["customers.name", "countries.country"].includes(at),
+        ),
+      ).toEqual(expected);
+      expect(laid?.hidden).toEqual([]);
+    });
+  });
+
+  it("do not name a hidden field among those left out", () => {
+    const laid = laying(
+      "orders",
+      ["customers.country", "customers.name"],
+      masked("customers", "name", { hidden: true, locked: true }),
+    );
+    expect(laid.shown).toEqual(["customers.country", "value"]);
+    expect(laid.hidden).toEqual(["birth_year"]);
   });
 
   it("name what an id points at where an entity page declares it", () => {

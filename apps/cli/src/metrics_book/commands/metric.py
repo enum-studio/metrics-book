@@ -375,16 +375,17 @@ def _rows_text(data: JsonValue) -> str:
         return "\n".join(lines)
     columns, records = rows["columns"], rows["records"]
     assert isinstance(columns, list) and isinstance(records, list)
+    # A deployment older than this mb leaves out what it does not know yet.
     keys = ("total", "listed", "left_out", "sum")
-    lines += [f"{key}: {literal(rows[key])}" for key in keys]
+    lines += [f"{key}: {literal(rows[key])}" for key in keys if key in rows]
     for key in ("hidden_columns", "dropped_columns", "unchecked_columns"):
-        if isinstance(named := rows[key], list) and named:
+        if isinstance(named := rows.get(key), list) and named:
             lines.append(f"{key}: {', '.join(cell(each) for each in named)}")
     # What a person sees. --json and the CSV hold the ids and the rest too.
     shown = [
         (at, column)
         for at, column in enumerate(columns)
-        if isinstance(column, dict) and column["shown"]
+        if isinstance(column, dict) and column.get("shown", True)
     ]
     lines.append(" | ".join(cell(column["name"], table=True) for _, column in shown))
     for record in records:
@@ -441,7 +442,9 @@ def rows(
     last two carry a reason, and their rows must not be shown as the number's.
     Rows come largest first. Those that add nothing are left out: a 0 or an empty
     value, or for an average, median, lowest or highest an empty one alone.
-    left_out says how many, out of total. Read later pages with mb query-results show.
+    left_out says how many, out of total; rows the number itself skips, such as
+    those without the field it averages, are in neither. Read later pages with
+    mb query-results show.
 
     Text prints the columns a person sees. --json and the CSV hold the ids and the
     others too. A project chooses the columns under rows: in
@@ -535,8 +538,11 @@ def columns(
     there and whether every row keeps its place (keeps_rows). without_the_tag is
     what a reader who may not see a column's policy tags gets: shown, hash or
     left_out. A two-way join drops a row that finds nothing, and the list is then
-    made again without that column. Models whose columns a list cannot take come
-    last, with the reason.
+    made again without that column. only_way is false where more than one way leads
+    there, which mb check refuses. left_out_of_counts names the counted fields
+    whose lists of this model leave the columns out, as they cannot be told to be
+    those of the thing counted. Models whose columns a list cannot take come last,
+    with the reason.
 
     Example: mb metric columns fct_orders_base__order_lines --json
 
@@ -626,6 +632,7 @@ def columns(
 REASONS = {
     "rows_repeat": "a row may find several of its rows",
     "rows_unreachable": "no active join leads there",
+    "unreachable_field": "more than one way leads there",
 }
 
 
@@ -649,6 +656,11 @@ def _columns_lines(found: list[dict[str, Any]]) -> list[str]:
             told = [", ".join(way["joins"])] if way["joins"] else []
             if not way["keeps_rows"]:
                 told.append("left out where a row finds nothing")
+            if not way["only_way"]:
+                told.append("refused by mb check: more than one way leads there")
+            if way["left_out_of_counts"]:
+                counts = ", ".join(way["left_out_of_counts"])
+                told.append(f"left out of a list of what {counts} counts")
             if way["row_rules_leave_it_out"]:
                 told.append("left out under the dataset's row rules")
             ways.setdefault("; ".join(told), []).append(way["dataset"])

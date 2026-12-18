@@ -3,7 +3,7 @@ import type { RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import type { RowsChoice } from "./metric-rows-choice.js";
-import { joinsOf } from "./metric-rows-joins.js";
+import { joinsOf, type Step } from "./metric-rows-joins.js";
 import type { How, Part, RowList } from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
@@ -209,9 +209,12 @@ export type Layout = {
   columns: Column[];
   /** The labels of columns this reader may not have. */
   hidden: string[];
-  /** The labels of columns left out because of `taken`. */
-  dropped: string[];
+  /** The fields whose columns are left out because of `taken`. */
+  dropped: Field[];
 };
+
+export const labelOf = ({ label, name }: Pick<Field, "label" | "name">) =>
+  label ?? name;
 
 /**
  * The columns of a list. Without a choice: the key, the date the period
@@ -221,9 +224,10 @@ export type Layout = {
  * the rest, which the CSV alone holds.
  *
  * A column of another model is taken only where every join on the way finds at
- * most one row, so none can repeat a row as declared, and where the query of
- * this reader may make those joins. The rows of a distinct count are the things
- * counted, and their columns those of the model the counted field points at.
+ * most one row, so none can repeat a row as declared, where no second way leads
+ * there, and where the query of this reader may make those joins. The rows of a
+ * distinct count are the things counted, and their columns those of the model
+ * the counted field points at.
  */
 export function layOut(
   { name, label, part }: { name: string; label: string; part: RowList },
@@ -251,15 +255,17 @@ export function layOut(
       : `${part.model}.${ownKey.name}`);
   const key = keyField === null ? undefined : fields.get(keyField);
   if (keyField === null || key === undefined) return null;
-  /** The one thing each value of a field names: a field that points at a key. */
-  const thingOf = (at: string) =>
+  /** The join to the one thing each value of a field names, by its key. */
+  const toThing = (at: string) =>
     joins
       .from(at)
       .find(
         ({ to }) =>
           keyOf(to.model).length === 1 && keyOf(to.model)[0]?.name === to.field,
-      )?.to;
-  const counted = part.counted === null ? undefined : thingOf(part.counted);
+      );
+  const thingOf = (at: string) => toThing(at)?.to;
+  const toCounted = part.counted === null ? undefined : toThing(part.counted);
+  const counted = toCounted?.to;
   const source = part.counted === null ? part.model : (counted?.model ?? "");
 
   // anfra writes a time of day with a function the row rule proof does not
@@ -273,16 +279,27 @@ export function layOut(
     );
   };
   const modelOf = (at: string) => at.slice(0, at.indexOf("."));
-  const wayTo = (at: string) =>
-    modelOf(at) === part.model
-      ? { steps: [], only: true }
-      : joins.way(part.model, modelOf(at));
+  /**
+   * The joins from a row to a field, or null where there is no one way. A list
+   * of things counted joins from the rows that name them, so its columns are
+   * theirs only through that join: an order has a country of its own, which is
+   * not its customer's.
+   */
+  const wayTo = (at: string): readonly Step[] | null => {
+    if (part.counted === null && modelOf(at) === part.model) return [];
+    const way = joins.way(part.model, modelOf(at));
+    if (!way?.only) return null;
+    return part.counted === null ||
+      (toCounted !== undefined && way.steps.includes(toCounted))
+      ? way.steps
+      : null;
+  };
   /**
    * Whether taking a column can lose a row. A row rule already asks for every
    * row that the way to its model passes, so no more are lost there.
    */
   const losesOn = (at: string) =>
-    (wayTo(at)?.steps.some((step) => step.loses) ?? false) &&
+    (wayTo(at)?.some((step) => step.loses) ?? false) &&
     !(
       schema.row_scoped &&
       choice.ruled.some((ruled) => {
@@ -301,11 +318,10 @@ export function layOut(
     const way = wayTo(at);
     if (field === undefined || way === null) return "absent";
     if (!listable(field)) return "hidden";
-    if (way.steps.length === 0) return "taken";
+    if (way.length === 0) return "taken";
     // No query may join on a masked field. Under row rules it may join only
     // what leads to every model a rule reads (row-plan.ts).
-    if (!way.steps.every(({ from, to }) => open(from) && open(to)))
-      return "hidden";
+    if (!way.every(({ from, to }) => open(from) && open(to))) return "hidden";
     if (
       schema.row_scoped &&
       (choice.ruled.length === 0 ||
@@ -330,7 +346,7 @@ export function layOut(
   };
   const columns: Column[] = [];
   const hidden: string[] = [];
-  const dropped: string[] = [];
+  const dropped: Field[] = [];
   const listed = new Set<string>();
   /** Adds a field's column where the list may have it. */
   const add = (
@@ -345,12 +361,14 @@ export function layOut(
     if (found === "absent") return undefined;
     listed.add(at);
     if (found !== "taken") {
-      (found === "hidden" ? hidden : dropped).push(field.label ?? field.name);
+      if (found === "dropped") dropped.push(field);
+      // The catalog names no hidden field, so the answer does not either.
+      else if (!field.hidden) hidden.push(labelOf(field));
       return undefined;
     }
     const column: Column = {
       name: alias(field.name),
-      label: field.label ?? field.name,
+      label: labelOf(field),
       field: at,
       type: field.type,
       role,
@@ -435,7 +453,6 @@ export function layOut(
       (each) => fields.get(each)?.tags.length === 0,
     );
     return untagged &&
-      wayTo(page.label)?.only &&
       !losesOn(page.label) &&
       !listed.has(page.label) &&
       standing(page.label) === "taken" &&
@@ -457,11 +474,10 @@ export function layOut(
   for (const column of columns.filter(({ shown }) => shown)) {
     const page = column.field === null ? undefined : choice.named(column.field);
     if (page === undefined || column.field === null) continue;
-    const last = wayTo(column.field);
-    const to = last?.steps.at(-1);
+    const last = wayTo(column.field)?.at(-1);
     const pointing =
-      last?.only && to && `${to.to.model}.${to.to.field}` === page.key
-        ? `${to.from.model}.${to.from.field}`
+      last && `${last.to.model}.${last.to.field}` === page.key
+        ? `${last.from.model}.${last.from.field}`
         : undefined;
     const held =
       columns.find(({ field }) => field === page.key) ??

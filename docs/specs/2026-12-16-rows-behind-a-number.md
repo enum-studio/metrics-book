@@ -201,7 +201,7 @@ since these are the same queries. An admin viewing as another person does not:
 the record of such a read has no place for the metric's filters, so it could not
 say whose rows were listed. The numbers open nothing while they view.
 
-A click costs two queries, the rows and the check, and counts once against the
+A click costs two queries, the rows and the check (four at worst, R15), and counts once against the
 rate limit. Nothing is read, planned or fetched before the click.
 
 ### R8. On screen
@@ -348,8 +348,24 @@ and a suggestion that passes:
 | `metric_values.unknown_field` | a column that is no dimension of a model |
 | `metric_values.rows_repeat` | a column whose join finds several rows, such as an order's lines |
 | `metric_values.rows_unreachable` | a column that no dataset with the model can join |
-| `metric_values.unreachable_field` | a list anfra does not compile, such as one with two ways to a model |
+| `metric_values.unreachable_field` | a column whose model is reached more than one way in a dataset, or a list anfra does not compile |
 | `metric_values.schema` | no column, more than seven, or one named twice |
+
+**One way alone may lead to a column's model.** With two, such as an order's own
+country and its customer's, nothing says which one the list would show. `mb check`
+refuses the column, and names the joins. The API leaves it out for a deployment
+that was not checked. Where only one dataset has two ways, the other datasets'
+metrics can keep it under `metrics.<dataset>.<metric>.rows`.
+
+**A distinct count's columns are those of the thing counted.** Its list is read
+from the rows that name the thing: a count of ordering customers joins from the
+orders. So a column is taken only where the one way from those rows passes the
+counted field. The order's country is then never shown as the customer's. Where
+both have one, the column is left out of that list, unnamed, as it is where a
+dataset cannot reach it. `mb check` compiles such a list by the counted field too,
+and notes what it leaves out as `metric_values.rows_unused`, which fails nothing.
+The same note says that a metric's own choice names a model none of its lists has
+rows of.
 
 The check reads declared cardinality, which data can break. So R2 stays as it
 is: the answer counts the rows and the different keys among them, and a list
@@ -375,6 +391,10 @@ column only describes a row, so it must never remove one:
   the number skips empty values of is masked, and where a tag with
   `aggregates: deny` sits elsewhere on the model. The proof refuses a count there,
   and the number is then asked for again without it.
+- **A list that then does not come to its number is made again as well**, without
+  the columns over a two-way join. Where that list has more rows it is the one
+  shown, and the columns are in `dropped_columns`. Where it has as many, no row was
+  lost and the columns stay.
 - **Under a row rule no count is asked.** The proof accepts no second measure with
   conditions of its own. None is needed where the only way from a row to the
   rule's model passes the joined model: the rule asks for those rows
@@ -440,13 +460,14 @@ the catalog shows this reader of this dataset.
 - The rows are sorted by what they add and then by the key, never by a joined
   column. No filter is added on one. The CSV's name holds no column.
 - An error names no value. The audit is R6's, unchanged.
-- `hidden_columns` gives a label that the catalog already shows this reader.
+- `hidden_columns` gives a label that the catalog already shows this reader. A
+  field marked `hidden` in its model is left out without its label.
 - **The second list of R11 is the same query with fewer columns**: the same reader,
   filters, pins and sort, decided, proved and audited again. It can hold no row
   that the reader's list without a choice would not. `dropped_columns` gives a
   label and no row, value or count.
-- A join that the proof refuses all the same is no reason to keep the rows from
-  the reader. They are asked for once more without any joined column, and those
+- A join that the proof refuses all the same, or that anfra does not compile, is no
+  reason to keep the rows from the reader. They are asked for once more without any joined column, and those
   columns are named in `hidden_columns`. A list whose own columns are refused is
   refused again.
 
@@ -455,10 +476,16 @@ entry for the route gains the joined columns and the two join rules.
 
 ### R15. What it costs
 
-A click still costs two queries, the rows and the check. A joined column adds a
-join to the first one, and one over a two-way join a measure to the second. A
-link adds one Cerbos decision per entity page shown. A third query runs where a
-join lost a row, where a tag refuses the count, or where the proof refuses a join.
+A click normally costs two queries, the check and the rows. A joined column adds a
+join to the rows, and one over a two-way join a measure to the check. A link adds
+one Cerbos decision per entity page shown.
+
+**Four queries are the most.** The check is asked again where the count in it is
+refused. The rows are asked again at most once: without any joined column where a
+join is refused, or without those over a two-way join where one lost a row or the
+list does not come to its number. A click pays one token of the query allowance
+whatever it takes, so a reader can cause up to four queries for a token. Charging
+one for a repeated list can come later.
 
 Measured on the sample data in Postgres, 12 runs of each list through
 `queryDataset` with the cache missed, on a server other work shared. "Joined" adds
@@ -488,6 +515,11 @@ the reader and the ones that do.
 |---|---|
 | a sum, a count, a distinct count | a row whose value is 0 or empty |
 | an average, a median, a lowest, a highest | a row whose value is empty; a 0 counts |
+
+An average of one field never reads the rows without that field: the query itself
+skips them, as the number does. They are not in the list and not in its counts.
+`left_out` counts those rows only where the value is worked out from several
+fields.
 
 - **The answer says how many.** `rows.listed` is how many rows the list holds and
   `rows.left_out` how many it left out. `rows.total` is both. The panel says

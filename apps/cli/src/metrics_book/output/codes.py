@@ -1119,6 +1119,7 @@ METRIC_VALUES_ROWS_NO_KEY: Final = "metric_values.rows_no_key"
 METRIC_VALUES_ROWS_REPEAT: Final = "metric_values.rows_repeat"
 METRIC_VALUES_ROWS_UNREACHABLE: Final = "metric_values.rows_unreachable"
 METRIC_VALUES_ROWS_TWO_WAY: Final = "metric_values.rows_two_way"
+METRIC_VALUES_ROWS_UNUSED: Final = "metric_values.rows_unused"
 
 NOTIFICATIONS_SECRET_MISSING: Final = "notifications.secret_missing"
 

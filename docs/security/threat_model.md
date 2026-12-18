@@ -746,12 +746,16 @@ file and grants no read or write operation.
     caller's catalog does not show is left out and not named. One reached over a
     join key that is masked at either end is left out and named, and so is one
     whose own mask cannot stand for a value. With a hash it shows the hash.
+    A field marked `hidden` is not named. A model reached more than one way is
+    left out, and so is a distinct count's column that the counting rows reach
+    past the counted field, as it might not be the thing's own.
     An entity page's label is never filled in by default where it, its key or the
     id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a
     column whose model does not lead to the rule's is left out. Where the proof
-    refuses a join, the list is asked for again without the joined columns. Where
-    a join lost rows, it is made again without that column. Each is a full query
+    refuses a join, or anfra does not compile it, the list is asked for again
+    without the joined columns. Where a join lost rows, or may have and the list
+    does not come to its number, it is made again without that column. Each is a full query
     with its own decision, proof and audit row, and lists no row that the
     caller's list without the column would not.
   - A link names only an entity page the caller may open, by Cerbos, and only
@@ -1378,7 +1382,10 @@ file and grants no read or write operation.
   a forged receipt or one issued to another principal.
   For the rows behind a metric, `app.ts` gives `services/metric-rows.ts`
   a function that opens a receipt for the reader. One token covers the
-  number and its rows. Both queries still pass through `queryDataset`.
+  number and its rows: two queries normally and four at most, when the count
+  beside the number is refused and the rows are listed again without a joined
+  column. Each still passes through `queryDataset`, with its own decision,
+  proof and audit row.
   For goals and pages, `payPrepaidBatch` draws one more token for each
   batch after the first. `services/goals.ts` runs at most 120 queries a
   read (`MAX_GOAL_QUERIES`), a batch per dataset and date.

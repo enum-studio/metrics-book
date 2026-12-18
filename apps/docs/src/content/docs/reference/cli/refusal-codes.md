@@ -267,6 +267,7 @@ and add a line under Changes. Do not delete the row.
 | `metric_values.rows_repeat` | current |
 | `metric_values.rows_unreachable` | current |
 | `metric_values.rows_two_way` | current |
+| `metric_values.rows_unused` | current |
 | `records.drop_required` | current |
 | `records.key_not_unique` | current |
 | `records.key_other_model` | current |
@@ -1160,6 +1161,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-18: `metric_values.rows_two_way` added, a note from `mb check` that
   fails nothing. A chosen column comes over a two-way join, which drops a row
   that finds nothing; the list is then made again without the column.
+- 2026-12-18: `metric_values.rows_unused` added, a note from `mb check` that fails
+  nothing. A metric's own choice names a model none of its lists has rows of, or a
+  list of the things a distinct count counts leaves a chosen column out, because
+  more than one way leads there.
 - 2026-12-18: `pages.table_breakdown_dataset`, `pages.table_breakdown_fan_out`,
   `pages.table_breakdown_same` and `pages.table_breakdown_unsupported` added for a
   table's `breakdown`. `mb check` refuses one whose metrics it cannot prove to
