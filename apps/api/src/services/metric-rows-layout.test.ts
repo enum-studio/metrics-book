@@ -9,7 +9,9 @@ import {
   hiddenFilter,
   layOut,
   namesRows,
+  type Taken,
 } from "./metric-rows-layout.js";
+import { NO_CHOICE } from "./metric-rows-choice.js";
 import type { RowList } from "./metric-rows-plan.js";
 import type { RowsFilter } from "./metric-rows-shapes.js";
 
@@ -58,6 +60,7 @@ const MODELS: Record<string, Field[]> = {
   days: [key("day", { type: "date" }), day("month")],
   cohorts: [key("cohort_id"), day("month")],
 };
+const ONE_WAY = new Set(["orders.customer_id"]);
 const joins = [
   ["lines.order_id", "orders.order_id"],
   ["returns.line_id", "lines.line_id"],
@@ -74,6 +77,7 @@ const joins = [
     to: end(to),
     active: true,
     cardinality: "many_to_one" as const,
+    direction: ONE_WAY.has(from) ? ("one_way" as const) : ("two_way" as const),
   };
 });
 function lay(
@@ -81,6 +85,8 @@ function lay(
   models = MODELS,
   filtered = "days.day",
   row_scoped = false,
+  choice: Partial<Parameters<typeof layOut>[5]> = {},
+  taken: Taken = "all",
 ) {
   const schema = {
     models: Object.entries(models).map(([name, fields]) => ({
@@ -117,6 +123,8 @@ function lay(
     definition,
     schema,
     fields,
+    { ...NO_CHOICE, ruled: [], ...choice },
+    taken,
   );
 }
 const SUM: RowList = {
@@ -133,6 +141,7 @@ const SUM: RowList = {
   pins: [],
   ignores: [],
   conditions: [],
+  steps: [],
 };
 const fieldsOf = (laid: ReturnType<typeof lay>) =>
   laid?.columns.map((column) => column.field ?? `= ${column.aql}`);
@@ -267,6 +276,261 @@ describe("the columns of a list", () => {
   it("has no list where no one key names a row", () => {
     for (const fields of [[field("color")], [key("a"), key("b")]])
       expect(lay({ model: "lines" }, { ...MODELS, lines: fields })).toBeNull();
+  });
+});
+
+describe("the columns a project chooses", () => {
+  const CUSTOMER = {
+    page: "customers/[customer_id]",
+    key: "customers.customer_id",
+    label: "customers.name",
+  };
+  const PEOPLE = {
+    ...MODELS,
+    customers: [key("customer_id"), field("name"), field("country")],
+  };
+  const choosing = (...chosen: string[]) => ({
+    columns: () => (chosen.length === 0 ? undefined : chosen),
+    entity: (at: string) => (at === CUSTOMER.key ? CUSTOMER : undefined),
+    named: (at: string) => (at === CUSTOMER.label ? CUSTOMER : undefined),
+  });
+  const laying = (
+    model: string,
+    chosen: string[],
+    models: Record<string, Field[]> = PEOPLE,
+    {
+      ruled,
+      taken,
+      ...part
+    }: { ruled?: string[]; taken?: Taken } & Partial<RowList> = {},
+  ) => {
+    const laid = lay(
+      { model, ...part },
+      models,
+      "days.day",
+      ruled !== undefined,
+      { ...choosing(...chosen), ruled: ruled ?? [] },
+      taken,
+    );
+    if (laid === null) throw new Error("no list");
+    return {
+      ...laid,
+      shown: laid.columns.flatMap((each) =>
+        each.shown ? [each.field ?? "value"] : [],
+      ),
+      at: (at: string) => laid.columns.find((each) => each.field === at),
+    };
+  };
+  const masked = (model: string, name: string, rest: Partial<Field>) => ({
+    ...PEOPLE,
+    [model]: PEOPLE[model as keyof typeof PEOPLE].map((each) =>
+      each.name === name ? { ...each, ...rest } : each,
+    ),
+  });
+
+  it("are shown in their order, then the value; the rest follows for the CSV", () => {
+    const laid = laying("lines", [
+      "customers.country",
+      "lines.color",
+      "orders.email",
+    ]);
+    expect(laid.shown).toEqual([
+      "customers.country",
+      "lines.color",
+      "orders.email",
+      "value",
+    ]);
+    expect(fieldsOf(laid)).toEqual([
+      "customers.country",
+      "lines.color",
+      "orders.email",
+      "= sales",
+      "lines.line_id",
+      "days.day",
+      "lines.order_id",
+    ]);
+    expect(laid.columns.map(({ role }) => role)).toEqual([
+      "other",
+      "other",
+      "other",
+      "value",
+      "key",
+      "date",
+      "other",
+    ]);
+  });
+
+  it("may hold the key and the period's date themselves", () => {
+    const laid = laying("orders", ["orders.created", "orders.order_id"]);
+    expect(laid.shown).toEqual(["orders.created", "orders.order_id", "value"]);
+    expect(laid.columns.slice(0, 2).map(({ role }) => role)).toEqual([
+      "date",
+      "key",
+    ]);
+  });
+
+  it("show the key where the reader may have none of them", () => {
+    const laid = laying("orders", ["orders.birth_year"]);
+    expect(laid.shown).toEqual(["orders.order_id", "value"]);
+    expect(laid.hidden).toEqual(["birth_year"]);
+  });
+
+  it("leave out what this dataset or this reader does not have, unnamed", () => {
+    const laid = laying("orders", [
+      "cities.city",
+      "returns.note",
+      "lines.color",
+    ]);
+    // No way leads from an order to one return or one line.
+    expect(laid.shown).toEqual(["orders.order_id", "value"]);
+    expect(laid.hidden).toEqual(["birth_year"]);
+  });
+
+  it.each([
+    ["lines", "order_id"],
+    ["orders", "order_id"],
+    ["orders", "customer_id"],
+    ["customers", "customer_id"],
+  ])("are not joined on %s.%s where it is masked or locked", (model, name) => {
+    for (const rest of [{ tags: [tag("sha256")] }, { locked: true }]) {
+      const laid = laying(
+        "lines",
+        ["customers.country", "lines.color"],
+        masked(model, name, rest),
+      );
+      expect(laid.shown).toEqual(["lines.color", "value"]);
+      expect(laid.hidden).toContain("country");
+    }
+  });
+
+  it("show a hash and leave out what no mask can name", () => {
+    const hashed = laying(
+      "orders",
+      ["customers.country"],
+      masked("customers", "country", { tags: [tag("sha256")] }),
+    );
+    expect(hashed.shown).toEqual(["customers.country", "value"]);
+    for (const rest of [
+      { tags: [tag("null")] },
+      { locked: true },
+      { calculated: true, tags: [tag("sha256")] },
+    ]) {
+      const laid = laying(
+        "orders",
+        ["customers.country"],
+        masked("customers", "country", rest),
+      );
+      expect(laid.shown).toEqual(["orders.order_id", "value"]);
+      expect(laid.hidden).toContain("country");
+    }
+  });
+
+  it("are joined under row rules only where every ruled model is reached", () => {
+    const ruled = (...models: string[]) =>
+      laying("lines", ["orders.email", "customers.country"], PEOPLE, {
+        ruled: models,
+      });
+    expect(ruled("customers").shown).toEqual([
+      "orders.email",
+      "customers.country",
+      "value",
+    ]);
+    const orders = ruled("orders");
+    expect(orders.shown).toEqual(["orders.email", "value"]);
+    expect(orders.hidden).toContain("country");
+    // A rule nobody can place closes every join.
+    expect(ruled().shown).toEqual(["lines.line_id", "value"]);
+    expect(ruled("orders", "returns").hidden).toEqual(["email", "country"]);
+  });
+
+  it("lose rows through a two-way join, but not where a rule asks for them", () => {
+    const losing = (laid: ReturnType<typeof laying>) =>
+      laid.columns.flatMap((each) => (each.loses ? [each.field] : []));
+    const chosen = ["orders.email", "customers.country"];
+    expect(losing(laying("lines", chosen))).toEqual(chosen);
+    expect(losing(laying("orders", ["customers.country"]))).toEqual([]);
+    expect(
+      losing(laying("lines", chosen, PEOPLE, { ruled: ["orders"] })),
+    ).toEqual([]);
+    const fewer = laying("lines", [...chosen, "lines.color"], PEOPLE, {
+      taken: "lossless",
+    });
+    expect(fewer.shown).toEqual(["lines.color", "value"]);
+    expect(fewer.dropped).toEqual(["email", "country"]);
+    expect(
+      laying("orders", ["customers.country"], PEOPLE, { taken: "own" }).dropped,
+    ).toEqual(["country"]);
+  });
+
+  it("are the counted thing's for a distinct count", () => {
+    const laid = laying(
+      "orders",
+      ["customers.name", "customers.customer_id"],
+      PEOPLE,
+      { how: "distinct", counted: "orders.customer_id" },
+    );
+    // Each adds 1, so the value is not shown.
+    expect(laid.shown).toEqual(["customers.name", "orders.customer_id"]);
+    expect(laid.at("customers.name")?.link).toEqual({
+      page: CUSTOMER.page,
+      key: "customer_id",
+    });
+  });
+
+  it("name what an id points at where an entity page declares it", () => {
+    const laid = laying("orders", []);
+    expect(laid.shown).toEqual([
+      "orders.order_id",
+      "orders.created",
+      "value",
+      "customers.name",
+      "orders.email",
+    ]);
+    expect(laid.at("orders.customer_id")?.shown).toBe(false);
+    expect(laid.at("customers.name")?.link).toEqual({
+      page: CUSTOMER.page,
+      key: "customer_id",
+    });
+  });
+
+  it.each([
+    [
+      "the name is masked",
+      masked("customers", "name", { tags: [tag("null")] }),
+    ],
+    [
+      "the name is hashed",
+      masked("customers", "name", { tags: [tag("sha256")] }),
+    ],
+    [
+      "the id is masked",
+      masked("orders", "customer_id", { tags: [tag("sha256")] }),
+    ],
+  ])("keep the id where %s", (_, models) => {
+    const laid = laying("orders", [], models);
+    expect(laid.shown).toContain("orders.customer_id");
+    expect(laid.shown).not.toContain("customers.name");
+    expect(laid.columns.every(({ link }) => link === null)).toBe(true);
+  });
+
+  it("keep the id under a rule the name does not reach, and over a two-way join", () => {
+    expect(laying("orders", [], PEOPLE, { ruled: ["orders"] }).shown).toContain(
+      "orders.customer_id",
+    );
+    const order = { page: "o", key: "orders.order_id", label: "orders.email" };
+    const laid = lay({ model: "lines" }, PEOPLE, "days.day", false, {
+      entity: (at) => (at === order.key ? order : undefined),
+    });
+    expect(fieldsOf(laid)).not.toContain("orders.email");
+  });
+
+  it("link no name that is masked or whose key is", () => {
+    const linkOf = (models: typeof PEOPLE) =>
+      laying("orders", ["customers.name"], models).at("customers.name")?.link;
+    expect(linkOf(PEOPLE)).toMatchObject({ page: CUSTOMER.page });
+    expect(
+      linkOf(masked("customers", "name", { tags: [tag("sha256")] })),
+    ).toBeNull();
   });
 });
 

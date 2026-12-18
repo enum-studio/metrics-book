@@ -40088,6 +40088,26 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "link": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "key": {
+                                            "type": "string"
+                                          },
+                                          "page": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["page", "key"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "mask": {
                                     "anyOf": [
                                       {
@@ -40115,6 +40135,9 @@
                                     "enum": ["key", "date", "value", "other"],
                                     "type": "string"
                                   },
+                                  "shown": {
+                                    "type": "boolean"
+                                  },
                                   "type": {
                                     "type": ["string", "null"]
                                   }
@@ -40125,7 +40148,9 @@
                                   "field",
                                   "type",
                                   "role",
-                                  "mask"
+                                  "mask",
+                                  "shown",
+                                  "link"
                                 ],
                                 "type": "object"
                               },
@@ -40138,6 +40163,12 @@
                             },
                             "csv_url": {
                               "type": "string"
+                            },
+                            "dropped_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
                             },
                             "hidden_columns": {
                               "items": {
@@ -40182,6 +40213,12 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "unchecked_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -40191,6 +40228,8 @@
                             "share",
                             "columns",
                             "hidden_columns",
+                            "dropped_columns",
+                            "unchecked_columns",
                             "records",
                             "result_id",
                             "next_cursor",

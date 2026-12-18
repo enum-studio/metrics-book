@@ -21393,6 +21393,10 @@ export interface operations {
               columns: {
                 field: string | null;
                 label: string;
+                link: {
+                  key: string;
+                  page: string;
+                } | null;
                 mask:
                   | (
                       | "sha256"
@@ -21408,11 +21412,13 @@ export interface operations {
                 name: string;
                 /** @enum {string} */
                 role: "key" | "date" | "value" | "other";
+                shown: boolean;
                 type: string | null;
               }[];
               /** Format: date-time */
               csv_expires_at: string;
               csv_url: string;
+              dropped_columns: string[];
               hidden_columns: string[];
               listed: number;
               next_cursor: string | null;
@@ -21421,6 +21427,7 @@ export interface operations {
               share: number | null;
               sum: string | null;
               total: number | null;
+              unchecked_columns: string[];
             } | null;
             /** @enum {string} */
             status: "adds_up" | "summary" | "capped" | "differs" | "none";

@@ -55,7 +55,14 @@ export type RowList = {
   /** Every field the value reads: the field a count counts is left out. */
   reads: string[];
   pins: Pin[];
+  /**
+   * The steps that pick the rows, in order, to count them by
+   * (countOf); null where no one set of steps picks them.
+   */
+  steps: Step[] | null;
 };
+/** A `where` as its conditions, or another step as it is written. */
+type Step = { where: string[] } | { text: string };
 export type NoList = {
   kind: "none";
   why: NoRows;
@@ -470,6 +477,7 @@ export function planRows(
       of: counts ? field : null,
       reads: counts ? [] : fields,
       pins: [],
+      steps: [],
     };
   };
 
@@ -552,6 +560,16 @@ export function planRows(
       name: null,
       reads,
       conditions,
+      steps: part.steps && [
+        ...part.steps,
+        where
+          ? {
+              where: call.args.map(({ node }) =>
+                text.slice(node.from, node.to),
+              ),
+            }
+          : { text: step },
+      ],
       pins: [
         ...part.pins.map((pin) => ({ ...pin, aql: `${pin.aql} | ${step}` })),
         ...pins,
@@ -594,6 +612,9 @@ export function planRows(
               ? [...shape.reads, ...(shape.of === null ? [] : [shape.of])]
               : [],
           ),
+        ),
+        steps: eitherOf(
+          lists.map((shape) => (additive(shape) ? shape.steps : null)),
         ),
       };
     return { kind: "parts", parts: shapes.flatMap(partsOf) };
@@ -739,6 +760,46 @@ export function planRows(
       metrics,
     };
   return { kind: "parts", parts, metrics };
+}
+
+/** The steps that pick every row one of these picks, or null where none can be written. */
+function eitherOf(lists: readonly (Step[] | null)[]): Step[] | null {
+  const [first] = lists;
+  if (first === undefined || first === null) return null;
+  const same = JSON.stringify(first);
+  if (lists.every((steps) => JSON.stringify(steps) === same)) return first;
+  const conditions: string[] = [];
+  for (const steps of lists) {
+    if (steps === null) return null;
+    const all: string[] = [];
+    for (const step of steps) {
+      if (!("where" in step)) return null;
+      all.push(...step.where);
+    }
+    // One of them picks every row.
+    if (all.length === 0) return [];
+    conditions.push(`(${all.map((each) => `(${each})`).join(" and ")})`);
+  }
+  return [{ where: [conditions.join(" or ")] }];
+}
+
+/**
+ * How many rows the list has with the columns of its own model alone, as one
+ * AQL expression beside the number. A count's own value says it, and so does a
+ * distinct count's. Null where it cannot be written.
+ */
+export function countOf(part: RowList, key: string): string | null {
+  if (part.how === "count" || part.how === "distinct") return part.aql;
+  if (part.steps === null) return null;
+  const steps = [
+    ...part.steps,
+    ...(part.present === null
+      ? []
+      : [{ where: [`${part.present} is not null`] }]),
+  ].map((step) =>
+    "where" in step ? `where(${step.where.join(", ")})` : step.text,
+  );
+  return [`count(${key})`, ...steps].join(" | ");
 }
 
 /** Every name an expression writes. */

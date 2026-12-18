@@ -25,7 +25,9 @@ import { type AuditLog, AuditUnavailable } from "../audit/audit-log.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { createCatalogService } from "./catalog.js";
 import { maskingKey } from "./masking.js";
+import type { PageCatalog } from "../access/page-catalog.js";
 import { createMetricRows } from "./metric-rows.js";
+import { createRowsChoice } from "./metric-rows-choice.js";
 import { rowsInput } from "./metric-rows-shapes.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createQueryService, openPrepaidRead } from "./query.js";
@@ -40,10 +42,12 @@ import { DEFAULT_UI } from "./ui.js";
 const dataset = "ecommerce_sales";
 const ORDERS = "fct_orders_base__orders";
 const LINES = "fct_orders_base__order_lines";
+const PRODUCTS = "dim_products_base__products";
 const DAY = "dim_ecommerce_high_level__dates.calendar_date";
 const NET_SALES = `${dataset}.total_net_sales_excl_vat`;
 const ORDER_COUNT = `${dataset}.number_of_orders`;
 const CUSTOMER_COUNT = "ecommerce_customers.number_of_ordering_customers";
+const CITY = "dim_orders_base__shipping_cities.shipping_city";
 const COHORTS = "fct_ecommerce_high_level__cohort_months";
 /** A dataset dimension written as a measure | dimensionalize(the cohort). */
 const COHORT_TOTAL = "cohort_net_sales_in_month_zero_excl_vat_eur";
@@ -175,11 +179,29 @@ function service(
   audit: AuditLog = fixture.audit,
   /** A hidden dimension this project shows, which anfra's answer then lists. */
   shown?: { model: string; name: string },
+  {
+    chosen,
+    pages = [],
+    joined = (rows) => rows,
+  }: {
+    /** The columns metric_values.yml names for a model's rows. */
+    chosen?: Record<string, string[]>;
+    /** The project's entity pages. */
+    pages?: { path: string; key: string; label: string; audience: unknown }[];
+    /**
+     * What the warehouse answers a list that takes an order's own column. The
+     * sample data has no row whose id finds nothing, nor one that finds two.
+     */
+    joined?: <T>(rows: T[]) => T[];
+  } = {},
 ) {
   const asked: string[] = [];
   const counted = eachRun(engine, (run, principal, input, onBatch) => {
     asked.push(input.aql);
-    return run(principal, input, onBatch);
+    const changed = input.aql.includes(`: ${ORDERS}.order_number`);
+    return run(principal, input, (rows, ...rest) =>
+      onBatch(changed ? joined(rows) : rows, ...rest),
+    );
   });
   const serving = {
     ...datasets,
@@ -187,14 +209,22 @@ function service(
     fixedCalendarSource: false,
     rowRules,
     // As the build writes them from the dataset's relationships.
-    rowJoins: () => [
-      {
-        from_table: `marts.${ORDERS}`,
-        from_column: "order_created_date",
-        to_table: "marts.dim_ecommerce_high_level__dates",
-        to_column: "calendar_date",
-      },
-    ],
+    rowJoins: () =>
+      [
+        [
+          ORDERS,
+          "order_created_date",
+          "dim_ecommerce_high_level__dates",
+          "calendar_date",
+        ],
+        [LINES, "order_id", ORDERS, "order_id"],
+        [LINES, "product_id", PRODUCTS, "product_id"],
+      ].map(([from = "", from_column = "", to = "", to_column = ""]) => ({
+        from_table: `marts.${from}`,
+        from_column,
+        to_table: `marts.${to}`,
+        to_column,
+      })),
   };
   const limiter = createRateLimiter(pool, {
     limit: 1000,
@@ -252,6 +282,21 @@ function service(
     links: {
       mint: () => Promise.resolve({ url: "/csv", expiresAt: "2026-12-17" }),
     },
+    choice: createRowsChoice({
+      pages: {
+        ...(chosen && { rows: chosen }),
+        pages: pages.map(({ path, key, label, audience }) => ({
+          path,
+          parent: null,
+          audience,
+          dimension: key,
+          entity_label: { dimension: label, dataset: null, datasets: [] },
+        })),
+        shell: { groups: [] },
+      } as unknown as PageCatalog,
+      authorizer,
+      datasets: serving,
+    }),
     openRead: (principal) => openPrepaidRead(limiter, principal, true),
   });
   return {
@@ -771,6 +816,312 @@ describe("a masked value is never told", () => {
     expect(tagged.length).toBeGreaterThan(0);
     expect(JSON.stringify(tagged)).toContain(COUNTRY);
     expect(JSON.stringify(tagged)).not.toContain('"DK"');
+  });
+});
+
+describe("a column of another model", () => {
+  const TITLE = `${PRODUCTS}.product_title`;
+  const NUMBER = `${ORDERS}.order_number`;
+  const CHANNEL = `${LINES}.sales_channel`;
+  const chosen = { [LINES]: [TITLE, NUMBER, CHANNEL] };
+  const page = {
+    path: "products/[product]",
+    key: `${PRODUCTS}.product_id`,
+    label: TITLE,
+    audience: "everyone",
+  };
+  type Answer = Awaited<ReturnType<ReturnType<typeof service>["read"]>>;
+  const withChoice = (
+    rest: Parameters<typeof service>[3] = {},
+    rowRules?: Parameters<typeof service>[0],
+  ) =>
+    service(rowRules, undefined, undefined, {
+      chosen,
+      pages: [page],
+      ...rest,
+    });
+  const shown = ({ rows }: Answer) =>
+    rows?.columns.flatMap((each) => (each.shown ? [each.field] : []));
+  const valuesOf = ({ rows }: Answer, field: string) => {
+    const at = rows?.columns.findIndex((each) => each.field === field) ?? -1;
+    return at < 0 ? undefined : rows?.records.map((record) => record[at]);
+  };
+  const column = ({ rows }: Answer, field: string) =>
+    rows?.columns.find((each) => each.field === field);
+
+  it("is listed beside rows that still add up, and links to its page", async () => {
+    const plain = await service().read(viewer(), NET_SALES);
+    const { read, asked } = withChoice();
+    const answer = await read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(answer.rows?.listed).toBe(plain.rows?.listed);
+    expect(shown(answer)).toEqual([TITLE, NUMBER, CHANNEL, null]);
+    expect(answer.rows).toMatchObject({
+      hidden_columns: plain.rows?.hidden_columns,
+      dropped_columns: [],
+      unchecked_columns: [],
+    });
+    // The ids stay in the records and the CSV.
+    expect(answer.rows?.columns.map(({ field }) => field)).toEqual(
+      expect.arrayContaining([
+        `${LINES}.order_line_id`,
+        `${LINES}.order_id`,
+        `${LINES}.product_id`,
+      ]),
+    );
+    expect(column(answer, TITLE)?.link).toEqual({
+      page: page.path,
+      key: column(answer, `${LINES}.product_id`)?.name,
+    });
+    // The rows before the join are counted with the number's own conditions.
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain(`rows: count(${LINES}.order_line_id) | where(`);
+  });
+
+  it("counts the rows as the list without it has them, whatever they add up to", async () => {
+    for (const [metric, model] of [
+      [NET_SALES, LINES],
+      [`${dataset}.average_order_value_excl_vat`, LINES],
+      ["ecommerce_operations.median_time_to_ship_in_hours", ORDERS],
+    ] as const) {
+      const column = model === LINES ? NUMBER : CITY;
+      const made = service(undefined, undefined, undefined, {
+        chosen: { [model]: [column] },
+      });
+      const answer = await made.read(viewer(), metric);
+      expect(shown(answer)?.[0]).toBe(column);
+      const plain = await service().read(viewer(), metric);
+      const figures = await made.queries.queryDataset(viewer(), {
+        dataset: metric.split(".", 1)[0] ?? "",
+        aql: made.asked[0] ?? "",
+        limit: 1,
+        page_size: 1,
+      });
+      const at = figures.result.fields.indexOf("rows");
+      expect(Number(figures.result.records[0]?.[at])).toBe(plain.rows?.listed);
+    }
+  });
+
+  it("names an id by its entity page where nothing is chosen", async () => {
+    const answer = await withChoice({ chosen: undefined }).read(
+      viewer(),
+      NET_SALES,
+    );
+    expect(answer.status).toBe("adds_up");
+    expect(shown(answer)).toContain(TITLE);
+    expect(shown(answer)).not.toContain(`${LINES}.product_id`);
+    expect(column(answer, TITLE)?.link).not.toBeNull();
+    expect(column(answer, NUMBER)).toBeUndefined();
+  });
+
+  it("links to no page the reader may not open, and does not name it", async () => {
+    const answer = await withChoice({
+      pages: [{ ...page, audience: ["finance_viewer"] }],
+    }).read(viewer(), NET_SALES);
+    expect(shown(answer)).toContain(TITLE);
+    expect(JSON.stringify(answer)).not.toContain(page.path);
+  });
+
+  it("shows a hash where its tag hashes it, with no link", async () => {
+    const clear = await withChoice().read(viewer(), NET_SALES);
+    await tag(TITLE, { mask: "sha256", aggregates: "count_only" });
+    const answer = await withChoice().read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(column(answer, TITLE)).toMatchObject({
+      mask: "sha256",
+      shown: true,
+      link: null,
+    });
+    const told = JSON.stringify(answer.rows?.records);
+    for (const title of new Set(valuesOf(clear, TITLE)))
+      expect(told).not.toContain(JSON.stringify(title));
+    // Who may see the tag gets the titles and the link.
+    const open = await withChoice().read(reader(), NET_SALES);
+    expect(valuesOf(open, TITLE)).toEqual(valuesOf(clear, TITLE));
+    expect(column(open, TITLE)?.link).not.toBeNull();
+    // Without a choice the id stays as it was.
+    const unchosen = await withChoice({ chosen: undefined }).read(
+      viewer(),
+      NET_SALES,
+    );
+    expect(column(unchosen, TITLE)).toBeUndefined();
+    expect(shown(unchosen)).toContain(`${LINES}.product_id`);
+  });
+
+  it.each([
+    [TITLE, "null", "count_only"],
+    [TITLE, "deny", "deny"],
+    // The fields it is joined on, at either end.
+    [`${LINES}.product_id`, "sha256", "count_only"],
+    [`${PRODUCTS}.product_id`, "sha256", "count_only"],
+  ])(
+    "is left out and named where %s is masked by %s",
+    async (field, mask, aggregates) => {
+      const clear = await withChoice().read(viewer(), NET_SALES);
+      await tag(field, { mask, aggregates });
+      const { read, asked } = withChoice();
+      const answer = await read(viewer(), NET_SALES);
+      expect(answer).toMatchObject({ status: "adds_up", reason: null });
+      expect(shown(answer)).toEqual([NUMBER, CHANNEL, null]);
+      expect(answer.rows?.hidden_columns).toContain(
+        column(clear, TITLE)?.label,
+      );
+      expect(answer.rows?.listed).toBe(clear.rows?.listed);
+      // It is asked for nowhere: no column, sort, filter or name of a file.
+      expect(asked.join("\n")).not.toContain("product_title");
+      expect(JSON.stringify(answer)).not.toContain("product_title");
+      expect(shown(await withChoice().read(reader(), NET_SALES))).toContain(
+        TITLE,
+      );
+    },
+  );
+
+  it("is left out and not named where the model is not theirs to see", async () => {
+    const clear = await withChoice().read(viewer(), NET_SALES);
+    const { rows: nodes } = await migrator.query<{
+      id: string;
+      datasets: string[];
+    }>("select id, datasets from catalog_node where id = any($1::text[])", [
+      [`model:${PRODUCTS}`, `dimension:${TITLE}`],
+    ]);
+    for (const { id, datasets: before } of nodes) {
+      await migrator.query(
+        "update catalog_node set datasets = '{ecommerce_profit}' where id = $1",
+        [id],
+      );
+      undo.push(() =>
+        migrator.query("update catalog_node set datasets = $2 where id = $1", [
+          id,
+          before,
+        ]),
+      );
+    }
+    const { read, asked } = withChoice();
+    const answer = await read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({ status: "adds_up" });
+    expect(shown(answer)).toEqual([NUMBER, CHANNEL, null]);
+    expect(JSON.stringify(answer)).not.toContain(
+      column(clear, TITLE)?.label ?? "no label",
+    );
+    expect(JSON.stringify(answer)).not.toContain("product_title");
+    expect(asked.join("\n")).not.toContain("product_title");
+  });
+
+  describe("under a row rule", () => {
+    const ruleOn = (model: string, name: string): RowRule => ({
+      field: `${model}.${name}`,
+      attribute: "allowed",
+      table: `marts.${model}`,
+      column: name,
+    });
+    const limited = (value: string) =>
+      caller(["viewer"], "person", { allowed: [value] });
+    beforeEach(async () => {
+      await patch(`dataset:${dataset}`, {
+        row_scoped: true,
+        semantic_source_digest: fixtureSemanticDigest(),
+      });
+      const { rows } = await migrator.query<{ values: object | null }>(
+        "select attrs->'values' as values from catalog_node where id = $1",
+        [`metric:${NET_SALES}`],
+      );
+      await patch(`metric:${NET_SALES}`, {
+        values: { ...rows[0]?.values, date: `${LINES}.order_created_date` },
+      });
+    });
+
+    it("is listed where its model leads to the rule's, and left out where not", async () => {
+      const clear = await withChoice().read(viewer(), NET_SALES);
+      for (const [rule, value, kept, left] of [
+        [ruleOn(ORDERS, "shipping_country_code"), "DK", NUMBER, TITLE],
+        [
+          ruleOn(PRODUCTS, "product_title"),
+          String(valuesOf(clear, TITLE)?.[0]),
+          TITLE,
+          NUMBER,
+        ],
+      ] as const) {
+        const rules = (name: string) => (name === dataset ? [rule] : []);
+        const { read, asked } = withChoice({}, rules);
+        const answer = await read(limited(value), NET_SALES);
+        expect(answer).toMatchObject({ status: "adds_up", reason: null });
+        expect(shown(answer)).toEqual([kept, CHANNEL, null]);
+        expect(answer.rows?.hidden_columns).toContain(
+          column(clear, left)?.label,
+        );
+        expect(answer.rows?.listed).toBeLessThan(clear.rows?.listed ?? 0);
+        expect(answer.rows?.listed).toBeGreaterThan(0);
+        // Nothing is said to be unchecked: the rule asks for those rows.
+        expect(answer.rows).toMatchObject({
+          dropped_columns: [],
+          unchecked_columns: [],
+        });
+        expect(asked).toHaveLength(2);
+        if (kept === TITLE)
+          expect(new Set(valuesOf(answer, TITLE))).toEqual(new Set([value]));
+      }
+    });
+
+    it("lists nothing again without it that the rule keeps from them", async () => {
+      const rule = ruleOn(ORDERS, "shipping_country_code");
+      const rules = (name: string) => (name === dataset ? [rule] : []);
+      const whole = await withChoice({}, rules).read(limited("DK"), NET_SALES);
+      const { read, asked } = withChoice(
+        { joined: (rows) => rows.slice(1) },
+        rules,
+      );
+      const answer = await read(limited("DK"), NET_SALES);
+      expect(answer.rows?.listed).toBeLessThan(whole.rows?.listed ?? 0);
+      expect(answer.rows).toMatchObject({
+        dropped_columns: [],
+        unchecked_columns: [],
+      });
+      expect(asked).toHaveLength(2);
+    });
+  });
+
+  it("never says rows add up where its join repeats them", async () => {
+    const answer = await withChoice({
+      joined: (rows) => [...rows.slice(0, 1), ...rows],
+    }).read(viewer(), NET_SALES);
+    expect(answer).toMatchObject({
+      status: "differs",
+      reason: { code: "rows_repeat" },
+    });
+  });
+
+  it("goes where its join loses a row, and what is listed again is no more than theirs", async () => {
+    // A title this reader may not have, and a channel they get a hash of.
+    const open = await withChoice().read(viewer(), NET_SALES);
+    await tag(TITLE, { mask: "null", aggregates: "count_only" });
+    await tag(CHANNEL, { mask: "sha256", aggregates: "count_only" }, "place");
+    const plain = await service().read(viewer(), NET_SALES);
+    const { read, asked } = withChoice({ joined: (rows) => rows.slice(1) });
+    const principal = viewer();
+    const answer = await read(principal, NET_SALES);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(answer.rows).toMatchObject({
+      listed: plain.rows?.listed,
+      dropped_columns: [column(open, NUMBER)?.label],
+    });
+    expect(shown(answer)).toEqual([CHANNEL, null]);
+    expect(answer.rows?.hidden_columns).toContain(column(open, TITLE)?.label);
+    expect(column(answer, CHANNEL)?.mask).toBe("sha256");
+    const told = JSON.stringify(answer);
+    for (const value of [
+      ...(valuesOf(open, TITLE) ?? []),
+      ...(valuesOf(open, CHANNEL) ?? []),
+    ])
+      expect(told).not.toContain(JSON.stringify(value));
+    // The same filters, one join less, and a query of their own: audited.
+    const filtersOf = (aql = "") => aql.slice(aql.indexOf(" filters {"));
+    expect(asked).toHaveLength(3);
+    expect(filtersOf(asked[2])).toBe(filtersOf(asked[1]));
+    expect(asked[2]).not.toContain(ORDERS);
+    expect(asked.join("\n")).not.toContain("product_title");
+    expect(
+      (await auditOf(principal)).filter(({ after }) => after?.rows_behind),
+    ).toHaveLength(3);
   });
 });
 

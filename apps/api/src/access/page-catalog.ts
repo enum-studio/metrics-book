@@ -776,6 +776,8 @@ const catalog = z
   .strictObject({
     shell,
     value_names: z.array(namedField).optional(),
+    /** The columns chosen for a model's rows, by the model (metric_values.yml). */
+    rows: z.record(name, z.array(name).min(1)).optional(),
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),

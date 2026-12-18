@@ -164,13 +164,31 @@ export const rowsAnswer = z.object({
           type: z.string().nullable(),
           role: z.enum(["key", "date", "value", "other"]),
           mask: z.enum(MASKS).nullable(),
+          /** Whether the list shows it: every other column is in the records and the CSV alone. */
+          shown: z.boolean(),
+          /**
+           * The entity page this column names, such as products/[product], and
+           * the column that holds the value its path takes.
+           */
+          link: z.object({ page: z.string(), key: z.string() }).nullable(),
         }),
       ),
       /**
-       * Columns left out: their mask cannot name a row, they would be joined
-       * on a masked field, or they are a time of day under row rules.
+       * Columns left out for this reader: their mask cannot name a row, they
+       * would be joined on a masked field, a row rule does not cover their
+       * model, or they are a time of day under row rules.
        */
       hidden_columns: z.array(z.string()),
+      /**
+       * Columns left out because their join would have removed rows from the
+       * list: some rows name something the other model does not hold.
+       */
+      dropped_columns: z.array(z.string()),
+      /**
+       * Columns whose join may have removed rows, where that could not be
+       * checked, such as past the most rows one answer holds.
+       */
+      unchecked_columns: z.array(z.string()),
       records: z.array(z.array(z.union([z.string(), z.boolean(), z.null()]))),
       result_id: z.string(),
       next_cursor: z.string().nullable(),

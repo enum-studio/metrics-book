@@ -3,10 +3,12 @@ import type { Principal } from "../access/principal.js";
 import type { ShowDataset } from "../semantic/types.js";
 import type { MetricAnswer, PolicyTagNote } from "./catalog-shapes.js";
 import type { Field } from "./metric-rows-layout.js";
+import { NO_CHOICE } from "./metric-rows-choice.js";
 import { auditedFilters, createMetricRows } from "./metric-rows.js";
-import { rowsInput } from "./metric-rows-shapes.js";
+import { type RowsAnswer, rowsInput } from "./metric-rows-shapes.js";
 import type { ResultTally } from "./query-results-store.js";
 import type { QueryAnswer, QueryService } from "./query.js";
+import { ServiceError } from "./service-error.js";
 
 // The queries a list is made of, and what is said of their answers. What they
 // answer on real data is proved in metric-rows_security_test.ts.
@@ -47,6 +49,15 @@ const MODELS = {
     // total_salary | dimensionalize(staff.staff_id)
     field("pay_total", { type: "number", calculated: true, tags: [PII] }),
   ],
+  lines: [
+    field("line_id", { primary_key: true }),
+    field("stock_id", { hidden: true }),
+    field("units", { type: "number" }),
+  ],
+  stock: [
+    field("stock_id", { primary_key: true }),
+    field("place", { label: "Place" }),
+  ],
 };
 const METRICS = {
   sales: "sum(orders.amount)",
@@ -58,6 +69,9 @@ const METRICS = {
   lowest: "min(orders.amount)",
   first_day: "min(orders.day)",
   per_order: "safe_divide(sales, count(orders.order_id))",
+  units: "sum(lines.units)",
+  average_units: "avg(lines.units)",
+  line_count: "count(lines.line_id)",
   last_day: "sum(orders.amount) | where(orders.day == max(orders.day))",
   last_moment:
     "sum(orders.amount) | where(orders.placed_at == max(orders.placed_at))",
@@ -81,6 +95,9 @@ function rowsOf(
     hidden = [],
     maskedFields = [],
     clear = [],
+    lists = [],
+    open = true,
+    direction = "two_way",
   }: {
     type?: "number" | "date";
     /** Every masked tag on a model the plan touches; none is behind the value. */
@@ -92,6 +109,11 @@ function rowsOf(
     maskedFields?: string[];
     /** Its columns that came in the clear under a masked tag, as a total does. */
     clear?: string[];
+    /** What each list answers, in turn, beside `tally`: a refusal, or how many rows. */
+    lists?: (ServiceError | (Partial<ResultTally> & { more?: boolean }))[];
+    /** Whether the reader may open the entity page. */
+    open?: boolean;
+    direction?: "one_way" | "two_way";
   } = {},
 ) {
   const ran: Ran[] = [];
@@ -124,6 +146,9 @@ function rowsOf(
     ran.push({ aql });
     options?.onMasking?.({ masked, unmasked: [], catalog: "" }, () => []);
     if (options?.tally === undefined) return Promise.resolve(answered(figures));
+    const next = lists.shift() ?? {};
+    if (next instanceof ServiceError) return Promise.reject(next);
+    const { more = false, ...own } = next;
     if (maskedFields.length === 0)
       options.tally.read({
         rows: 2,
@@ -136,6 +161,7 @@ function rowsOf(
         lowest: "1",
         highest: "1",
         ...tally,
+        ...own,
       });
     // A query masks every plain column whose field is masked.
     const plain = MODELS[aql.includes("staff.") ? "staff" : "orders"].filter(
@@ -144,9 +170,10 @@ function rowsOf(
         tags.some((tag) => tag.masked) &&
         !clear.includes(name),
     );
-    return Promise.resolve(
-      answered({}, [...maskedFields, ...plain.map(({ name }) => name)]),
-    );
+    return Promise.resolve({
+      ...answered({}, [...maskedFields, ...plain.map(({ name }) => name)]),
+      has_more: more,
+    });
   };
   const service = createMetricRows({
     catalog: {
@@ -166,7 +193,15 @@ function rowsOf(
             label: null,
             fields,
           })),
-          relationships: [],
+          relationships: [
+            {
+              from: { model: "lines", field: "stock_id" },
+              to: { model: "stock", field: "stock_id" },
+              active: true,
+              cardinality: "many_to_one",
+              direction,
+            },
+          ],
           row_scoped: false,
           truncated: false,
         }),
@@ -193,6 +228,16 @@ function rowsOf(
         minted.push(id);
         return Promise.resolve({ url: "/csv", expiresAt: "2026-12-17" });
       },
+    },
+    choice: {
+      ...NO_CHOICE,
+      columns: (model) =>
+        model === "lines" ? ["stock.place", "lines.units"] : undefined,
+      named: (label) =>
+        label === "stock.place"
+          ? { page: "stock/[stock_id]", key: "stock.stock_id", label }
+          : undefined,
+      open: (_principal, pages) => Promise.resolve(new Set(open ? pages : [])),
     },
     openRead: () => Promise.resolve({ kind: "prepaid_read" }),
   });
@@ -259,6 +304,112 @@ describe("the queries of a list", () => {
       field: "filters",
     });
     expect(ran).toEqual([]);
+  });
+});
+
+describe("a column of another model", () => {
+  const shown = (answer: RowsAnswer) =>
+    answer.rows?.columns.flatMap((each) => (each.shown ? [each.name] : []));
+
+  it("is listed, with its page where the reader may open it", async () => {
+    const answer = await rowsOf({ value: "2", rows: "2" }).read("units");
+    expect(answer.status).toBe("adds_up");
+    expect(shown(answer)).toEqual(["place", "units", "units_2"]);
+    expect(answer.rows).toMatchObject({
+      dropped_columns: [],
+      unchecked_columns: [],
+    });
+    const link = { page: "stock/[stock_id]", key: "stock_id" };
+    expect(answer.rows?.columns[0]?.link).toEqual(link);
+    const closed = rowsOf({ value: "2", rows: "2" }, { open: false });
+    expect((await closed.read("units")).rows?.columns[0]?.link).toBeNull();
+  });
+
+  it("goes where its join takes rows away, which are then all listed", async () => {
+    for (const [metric, figures, status] of [
+      ["units", { value: "2", rows: "3" }, "adds_up"],
+      // Nothing else tells that an average lost a row.
+      ["average_units", { value: "1", rows: "3" }, "summary"],
+    ] as const) {
+      const { read, ran } = rowsOf(figures, {
+        lists: [
+          { rows: 2, keys: 2 },
+          { rows: 3, keys: 3 },
+        ],
+      });
+      const answer = await read(metric);
+      expect(answer).toMatchObject({ status, reason: null });
+      expect(answer.rows).toMatchObject({
+        listed: 3,
+        hidden_columns: [],
+        dropped_columns: ["Place"],
+        unchecked_columns: [],
+      });
+      expect(shown(answer)).not.toContain("place");
+      expect(ran).toHaveLength(3);
+      expect(ran[0]?.aql).toContain("rows: count(lines.line_id)");
+      expect(ran[1]?.aql).toContain("stock.place");
+      expect(ran[2]?.aql).not.toContain("stock.");
+    }
+  });
+
+  it("is checked by a count's own value, and stays where no row was lost", async () => {
+    const { read, ran } = rowsOf({ value: "3" }, { tally: { sum: "2" } });
+    const answer = await read("line_count");
+    // Both lists hold two rows, so the count is what counts one twice.
+    expect(answer).toMatchObject({
+      status: "differs",
+      rows: { dropped_columns: [] },
+    });
+    expect(shown(answer)).toContain("place");
+    expect(ran[0]?.aql).not.toContain("rows:");
+  });
+
+  it("stays and is said to be unchecked past the cap", async () => {
+    const { read, ran } = rowsOf(
+      { value: "9", rows: "60000" },
+      { lists: [{ rows: 50_000, keys: 50_000, more: true }] },
+    );
+    const answer = await read("units");
+    expect(answer).toMatchObject({
+      status: "capped",
+      rows: { dropped_columns: [], unchecked_columns: ["Place"] },
+    });
+    expect(ran).toHaveLength(2);
+  });
+
+  it("is not counted over a one-way join, which loses nothing", async () => {
+    const { read, ran } = rowsOf({ value: "2" }, { direction: "one_way" });
+    expect((await read("units")).rows).toMatchObject({
+      dropped_columns: [],
+      unchecked_columns: [],
+    });
+    expect(ran[0]?.aql).not.toContain("rows:");
+    expect(ran).toHaveLength(2);
+  });
+
+  it("is left out where the query refuses it, and the rows are asked for again", async () => {
+    const refused = () => new ServiceError(403, "forbidden", "No.");
+    const { read, ran } = rowsOf(
+      { value: "2", rows: "2" },
+      { lists: [refused()] },
+    );
+    const answer = await read("units");
+    expect(answer).toMatchObject({
+      status: "adds_up",
+      rows: { hidden_columns: ["Place"], dropped_columns: [] },
+    });
+    expect(ran[2]?.aql).not.toContain("stock.");
+    // The rows themselves are refused as before.
+    const closed = rowsOf(
+      { value: "2", rows: "2" },
+      { lists: [refused(), refused()] },
+    );
+    expect(await closed.read("units")).toMatchObject({
+      status: "none",
+      rows: null,
+      reason: { code: "row_rules" },
+    });
   });
 });
 
