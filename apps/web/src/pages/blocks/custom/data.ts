@@ -31,7 +31,7 @@ import { statementQuery } from "../statement/data";
 import { pivotPartQuery } from "../pivot/data";
 import { statementQuery as profitAndLossQuery } from "../profit-and-loss/data";
 import { trendAnnotations } from "../data";
-import { trendRanges } from "../../filters";
+import { noteDays, trendRanges } from "../../filters";
 import type { PreviewViewer } from "../../preview-context";
 import {
   partSource,
@@ -409,7 +409,8 @@ export const customDataQuery = (
                         props.filters,
                         props.parameter,
                         viewer,
-                        ranges.range,
+                        // The days the export pins for this trend's notes.
+                        noteDays(inputs, props.filters, ranges),
                       ),
                     )
                   ).map(({ id, date, to, narrow, text }) => ({

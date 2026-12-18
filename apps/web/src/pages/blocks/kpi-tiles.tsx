@@ -50,7 +50,7 @@ import {
 } from "../../shell/status-chip";
 import type { MetricRef } from "../data";
 import { usePageNameOf } from "../value-names";
-import type { PageFilters } from "../filters";
+import { sparkRanges, type PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -272,8 +272,21 @@ function TileView({
   const link = useRef<HTMLAnchorElement>(null);
   const hintId = useId();
   const hover = useHoveredPoint();
-  const { start, end } = filters.range;
-  // A tile's sparkline is weekly over the page's range.
+  const { period, range, compare, weekStarts } = filters;
+  // A tile's sparkline is weekly over the weeks the page's range holds whole
+  // once it is over.
+  const { range: weekRange } = useMemo(
+    () =>
+      sparkRanges({
+        period,
+        range,
+        comparison: filters.comparison,
+        compare,
+        weekStarts,
+      }),
+    [period, range, filters.comparison, compare, weekStarts],
+  );
+  const { start, end } = weekRange;
   const scope = useMemo<SeriesScope>(
     () => ({ grain: "week", range: { start, end } }),
     [start, end],
@@ -289,7 +302,6 @@ function TileView({
     scope,
     spark.map((point) => point.date),
   );
-  const { period, range } = filters;
   const weeks = data?.spark;
   const toDate = useMemo(
     () => lastToDate(weeks ?? [], "week", { period, range }),

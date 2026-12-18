@@ -131,7 +131,7 @@ For a value its metric's format names a status for, such as Watch or At risk.
 
 For a metric over time.
 
-- Do: current solid, previous grey, plan dashed, one axis; an optional area under the current line.
+- Do: current solid, previous grey, plan dotted, one axis; an optional area under the current line.
 - Don't: a second axis; more than eight series.
 
 ```html

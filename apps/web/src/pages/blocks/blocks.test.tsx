@@ -9,7 +9,7 @@ import { treeQuery } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { pageQuery, type Page } from "../data";
-import { pageFilters } from "../filters";
+import { pageFilters, trendRanges } from "../filters";
 import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../test-open";
 import {
   annotationsQuery,
@@ -21,6 +21,7 @@ import {
 import { breakdownRead } from "./breakdown/data";
 import { publishHover } from "../../charts/hover-sync";
 import { markersOn, trendNotesQuery } from "./trend";
+import { periodText } from "../print-mode";
 import { verdict } from "../../charts/change";
 import { changeHint, compactValue } from "./kpi-tiles";
 import { againstWords, statusChange } from "../../shell/status-chip";
@@ -37,6 +38,7 @@ vi.mock("../../charts/line", () => ({
     better?: string | null;
     zoom?: boolean;
     scope?: { grain: string; range: { start: string; end: string } };
+    toDate?: { words: string };
   }) => (
     <div
       data-line
@@ -52,6 +54,7 @@ vi.mock("../../charts/line", () => ({
         .map((line) => `${line.name}${line.previous === true ? "*" : ""}`)
         .join("|")}
       data-points={String(props.categories.length)}
+      data-to-date={props.toDate?.words}
       data-markers={JSON.stringify(props.markers ?? [])}
     />
   ),
@@ -726,6 +729,70 @@ const TREND = {
   ],
   previous: [{ date: "2025-11-01", value: 1 }],
 };
+
+it("ends a windowed trend on a whole week and says which days it holds", async () => {
+  const filters = pageFilters(
+    SHELL.filters,
+    { period: "yesterday" },
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const inputs = {
+    metrics: [SALES],
+    grain: "week" as const,
+    window: 4,
+    compare: false,
+  };
+  const drawn = trendRanges(inputs, filters);
+  // Yesterday is a Monday, so the four weeks end on the Sunday before it.
+  const range = { start: "2026-10-26", end: "2026-11-22" };
+  expect(drawn.range).toEqual(range);
+  await openAt("/pages/sales/overview?period=yesterday", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: [{ trend: inputs }] }],
+    });
+    client.setQueryData(
+      trendQuery(
+        SALES,
+        { ...filters, range, comparison: drawn.comparison },
+        null,
+        "week",
+        false,
+      ).queryKey,
+      {
+        ...TREND,
+        previous: [],
+        current: [
+          { date: "2026-11-09", value: 1 },
+          { date: "2026-11-16", value: 2 },
+        ],
+      },
+    );
+  });
+  expect(block("trend").querySelector("[data-covered-days]")?.textContent).toBe(
+    periodText(range.start, range.end, "en-GB", "short"),
+  );
+  // A note on the day left out marks no point; the list keeps it.
+  const note = (date: string) => ({
+    id: date,
+    text: `Note ${date}`,
+    date,
+    to: null,
+    narrow: {},
+  });
+  expect(
+    markersOn(
+      ["2026-11-09", "2026-11-16"],
+      [note("2026-11-18"), note("2026-11-23"), note("2026-10-20")],
+      undefined,
+      range,
+    ),
+  ).toEqual([{ category: "2026-11-16", text: "Note 2026-11-18" }]);
+  // Its last week is whole: no "1 of 7 days".
+  expect(
+    block("trend").querySelector("[data-line]")?.hasAttribute("data-to-date"),
+  ).toBe(false);
+});
 
 it("draws both signed-in trend lines and removes the note when the viewer becomes anonymous", async () => {
   const notes: Annotation[] = [
