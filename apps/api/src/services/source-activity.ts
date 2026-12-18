@@ -90,9 +90,12 @@ export async function addSourceActivity(
          select s.status, s.wall_ms from run_step s
           where s.run_id=r.id and s.kind='dlt_pipeline' and s.name=n.name
           order by s.id desc limit 1) p on true
+       left join lateral (
+         select k.id from run_step k
+          where r.status in ('failed','skipped') and k.run_id=r.id and k.kind='dlt_pipeline'
+          limit 1) any_load on true
       ${visible} and (p.status is not null
-        or (r.status in ('failed','skipped') and not exists (
-          select 1 from run_step k where k.run_id=r.id and k.kind='dlt_pipeline'))
+        or (r.status in ('failed','skipped') and any_load.id is null)
         or exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb))
       order by r.started_at desc, r.id limit ${String(limit + 1)}`,
