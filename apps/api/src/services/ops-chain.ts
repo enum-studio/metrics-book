@@ -92,7 +92,7 @@ const FACTS = `with served as (
     +(select count(*)::int from run h where job='chain' and trigger='manual'
      and started_at>=date_trunc('day',now(),'UTC')
      and not exists (select 1 from job_request a where a.job='chain' and a.run_id=h.id)) as used,
-  (select case when count(*)>=3 then round(percentile_cont(0.5) within group (order by seconds))::int end
+  (select case when count(*)>=3 then least(round(percentile_cont(0.5) within group (order by seconds)),2147483647)::int end
      from (select extract(epoch from finished_at-started_at) as seconds from run
             where job='chain' and status='passed' and trigger<>'bench' and finished_at is not null
             order by started_at desc limit 10) passed) as usual_seconds,
