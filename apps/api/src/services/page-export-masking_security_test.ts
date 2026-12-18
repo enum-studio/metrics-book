@@ -1227,4 +1227,48 @@ describe("a map on a page", () => {
       );
     }
   });
+
+  it("leaves out of the heat, in the page read and the Markdown, the place a row rule hides", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
+      [`dataset:${dataset}`],
+    );
+    try {
+      const reader = (markets: string[]) => ({
+        ...person(`heat-rows-${randomUUID()}`, [
+          "viewer",
+          "pii_reader",
+          "fin_reader",
+        ]),
+        attributes: { markets },
+      });
+      const heatOf = async (markets: string[]) => {
+        const lines = await read(reader(markets), [COUNTRY], "sales/heat");
+        return placesOf(
+          lines.filter((line) => line.part === "map_heat:current"),
+        );
+      };
+      const all = await heatOf(["DK", "SE", "NO", "DE"]);
+      const hidden = [...new Set(all)].filter((place) => place !== "DK");
+      // The heat has more than one market, so the rule has one to hide.
+      expect(all).toContain("DK");
+      expect(hidden.length).toBeGreaterThan(0);
+      expect([...new Set(await heatOf(["DK"]))]).toEqual(["DK"]);
+      const { pageExports } = exports(undefined, engine, [COUNTRY]);
+      const answer = await pageExports.export(reader(["DK"]), "sales/heat", {
+        format: "markdown",
+      });
+      if (!("markdown" in answer)) throw new Error("Expected Markdown");
+      const heat = answer.markdown.slice(
+        answer.markdown.indexOf("Heat under the points"),
+      );
+      expect(heat).toContain("| DK |");
+      for (const place of hidden) expect(heat).not.toContain(`| ${place} |`);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+        [`dataset:${dataset}`],
+      );
+    }
+  });
 });

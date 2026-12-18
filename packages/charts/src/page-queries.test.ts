@@ -970,6 +970,15 @@ describe("map queries", () => {
     ])
       expect(mapHeatOf({ heat: { ...heat, metric } })).toBeNull();
     expect(mapHeatOf({ heat: { ...heat, latitude: "latitude" } })).toBeNull();
+    // A dataset that is not the metric's own draws no heat, however written.
+    expect(mapHeatOf({ heat: { ...heat, dataset: "customers" } })).toEqual({
+      ...heat,
+      dataset: "customers",
+    });
+    for (const metric of [heat.metric, "customers.number_of_customers"])
+      expect(
+        mapHeatOf({ heat: { ...heat, metric, dataset: "finance" } }),
+      ).toBeNull();
   });
 
   it("plans the first metric and reads its dataset or the map's", () => {
