@@ -24,6 +24,7 @@ SHIPPED = {
     "0.5.0": "14678a9f9b3f3865620030ec1b251715b01d6e7521dc7c30d4907e72fbf29657",
     "0.5.1": "080ad7540d39e60980d676e6ba2d1df14509198fa3b224bd2864b0cb0a92ec2c",
     "0.6.0": "bcbbe1bf112ff7b0a0c07a4f23a617c58726fa2cf7190ced47169766aef18e3b",
+    "0.6.1": "40aba2cae0ece06ef0702e0ada1ccfb827be0cb2e8d201bee0b902c213e7026d",
 }
 BUMP = (
     "kit.css changed: raise version in packages/kit/components.yml and "

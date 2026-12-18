@@ -206,7 +206,7 @@
         }
       }
       /* look end */
-      /* kit 0.6.0: written by mb fmt from the core's kit; change the brand, not this block */
+      /* kit 0.6.1: written by mb fmt from the core's kit; change the brand, not this block */
       /* The design kit's thirteen components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
@@ -556,8 +556,8 @@
 
       .mb-trend .plan {
         stroke: var(--mb-plan);
-        stroke-dasharray: 4 4;
-        stroke-width: 1.5;
+        /* Dotted, by the round caps: dashes are the comparison's. */
+        stroke-dasharray: 0 5;
       }
 
       .mb-trend-axis {

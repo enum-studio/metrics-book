@@ -1157,7 +1157,8 @@ trend offers no other step.
 Over a period that is over (yesterday, last month, quarter or year), a trend or
 a tile's sparkline draws whole weeks and months only, so its points can add up
 to less than the tile's number; a `window` ends on its last whole step. Where
-days of the period are left out, the chart and `get_page` say which it holds. A
+days of the period are left out, Metrics Book's own chart and `get_page` say
+which it holds; a `draw` script gets the points and notes, not those days. A
 line is solid to its end: dashed means the comparison and dotted a plan.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.

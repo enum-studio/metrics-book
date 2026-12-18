@@ -772,6 +772,22 @@ it("ends a windowed trend on a whole week and says which days it holds", async (
   expect(block("trend").querySelector("[data-covered-days]")?.textContent).toBe(
     periodText(range.start, range.end, "en-GB", "short"),
   );
+  // A note on the day left out marks no point; the list keeps it.
+  const note = (date: string) => ({
+    id: date,
+    text: `Note ${date}`,
+    date,
+    to: null,
+    narrow: {},
+  });
+  expect(
+    markersOn(
+      ["2026-11-09", "2026-11-16"],
+      [note("2026-11-18"), note("2026-11-23"), note("2026-10-20")],
+      undefined,
+      range,
+    ),
+  ).toEqual([{ category: "2026-11-16", text: "Note 2026-11-18" }]);
   // Its last week is whole: no "1 of 7 days".
   expect(
     block("trend").querySelector("[data-line]")?.hasAttribute("data-to-date"),

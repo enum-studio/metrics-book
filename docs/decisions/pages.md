@@ -1227,9 +1227,10 @@ The weeks drawn compare with as many whole weeks before them, or the same weeks
 a year earlier, so no week is compared with a part of one; under the previous
 period those weeks can reach a few days outside the period the tile's number
 compares with. A trend's `window` keeps its steps and ends on the last whole one.
-Where days of the period are left out, the chart, `get_page` and the Markdown
-export say which days are held, and the chart's notes still cover the whole
-period. A running period is unchanged: its
+Where days of the period are left out, the app's own chart, `get_page` and the
+Markdown export say which days are held, and the chart's notes still cover the
+whole period: a note on a day left out is listed and marks no point. A `draw`
+script is given the points and notes, not the days. A running period is unchanged: its
 first step may hold fewer days and its last is "so far", with the hollow dot and
 those words in its tooltip. The line to it is solid: dashes and dots are kept for
 comparisons and plans.

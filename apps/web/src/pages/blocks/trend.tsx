@@ -270,9 +270,17 @@ export function markersOn(
   categories: readonly string[],
   annotations: readonly NoteBody[],
   valueName?: NameOf,
+  drawn?: { start: string; end: string },
 ): Marker[] {
   const first = categories[0];
   return annotations.flatMap((annotation) => {
+    // A note on days the line leaves out stays in the list: no point is its.
+    if (
+      drawn !== undefined &&
+      (annotation.date > drawn.end ||
+        (annotation.to ?? annotation.date) < drawn.start)
+    )
+      return [];
     const category =
       first !== undefined && annotation.date < first
         ? (annotation.to ?? annotation.date) >= first
@@ -454,8 +462,8 @@ function TrendLine({
     [trend.data, grain, period, start, end],
   );
   const markers = useMemo(
-    () => markersOn(categories, visibleNotes ?? [], valueName),
-    [categories, visibleNotes, valueName],
+    () => markersOn(categories, visibleNotes ?? [], valueName, { start, end }),
+    [categories, visibleNotes, valueName, start, end],
   );
   const comparisonLabel = trendComparisonName(
     grain,
@@ -597,7 +605,7 @@ function TrendLine({
           writer={writer}
           metric={metric}
           label={data?.label ?? readable(metric.metric)}
-          range={ranges.range}
+          range={noteDays(props.inputs, filters, ranges)}
           filters={filters}
           parameter={parameter}
           close={() => {
