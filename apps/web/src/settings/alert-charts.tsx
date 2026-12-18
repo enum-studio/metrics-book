@@ -317,7 +317,7 @@ export function LimitBars({
               <span className="relative h-5">
                 {value !== null && (
                   <span
-                    className={`absolute inset-y-0 left-0 rounded-sm ${group.triggered ? "bg-worse" : "bg-sunken"}`}
+                    className={`absolute inset-y-0 left-0 rounded-sm ${group.triggered ? "bg-worse" : "bg-ink-muted/40"}`}
                     style={{ width: share(value) }}
                   />
                 )}
