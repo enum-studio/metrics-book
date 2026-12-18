@@ -131,7 +131,8 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
 
 - The one slim bar above is drawn as one only where the body is the one block
   (`body.scroll: block`). On a page that scrolls, the tabs take a line of their
-  own and the filters do not stick. Below 640 the filters take a line of their
-  own too; from 640 they may share the title's line.
+  own and the filters do not stick. They stand under the tabs; without tabs, from
+  640 they share the title's line where they fit beside it and the buttons, and
+  else take the next one.
 - On an entity page with `title.facts: line`, the default, the tabs take a line
   of their own, whatever row the layout gives them.
