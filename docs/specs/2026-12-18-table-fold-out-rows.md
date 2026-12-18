@@ -77,7 +77,7 @@ Six things break `several`. Each is refused:
 | The bridge's join is `'one_way'`. | The row's own number in every part. |
 | The metric is read on one day: a latest date or a calendar's last day. | Each part reads every day. |
 | The metric changes the bridge's join with `with_relationships`, or leaves the finer dimension out with `of_all`. | A part that is not the metric narrowed to it. |
-| The metric switches on a date join of its own, and the facts' join to the rows is two-way. A filter on the dates then reaches the bridge by the dataset's own date join. | Parts dated outside the period by the other date go missing. |
+| The facts' join to the rows is two-way. anfra then mixes a filter on the bridge with the others: a column's own `where` on a tag loses the page's period, and a metric on its own date takes the date of the column before it. | 4 sales under "Leather" where 3 were in the period. |
 | The metric lists rows with `unique()`, and a third model has both its values and the part. anfra then lists that model's rows. | Parts worked out over the wrong rows. |
 | A filter reaches the metric and the bridge apart, such as the page's period on a date both have. The metric's own joins count too. | Parts dated outside the period go missing. |
 
@@ -177,8 +177,11 @@ A change adds `table_breakdown_comparison`. `opens` is empty for a page without 
 `breakdown`.
 
 The address keeps the open rows under the table's own place: `open` once for each
-open row, at most 50, or `openall=1` with `closed` for the rows closed again. A
-row without a value opens and is not kept.
+open row, or `openall=1` with `closed` for the rows closed again. The API refuses
+an address over 2,048 characters, so past 1,800 the row opened first closes. A row
+without a value opens and is not kept. Nor does a row show parts where two rows
+have one key, which a `label` with several values per key makes: every part would
+land under both.
 
 ## Adding up
 
@@ -199,15 +202,16 @@ whether its numbers add.
 
 For a `one` level and a `rollup:sum` column, the table adds all parts of a row and
 compares them with the row's number, under the same tolerance as a metric's own
-rows (`sameNumber`): decimals exactly, floating-point numbers within their
-rounding.
+rows (`sameNumber`): what floating-point numbers lose to rounding, one part in
+100 billion.
 
 - **A difference is one sentence** under the parts with both numbers: "Does not
   add up: the parts make 8,558 in Orders, not 9,870."
 - **Both sides must come from one publish.** An answer does not say which publish
   it read. So before the table claims a difference, it reads its own query once
-  more. If the row's number moved, the table and its parts are read again and
-  compared again.
+  more. If the row's number moved, it claims nothing and asks whether the page's
+  answers still hold. A new version reads the table and its parts again. The
+  public demo is told no version, so its rows follow at their next read.
 - **A row with a number and no parts** is a difference too. A row without a number
   and without parts says "No parts by sub category in this period."
 - **A part without a value** is one part named "No value", and adds up like any.
@@ -231,6 +235,10 @@ It adds no route, no action and no way around a mask or a row rule.
 Each part read writes one `audit_event` row. It names no row value, because none
 is sent.
 
+The address holds the keys of open rows, as it holds a filter's values. They are
+the keys the reader was given, so a masked key is there as masked. A link sent on
+shows them to whoever gets it.
+
 ## The screen
 
 - **The caret** is a button before the row's label, 28 pixels on a screen and 44
@@ -243,7 +251,8 @@ is sent.
 - **Below 1024** a row is a card, and its parts are smaller cards under it along a
   rule. Nothing scrolls sideways.
 - **Loading, a refusal and a failed read** are one line under the opened row,
-  announced once for the table. A failed read has "Try again".
+  announced once for the table. A failed read has "Try again". With every row open
+  the line stands once. While newer parts are read, the last ones stay.
 - **Keyboard:** Tab reaches the caret, Enter or Space toggles it, and focus stays.
 
 ## Every other client
