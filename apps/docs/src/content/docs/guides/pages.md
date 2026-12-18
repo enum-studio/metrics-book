@@ -479,7 +479,9 @@ The heat reads the page's filters, and its period where the metric has a date. I
 
 The heat is one query of its own in the page read, so it counts in `mb pages plan` and towards the page's 40 queries. It caps by itself, as the points do: 5,000 places, or 2,000 in the public demo, keeping the heaviest, with a sentence under the map when it cut. A reader who may not open the heat's dataset gets the map without it and no word about it, as a table leaves out a column. A reader who sees the heat's latitude, longitude or metric masked gets the points and a sentence that the heat is not shown.
 
-`mb check` refuses a heat whose fields no one dataset holds, or whose dataset cannot answer its metric, with `pages.map_heat_dataset` and a suggestion that passes. A map with `heat` has no heatmap view, and takes no `draw` script; `mb check` refuses either with `pages.map_heat_views`. Markdown exports and `get_page` add the heat's top 50 places by its metric as a second table under the points.
+Without `views`, the map is the heat with the points over it, and shows no view picker. The points keep their own metric picker, `category` colours, `label` and `link`; the heat has its one metric and needs no picker. With `views`, the picker switches the points alone, between points and clusters, and the heat stays under either. A heatmap of the points would hide the heat, so a map with `heat` has no heatmap view.
+
+`mb check` refuses a heat whose fields no one dataset holds, or whose dataset cannot answer its metric, with `pages.map_heat_dataset` and a suggestion that passes. It refuses `heatmap` in the `views` of a map with `heat`, and `heat` beside a `draw` script, with `pages.map_heat_views`. Markdown exports and `get_page` add the heat's top 50 places by its metric as a second table under the points.
 
 Without `places`, the basemap is Natural Earth's world countries at 1:50m, bundled with the web app. It has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner.
 

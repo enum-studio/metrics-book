@@ -362,6 +362,16 @@ def test_heat_from_another_dataset_passes_and_reaches_the_catalog(
         ("metric", "number_of_customer", "pages.unknown_metric", "number_of_customers"),
     ],
 )
+def test_heat_without_views_passes_with_the_points_own_category(
+    page_project: Path,
+) -> None:
+    """The heat with the points over it is the whole map: no view to pick, and
+    the points keep their label and category."""
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "category": "partners.country", "heat": HEAT})
+    assert findings(page_project) == []
+
+
 def test_heat_names_dimensions_and_a_metric_the_project_has(
     page_project: Path, key: str, value: str, code: str, suggestion: str
 ) -> None:

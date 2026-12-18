@@ -2013,7 +2013,14 @@ export function mapHeatOf(
             metric: (metric as { metric: string }).metric,
           }
         : null;
-  if (named === null || named.metric === "" || named.dataset === "")
+  // Every name reaches AQL, so each is a plain name, as the catalog writes it.
+  const name = (value: string) => /^[a-z][a-z0-9_]*$/u.test(value);
+  if (
+    named === null ||
+    !name(named.metric) ||
+    !name(named.dataset) ||
+    (typeof dataset === "string" && !name(dataset))
+  )
     return null;
   return {
     points,

@@ -396,7 +396,7 @@ function exports(
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     now: () => NOW,
   });
-  return { pageExports, queries, alerts, pageRead };
+  return { pageExports, queries, alerts, pageRead, pageService };
 }
 
 // The renderer's principal: the requester, narrowed to what the export
@@ -1133,6 +1133,14 @@ describe("a map on a page", () => {
     expect(answer.markdown).not.toContain("map heat");
     expect(answer.markdown).not.toContain("ecommerce_profit");
     expect(answer.markdown).not.toContain("total_cost_of_goods_sold");
+    // The page they are served has the map without its heat and no word of it.
+    const { pageService } = exports();
+    const served = await pageService.getPage(viewer, "sales/heat-restricted");
+    const said = JSON.stringify(served);
+    expect(said).toContain('"map"');
+    expect(said).not.toContain('"heat"');
+    expect(said).not.toContain("ecommerce_profit");
+    expect(said).not.toContain("total_cost_of_goods_sold");
     // A reader of the finance domain gets the heat.
     const finance = person(`heat-finance-${randomUUID()}`, [
       "viewer",
@@ -1142,6 +1150,11 @@ describe("a map on a page", () => {
     ]);
     const opened = await heatRead(finance, "sales/heat-restricted");
     expect(opened.heat).toHaveLength(1);
+    expect(
+      JSON.stringify(
+        await pageService.getPage(finance, "sales/heat-restricted"),
+      ),
+    ).toContain('"heat"');
   });
 
   it("leaves out of the page read and the Markdown the place a row rule hides", async () => {

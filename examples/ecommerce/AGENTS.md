@@ -1268,9 +1268,11 @@ dataset or `dataset.metric`:
 
 The heat follows the page's filters and its period where the metric has a date,
 never the comparison; it weighs each place by the metric against the heaviest,
-with no floor on small groups. Points stay on top and clickable, and a legend
-under the map, or in the street map's bar, names the metric and turns the heat
-off. It caps like the points, by itself (5,000 places, 2,000 in the public
+with no floor on small groups. Points stay on top and clickable, with their own
+metric picker, `category`, `label` and `link`, and a legend under the map, or
+in the street map's bar, names the heat's metric and turns it off. Without
+`views` there is no view picker; with `views` it switches the points alone,
+between points and clusters, over the same heat. It caps like the points, by itself (5,000 places, 2,000 in the public
 demo), keeping the heaviest, and is one more query in `mb pages plan`. A reader
 who may not open its dataset gets the map without it; one who sees its
 latitude, longitude or metric masked gets the points and a note. `mb check`
