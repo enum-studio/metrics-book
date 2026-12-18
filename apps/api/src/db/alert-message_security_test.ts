@@ -67,10 +67,10 @@ async function withCheck(result: {
   if (!check) throw new Error("Missing check");
   return { ...result, check, name: `team_${result.id.replaceAll("-", "")}` };
 }
-/** The same rule as an editor saves it with another severity or metric. */
+/** The same rule as an editor saves it with another severity. */
 async function edited(
   target: Rule,
-  changes: { severity?: string; metric?: string },
+  changes: { severity: string },
 ): Promise<Rule> {
   const result = (
     await api.query<{ result: { id: string; revision: string } }>(
@@ -86,7 +86,6 @@ async function edited(
           metric: "sales.margin",
           when: { below: 38 },
           grain: "month",
-          severity: "warning",
           ...changes,
         }),
       ],
@@ -1328,8 +1327,19 @@ it("starts a new first message for another severity or metric, and replies only 
   });
   // Another metric, whose first message comes back without a usable reference:
   // the next new value must not go under the thread of the metric before it.
-  const cost = await edited(critical, { metric: "sales.cost" });
-  const costly = { ...SLACK, extra: { metric: "sales.cost" } };
+  // Only a project alert's metric can change; here the rule stands in for one.
+  const moved = (
+    await owner.query<{ id: string; revision: string }>(
+      "update team_alert_rule set metric='sales.cost' where id=$1 returning id,revision",
+      [critical.id],
+    )
+  ).rows[0];
+  if (!moved) throw new Error("Missing rule");
+  const cost = await withCheck(moved);
+  const costly = {
+    ...SLACK,
+    extra: { severity: "critical", metric: "sales.cost" },
+  };
   expect(await queue(cost, [west], costly)).toEqual(slackEvent("fired", 4));
   await sendOne(SLACK_PAYLOAD);
   expect(await queue(cost, [west, { region: "Middle" }], costly)).toEqual(
