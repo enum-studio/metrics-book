@@ -287,6 +287,12 @@ export function AlertView({
             <p className="text-ink-secondary">
               The numbers of this alert are hidden from you.
             </p>
+          ) : preview.error instanceof ApiError &&
+            preview.error.kind === "alerts.invalid_period" ? (
+            // A rule's grain can change after its notification went out.
+            <p className="text-ink-secondary">
+              This link names a period the alert does not check.
+            </p>
           ) : (
             <RequestFailure error={preview.error} />
           )

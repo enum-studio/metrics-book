@@ -472,6 +472,35 @@ it("opens a linked alert on its latest period when the day in the address is non
   );
 });
 
+it("says so when a link names a period the alert does not check", async () => {
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/alerts/preview"
+      ? Response.json(
+          {
+            error: "alerts.invalid_period",
+            message: "Name the first day of a complete period of this alert.",
+          },
+          { status: 400 },
+        )
+      : undefined,
+  );
+  await openAt(
+    `/settings/alerts?alert=${MINE.name}&period=2026-09-30`,
+    (client) => {
+      seed(client);
+    },
+  );
+  await vi.waitFor(() => {
+    expect(document.querySelector("dialog[open]")?.textContent).toContain(
+      "This link names a period the alert does not check.",
+    );
+  });
+  traffic.done();
+  expect(document.querySelector("dialog[open]")?.textContent).not.toContain(
+    "not available to you",
+  );
+});
+
 it("opens the plain list for an alert the reader does not have, saying nothing", async () => {
   await openAt(
     "/settings/alerts?alert=personal_00000000000000000000000000000000&period=2026-11-01",
