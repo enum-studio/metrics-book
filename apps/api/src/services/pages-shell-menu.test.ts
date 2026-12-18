@@ -138,6 +138,23 @@ it("leaves out every shell entry, sub page and guide the catalog holds no page f
   ]);
 });
 
+it("leaves out a group whose pages are all gone, and a Goals entry alone in one, and still answers", async () => {
+  const catalog = staleMenu();
+  // The incident's shape: a whole family removed with its entry, the group left
+  // behind naming only pages the catalog no longer holds.
+  catalog.shell.groups.push({
+    name: "Members",
+    pages: ["members/base", { page: "members/mix", icon: "users" }],
+  });
+  const answer = await service(catalog).getShell(person);
+  expect(answer.groups.map((group) => group.name)).toEqual(["Overview"]);
+  for (const group of answer.groups)
+    expect(group.pages.length).toBeGreaterThan(0);
+  // The guides and the filters still answer beside it.
+  expect(answer.guides.length).toBeGreaterThan(0);
+  expect(answer.filters).toEqual([]);
+});
+
 it("names what it left out, once, when the service starts", () => {
   const warn = vi.fn();
   service(staleMenu(), { logger: { warn } });

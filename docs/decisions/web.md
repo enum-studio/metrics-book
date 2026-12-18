@@ -103,13 +103,17 @@ keep it from naming a page the api does not serve:
   digest of a random id made at start and of the page catalog. It is the api
   process and its pages, so it needs no database read and exists where the
   cache version cannot (no reader on a refusal). It names no build, host, run
-  or reader. The tab holds the first one it sees; a different one on a later
-  answer ends every answer's window at once, the menu's included
-  (`apps/web/src/api/stale-menu.ts`), so the first request a stale tab makes
-  after a deploy corrects it. The header is not exposed to a declared app's
+  or reader. The tab remembers the ones it has seen; one it has not seen on a
+  later answer reads the menu and the version again at once
+  (`apps/web/src/api/stale-menu.ts`), and the new version asks every answer once
+  (`watchVersion`), so the first request a stale tab makes after a deploy
+  corrects it, and two api processes answering in turn cost one read each.
+  A reload across a deploy reads the version before it puts answers back
+  (`restoreKept`): the kept menu is stale then, drawn at once and asked again. The header is not exposed to a declared app's
   origin (no `access-control-expose-headers`): it serves this SPA, which is
   same origin, and nothing in the contract depends on it.
-- A page answering "not found" reads the menu and the version again at once, at
+- A page read or definition answering `page_not_found` (not an export, a
+  preview, or an unknown entity key) reads the menu and the version again at once, at
   most once in 10 s, and forgets the early read recorded for that address: the
   generation cannot say a page is gone for this reader (an access change).
 The version poll stays for an idle tab. This stops being right if two api

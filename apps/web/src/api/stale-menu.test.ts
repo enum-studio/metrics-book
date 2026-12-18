@@ -4,7 +4,12 @@ import { pageQuery } from "../pages/data";
 import { api } from "./client";
 import { EARLY_READS_KEY } from "../pages/early-read";
 import { shellQueryKey } from "../pages/shell-key";
-import { cacheQuery, VERSION_EVERY_MS, VERSION_RETRY_MS } from "./answer-cache";
+import {
+  cacheQuery,
+  VERSION_EVERY_MS,
+  VERSION_RETRY_MS,
+  watchVersion,
+} from "./answer-cache";
 import {
   GENERATION_HEADER,
   MISSING_PAGE_REFRESH_MS,
@@ -12,25 +17,34 @@ import {
   refreshStaleMenu,
 } from "./stale-menu";
 
-const answers = vi.hoisted(() => ({ status: 404 }));
+const answers = vi.hoisted(() => ({ status: 404, versions: 0 }));
 vi.mock("./client", async (importOriginal) => {
   const original = await importOriginal<typeof import("./client")>();
   return {
     ...original,
     api: original.createApi({
       baseUrl: "http://localhost:3000",
-      fetch: () =>
+      fetch: (request: Request) =>
         Promise.resolve(
-          new Response(
-            JSON.stringify({
-              code: "page_not_found",
-              message: "No such page.",
-            }),
-            {
-              status: answers.status,
-              headers: { "content-type": "application/json" },
-            },
-          ),
+          new URL(request.url).pathname === "/api/v1/cache"
+            ? // A deploy has changed the version: each read of it is a new one.
+              new Response(
+                JSON.stringify({
+                  version: `v${String((answers.versions += 1))}`,
+                  fresh_seconds: 300,
+                }),
+                { headers: { "content-type": "application/json" } },
+              )
+            : new Response(
+                JSON.stringify({
+                  code: "page_not_found",
+                  message: "No such page.",
+                }),
+                {
+                  status: answers.status,
+                  headers: { "content-type": "application/json" },
+                },
+              ),
         ),
     }),
   };
@@ -41,13 +55,29 @@ afterEach(() => {
 });
 
 it.each([
-  ["/api/v1/pages/members%2Fbase", "members/base"],
-  ["/api/v1/pages/members/base", "members/base"],
-  ["/api/v1/pages/members/base/read", "members/base"],
-  ["/api/v1/pages/partners/%5Bpartner%5D/read?x=1", "partners/[partner]"],
-])("names the page of %s", (url, page) => {
-  expect(pageOfCall(`http://localhost${url}`)).toBe(page);
+  ["GET", "/api/v1/pages/members%2Fbase", "members/base"],
+  ["GET", "/api/v1/pages/members/base", "members/base"],
+  ["POST", "/api/v1/pages/members/base/read", "members/base"],
+  [
+    "POST",
+    "/api/v1/pages/partners/%5Bpartner%5D/read?x=1",
+    "partners/[partner]",
+  ],
+])("names the page of %s %s", (method, url, page) => {
+  expect(pageOfCall(`http://localhost${url}`, method)).toBe(page);
 });
+
+it.each([
+  ["POST", "/api/v1/pages/members/base/export"],
+  ["POST", "/api/v1/pages/members/base/opened"],
+  ["GET", "/api/v1/pages/members/base/preview"],
+  ["POST", "/api/v1/pages/members/base"],
+])(
+  "names no page for %s %s: a miss there says nothing of the menu",
+  (method, url) => {
+    expect(pageOfCall(`http://localhost${url}`, method)).toBeNull();
+  },
+);
 
 it.each(["/api/v1/shell", "/api/v1/me", "/api/v1/pages", "/api/v1/pages/"])(
   "names no page for %s",
@@ -91,11 +121,16 @@ function tab() {
   };
 }
 
-const answered = (status: number, path: string) => ({
-  request: new Request(`http://localhost/api/v1/pages/${path}/read`, {
+const answered = (
+  status: number,
+  path: string,
+  code = status === 404 ? "page_not_found" : "ok",
+  suffix = "read",
+) => ({
+  request: new Request(`http://localhost/api/v1/pages/${path}/${suffix}`, {
     method: "POST",
   }),
-  response: new Response("{}", { status }),
+  response: new Response(JSON.stringify({ code }), { status }),
 });
 
 /** What the app's client does with an answer, as the middleware sees it. */
@@ -134,6 +169,18 @@ it("leaves the menu alone for any other answer", async () => {
   await receive(middleware, {
     request: new Request("http://localhost/api/v1/records/note/x"),
     response: new Response("{}", { status: 404 }),
+  });
+  // An export, a preview, or an entity page whose key is unknown: the page is held.
+  await receive(
+    middleware,
+    answered(404, "members/base", "not_found", "export"),
+  );
+  await receive(middleware, answered(404, "partners/[partner]", "not_found"));
+  await receive(middleware, {
+    request: new Request("http://localhost/api/v1/pages/members/base/preview"),
+    response: new Response(JSON.stringify({ code: "page_not_found" }), {
+      status: 404,
+    }),
   });
   await settle();
   expect(reads).toEqual({ shell: 1, version: 1 });
@@ -221,31 +268,48 @@ it("holds the first generation it sees and reads nothing again for it", async ()
   stop();
 });
 
-it("reads the menu, the version and every answer again at the first answer of a new generation", async () => {
-  const { client, reads, stop } = tab();
-  const answer = { reads: 0 };
-  const observer = new QueryObserver(client, {
+it("reads the menu and the version at a new generation, and every answer once", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: 300_000, retry: false } },
+  });
+  const reads = { shell: 0, page: 0 };
+  const shell = new QueryObserver(client, {
+    queryKey: shellQueryKey,
+    staleTime: Infinity,
+    queryFn: () => {
+      reads.shell += 1;
+      return Promise.resolve({ groups: [] });
+    },
+  });
+  const page = new QueryObserver(client, {
     queryKey: ["pages", "page", "sales/overview"],
     queryFn: () => {
-      answer.reads += 1;
+      reads.page += 1;
       return Promise.resolve({ path: "sales/overview" });
     },
   });
-  const stopAnswer = observer.subscribe(() => undefined);
+  const stops = [
+    shell.subscribe(() => undefined),
+    page.subscribe(() => undefined),
+    // As the app's own: the version asked, and a new one asks every answer.
+    watchVersion(client, null),
+  ];
   await settle();
+  expect(reads).toEqual({ shell: 1, page: 1 });
   const middleware = refreshStaleMenu(client);
   await receive(middleware, generation("g1"));
   // The first request a stale tab makes after a deploy is a refusal: it counts.
   await receive(middleware, generation("g2", 401));
   await settle();
-  expect(reads).toEqual({ shell: 2, version: 2 });
-  expect(answer.reads).toBe(2);
-  // The same generation again, and the refetched menu's own answer, ask nothing.
+  // One new header value: the page is read exactly once more, not twice.
+  expect(reads.page).toBe(2);
+  expect(reads.shell).toBeGreaterThanOrEqual(2);
+  // The same generation again asks nothing.
+  const before = { ...reads };
   await receive(middleware, generation("g2"));
   await settle();
-  expect(reads).toEqual({ shell: 2, version: 2 });
-  stopAnswer();
-  stop();
+  expect(reads).toEqual(before);
+  for (const stop of stops) stop();
 });
 
 it("ignores an answer with no generation, as another origin's has none", async () => {

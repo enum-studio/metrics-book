@@ -21,6 +21,7 @@ import {
 } from "./kept-answers";
 import { meQuery } from "./account";
 import { LAST_VIEW_KEY, LAST_VIEW_LAYER } from "../pages/last-view";
+import { shellQueryKey } from "../pages/shell-key";
 
 const ada: Account = {
   kind: "person",
@@ -335,6 +336,30 @@ it("asks every answer again when the version changed since it was kept", async (
     .find({ queryKey: ["values", "net_sales"] });
   expect(query?.state.data).toEqual({ rows: [[1, 2]] });
   expect(query?.state.isInvalidated).toBe(true);
+});
+
+it("never shows a kept menu as fresh across a deploy: the version is read first, and the menu asked again", async () => {
+  const shell = { groups: [{ pages: [{ path: "members/base" }] }] };
+  const kept = new QueryClient();
+  kept.setQueryData(["me"], ada);
+  kept.setQueryData(cacheQuery.queryKey, { version: "v1", fresh_seconds: 300 });
+  kept.setQueryData(shellQueryKey, shell);
+  leave(kept);
+  // After the deploy the api answers another version (its process changed).
+  const reloaded = reloadedAs(ada, "v2");
+  await restoreKept(reloaded);
+  const query = reloaded.getQueryCache().find({ queryKey: shellQueryKey });
+  // It is put back, so the page can draw at once, but marked stale: the
+  // screen that shows it asks the api again behind it.
+  expect(query?.state.data).toEqual(shell);
+  expect(query?.state.isInvalidated).toBe(true);
+  // With the version unreadable (the api is restarting) it is stale as well.
+  const unknown = reloadedAs(ada);
+  await restoreKept(unknown);
+  expect(
+    unknown.getQueryCache().find({ queryKey: shellQueryKey })?.state
+      .isInvalidated,
+  ).toBe(true);
 });
 
 it("keeps each filter combination of a page read on its own, once it read everything", async () => {
