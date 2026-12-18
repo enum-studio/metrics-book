@@ -6,6 +6,7 @@ import { FILL_LAYOUT, STANDARD_LAYOUT } from "../../test/page-layouts.js";
 import {
   alertCondition,
   alertConditionError,
+  layoutDefinition,
   personalAlertConditionError,
   loadPageCatalog,
   recordType,
@@ -28,6 +29,11 @@ const empty = {
   connections: [],
   alert_rules: [],
 };
+it("accepts the layouts mb build resolves, both of them, with no field it does not know", () => {
+  for (const layout of [STANDARD_LAYOUT, FILL_LAYOUT])
+    expect(layoutDefinition.parse(layout)).toEqual(layout);
+});
+
 it("accepts optional typed goal plans and refuses unknown plan fields", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_goals_catalog_"));
   const node = {

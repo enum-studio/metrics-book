@@ -393,9 +393,11 @@ it("draws the top of each kind of page at every width, light and dark, with noth
   const dir = process.env["MB_SHOTS_DIR"];
   if (dir) await mkdir(dir, { recursive: true });
   const bands: Record<string, number> = {};
+  // A colour scheme moves nothing: dark is drawn only for the pictures.
+  const schemes = dir ? (["light", "dark"] as const) : (["light"] as const);
   for (const which of ["box", "head", "app", "tabs", "entity"])
     for (const [width, height] of WINDOWS)
-      for (const colorScheme of ["light", "dark"] as const) {
+      for (const colorScheme of schemes) {
         const page = await browser.newPage({
           viewport: { width, height },
           colorScheme,

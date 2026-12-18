@@ -1,10 +1,11 @@
 """The core's layouts resolve to the shapes packages/layouts/README.md describes."""
 
+import json
 from pathlib import Path
 
 import pytest
 
-from metrics_book.layouts import core_layout, resolve_layout
+from metrics_book.layouts import NAMES, core_layout, resolve_layout
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -282,6 +283,11 @@ def test_an_unknown_layout_names_the_known_ones() -> None:
         core_layout("wide")
     with pytest.raises(ValueError, match="standard, fill"):
         resolve_layout("wide")
+
+
+def test_the_resolved_file_the_typescript_tests_read_is_what_build_resolves() -> None:
+    resolved = json.loads((ROOT / "packages/layouts/resolved.json").read_bytes())
+    assert resolved == {name: resolve_layout(name) for name in NAMES}
 
 
 @pytest.mark.parametrize("name", ["standard", "fill"])
