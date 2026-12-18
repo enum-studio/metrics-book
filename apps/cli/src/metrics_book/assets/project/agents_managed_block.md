@@ -1252,6 +1252,22 @@ the biggest one: the largest group always leads on size alone. `change_min: 1000
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
 
+`breakdown: orders.city` lets a reader open a row and see its values of a finer
+dimension under it, with the same columns. In a list of `rows` it goes in the
+entry it belongs to. The row keeps its own number, and each part is the metric
+narrowed to the row and that value. The parts are read when a reader opens
+the first row, outside the page's limit of 40, and an export or `get_page` shows
+the rows closed. An open row shows 50 parts and how many more there are.
+`mb check` works out whether each row has one value of it, so the parts of a
+`rollup:sum` metric add up, or several through one many-to-one join, so parts
+overlap. The table says where parts overlap, where they do not add up, and which
+metric it cannot check because it has no `rollup:` tag. It refuses a metric it
+cannot prove splits by both (`pages.table_breakdown_dataset`), more than one such
+join (`pages.table_breakdown_fan_out`), the rows' own dimension
+(`pages.table_breakdown_same`), and `segments`, `actions`, `draw`, a dimension
+column, a metric of another dataset than the table's, or no metric column
+(`pages.table_breakdown_unsupported`).
+
 A table with several `rows`, or with a `change`, shows each group the number its
 metric has when the answer is narrowed to that group. `mb check` proves that
 from the definitions and refuses what it cannot prove with

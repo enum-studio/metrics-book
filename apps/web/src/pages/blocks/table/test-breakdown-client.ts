@@ -1,0 +1,120 @@
+/*
+ * What the server answers in the tests of rows that open, and the client that
+ * asks it. It imports nothing of the app: a mock of the client waits for this
+ * file, and the app waits for the client.
+ */
+type Query = {
+  aql: string;
+  dataset: string;
+  limit: number;
+  input: { filters: unknown[] };
+};
+type Answered = { status: number; body: unknown };
+export const served: {
+  /** The part reads a row opened sent. */
+  queries: Query[];
+  /** The rows read again before a difference is said. */
+  rereads: Query[];
+  /** What such a read answers; the page's own numbers when unset. */
+  again?: unknown[][] | undefined;
+  answer?: ((query: Query) => Answered) | undefined;
+  /** What the page read adds to the table's own answer. */
+  table?: Record<string, unknown> | undefined;
+  /** The rows of the comparison period, for a table that shows a change. */
+  comparison?: unknown[][] | undefined;
+} = { queries: [], rereads: [] };
+/** The client of these tests: one page whose table is read, and every query a row opened sends. */
+export const breakdownClient = (
+  original: typeof import("../../../api/client"),
+) => ({
+  ...original,
+  api: original.createApi({
+    baseUrl: "http://api.test",
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api/v1/me/recents")
+        return new Response(null, { status: 204 });
+      if (pathname === "/api/v1/query") {
+        const query = (await request.json()) as Query;
+        if (!query.aql.includes("sub_category:")) {
+          served.rereads.push(query);
+          return Response.json(
+            answer(["category", "net_sales"], served.again ?? shownRows()),
+          );
+        }
+        served.queries.push(query);
+        const { status, body } = (served.answer ?? parts)(query);
+        return Response.json(body, { status });
+      }
+      return new Response(pageAnswer(), {
+        headers: { "content-type": "application/x-ndjson" },
+      });
+    },
+  }),
+});
+
+export const answer = (fields: string[], records: unknown[][]) => ({
+  columns: fields.map((name) => ({ name, semantic_type: null })),
+  result: { fields, records },
+  result_id: "result",
+  next_cursor: null,
+  has_more: false,
+  total_rows: records.length,
+  warnings: [],
+});
+export const METRICS = ["net_sales", "customers", "rating"];
+const tableAnswer = answer(
+  ["category", ...METRICS],
+  [
+    ["Footwear", 30, 12, 4.5],
+    ["Bags", 8, 5, 4],
+  ],
+);
+/** The category and net sales of each row the page shows. */
+const shownRows = () => {
+  const { result } = (served.table ?? tableAnswer) as typeof tableAnswer;
+  const at = result.fields.indexOf("net_sales");
+  return result.records.map((row) => [row[0], row[at]]);
+};
+const pageAnswer = () =>
+  [
+    {
+      block: "0.0",
+      part: "table",
+      answer: {
+        ...tableAnswer,
+        table_layout: {
+          dataset: "shop",
+          key: "products.category",
+          fields: [
+            { name: "products.category", alias: "category" },
+            ...METRICS.map((name) => ({ name, alias: name })),
+          ],
+        },
+        ...served.table,
+      },
+    },
+    ...(served.comparison === undefined
+      ? []
+      : [
+          {
+            block: "0.0",
+            part: "table_comparison:shop",
+            answer: answer(["category", "net_sales"], served.comparison),
+          },
+        ]),
+    { done: true, queries: 1 },
+  ]
+    .map((line) => `${JSON.stringify(line)}\n`)
+    .join("");
+export const PARTS = ["category", "sub_category", ...METRICS];
+/** The parts of both rows: Footwear's add up, and the bags' miss one sale. */
+export const parts = (): Answered => ({
+  status: 200,
+  body: answer(PARTS, [
+    ["Footwear", "Sneakers", 10, 6, 4.1],
+    ["Footwear", "Boots", 18, 9, 4.8],
+    ["Footwear", null, 2, 1, null],
+    ["Bags", "Totes", 7, 5, 4],
+  ]),
+});

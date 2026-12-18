@@ -95,14 +95,18 @@ ACCEPTED = {
     "per_stocked": "stock | group(products.product_id) | select(x: sales.n) | sum(x)",
     "share": "safe_divide(sales.n, sales.n | of_all(dates.calendar_date))",
 }
+# Columns of a page with a `where` of their own, as the page writes them.
+COLUMNS = {
+    "leather": "n | where(tags.tag == 'Leather')",
+    "summer_or_gifts": "n | where(collections.collection in ['Summer', 'Gifts'])",
+    "boots": "per_customer | where(products.sub_category == 'Boots')",
+    "past_leather": "n | where(dates.is_past == true, tags.tag == 'Leather')",
+}
 ONE_DAY = {
     "latest": "sales.n | where(sales.sale_date == max(sales.sale_date))",
     "balance": "sales.n | where(dates.calendar_date == (max(dates "
     "| filter(dates.is_past == true), dates.calendar_date) | keep_grains(dates)))",
 }
-# A metric that switches the facts' date join. Over a two-way join of the facts a
-# filter on the dates reaches the bridge by the dataset's own join.
-OWN_JOIN = ("ordered", "ordered_past")
 REFUSED = ONE_DAY | {
     "cut_off": "coalesce(sales.n | with_relationships(relationship("
     "collections.product_id > products.product_id, false)), 0)",
@@ -120,6 +124,10 @@ ONE = {
 CATEGORIES = ("Shoes", "Bags")
 # The days a page's filter keeps: the first and the last sale are outside it.
 PERIOD = "dates.calendar_date >= @2026-01-02, dates.calendar_date <= @2026-01-03"
+
+
+def measures_of(columns: list[str]) -> str:
+    return ", ".join(f"v_{name}: {COLUMNS.get(name, name)}" for name in columns)
 
 
 def dataset(
@@ -250,7 +258,7 @@ SHAPES = {
     "clicked": dataset("clicked", clicked=True),
     "mailed_two_way": dataset("mailed_two_way", mailed="two_way"),
 }
-RIGHT = ("plain", "tags_one_way", "facts_two_way", "mailed", "clicked")
+RIGHT = ("plain", "tags_one_way", "mailed", "clicked")
 
 
 def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
@@ -276,11 +284,10 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             name: str, metrics: list[str], field: str, period: str = ""
         ) -> dict[tuple[str, Any], dict[str, Any]]:
             """Every metric by row and part in one query, as a table reads them."""
-            measures = ", ".join(f"v_{metric}: {metric}" for metric in metrics)
             answer = asked(
                 name,
                 f"explore {{ dimensions {{ k: products.category, p: {field} }} "
-                f"measures {{ {measures} }} filters {{ {period} }} }}",
+                f"measures {{ {measures_of(metrics)} }} filters {{ {period} }} }}",
             )
             return {
                 (row, part): dict(zip(metrics, values, strict=True))
@@ -291,12 +298,11 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             name: str, metrics: list[str], field: str, at: tuple[str, Any], period: str
         ) -> dict[str, Any]:
             row, part = at
-            measures = ", ".join(f"v_{metric}: {metric}" for metric in metrics)
             value = f"'{part}'" if isinstance(part, str) else part
             kept = f"products.category == '{row}', {field} == {value}"
             [values] = asked(
                 name,
-                f"explore {{ measures {{ {measures} }} filters {{ {kept}"
+                f"explore {{ measures {{ {measures_of(metrics)} }} filters {{ {kept}"
                 f"{', ' + period if period else ''} }} }}",
             )
             return dict(zip(metrics, values, strict=True))
@@ -329,13 +335,11 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
 
         for name, (field, values) in product(RIGHT, VALUES.items()):
             left_out: tuple[str, ...] = ()
-            if name == "facts_two_way":
-                left_out = OWN_JOIN
             if name == "clicked" and field == "collections.collection":
                 left_out = ("per_listed_day",)
             metrics = [metric for metric in ACCEPTED if metric not in left_out]
             assert kinds(name, metrics, field) == {"several"}, (name, field)
-            holds(name, metrics, field, values)
+            holds(name, [*metrics, *COLUMNS], field, values)
         for name, (field, values) in product(("plain", "facts_two_way"), ONE.items()):
             proved = [
                 metric
@@ -343,7 +347,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                 if kinds(name, [metric], field) == {"one"}
             ]
             assert {"n", "customers", "past", "latest"} <= set(proved), field
-            holds(name, proved, field, values)
+            holds(name, [*proved, *COLUMNS], field, values)
 
         # The two shoes have 4 sales. Summer, written twice for product 1, still
         # counts each once, and product 1's two materials are one group. A bag
@@ -368,7 +372,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             field: str = "collections.collection",
             beside: tuple[str, ...] = (),
         ) -> None:
-            found = proof.part_kind(name, metric, "products.category", field)
+            named = COLUMNS.get(metric, metric).partition(" | ")[0]
+            found = proof.part_kind(name, named, "products.category", field)
             assert isinstance(found, Stop), (name, metric, found)
             assert found.value.startswith(stopped_by), (name, metric, found)
             seen = parts(name, [*beside, metric], field, period).get(at, {})
@@ -395,13 +400,16 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         refused("added_undated", "per_stocked", "dates", gifts, None, 2, PERIOD)
         # A click has a sale and a collection, so anfra lists the days of clicks.
         refused("clicked", "per_listed_day", "unique()", ("Shoes", "Summer"), 1, 4 / 3)
+        # A two-way join of the sales: a column's own tag drops the page's period.
+        shoes = ("Shoes", "Leather")
+        refused("facts_two_way", "leather", "sales to", shoes, 4, 3, PERIOD, "tags.tag")
         # Product 2 was ordered in time and sold after it. Alone the metric is right.
         # After a column with the same filter on the date of sale, anfra takes that
         # column's filtered products for both.
         refused(
             "facts_two_way",
             "ordered_past",
-            "with_relationships(sales.order_date",
+            "sales to products",
             ("Shoes", "Summer"),
             3,
             4,

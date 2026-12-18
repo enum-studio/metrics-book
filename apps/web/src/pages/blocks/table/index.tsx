@@ -1,8 +1,9 @@
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { useContext, useId, useRef, useState, type ReactNode } from "react";
 import {
   formatResultCell,
   formatStatus,
@@ -23,15 +24,29 @@ import {
   tableSortName,
   tableText as text,
   tableTotalLabel,
+  tableWithout,
   type PartRefusal,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
+import {
+  tableBreakdown,
+  tablePartsNotes,
+  type PartsGap,
+  type PartsNote,
+} from "@metrics-book/charts/table-breakdown";
+import { ApiError } from "../../../api/client";
 import { brandQuery } from "../../../shell/brand";
 import { MASKED_VALUE, maskedValueTitle } from "../../../shell/policy-tags";
-import { DataRow, DataTable, type Column } from "../../../shell/data-table";
+import {
+  DataNote,
+  DataParts,
+  DataRow,
+  DataTable,
+  type Column,
+} from "../../../shell/data-table";
 import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
-import { Loading } from "../../../shell/states";
+import { isLocked, Loading, LOCKED_TEXT } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
 import { sentence, readable } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
@@ -63,6 +78,9 @@ import {
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
+  partFilters,
+  partsKey,
+  tableBreakdownQuery,
   tableCsv,
   tableQuery,
   type TableRow,
@@ -95,6 +113,18 @@ const withheldTitle = (error: PartRefusal | undefined) =>
   error?.value === undefined
     ? (error?.message ?? "")
     : maskedValueTitle([{ tag: String(error.value), mask: "deny" }]);
+/** Why a row's parts did not come, in one line under the row. */
+const partsFailure = (error: Error) =>
+  error instanceof TableJoinError ||
+  (error instanceof ApiError && error.status < 500 && error.status !== 429)
+    ? isLocked(error)
+      ? LOCKED_TEXT
+      : error.message
+    : undefined;
+/** The most rows an address keeps open by name. */
+const OPEN_ROWS = 50;
+/** The most parts an open row shows. Their sum is checked over all of them. */
+const SHOWN_PARTS = 50;
 /** The longest text a cell holds on one line where the block is narrow, in characters. */
 const SHORT_TEXT = 40;
 /**
@@ -264,7 +294,9 @@ function SplitTable({
             : inputs.direction === "desc"
           : print === null;
   const pageNumber = Math.max(0, Number(state[`${prefix}page`] ?? 0));
-  const set = (values: Readonly<Record<string, string | undefined>>) => {
+  const set = (
+    values: Readonly<Record<string, string | string[] | undefined>>,
+  ) => {
     void navigate({
       search: (previous) =>
         pagesSearch({
@@ -304,12 +336,16 @@ function SplitTable({
                 onClick={() => {
                   if (rows === inputs.rows) return;
                   setHeld(box.current?.offsetHeight);
+                  setBlankToggled(false);
                   // A search and a page are of these rows, and so is a sort by
                   // the column that names them; one by a number carries over.
                   choose(rows, [
                     `${prefix}search`,
                     `${prefix}segment`,
                     `${prefix}page`,
+                    `${prefix}open`,
+                    `${prefix}openall`,
+                    `${prefix}closed`,
                     ...(sortColumn === undefined ||
                     sortColumn.kind === "dimension"
                       ? [`${prefix}sort`, `${prefix}direction`]
@@ -374,6 +410,33 @@ function SplitTable({
       : []),
   ];
   const rows = answer.data?.rows ?? [];
+  const key = answer.data?.key ?? text(inputs.rows);
+  // Open rows stand in the address by their key. One without a key to write
+  // opens too, on this screen alone.
+  const breakdown = print === null && !pdf ? tableBreakdown(inputs) : undefined;
+  const foldId = useId();
+  const [blankToggled, setBlankToggled] = useState(false);
+  const allOpen = text(state[`${prefix}openall`]) === "1";
+  // The rows a reader toggled: opened one by one, or closed after "Open all".
+  const toggled = allOpen ? "closed" : "open";
+  const named = new Set([state[`${prefix}${toggled}`]].flat().map(text));
+  const isOpen = (row: TableRow) => {
+    const name = text(row[key]);
+    return (name === "" ? blankToggled : named.has(name)) !== allOpen;
+  };
+  const partsQuery = tableBreakdownQuery(
+    query,
+    answer.data,
+    inputs,
+    filters,
+    parameter,
+    viewer ?? undefined,
+  );
+  const folded = useQuery(
+    breakdown === undefined || answer.isPlaceholderData || !rows.some(isOpen)
+      ? { ...partsQuery, enabled: false }
+      : partsQuery,
+  );
   // A printed table leaves out a column with no value in any row, and the
   // block is left out when only its row key remains. A zero is a value, and a
   // column withheld from this reader prints marked, as it shows.
@@ -422,7 +485,6 @@ function SplitTable({
       descending,
       emptyLast: sortColumn?.kind === "change",
     });
-  const key = answer.data?.key ?? text(inputs.rows);
   const sorted = ordered(selected, (row) => row[sortColumn?.name ?? sort]);
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;
   const last = Math.max(0, Math.ceil(sorted.length / size) - 1);
@@ -576,11 +638,12 @@ function SplitTable({
     column: TableColumn,
     index: number,
     shown: ReactNode,
+    groups = rowFilters(row, answer.data, column.dataset),
   ) => (
     <RowsNumber
       target={
         column.kind === "metric" && !linkedRow(row)
-          ? behind(column, index, rowFilters(row, answer.data, column.dataset))
+          ? behind(column, index, groups)
           : null
       }
     >
@@ -604,6 +667,8 @@ function SplitTable({
     row: TableRow,
     column: (typeof declared)[number],
     index: number,
+    /** The rows behind a part's numbers; a row finds its own. */
+    groups?: RowsFilter[] | null,
   ) => {
     if (index === 0 && shownLabel !== undefined) {
       // The label reads in the first column; a row without one keeps its key.
@@ -692,7 +757,7 @@ function SplitTable({
             <StatusChip status={formatStatus(number, format)}>
               {number === null
                 ? formatted
-                : opens(row, column, index, formatted)}
+                : opens(row, column, index, formatted, groups)}
             </StatusChip>
           </span>
         </div>
@@ -709,7 +774,9 @@ function SplitTable({
     return column.kind === "metric" && !asText ? (
       <span className="block text-right tabular-nums">
         <StatusChip status={formatStatus(number, format)}>
-          {number === null ? formatted : opens(row, column, index, formatted)}
+          {number === null
+            ? formatted
+            : opens(row, column, index, formatted, groups)}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (
@@ -787,6 +854,189 @@ function SplitTable({
       {value}
     </Link>
   );
+  // What a row is called where its parts are named after it.
+  const rowName = (row: TableRow) => {
+    const name = shownLabel === undefined ? "" : text(row[shownLabel]);
+    const field = name === "" ? text(inputs.rows) : (shownLabel ?? "");
+    const value = name === "" ? text(row[field] ?? row[key]) : name;
+    return value === "" ? "No value" : nameOf(value, fieldOf(field));
+  };
+  const partWords =
+    breakdown === undefined ? "" : label(breakdown.by).toLowerCase();
+  const toggle = (row: TableRow) => {
+    const name = text(row[key]);
+    if (name === "") {
+      setBlankToggled(!blankToggled);
+      return;
+    }
+    const next = [...named].filter((each) => each !== "" && each !== name);
+    if (!named.has(name)) next.push(name);
+    set({
+      [toggled]: next.length === 0 ? undefined : next.slice(-OPEN_ROWS),
+    });
+  };
+  const headed = (name: string) => {
+    const index = declared.findIndex((each) => each.name === name);
+    const column = declared[index];
+    return column === undefined ? "" : heading(column, index);
+  };
+  const noteText = (row: TableRow, { kind, columns }: PartsNote): string => {
+    const names = columns?.map(headed).join(", ");
+    return kind === "unchecked"
+      ? `Not checked: whether the parts of ${names ?? ""} add up.`
+      : `Parts by ${partWords} overlap${names === undefined ? "" : ` in ${names}`}: they can add up to more than ${rowName(row)}.`;
+  };
+  const gapText = (row: TableRow, { column, sum }: PartsGap): string => {
+    const whole = row[column];
+    const format = answer.data.formats[column] ?? null;
+    const [made, not] = [sum, whole].map((value) =>
+      numeric(value) ? formatValue(value, format, brand.data) : "",
+    );
+    // A format can round both to the same text, so the numbers are then whole.
+    return made === not
+      ? `Does not add up: the parts make ${String(sum)} in ${headed(column)}, not ${text(whole)}.`
+      : `Does not add up: the parts make ${made ?? ""} in ${headed(column)}, not ${not ?? ""}.`;
+  };
+  // What stands in the place of every open row's parts, announced once.
+  const partsState =
+    breakdown === undefined || !rows.some(isOpen)
+      ? null
+      : folded.error !== null
+        ? (partsFailure(folded.error) ??
+          "These parts are not available right now.")
+        : folded.data === undefined
+          ? `Loading the parts by ${partWords}`
+          : folded.data.cut
+            ? `There are too many parts by ${partWords} to read at once. Narrow the period or a filter.`
+            : null;
+  // One read serves the table, so with every row open its state stands once.
+  const stated = allOpen ? shown.find(isOpen) : undefined;
+  /** An open row's parts, in the order the table's rows have, and what to know of them. */
+  const partsOf = (row: TableRow): ReactNode => {
+    if (breakdown === undefined || !isOpen(row)) return undefined;
+    const say = (words: ReactNode) => (
+      <DataNote>
+        <div className="text-meta text-ink-secondary">{words}</div>
+      </DataNote>
+    );
+    if (partsState !== null) {
+      if (stated !== undefined && stated !== row) return undefined;
+      return say(
+        folded.error !== null && partsFailure(folded.error) === undefined ? (
+          <span className="flex flex-wrap items-center gap-2">
+            {partsState}
+            <button
+              type="button"
+              className="mb-button"
+              onClick={() => void folded.refetch()}
+            >
+              Try again
+            </button>
+          </span>
+        ) : (
+          <span
+            data-refusal={folded.error !== null || undefined}
+            data-loading={folded.isPending || undefined}
+          >
+            {partsState}
+          </span>
+        ),
+      );
+    }
+    if (folded.data === undefined || folded.data.cut) return undefined;
+    const { parts, gaps, type } = folded.data;
+    const own = parts.get(partsKey(row, key)) ?? [];
+    const missed = gaps.get(partsKey(row, key)) ?? [];
+    const { by, kind } = breakdown;
+    if (own.length === 0 && missed.length === 0)
+      return say(`No parts by ${partWords} in this period.`);
+    const bySort = sortsMetric ? sortColumn.name : by;
+    const sortedParts = orderTableRows(own, (part) => part[bySort], {
+      key: by,
+      descending,
+      emptyLast: sortColumn?.kind === "change",
+    });
+    return (
+      <>
+        {sortedParts.slice(0, SHOWN_PARTS).map((part) => {
+          const value = part[by];
+          const name = text(
+            formatResultCell(
+              typeof value === "string" || typeof value === "boolean"
+                ? nameOf(String(value), by)
+                : value,
+              { semantic_type: type ?? undefined },
+            ),
+          );
+          return (
+            <DataRow
+              key={JSON.stringify(value ?? null)}
+              className="data-part"
+              cells={declared.map((column, index) =>
+                index === 0
+                  ? name === ""
+                    ? "No value"
+                    : name
+                  : cell(
+                      part,
+                      column,
+                      index,
+                      // A row with several values is found by no one filter.
+                      kind === "one"
+                        ? partFilters(
+                            part,
+                            by,
+                            type,
+                            rowFilters(row, answer.data, column.dataset),
+                          )
+                        : null,
+                    ),
+              )}
+            />
+          );
+        })}
+        {own.length > SHOWN_PARTS && (
+          <DataNote>
+            <p className="text-meta text-ink-secondary" data-parts-more>
+              and {(own.length - SHOWN_PARTS).toLocaleString()} more
+            </p>
+          </DataNote>
+        )}
+        {tablePartsNotes(
+          // A column withheld from this reader has no parts to speak of.
+          tableWithout(
+            inputs,
+            answer.data.withheld ?? [],
+            answer.data.behind?.dataset ?? "",
+          ),
+          breakdown,
+          row,
+          own,
+          (name) => answer.data.tags?.[name] ?? [],
+        ).map((note) => (
+          <DataNote key={note.kind}>
+            <p
+              data-parts-note={note.kind}
+              className="text-meta text-ink-secondary"
+            >
+              {noteText(row, note)}
+            </p>
+          </DataNote>
+        ))}
+        {missed.map((gap) => (
+          <DataNote key={gap.column}>
+            <p
+              data-parts-note="gap"
+              className="flex items-center gap-1.5 text-meta font-semibold text-ink"
+            >
+              <TriangleAlert size={14} aria-hidden="true" />
+              {gapText(row, gap)}
+            </p>
+          </DataNote>
+        ))}
+      </>
+    );
+  };
   const loadingRecords = records.some((record) => record.isLoading);
   if (print !== null || pdf) {
     // A statement can omit a section with no values. An ordinary PDF keeps
@@ -878,6 +1128,13 @@ function SplitTable({
     away === 0
       ? ""
       : ` · ${String(declared.length - away)} of ${String(declared.length)} columns`;
+  const totalRow = (
+    <DataRow
+      className="table-total"
+      cells={declared.map(total)}
+      actions={actions.length ? "" : undefined}
+    />
+  );
   const view = (whole: boolean) => (
     <div className="space-y-3" ref={whole ? undefined : box}>
       {/* Slide notes read the CSV link even when the controls are hidden. */}
@@ -912,6 +1169,27 @@ function SplitTable({
               </div>
             )}
         {!staticGrouped && dates}
+        {breakdown !== undefined && (
+          <p role="status" className="sr-only">
+            {partsState}
+          </p>
+        )}
+        {breakdown !== undefined && (
+          <button
+            type="button"
+            className="mb-button"
+            onClick={() => {
+              setBlankToggled(false);
+              set({
+                open: undefined,
+                closed: undefined,
+                openall: allOpen ? undefined : "1",
+              });
+            }}
+          >
+            {allOpen ? "Close all" : "Open all"}
+          </button>
+        )}
         {inputs.search === true && (
           <input
             className="field min-w-0"
@@ -978,6 +1256,7 @@ function SplitTable({
       <DataTable
         label="Rows"
         matrix
+        grouped={breakdown !== undefined}
         give={whole ? undefined : give}
         keep={!large.offered}
         onAway={whole ? undefined : setAway}
@@ -1037,12 +1316,25 @@ function SplitTable({
           ...(actions.length ? ["Actions"] : []),
         ]}
       >
-        {shown.map((row) => {
+        {shown.map((row, at) => {
           const page = rowPage(row);
-          return (
+          const name = text(row[key]);
+          const id = `${foldId}-${whole ? "whole" : "block"}-${String(at)}`;
+          const parts = `${rowName(row)} by ${partWords}`;
+          const drawn = (
             <DataRow
-              key={text(row[key])}
+              key={name}
               linked={page !== null}
+              fold={
+                breakdown && {
+                  open: isOpen(row),
+                  label: parts,
+                  controls: id,
+                  toggle: () => {
+                    toggle(row);
+                  },
+                }
+              }
               cells={declared.map((column, index) =>
                 index === 0 && page !== null
                   ? rowLink(page, cell(row, column, index), true)
@@ -1072,14 +1364,20 @@ function SplitTable({
               }
             />
           );
+          return breakdown === undefined ? (
+            drawn
+          ) : (
+            <DataParts key={name} id={id} label={parts} row={drawn}>
+              {partsOf(row)}
+            </DataParts>
+          );
         })}
-        {totals !== undefined && (
-          <DataRow
-            className="table-total"
-            cells={declared.map(total)}
-            actions={actions.length ? "" : undefined}
-          />
-        )}
+        {totals !== undefined &&
+          (breakdown === undefined ? (
+            totalRow
+          ) : (
+            <tbody role="rowgroup">{totalRow}</tbody>
+          ))}
       </DataTable>
       {loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}

@@ -346,8 +346,20 @@ class TableBreakdowns:
                 "Write the join as 'two_way', or leave the direction out",
             )
         # Over a two-way join of the facts a filter reaches the bridge through them
-        # too. anfra then works the filtered bridge out once for a whole query, so a
-        # metric on its own date loses parts by the date of the column before it.
+        # too, and anfra mixes the two: a column's own filter on the bridge loses
+        # the page's period, and a metric on its own date takes the date of the
+        # column before it.
+        for scope in (data, *scopes):
+            back = (facts - {parent}) & self._filtering(scope, {join[0]})
+            if back:
+                fact = min(back)
+                return Stop(
+                    f"{fact} to {parent}",
+                    f"{fact} filters {parent} back over a two-way join, so a filter "
+                    "on one column or the page could change the parts of another",
+                    f"Write the join of {fact} towards {parent} as 'one_way', or name "
+                    "another dimension",
+                )
         through = around | self._filtering(data, {join[0]})
         changed = [
             own
@@ -361,8 +373,7 @@ class TableBreakdowns:
             return Stop(
                 f"with_relationships({left}.{column} > {right}.{to})",
                 f"{metric} changes a join its parts are read through",
-                f"Leave the joins of {left} out of with_relationships"
-                + (f", or join {left} to {parent} 'one_way'" if left in facts else ""),
+                f"Leave the joins of {left} out of with_relationships",
             )
         # A filter that reaches the metric and the bridge apart, such as the
         # page's period on a date both have, hides the parts whose own row lies

@@ -6,9 +6,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ChevronRight } from "lucide-react";
 import { useColumnsAway } from "./fit-columns";
 import { usePhone } from "./phone";
 import "./data-matrix.css";
+import "./data-parts.css";
 import "./link-card.css";
 
 /** A column's heading, and a class for its heading and every cell under it. */
@@ -214,6 +216,56 @@ export function DataGroup({
 }
 
 /**
+ * A row that folds out, with its parts under it as rows of the same columns
+ * while it is open: `DataRow`s with the class `data-part`, and `DataNote`s. The
+ * table is `grouped`, and `id` is what the row's `fold` controls.
+ */
+export function DataParts({
+  id,
+  label,
+  row,
+  children,
+}: {
+  id: string;
+  /** Names the parts, such as "Footwear by sub category". */
+  label: string;
+  row: ReactNode;
+  /** The open row's parts; undefined while it is closed. */
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      <tbody role="rowgroup" data-group>
+        {row}
+      </tbody>
+      {children !== undefined && (
+        <tbody
+          role="rowgroup"
+          data-group
+          id={id}
+          aria-label={label}
+          className="data-parts"
+        >
+          {children}
+        </tbody>
+      )}
+    </>
+  );
+}
+
+/** A line across every column, such as what to know of the parts above it. */
+export function DataNote({ children }: { children: ReactNode }) {
+  const head = useHead();
+  return (
+    <tr role="row" className="data-note">
+      <td role="cell" colSpan={head.length}>
+        <div className="row-detail">{children}</div>
+      </td>
+    </tr>
+  );
+}
+
+/**
  * One row, headed by its first cell, with what it expands to in a row under
  * it. As a card, the first cell is its title, the `lead` cell sits right
  * under it, and every other cell shows its column's heading; an empty cell
@@ -226,6 +278,7 @@ export function DataRow({
   detail,
   onSelect,
   linked = false,
+  fold,
   className,
 }: {
   cells: readonly ReactNode[];
@@ -241,6 +294,14 @@ export function DataRow({
    * and buttons in other cells keep their own click.
    */
   linked?: boolean;
+  /** The button before the title that opens the row's parts (`DataParts`), the row's own click left as it is. */
+  fold?: {
+    open: boolean;
+    /** What it shows, such as "Footwear by sub category". */
+    label: string;
+    controls: string;
+    toggle: () => void;
+  };
   /** Marks a row that needs a second look, such as a refused one. */
   className?: string;
 }) {
@@ -248,6 +309,7 @@ export function DataRow({
   const matrix = use(Matrix);
   const away = use(Away);
   const [title, ...rest] = cells;
+  const named = matrix ? <div className="data-title-text">{title}</div> : title;
   return (
     <>
       <tr
@@ -260,7 +322,25 @@ export function DataRow({
           scope="row"
           className={joined("data-title break-words", classOf(head[0]))}
         >
-          {matrix ? <div className="data-title-text">{title}</div> : title}
+          {fold === undefined ? (
+            named
+          ) : (
+            <div className="data-fold">
+              <button
+                type="button"
+                aria-expanded={fold.open}
+                aria-controls={fold.open ? fold.controls : undefined}
+                aria-label={`${fold.open ? "Hide" : "Show"} ${fold.label}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  fold.toggle();
+                }}
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+              <div>{named}</div>
+            </div>
+          )}
         </th>
         {rest.map((cell, index) => {
           const column = head[index + 1];
