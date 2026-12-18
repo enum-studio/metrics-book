@@ -147,6 +147,8 @@ export function createNotifications(
       requestId?: string,
       metrics?: string[],
       windows?: readonly AlertWindow[],
+      /** Narrows to one rule, one period or both. */
+      of: { rule?: string; period?: string } = {},
     ) {
       person(principal);
       return auditedRead(
@@ -184,6 +186,8 @@ export function createNotifications(
                 select from jsonb_to_recordset($5::jsonb) as active(rule text, metric text, period date)
                 where (active.rule,active.metric,active.period)=(notification.rule,notification.metric,notification.period)
               ))
+              and ($7::text is null or rule=$7)
+              and ($8::date is null or period=$8)
               and ($3::uuid is null or (created_at,id)<(select created_at,id from notification where id=$3 and recipient_user_id=$1 and inbox_visible and ($6::boolean or personal_rule_id is null)))
               order by created_at desc,id desc limit 51`,
             [
@@ -193,6 +197,8 @@ export function createNotifications(
               metrics ?? null,
               windows === undefined ? null : JSON.stringify(windows),
               !principal.impersonation,
+              of.rule ?? null,
+              of.period ?? null,
             ],
           );
           const rows = listed.filter((row) => row.kind === "alert");
