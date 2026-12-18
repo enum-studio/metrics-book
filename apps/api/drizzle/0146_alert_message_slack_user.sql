@@ -7,11 +7,14 @@ ALTER TABLE "alert_message" ADD COLUMN "slack_user" text;--> statement-breakpoin
 -- Nobody stored whose conversation an earlier message is in, so it takes no more replies:
 -- the next new value starts a new first message.
 update public.alert_message set slack_channel=null,slack_ts=null where slack_ts is not null;--> statement-breakpoint
-update public.alert_message_event set kind='fired' where channel='slack' and kind='changed' and status='pending';--> statement-breakpoint
+-- One beside a first message being sent stays: its release refuses it.
+update public.alert_message_event e set kind='fired' where e.channel='slack' and e.kind='changed' and e.status='pending'
+  and not exists (select from public.alert_message_event o where o.message_id=e.message_id and o.kind='fired' and o.status='sending');--> statement-breakpoint
 ALTER TABLE "alert_message" ADD CONSTRAINT "alert_message_slack_reference" CHECK (("alert_message"."slack_channel" is null) = ("alert_message"."slack_ts" is null) and ("alert_message"."slack_user" is null) = ("alert_message"."slack_ts" is null) and ("alert_message"."slack_user" is null or "alert_message"."slack_user" ~ '^[UW][A-Z0-9]{2,63}$') and ("alert_message"."slack_channel" is null or ("alert_message"."channel"='slack' and "alert_message"."slack_channel" ~ '^[DCG][A-Z0-9]{2,20}$' and "alert_message"."slack_ts" ~ '^[0-9]{10}\.[0-9]{6}$')));--> statement-breakpoint
 ALTER TABLE "alert_message_event" ADD CONSTRAINT "alert_message_event_reason" CHECK ("alert_message_event"."reason" is null or "alert_message_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed'));
 --> statement-breakpoint
--- As 0144 wrote it, with the account of the conversation in the answer.
+-- As 0144 wrote it, with the conversation and its account under one new name: a lane from
+-- before this migration does not find the old ones, and sends nothing.
 create or replace function public.alert_message_release(handle uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare ev public.alert_message_event; msg public.alert_message; setting public.notification_setting;
@@ -104,9 +107,8 @@ begin
     'metric_link',case when metric_name ~ '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$'
       then '/catalog/metrics/'||split_part(metric_name,'.',1)||'/'||split_part(metric_name,'.',2) end,
     'payload',case when ev.outcome='send' then ev.payload end,
-    'slack_channel',case when ev.channel='slack' and ev.kind='changed' then msg.slack_channel end,
-    'slack_ts',case when ev.channel='slack' and ev.kind='changed' then msg.slack_ts end,
-    'slack_user',case when ev.channel='slack' and ev.kind='changed' then msg.slack_user end);
+    'slack_thread',case when ev.channel='slack' and ev.kind='changed' then
+      jsonb_build_object('channel',msg.slack_channel,'ts',msg.slack_ts,'user',msg.slack_user) end);
 end $$;
 --> statement-breakpoint
 -- As 0144 wrote it, with the account stored, and a conversation that is no longer the

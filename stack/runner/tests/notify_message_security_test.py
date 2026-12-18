@@ -43,6 +43,7 @@ METRIC_LINK = BASE + METRIC_STORED
 HOSTILE = "https://evil.example/x *bold* <!channel> <@U123> & next\nline"
 SLACK_CHANNEL, SLACK_TS = "D0123ABCD", "1766051234.000100"
 SLACK_USER = "U12345"
+THREAD = {"channel": SLACK_CHANNEL, "ts": SLACK_TS, "user": SLACK_USER}
 POSTED = json.dumps({"ok": True, "channel": SLACK_CHANNEL, "ts": SLACK_TS}).encode()
 
 
@@ -104,9 +105,7 @@ def release(**changes: object) -> dict[str, object]:
         "link": STORED,
         "metric_link": METRIC_STORED,
         "payload": {"message": copy.deepcopy(MESSAGE), "reply": None},
-        "slack_channel": None,
-        "slack_ts": None,
-        "slack_user": None,
+        "slack_thread": None,
     }
     return answer | changes
 
@@ -120,9 +119,7 @@ def reply_release(**changes: object) -> dict[str, object]:
         release(
             kind="changed",
             payload={"message": None, "reply": copy.deepcopy(REPLY)},
-            slack_channel=SLACK_CHANNEL,
-            slack_ts=SLACK_TS,
-            slack_user=SLACK_USER,
+            slack_thread=dict(THREAD),
         )
         | changes
     )
@@ -270,7 +267,7 @@ def test_the_api_blocks_arrive_unchanged_and_data_stays_plain_text(
         (
             HANDLE,
             "ok",
-            json.dumps({"channel": SLACK_CHANNEL, "ts": SLACK_TS, "user": SLACK_USER}),
+            json.dumps(THREAD),
         )
     ]
     assert requests[0][1] == b"email=person%40example.com"
@@ -385,10 +382,14 @@ REFUSED = {
     "withdraw outcome": release(outcome="withdraw", payload=None),
     "withheld change": reply_release(outcome="withheld", payload=None),
     "withheld with a payload": release(outcome="withheld"),
-    "change without a reference": reply_release(slack_channel=None, slack_ts=None),
-    "change with a malformed reference": reply_release(slack_ts="1766051234"),
-    "change without an account": reply_release(slack_user=None),
-    "change with a malformed account": reply_release(slack_user=SLACK_CHANNEL),
+    "change without a reference": reply_release(slack_thread=None),
+    "change with a malformed reference": reply_release(
+        slack_thread=THREAD | {"ts": "1766051234"}
+    ),
+    "change without an account": reply_release(slack_thread=THREAD | {"user": None}),
+    "change with a malformed account": reply_release(
+        slack_thread=THREAD | {"user": SLACK_CHANNEL}
+    ),
     "change with a null reply": reply_release(payload={"message": None, "reply": None}),
     "unknown channel": release(channel="webhook"),
     "malformed metric link": release(
@@ -427,6 +428,15 @@ def test_a_reply_goes_only_to_the_stored_thread(providers) -> None:
     sent(reply_release(payload={"message": MESSAGE, "reply": REPLY}))
     (_, (_, raw)) = requests
     assert json.loads(raw)["blocks"] == REPLY
+
+
+def test_a_reply_from_a_database_that_names_no_account_is_not_sent(providers) -> None:
+    requests, _ = providers
+    older = reply_release()
+    del older["slack_thread"]
+    older |= {"slack_channel": SLACK_CHANNEL, "slack_ts": SLACK_TS}
+    assert sent(older).finished() == [(HANDLE, "invalid", "{}")]
+    assert requests == []
 
 
 @pytest.mark.parametrize(
@@ -484,7 +494,7 @@ def test_a_refused_release_and_a_late_review_send_nothing(
 @pytest.mark.parametrize(
     ("answer", "reference"),
     [
-        (POSTED, {"channel": SLACK_CHANNEL, "ts": SLACK_TS, "user": SLACK_USER}),
+        (POSTED, THREAD),
         (b'{"ok":true,"channel":"U0123ABCD","ts":"1766051234.000100"}', {}),
         (b'{"ok":true,"channel":"D0123ABCD","ts":"1766051234.1"}', {}),
         (b'{"ok":true,"channel":"D0123ABCD\\n","ts":"1766051234.000100"}', {}),

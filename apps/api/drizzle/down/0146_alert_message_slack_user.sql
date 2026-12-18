@@ -1,4 +1,5 @@
--- Reverses 0146: a reply goes to the first message's conversation again.
+-- Reverses 0146: a reply goes to the first message's conversation again. The conversations
+-- stored until now take none, as the lane before 0146 does not check whose they are.
 create or replace function public.alert_message_release(handle uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare ev public.alert_message_event; msg public.alert_message; setting public.notification_setting;
@@ -131,6 +132,11 @@ begin
 end $$;
 --> statement-breakpoint
 update public.alert_message_event set reason='recipient_unavailable' where reason='slack_user_changed';
+--> statement-breakpoint
+update public.alert_message set slack_channel=null,slack_ts=null,slack_user=null where slack_ts is not null;
+--> statement-breakpoint
+update public.alert_message_event e set kind='fired' where e.channel='slack' and e.kind='changed' and e.status='pending'
+  and not exists (select from public.alert_message_event o where o.message_id=e.message_id and o.kind='fired' and o.status='sending');
 --> statement-breakpoint
 alter table public.alert_message_event drop constraint alert_message_event_reason;
 --> statement-breakpoint

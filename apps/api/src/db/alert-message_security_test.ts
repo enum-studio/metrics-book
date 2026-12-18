@@ -1332,13 +1332,13 @@ it("starts a new first message for another severity or metric, and replies only 
     ts: "1766059999.000200",
     user: "U0MEMBER1",
   });
-  expect(first.released).toMatchObject({ kind: "fired", slack_ts: null });
+  expect(first.released).toMatchObject({ kind: "fired", slack_thread: null });
   expect(await queue(critical, [north, south, east], severe)).toEqual(
     slackEvent("changed", 3),
   );
   expect((await sendOne(REPLY_PAYLOAD)).released).toMatchObject({
     kind: "changed",
-    slack_ts: "1766059999.000200",
+    slack_thread: { ts: "1766059999.000200" },
   });
   // Another metric, whose first message comes back without a usable reference:
   // the next new value must not go under the thread of the metric before it.
@@ -1433,7 +1433,13 @@ it.each([
     await queue(target, [north, south], SLACK);
     const handle = await claimed();
     await approve(handle, "send", REPLY_PAYLOAD);
-    expect(await release(handle)).toMatchObject({ slack_user: "U0MEMBER1" });
+    expect(await release(handle)).toMatchObject({
+      slack_thread: {
+        channel: "D0123ABCD",
+        ts: "1766051234.000100",
+        user: "U0MEMBER1",
+      },
+    });
     if (waiting)
       expect(await queue(target, [north, south, east], SLACK)).toEqual(
         slackEvent("changed", 3),
@@ -1457,7 +1463,7 @@ it.each([
       ts: "1766059999.000200",
       user: "U0MEMBER2",
     });
-    expect(released).toMatchObject({ kind: "fired", slack_ts: null });
+    expect(released).toMatchObject({ kind: "fired", slack_thread: null });
     expect(await thread()).toEqual({
       slack_channel: "D0999WXYZ",
       slack_ts: "1766059999.000200",

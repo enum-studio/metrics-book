@@ -639,8 +639,11 @@ async def send_message(
     if kind == "changed":
         # A reply goes only to the reference the database stored, never to
         # one a payload names, and is not broadcast to the conversation.
-        thread_channel, thread_ts = release["slack_channel"], release["slack_ts"]
-        thread_user = release["slack_user"]
+        thread = release["slack_thread"]
+        if type(thread) is not dict or set(thread) != {"channel", "ts", "user"}:
+            return "invalid", {}
+        thread_channel, thread_ts = thread["channel"], thread["ts"]
+        thread_user = thread["user"]
         if (
             type(thread_channel) is not str
             or not SLACK_CHANNEL.fullmatch(thread_channel)
