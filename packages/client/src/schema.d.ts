@@ -3349,6 +3349,7 @@ export interface components {
         file: string;
         key: string;
         objective: string;
+        split_sort: ("name" | "so_far" | "gap") | null;
         /** @enum {string} */
         target_gap: "absolute" | "percent";
         title: string;
@@ -3360,6 +3361,16 @@ export interface components {
         title: string;
         yours: boolean;
       }[];
+      sort: {
+        /** @enum {string} */
+        by: "name" | "so_far" | "target" | "progress" | "landing" | "gap";
+        /** @enum {string} */
+        direction: "asc" | "desc" | "worst_first";
+        /** @enum {string} */
+        gap: "absolute" | "percent";
+        /** @enum {string} */
+        source: "request" | "plan";
+      } | null;
       splits: {
         budgeted: boolean;
         dimension: string;
@@ -12970,6 +12981,9 @@ export interface operations {
         plan?: string;
         period?: string;
         split?: string | string[];
+        sort?: "name" | "so_far" | "target" | "progress" | "landing";
+        direction?: "asc" | "desc";
+        gap?: "absolute" | "percent";
         format?: "json" | "csv";
       };
       header?: never;

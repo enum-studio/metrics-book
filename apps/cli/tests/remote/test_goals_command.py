@@ -50,7 +50,9 @@ def answer() -> dict:
             "objective": "Grow",
             "file": "goals/2026.yml",
             "target_gap": "percent",
+            "split_sort": None,
         },
+        "sort": None,
         "plans": [
             {"key": "company", "title": "Plan", "root": "shop.sales", "yours": False}
         ],
@@ -228,6 +230,129 @@ def test_goals_show_refuses_an_api_reply_that_sends_no_gap() -> None:
     assert (refusal["code"], refusal["field"]) == ("remote.protocol", "response")
     assert "versions" in refusal["suggestion"]
     assert not isinstance(result.exception, KeyError)
+
+
+def _login(origin: str) -> None:
+    write_login(
+        origin,
+        LoginToken(
+            secrets.token_urlsafe(32),
+            secrets.token_urlsafe(32),
+            4_000_000_000,
+            "metrics:read",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "sent"),
+    [
+        (["--sort", "so_far"], {"sort": ["so_far"], "direction": ["asc"]}),
+        (
+            ["--sort", "progress", "--desc", "--gap", "absolute"],
+            {"sort": ["progress"], "direction": ["desc"], "gap": ["absolute"]},
+        ),
+        # The gap alone is forwarded too: a plan's split_sort reads it.
+        (["--gap", "absolute"], {"gap": ["absolute"]}),
+        ([], {}),
+    ],
+)
+def test_goals_show_sends_the_sort_the_flags_name(
+    arguments: list[str], sent: dict[str, list[str]]
+) -> None:
+    seen = []
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        seen.append(parse_qs(urlsplit(request.path).query))
+        send(request, json.dumps(answer()).encode())
+
+    with listener(respond) as origin:
+        _login(origin)
+        result = CliRunner().invoke(
+            app, ["goals", "show", "--url", origin, "--json", *arguments]
+        )
+    assert result.exit_code == 0, result.stdout
+    assert seen == [sent]
+
+
+@pytest.mark.parametrize(
+    ("applied", "line"),
+    [
+        (
+            {
+                "by": "so_far",
+                "direction": "desc",
+                "gap": "percent",
+                "source": "request",
+            },
+            "Sorted by so_far, highest first",
+        ),
+        (
+            {
+                "by": "progress",
+                "direction": "asc",
+                "gap": "absolute",
+                "source": "request",
+            },
+            "Sorted by progress (absolute gap), lowest first",
+        ),
+        (
+            {
+                "by": "gap",
+                "direction": "worst_first",
+                "gap": "percent",
+                "source": "plan",
+            },
+            "Sorted by gap (percent gap), furthest behind first "
+            "(the plan's split_sort, splits only)",
+        ),
+    ],
+)
+def test_goals_show_says_which_order_the_rows_are_in(
+    applied: dict[str, str], line: str
+) -> None:
+    reply = answer()
+    reply["sort"] = applied
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        send(request, json.dumps(reply).encode())
+
+    with listener(respond) as origin:
+        _login(origin)
+        text = CliRunner().invoke(app, ["goals", "show", "--url", origin])
+        data = CliRunner().invoke(app, ["goals", "show", "--url", origin, "--json"])
+    assert line in text.stdout
+    assert json.loads(data.stdout)["data"]["sort"] == applied
+
+
+def test_goals_show_says_nothing_of_order_when_none_was_applied() -> None:
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        send(request, json.dumps(answer()).encode())
+
+    with listener(respond) as origin:
+        _login(origin)
+        result = CliRunner().invoke(app, ["goals", "show", "--url", origin])
+    assert "Sorted by" not in result.stdout
+
+
+def test_goals_show_refuses_an_unknown_sort_before_auth() -> None:
+    result = CliRunner().invoke(app, ["goals", "show", "--sort", "gap", "--json"])
+    assert result.exit_code == 2
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert (refusal["code"], refusal["field"], refusal["value"]) == (
+        "usage",
+        "sort",
+        "gap",
+    )
+    assert "so_far, target, progress, landing, name" in refusal["suggestion"]
+
+
+def test_goals_show_refuses_desc_without_a_sort_before_auth() -> None:
+    result = CliRunner().invoke(app, ["goals", "show", "--desc", "--json"])
+    assert result.exit_code == 2
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert (refusal["code"], refusal["field"]) == ("usage", "desc")
+    assert "--sort" in refusal["suggestion"]
 
 
 def test_goals_show_refuses_an_unknown_gap_before_auth() -> None:

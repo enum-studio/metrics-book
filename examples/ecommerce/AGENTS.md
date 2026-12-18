@@ -213,6 +213,19 @@ Goals page switches between the two with "Absolute gap" and "Percent gap" and
 keeps the choice in the address as `gap=absolute|percent`; the plan's optional
 `target_gap: absolute|percent` (default percent) is where it opens, and
 `mb goals show --gap absolute` prints the gap instead of the pace.
+Every number column sorts. On the page a click on So far, Target to date,
+Progress, Landing or Goal orders each level's rows (sibling goals among
+themselves, the rows of an opened split among themselves; a parent keeps its
+children) and a second click reverses; the choice is in the address as
+`sort=so_far|target|progress|landing|name` with `direction=asc|desc`. Progress
+sorts by what the gap switch shows. A level that mixes units (a count beside a
+rate) keeps the plan's order for So far, Target and Landing; Progress as a
+percent and the name always sort. Rows with no value come last. The plan's
+optional `split_sort: name|so_far|gap` is the order a split opens in (`gap`
+puts the market furthest behind its target first); without it the order stays.
+`mb goals show --sort so_far|target|progress|landing|name [--desc]` and
+`get_goals` `sort`, `direction`, `gap` order the same rows the same way, and
+the answer's `sort` says what was applied.
 Open a split with `--split total_net_sales_excl_vat=country` (MCP uses
 `split: ["total_net_sales_excl_vat:country"]`). Both read the same governed
 numbers as the Goals page and omit metrics you cannot read.
@@ -224,7 +237,8 @@ page and `mb goals show` give the owner's email, name and title; MCP
 `goals.not_in_tree`, `goals.unknown_metric`, `goals.no_target`,
 `goals.two_targets`, `goals.level_on_budget`, `goals.not_additive`,
 `goals.target_not_shown`, `goals.no_direction`, `goals.invalid_change`,
-`goals.status_thresholds`, `goals.target_gap`, `goals.year_invalid`,
+`goals.status_thresholds`, `goals.target_gap`, `goals.split_sort`,
+`goals.year_invalid`,
 `goals.invalid_team`, `goals.unknown_team` and `goals.invalid`.
 Each refusal names the YAML field and a fix. Unknown keys are refused.
 

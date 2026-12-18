@@ -32,7 +32,9 @@ export const ANSWER: Goals = {
     title: "2026 plan",
     objective: "Grow profit without buying it with returns.",
     target_gap: "percent",
+    split_sort: null,
   },
+  sort: null,
   plans: [
     { key: "company", title: "2026 plan", root: GOAL.metric.key, yours: false },
     {

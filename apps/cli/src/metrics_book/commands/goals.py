@@ -15,12 +15,30 @@ from metrics_book.remote.options import JsonOption, UrlOption
 
 app = typer.Typer(help="Read goals, their targets, pace and status.")
 
+# The columns of the Goals page: its headers and `sort=` in the address.
+SORTS = ("so_far", "target", "progress", "landing", "name")
+
 
 def _against(node: dict[str, JsonValue], gap: str) -> str:
     """The gap to target as text: the pace, or so far minus target to date."""
     if gap == "absolute":
         return f"gap {cell(node.get('gap'))}"
     return f"pace {cell(node.get('pace'))}"
+
+
+def _sort_text(applied: JsonValue) -> list[str]:
+    """One line saying which order the rows are in, when one was applied."""
+    if not isinstance(applied, dict):
+        return []
+    by = str(applied["by"])
+    reads = f" ({applied['gap']} gap)" if by in ("progress", "gap") else ""
+    way = {"asc": "lowest first", "desc": "highest first"}.get(
+        str(applied["direction"]), "furthest behind first"
+    )
+    where = (
+        " (the plan's split_sort, splits only)" if applied["source"] == "plan" else ""
+    )
+    return [f"Sorted by {by}{reads}, {way}{where}"]
 
 
 def _tree_text(nodes: JsonValue, gap: str, depth: int = 0) -> list[str]:
@@ -64,6 +82,17 @@ def show(
             "default the plan file's target_gap. --json always holds both."
         ),
     ] = None,
+    sort: Annotated[
+        str | None,
+        typer.Option(
+            help="Order each level's rows by so_far, target, progress, landing "
+            "or name, as the Goals page's headers do; default the plan's order, "
+            "or its split_sort for a split. progress reads --gap."
+        ),
+    ] = None,
+    desc: Annotated[
+        bool, typer.Option("--desc", help="With --sort: the largest first.")
+    ] = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
@@ -73,6 +102,10 @@ def show(
     your row permissions. Plan numbers are never spread over a breakdown.
     Every node carries `gap` (so far minus target to date, in the metric's own
     unit) beside `pace`; a small market's miss reads best as the gap.
+    `--sort` orders sibling goals and each split's rows among themselves,
+    never flattening the tree; a level that mixes units keeps its order for
+    so_far, target and landing. Rows with no value come last. The JSON `sort`
+    says which order was applied.
 
     Example: mb goals show --period 2026-Q4 --split revenue=country --json
     """
@@ -85,7 +118,29 @@ def show(
             suggestion="Use --gap absolute or --gap percent.",
             exit_code=2,
         )
+    if sort is not None and sort not in SORTS:
+        raise refuse(
+            codes.USAGE,
+            "The sort is one of the columns of the Goals page.",
+            field="sort",
+            value=sort,
+            suggestion=f"Use --sort {', '.join(SORTS)}.",
+            exit_code=2,
+        )
+    if desc and sort is None:
+        raise refuse(
+            codes.USAGE,
+            "--desc reverses --sort and has nothing to reverse alone.",
+            field="desc",
+            suggestion="Add --sort so_far (or target, progress, landing, name).",
+            exit_code=2,
+        )
     parameters: dict[str, str | list[str]] = {}
+    if sort is not None:
+        parameters["sort"] = sort
+        parameters["direction"] = "desc" if desc else "asc"
+    if gap is not None:
+        parameters["gap"] = gap
     if year is not None:
         parameters["year"] = str(year)
     if plan is not None:
@@ -117,6 +172,7 @@ def show(
     shown = gap or str(plan_data.get("target_gap", "percent"))
     lines = [
         f"{cell(period_data['key'])}, through {cell(period_data['through'])}",
+        *_sort_text(data.get("sort")),
         *_tree_text(data["tree"], shown),
     ]
     guardrails = _tree_text(data["guardrails"], shown)

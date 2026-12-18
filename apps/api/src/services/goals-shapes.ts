@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GOAL_SORTS, SPLIT_SORTS } from "./goals-order.js";
 
 const decimal = z.string().regex(/^-?[0-9]+(?:\.[0-9]+)?$/u);
 export const goalDirection = z.enum([
@@ -25,6 +26,9 @@ export const planNode = z.strictObject({
 });
 /** How the Goals screen first shows the gap to target; the reader can switch. */
 export const targetGap = z.enum(["absolute", "percent"]);
+export type TargetGap = z.infer<typeof targetGap>;
+/** Where a plan opens its splits; the reader can sort by any number column. */
+export const splitSort = z.enum(SPLIT_SORTS);
 export const goalPlan = z.strictObject({
   year: z.number().int(),
   team: z.string().nullable(),
@@ -37,6 +41,8 @@ export const goalPlan = z.strictObject({
   status: statusRules,
   /** Absent in a catalog baked before the key: the plan opens on percent. */
   target_gap: targetGap.optional(),
+  /** Absent in a catalog baked before the key: splits keep their own order. */
+  split_sort: splitSort.optional(),
 });
 export type GoalPlan = z.infer<typeof goalPlan>;
 export type PlanNode = z.infer<typeof planNode>;
@@ -57,6 +63,12 @@ export const goalsInput = z.strictObject({
     .regex(/^\d{4}(?:-Q[1-4]|-(?:0[1-9]|1[0-2]))?$/u)
     .optional(),
   split: z.array(splitEntry).max(30).optional(),
+  /** Order each level's rows by a column; without it the plan's own order, or its `split_sort` for splits. */
+  sort: z.enum(GOAL_SORTS).optional(),
+  /** With `sort`: asc (the default) or desc. */
+  direction: z.enum(["asc", "desc"]).optional(),
+  /** What `sort: progress` reads: the pace for percent, the gap for absolute; the plan's `target_gap` by default. */
+  gap: targetGap.optional(),
 });
 export type GoalsInput = z.infer<typeof goalsInput>;
 export const goalNumbers = z.object({
@@ -123,7 +135,18 @@ export const goalsAnswer = z
       file: z.string(),
       /** The gap the plan file opens on: its `target_gap`, percent when it says nothing. */
       target_gap: targetGap,
+      /** Where the plan opens its splits; null when its file says nothing. */
+      split_sort: splitSort.nullable(),
     }),
+    /** The order the rows came in when one was applied, null for the plan's own. */
+    sort: z
+      .object({
+        by: z.enum([...GOAL_SORTS, "gap"]),
+        direction: z.enum(["asc", "desc", "worst_first"]),
+        gap: targetGap,
+        source: z.enum(["request", "plan"]),
+      })
+      .nullable(),
     plans: z.array(
       z.object({
         key: z.string(),

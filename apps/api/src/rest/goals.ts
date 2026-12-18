@@ -59,13 +59,17 @@ export function goalsRoutes(
     (c) =>
       withQueryResponse(c.env, c.req.raw.signal, (responseSignal) =>
         answer(c, async () => {
-          const { format, year, plan, period, split } = c.req.valid("query");
+          const { format, year, plan, period, split, sort, direction, gap } =
+            c.req.valid("query");
           const result = await read(
             c.get("principal"),
             {
               year,
               plan,
               period,
+              sort,
+              direction,
+              gap,
               split:
                 split === undefined
                   ? undefined

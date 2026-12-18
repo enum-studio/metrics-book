@@ -263,6 +263,7 @@ goals.not_additive
 goals.not_connected
 goals.not_in_tree
 goals.shown_twice
+goals.split_sort
 goals.status_thresholds
 goals.target_gap
 goals.target_not_shown
