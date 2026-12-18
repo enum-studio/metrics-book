@@ -205,12 +205,12 @@ describe("ordering the rows of a goals answer", () => {
   });
 
   it("applies a plan's split_sort to splits only, never to the goals", () => {
-    const goals = [goal("b", { so_far: "1" }), goal("a", { so_far: "2" })];
+    const goals = [goal("sales", { so_far: "1" }), goal("a", { so_far: "2" })];
     const out = orderGoals(
       { tree: goals, ...empty, splits: markets },
       planOrder("so_far", "percent"),
     );
-    expect(names(out.tree)).toEqual(["b", "a"]);
+    expect(names(out.tree)).toEqual(["sales", "a"]);
     expect(values(out)[0]).toBe("UAE");
   });
 
