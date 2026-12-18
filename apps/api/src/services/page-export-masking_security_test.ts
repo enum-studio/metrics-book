@@ -233,12 +233,9 @@ const pages: PageCatalog = {
           blocks: [
             {
               map: {
-                // The order totals carry fin in the sample's tags; the heat
-                // pages' points read an untagged column, so they plot for a
-                // reader who may not unmask fin and only the heat is masked.
                 points: PLACE,
-                latitude: HEAT_LONGITUDE,
-                longitude: HEAT_LONGITUDE,
+                latitude: LATITUDE,
+                longitude: LONGITUDE,
                 metrics: [{ dataset, metric: GROSS }],
                 heat,
               },
@@ -1069,6 +1066,17 @@ describe("a map on a page", () => {
   it("refuses the heat alone when its latitude is masked for the reader, and the points still plot", async () => {
     const tagged = `dbt_column:${HEAT_LATITUDE}`;
     const dimension = `dimension:${HEAT_LATITUDE}`;
+    // The other fields both layers read, listed untagged: a field the catalog
+    // does not list takes every tag of its model, fin among them.
+    const plain = [LATITUDE, LONGITUDE, PLACE, HEAT_LONGITUDE];
+    const nodes = [
+      tagged,
+      dimension,
+      ...plain.flatMap((field) => [
+        `dbt_column:${field}`,
+        `dimension:${field}`,
+      ]),
+    ];
     await migrator.query(
       `insert into catalog_node (id, kind, layer, name, attrs, datasets)
        values ($1, 'dbt_column', 'mart', 'time_to_ship_in_hours', '{"policy_tags":["fin"]}'::jsonb, array[$2]),
@@ -1076,6 +1084,20 @@ describe("a map on a page", () => {
        on conflict (id) do update set attrs = excluded.attrs`,
       [tagged, dataset, dimension, HEAT_LATITUDE],
     );
+    for (const field of plain)
+      await migrator.query(
+        `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+         values ($1, 'dbt_column', 'mart', $3, '{}'::jsonb, array[$2]),
+                ($4, 'dimension', 'semantic', $5, '{}'::jsonb, array[$2])
+         on conflict (id) do update set attrs = excluded.attrs`,
+        [
+          `dbt_column:${field}`,
+          dataset,
+          field.split(".").at(-1),
+          `dimension:${field}`,
+          field,
+        ],
+      );
     try {
       const viewer = person(`heat-viewer-${randomUUID()}`, [
         "viewer",
@@ -1117,7 +1139,7 @@ describe("a map on a page", () => {
     } finally {
       await migrator.query(
         "delete from catalog_node where id = any($1::text[])",
-        [[tagged, dimension]],
+        [nodes],
       );
     }
   });
