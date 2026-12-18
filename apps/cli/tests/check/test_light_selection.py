@@ -167,7 +167,10 @@ def test_a_source_module_with_a_test_like_name_is_source(
         else None
     } - {None}
     assert selection([source]) == (
-        FAST | {(test, "beside_changed_file", source)} | guard
+        FAST
+        | {(path.as_posix(), "fast_suite", None) for path, _ in FAST_NODES}
+        | {(test, "beside_changed_file", source)}
+        | guard
     )
 
 
