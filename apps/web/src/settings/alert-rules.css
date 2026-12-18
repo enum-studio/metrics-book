@@ -1,0 +1,74 @@
+/*
+ * One alert rule as a row of the list: in a narrow list a card, its trend
+ * and number side by side under the name; from 40rem of list the number and
+ * who it reaches share a line; from 56rem one line of five columns. The list's
+ * own width decides, so a wide side menu narrows the rows with it.
+ */
+.alert-list {
+  container: alert-list / inline-size;
+}
+.alert-row {
+  display: grid;
+  /*
+   * The figure keeps to under half the card, so a long caption wraps, and the
+   * switch has a column of its own, so the name runs over the figure's.
+   */
+  grid-template-columns: minmax(0, 1fr) fit-content(45%) auto;
+  grid-template-areas:
+    "name name switch"
+    "trend figure figure"
+    "who who who"
+    "more more more";
+  align-items: center;
+  column-gap: var(--space-4);
+  row-gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.alert-name {
+  grid-area: name;
+}
+.alert-trend {
+  grid-area: trend;
+  min-width: 0;
+}
+.alert-figure {
+  grid-area: figure;
+}
+.alert-who {
+  grid-area: who;
+}
+.alert-switch {
+  grid-area: switch;
+  align-self: start;
+  justify-self: end;
+}
+.alert-more {
+  grid-area: more;
+}
+
+@container alert-list (width >= 40rem) {
+  .alert-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) minmax(0, 12rem) auto;
+    grid-template-areas:
+      "name name name switch"
+      "trend figure who who"
+      "more more more more";
+    padding-inline: var(--space-5);
+  }
+}
+
+@container alert-list (width >= 56rem) {
+  .alert-row {
+    grid-template-columns:
+      minmax(0, 1fr) minmax(0, 10rem) minmax(0, 10rem) minmax(0, 11.5rem)
+      auto;
+    grid-template-areas:
+      "name trend figure who switch"
+      "more more more more more";
+    column-gap: var(--space-6);
+  }
+  .alert-switch {
+    align-self: center;
+  }
+}
