@@ -387,7 +387,7 @@ it("draws a chart of few points without zoom", () => {
   expect(document.querySelector("[data-zoom-reset]")).toBeNull();
 });
 
-it("draws a plan line dashed in the plan role and adds the variance to the tooltip", () => {
+it("draws a plan line dotted in the plan role, keyed by dots, and adds the variance to the tooltip", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -420,7 +420,18 @@ it("draws a plan line dashed in the plan role and adds the variance to the toolt
       .map((each) => (each as { lineStyle: unknown }).lineStyle),
   ).toEqual([
     { width: 2, type: "solid", color: "current-role" },
-    { width: 2, type: "dashed", color: "plan-role" },
+    { width: 2, type: "dotted", color: "plan-role" },
+  ]);
+  // The legend's swatch is dotted too, so the plan reads apart from the
+  // actual by pattern and not by colour alone.
+  const keyed = (
+    option?.legend as { data?: { name: string; icon: string }[] }[]
+  )
+    .flatMap((each) => each.data ?? [])
+    .map((each) => [each.name, each.icon.split("M").length - 1]);
+  expect(keyed).toEqual([
+    ["Actual", 1],
+    ["Plan", 4],
   ]);
   const tooltip = option?.tooltip;
   if (Array.isArray(tooltip) || typeof tooltip?.formatter !== "function")
@@ -673,7 +684,7 @@ it("labels the sparkline with its range and steps through its points with the ar
   expect(chart.dispatchAction).toHaveBeenLastCalledWith({ type: "hideTip" });
 });
 
-it("dashes the piece that leads to a step still running, and says so in words", () => {
+it("draws a step still running solid like the rest, and says so in words", () => {
   const { option, formatter, element } = renderSparkline(true, {
     category: "2026-11-30",
     words: "to date",
@@ -681,13 +692,8 @@ it("dashes the piece that leads to a step still running, and says so in words", 
   expect(option.series).toMatchObject([
     {
       name: "Net sales",
-      data: [1200, 1300, null, 900, null],
+      data: [1200, 1300, null, 900, 1000],
       lineStyle: { type: "solid", width: 2, color: "current-role" },
-    },
-    {
-      name: "Net sales",
-      data: [null, null, null, 900, 1000],
-      lineStyle: { type: "dashed", width: 2, color: "current-role" },
     },
   ]);
   const content = formatter(
@@ -703,7 +709,6 @@ it("dashes the piece that leads to a step still running, and says so in words", 
   expect(element.getAttribute("aria-label")).toContain(
     "to 30 Nov 2026 to date, from €1,200 to €1,000",
   );
-  // The last point sits on the dashed piece, so its tooltip opens there.
   act(() => {
     element.dispatchEvent(
       new KeyboardEvent("keydown", { key: "End", bubbles: true }),
@@ -711,9 +716,32 @@ it("dashes the piece that leads to a step still running, and says so in words", 
   });
   expect(chart.dispatchAction).toHaveBeenLastCalledWith({
     type: "showTip",
-    seriesIndex: 1,
+    seriesIndex: 0,
     dataIndex: 4,
   });
+});
+
+it("rings a sparkline's step that is not whole, for a print with no tooltip", () => {
+  const { option } = renderSparkline(true, {
+    category: "2026-11-30",
+    words: "(1 of 7 days)",
+  });
+  expect(option.series).toMatchObject([
+    {
+      markPoint: {
+        symbol: "circle",
+        itemStyle: { borderColor: "current-role" },
+        data: [{ coord: ["2026-11-30", 1000] }],
+      },
+    },
+  ]);
+  // The ring keeps its own room at the edge.
+  expect(option.grid).toMatchObject({ right: 4 });
+  root?.unmount();
+  chart.setOption.mockClear();
+  const whole = renderSparkline().option;
+  expect(whole.series).not.toMatchObject([{ markPoint: {} }]);
+  expect(whole.grid).toMatchObject({ right: 0 });
 });
 
 it("takes no tab stop when the sparkline sits inside a link", () => {
@@ -1076,7 +1104,7 @@ it("ends a line that holds more values than the axis has categories on the last 
   ]);
 });
 
-it("keys a dashed unfinished step beside the legend, on a chart with one line too, and the key toggles nothing", () => {
+it("gives an unfinished step no key of its own: dashes mean a comparison", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -1084,11 +1112,7 @@ it("keys a dashed unfinished step beside the legend, on a chart with one line to
       disconnect = vi.fn();
     },
   );
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
-  const render = (
-    lines: { name: string; values: number[]; previous?: true; plan?: true }[],
-    toDate?: ToDate,
-  ) => {
+  const render = (lines: { name: string; values: number[] }[]) => {
     act(() => {
       root = createRoot(
         document.body.appendChild(document.createElement("div")),
@@ -1100,108 +1124,30 @@ it("keys a dashed unfinished step beside the legend, on a chart with one line to
           format="#,##0"
           brand={{ locale: "en-US", currency: "GBP" }}
           label="Actual"
-          toDate={toDate}
+          toDate={{ category: "Feb", words: "to date" }}
         />,
       );
     });
     return chart.setOption.mock.calls.at(-1)?.[0];
   };
-  const unfinished = { category: "Feb", words: "to date" };
-  const open = render(
-    [
-      { name: "Actual", values: [1, 2] },
-      { name: "Last year", values: [1, 2], previous: true },
-    ],
-    unfinished,
-  );
-  // The legend keeps its lines; the key is a legend of its own that cannot be
-  // chosen, after the last name: 24 + 5 + 6 * 7 and a gap of 20 for Actual
-  // (91), 24 + 5 + 9 * 7 and a gap for Last year (112).
-  expect(open?.legend).toMatchObject([
-    { data: [{ name: "Actual" }, { name: "Last year" }] },
-    {
-      left: 8 + 91 + 112,
-      top: 0,
-      selectedMode: false,
-      data: [{ name: "Partial period" }],
-    },
+  // One line needs no legend, so the plot starts high.
+  const single = render([{ name: "Actual", values: [1, 2] }]);
+  expect(single?.legend).toBeUndefined();
+  expect(single?.grid).toMatchObject({ top: 16 });
+  const two = render([
+    { name: "Actual", values: [1, 2] },
+    { name: "Target", values: [2, 2] },
   ]);
-  const series = open?.series;
+  expect(two?.legend).toMatchObject([
+    { data: [{ name: "Actual" }, { name: "Target" }] },
+  ]);
+  const series = two?.series;
   if (!Array.isArray(series)) throw new Error("No series");
-  expect(series.at(-1)).toMatchObject({
-    id: "partial",
-    name: "Partial period",
-    data: [],
-    lineStyle: { color: "current-role", type: "dashed" },
-  });
-  // Nothing re-selects the key: there is no handler to do it.
   expect(
-    chart.on.mock.calls.filter(([name]) => name === "legendselectchanged"),
-  ).toEqual([]);
-  // One line has no legend, but its dashed step has its key all the same, at
-  // the left of the first row, and the plot starts under it.
-  const single = render([{ name: "Actual", values: [1, 2] }], unfinished);
-  expect(single?.legend).toMatchObject([
-    {
-      left: 8,
-      top: 0,
-      selectedMode: false,
-      data: [{ name: "Partial period" }],
-    },
-  ]);
-  expect(single?.grid).toMatchObject({ top: 40 });
-  // With no unfinished step there is no key and the plot starts high.
-  const plain = render([{ name: "Actual", values: [1, 2] }]);
-  expect(plain?.legend).toBeUndefined();
-  expect(plain?.grid).toMatchObject({ top: 16 });
-  // A plan keeps its own entry in the legend, a different name and colour.
-  const withPlan = render(
-    [
-      { name: "Actual", values: [1, 2] },
-      { name: "Plan", values: [1, 2], plan: true },
-    ],
-    unfinished,
-  );
-  expect(withPlan?.legend).toMatchObject([
-    { data: [{ name: "Actual" }, { name: "Plan" }] },
-    { data: [{ name: "Partial period" }] },
-  ]);
-});
-
-it("starts the key on a new row where the legend leaves no room for it", () => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe = vi.fn();
-      disconnect = vi.fn();
-    },
-  );
-  // Room for 130 - 8 - 10 = 112: the first name fits, the second starts a row,
-  // and the key, 24 + 5 + 14 * 7 wide, starts a third.
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(130);
-  act(() => {
-    root = createRoot(document.body.appendChild(document.createElement("div")));
-    root.render(
-      <LineView
-        categories={["Jan", "Feb"]}
-        lines={[
-          { name: "Actual", values: [1, 2] },
-          { name: "Last year", values: [1, 2], previous: true },
-        ]}
-        format="#,##0"
-        brand={{ locale: "en-US", currency: "GBP" }}
-        label="Actual"
-        toDate={{ category: "Feb", words: "to date" }}
-      />,
-    );
-  });
-  const option = chart.setOption.mock.calls.at(-1)?.[0];
-  expect(option?.legend).toMatchObject([
-    {},
-    { left: 8, top: 64, selectedMode: false },
-  ]);
-  // Three rows of legend: the plot starts under the last.
-  expect(option?.grid).toMatchObject({ top: 40 + 2 * 32 });
+    series.map(
+      (each) => (each as { lineStyle?: { type?: string } }).lineStyle?.type,
+    ),
+  ).not.toContain("dashed");
 });
 
 it("ends an unfinished step in a ring and a quiet label, on the last point", async () => {

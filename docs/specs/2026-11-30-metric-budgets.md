@@ -162,7 +162,7 @@ so. `plan_<metric>` for a closed month is such a number.
 - **The metric page** gets a Budget tab next to Values and Definition. Pick a
   grain and a year to see a grid of periods with budget, actual and variance.
   Edit a cell, or paste a row from a spreadsheet. The trend chart draws the plan
-  as a dashed line with the variance in its tooltip.
+  as a dotted line with the variance in its tooltip.
 - Entries show at once in the grid, read live from the records endpoint, marked
   "In the plan after the next run". The chart's plan line comes from anfra, so it
   is one chain run behind, as published records are today.

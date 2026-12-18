@@ -1,6 +1,6 @@
 import type { ValuesAnswer } from "@metrics-book/charts";
 import {
-  unfinishedStep,
+  unfinishedWords,
   type PageFilters,
   type TrendGrain,
 } from "@metrics-book/charts/page-filters";
@@ -9,7 +9,7 @@ import { calendarDate } from "../shell/dates";
 /** The step of a line that holds only part of its days, and how its date says so. */
 export type ToDate = {
   category: string;
-  /** Follows the step's own date: "to date", or "to 30 Nov 2026" where the period is over. */
+  /** Follows the step's own date: "to date", "to 30 Nov 2026", "only" or "(1 of 7 days)". */
   words: string;
 };
 
@@ -22,21 +22,29 @@ export const withToDate = (
 
 /**
  * The last step of a metric's values where the api marks it as not whole. Its
- * data can end before today, as for a metric that matures after 90 days.
+ * data can end before today, as for a metric that matures after 90 days. Where
+ * it ends on the step's own first day, a day is whole and says nothing, and a
+ * week, already written as that day, says "only".
  */
 export function valuesToDate(
-  { to, series }: Pick<ValuesAnswer, "to" | "series">,
+  { to, grain, series }: Pick<ValuesAnswer, "to" | "grain" | "series">,
   today: string,
 ): ToDate | undefined {
   const last = series.find((each) => each.name === "current")?.points.at(-1);
   if (last?.partial !== true) return undefined;
-  return {
-    category: last.start,
-    words: to >= today ? "to date" : `to ${calendarDate(to)}`,
-  };
+  const category = last.start;
+  if (to >= today) return { category, words: "to date" };
+  if (to === category && grain === "day") return undefined;
+  const oneDay = to === category && grain === "week";
+  return { category, words: oneDay ? "only" : `to ${calendarDate(to)}` };
 }
 
-/** The last of a trend's steps when the page's period ends before the step does. */
+/**
+ * The last of a trend's steps when the page's period ends before the step
+ * does. A period that is over draws whole steps (`wholeSteps`), so a step cut
+ * short is only left where the period holds no whole one: it says how many of
+ * its days it holds.
+ */
 export function lastToDate(
   steps: readonly { date: string }[],
   grain: TrendGrain,
@@ -44,13 +52,6 @@ export function lastToDate(
 ): ToDate | undefined {
   const category = steps.at(-1)?.date;
   if (category === undefined) return undefined;
-  const unfinished = unfinishedStep(category, grain, filters);
-  if (unfinished === null) return undefined;
-  return {
-    category,
-    words:
-      unfinished === "running"
-        ? "to date"
-        : `to ${calendarDate(filters.range.end)}`,
-  };
+  const words = unfinishedWords(category, grain, filters);
+  return words === null ? undefined : { category, words };
 }

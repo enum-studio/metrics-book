@@ -1145,10 +1145,17 @@ it("exports each trend metric through its own dataset and date, including compar
       { field: "partners.partner_id", operator: "is", values: ["P-1"] },
     ]);
   }
-  expect(reads[0]?.input.aql).toContain("@2026-10-01");
-  expect(reads[1]?.input.aql).toContain("@2026-09-01");
-  expect(text).toContain("### sales.net_sales (Current)");
-  expect(text).toContain("### site.visits (Previous period)");
+  // October is over: its three whole weeks, and the three before them.
+  expect(reads[0]?.input.aql).toContain("@2026-10-05");
+  expect(reads[0]?.input.aql).toContain("@2026-10-25");
+  expect(reads[1]?.input.aql).toContain("@2026-09-14");
+  expect(reads[1]?.input.aql).toContain("@2026-10-04");
+  expect(text).toContain(
+    "### sales.net_sales (Current, 2026-10-05 to 2026-10-25)",
+  );
+  expect(text).toContain(
+    "### site.visits (Previous period, 2026-09-14 to 2026-10-04)",
+  );
 });
 
 it("exports a windowed month trend over its window against last year, as the page read plans it", async () => {
@@ -1181,10 +1188,52 @@ it("exports a trend at the step a reader chose, over the same window against las
     }),
   });
   expect(reads.map(({ input }) => input.aql)).toEqual([
-    expect.stringMatching(/ \| week\(\).*>= @2025-09-29, .*<= @2026-10-31/u),
-    expect.stringMatching(/ \| week\(\).*>= @2024-09-30, .*<= @2025-11-01/u),
+    expect.stringMatching(/ \| week\(\).*>= @2025-09-29, .*<= @2026-10-25/u),
+    expect.stringMatching(/ \| week\(\).*>= @2024-09-30, .*<= @2025-10-26/u),
   ]);
-  expect(text).toContain("### sales.net_sales (Last year)");
+  expect(text).toContain(
+    "### sales.net_sales (Last year, 2024-09-30 to 2025-10-26)",
+  );
+});
+
+it("says beside its period that a trend's last step is not whole", async () => {
+  const { dependencies } = reader();
+  const answer = dependencies.queries.queryDataset;
+  const markdown = createPageMarkdown({
+    ...dependencies,
+    queries: {
+      ...dependencies.queries,
+      queryDataset: async (as, input, options) => ({
+        ...(await answer(as, input, options)),
+        result: {
+          fields: ["bucket", "value"],
+          records: [
+            ["2026-11-16", "1.5"],
+            ["2026-11-23", "2.5"],
+          ],
+        },
+      }),
+    },
+  });
+  const read = (period: string) =>
+    markdown(principal, {
+      ...page,
+      filter_definitions: (page.filter_definitions ?? []).map((filter) =>
+        filter.kind === "period" ? { ...filter, default: period } : filter,
+      ),
+      sections: [{ blocks: [{ trend: { metrics: [ref], grain: "week" } }] }],
+    });
+  // Today is Wednesday 25 November: its week is still running.
+  const running = await read("month_to_date");
+  expect(running).toContain(
+    "| 2026-11-16 | 1.5 |\n| 2026-11-23 to date | 2.5 |",
+  );
+  // The comparison's table says nothing: the mark is the current line's.
+  expect(running).toContain("| 2026-11-16 | 1.5 |\n| 2026-11-23 | 2.5 |");
+  // Yesterday holds no whole week, so its one week says how much of it.
+  expect(await read("yesterday")).toContain(
+    "| 2026-11-23 (1 of 7 days) | 2.5 |",
+  );
 });
 
 function recordTableReader() {

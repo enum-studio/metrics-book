@@ -10,7 +10,7 @@
 # better or worse, on a change; data-status, better, warning or worse, on a
 # status; data-label, the column's name, on a table cell).
 # A look setting a token carries reaches the component by itself.
-version: 0.6.0
+version: 0.6.1
 components:
   - name: pane
     title: Pane
@@ -114,7 +114,7 @@ components:
     class: mb-trend
     use_for: a metric over time
     variants: []
-    do: current solid, previous grey, plan dashed, one axis; an optional area under the current line
+    do: current solid, previous grey, plan dotted, one axis; an optional area under the current line
     dont: a second axis; more than eight series
     markup: |
       <figure class="mb-trend">

@@ -63,7 +63,6 @@ def plan_page(
     date: Callable[[MetricRef], str | None],
     table_planned: Callable[[Mapping[str, Any]], bool],
     compare: str,
-    period: str,
     entity: bool,
     header: Sequence[object] | None = None,
 ) -> list[PlannedQuery]:
@@ -72,11 +71,11 @@ def plan_page(
     `ref` names a metric's dataset (None when it names none), `date` its
     values date field (None when it has none), `table_planned` whether the
     read plans a table (a dataset holds its rows and no record key changes
-    its query), `compare` and `period` the shell's default comparison and
-    period, `entity` whether the page is for one entity, and `header` the
-    metrics its top shows, None when it reads nothing there.
+    its query), `compare` the shell's default comparison, `entity` whether the
+    page is for one entity, and `header` the metrics its top shows, None when
+    it reads nothing there.
     """
-    sparklines = sparkline_queries(compare, period)
+    sparklines = sparkline_queries(compare)
     own: list[PlannedQuery] = []
     groups: dict[tuple[str, str, bool], list[tuple[int, str]]] = {}
 
@@ -208,16 +207,16 @@ def heat_metric(heat: Mapping[str, Any]) -> object:
     return metric
 
 
-def sparkline_queries(compare: str, period: str) -> int:
+def sparkline_queries(compare: str) -> int:
     """How many queries a tile's sparkline and its previous sparkline take.
 
-    Both read at week grain. A prior period ends the day before the period
-    starts, so one week bucket can hold dates of both and the planner keeps
-    them apart; a prior year less than a year back leaves weeks between them.
+    Both read at week grain, and the API merges two week series only where no
+    week bucket can hold dates of both. A prior period ends the day before the
+    period starts, so it stays apart. A prior year leaves weeks between them
+    and merges, also over `last_year`, whose whole weeks are usually 51. In a
+    year that holds 52 whole weeks the API plans two there.
     """
-    if compare == "none":
-        return 1
-    return 1 if compare == "prior_year" and period != "last_year" else 2
+    return 2 if compare == "prior_period" else 1
 
 
 def table_queries(

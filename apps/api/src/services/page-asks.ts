@@ -6,10 +6,11 @@ import {
 } from "@metrics-book/charts/waterfall";
 import type {
   Compare,
+  Period,
   QueryInput,
   Range,
 } from "@metrics-book/charts/page-filters";
-import { trendRanges } from "@metrics-book/charts/page-filters";
+import { sparkRanges, trendRanges } from "@metrics-book/charts/page-filters";
 import {
   drawnByScript,
   figureAql,
@@ -115,6 +116,8 @@ export type PageReadContext = {
   }[];
   /** The page's applied filters: its period, comparison and dimension filters. */
   filters: {
+    /** Whether the period is over: its trends and sparklines draw whole steps. */
+    period: Period;
     range: Range;
     comparison: Range | null;
     compare: Compare;
@@ -537,10 +540,18 @@ export async function pageAsks(
         if (comparison !== null)
           asks.push(scalar(part("comparison"), ref, date, comparison));
         if (inputs.sparkline !== true) continue;
-        asks.push(series(part("spark"), ref, date, range, "week"));
-        if (comparison !== null)
+        // The weeks a period that is over holds whole (`sparkRanges`).
+        const weeks = sparkRanges(context.filters);
+        asks.push(series(part("spark"), ref, date, weeks.range, "week"));
+        if (weeks.comparison !== null)
           asks.push({
-            ...series(part("previous_spark"), ref, date, comparison, "week"),
+            ...series(
+              part("previous_spark"),
+              ref,
+              date,
+              weeks.comparison,
+              "week",
+            ),
             ...(typeof inputs.draw !== "string" && { onKpiInspection: true }),
           });
       }

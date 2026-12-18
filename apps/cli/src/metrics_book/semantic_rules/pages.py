@@ -2761,7 +2761,6 @@ class PlannerFacts:
     metric_datasets: dict[str, set[str]]
     values: dict[str, Any]
     compare: str
-    period: str
     row_models: frozenset[str]
     keyed_rows: frozenset[str]
 
@@ -2804,7 +2803,6 @@ class PlannerFacts:
             metric_datasets,
             values,
             default("compare", COMPARISONS, "prior_period"),
-            default("period", PERIODS, "month_to_date"),
             frozenset(
                 name
                 for block in blocks
@@ -2859,7 +2857,6 @@ def plan_problems(
         date=facts.date,
         table_planned=facts.table_planned,
         compare=facts.compare,
-        period=facts.period,
         entity=entity,
         header=header,
     )

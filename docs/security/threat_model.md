@@ -11542,7 +11542,11 @@ date and range. The server rebuilds the exact AQL for the visible measures
 from one grant. Only the server's page read can use these grants. Its dataset,
 AQL, page and entity filters must match and every part must come from the
 waterfall. Direct queries and other blocks retain every date pin for their
-dataset. A trend block with its own `window`, or a
+dataset. Over a period that is over, a trend and a tile's sparkline draw whole
+steps only (`wholeSteps`), and their weeks compare with as many whole weeks
+(`weeksBack`, `sparkRanges`). The export adds a sparkline's weeks to the pinned
+dates of its tile's datasets; they can reach days outside the page's comparison,
+the same days the page read asks for. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
@@ -11555,11 +11559,12 @@ year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,
 compares a year earlier in place of the page's comparison. A step never adds
 a comparison to a trend that has none. The export adds those ranges only to
-the pinned dates of the datasets of that trend's metrics; every other dataset
-keeps the page range and its comparison. Within one dataset the pin bounds days, not blocks: any query
+the pinned dates of the datasets of that trend's metrics; a dataset that no
+trend or sparkline draws keeps the page range and its comparison. Within one dataset the pin bounds days, not blocks: any query
 the render bearer runs on that dataset may read any pinned day. Trend notes
-get one exact attachment scope per attached metric and distinct trend range,
-from that trend's first day to its last, and none for a trend with
+get one exact attachment scope per attached metric and distinct notes range
+(`noteDays`: from the period's first day, or a window's, to the period's last
+day, so days that whole steps leave out keep their notes), and none for a trend with
 `annotations: false`; a request for any other `from` is refused. Besides the
 scope's own keys, a notes read may carry only `include_narrower=true`, which
 the trend sends; any other key or value is refused. The key only widens

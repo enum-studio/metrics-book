@@ -75,6 +75,7 @@ const context = (
 ): PageReadContext => ({
   sections: [{ blocks }],
   filters: {
+    period: "month_to_date",
     range,
     comparison,
     compare: "prior_period",
@@ -129,6 +130,37 @@ describe("a page's blocks as asks", () => {
         aql: seriesAql("net_sales", DATE, comparison, "week"),
       }),
     ]);
+  });
+
+  it("asks a sparkline of a period that is over for the weeks it holds whole", async () => {
+    // November 2026 starts on a Sunday and ends on a Monday.
+    const november = { start: "2026-11-01", end: "2026-11-30" };
+    const october = { start: "2026-10-01", end: "2026-10-31" };
+    const { asks } = await pageAsks(
+      context([{ kpi_tiles: { metrics: [SALES], sparkline: true } }], {
+        filters: {
+          period: "last_month",
+          range: november,
+          comparison: october,
+          compare: "prior_period",
+          input,
+          weekStarts: "monday",
+        },
+      }),
+      lookups,
+    );
+    const ask = (part: string) => asks.find((each) => each.part === part);
+    // The tile's number is the whole month; its weekly line, whole weeks.
+    expect(ask("tile:0:current")).toMatchObject({ range: november });
+    expect(ask("tile:0:spark")).toMatchObject({
+      series: {
+        range: { start: "2026-11-02", end: "2026-11-29" },
+        grain: "week",
+      },
+    });
+    expect(ask("tile:0:previous_spark")).toMatchObject({
+      series: { range: { start: "2026-10-05", end: "2026-11-01" } },
+    });
   });
 
   it("defers only built-in tile comparison series and still counts them towards the page limit", async () => {
@@ -1166,6 +1198,7 @@ describe("a page's blocks as asks", () => {
     const { asks } = await pageAsks(
       context([{ notice: { metric: SALES } }], {
         filters: {
+          period: "month_to_date",
           range,
           comparison: null,
           compare: "none",

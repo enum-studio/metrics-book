@@ -540,7 +540,7 @@
           "type": "integer",
           "minimum": 2,
           "maximum": 60,
-          "description": "Draw this many steps of grain, ending where the page's period ends, instead of the page's period. Needs grain.",
+          "description": "Draw this many steps of grain, ending where the page's period ends, or on its last whole step once it is over, instead of the page's period. Needs grain.",
           "examples": [13]
         },
         "compare": {

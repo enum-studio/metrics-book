@@ -161,7 +161,7 @@ mixed over `surface` before its contrast is measured.
 | `chart-axis` | the baseline and axis line |
 | `current` | the selected period, or the one series of a chart |
 | `previous` | the same period a year earlier |
-| `plan` | the plan or target line, drawn dashed |
+| `plan` | the plan or target line, drawn dotted |
 | `cat-1` to `cat-8` | series of a breakdown, in this order and never cycled |
 | `seq-1` to `seq-7` | a magnitude, from least to most (heatmaps, share bars) |
 | `better`, `better-soft` | a change that went the good way: text, and its badge background |

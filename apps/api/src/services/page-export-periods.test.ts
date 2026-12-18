@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { Principal } from "../access/principal.js";
 import type { PageAnswer } from "./pages.js";
-import { pageExportPeriods } from "./page-export-periods.js";
+import { pageExportPeriods, sparkPeriods } from "./page-export-periods.js";
 
 const principal: Principal = {
   kind: "person",
@@ -231,3 +231,39 @@ it.each([false, true])(
     ]);
   },
 );
+
+it("pins the weeks a tile's sparkline compares with, past the page's own comparison", async () => {
+  // May 2026 ends on a Sunday: its whole weeks a year earlier end on 1 June.
+  const month = { start: "2026-05-01", end: "2026-05-31" };
+  const yearBefore = { start: "2025-05-01", end: "2025-05-31" };
+  const metrics = [{ dataset: "sales", metric: "net_sales" }];
+  const tiles = (sparkline: boolean): PageAnswer["sections"] => [
+    { blocks: [{ kpi_tiles: { metrics, sparkline } }] },
+  ];
+  const filters = {
+    period: "last_month" as const,
+    compare: "prior_year" as const,
+    range: month,
+    comparison: yearBefore,
+    weekStarts: "monday",
+  };
+  expect(sparkPeriods(tiles(false), filters)).toEqual([]);
+  const scope = await pageExportPeriods(
+    principal,
+    {
+      getMetric: () => Promise.resolve({ values: { date: "day" } }),
+      getDataset: () => Promise.resolve({ truncated: false, metrics: [] }),
+    },
+    tiles(true),
+    [month, yearBefore],
+    sparkPeriods(tiles(true), filters),
+  );
+  expect(scope).toEqual([
+    {
+      dataset: "sales",
+      condition: expect.stringContaining(
+        "(day >= @2025-05-05 and day <= @2025-06-01)",
+      ) as string,
+    },
+  ]);
+});

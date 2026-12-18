@@ -22,6 +22,8 @@ import {
   tableSplitsOf,
   trendComparisonName,
   trendGrain,
+  coveredDays,
+  unfinishedWords,
   trendRanges,
   type FilterSearch,
   type Range,
@@ -1761,6 +1763,8 @@ export function createPageMarkdown(deps: Deps) {
       } else if (kind === "trend") {
         const trend = trendRanges(inputs, applied);
         const { grain } = trend;
+        // Days the period holds and no whole step does are not in the table.
+        const covered = coveredDays(inputs, applied, trend) !== null;
         const perMetric = await mapReads(named, async (ref) => {
           const detail = await metric(ref);
           const date = detail.values?.date;
@@ -1797,7 +1801,30 @@ export function createPageMarkdown(deps: Deps) {
                   ? (ref.label ?? ref.metric)
                   : field,
             );
-            const table = `### ${cell(figureName(ref, `${ref.dataset}.${ref.metric}`))} (${label})\n\n${markdownTable(columns, answer.result.records)}`;
+            // The last step that is not whole says so beside its period, as
+            // the chart does: "to date" or how many of its days it holds.
+            const bucket = answer.result.fields.indexOf("bucket");
+            const step = answer.result.records.at(-1)?.[bucket];
+            let marked: string | null = null;
+            if (label === "Current" && typeof step === "string") {
+              const words = unfinishedWords(step, grain, {
+                period: applied.period,
+                range,
+              });
+              if (words !== null) marked = `${step} ${words}`;
+            }
+            const records =
+              marked === null
+                ? answer.result.records
+                : answer.result.records.map((record, index) =>
+                    index === answer.result.records.length - 1
+                      ? record.map((each, at) =>
+                          at === bucket ? marked : each,
+                        )
+                      : record,
+                  );
+            const days = covered ? `, ${range.start} to ${range.end}` : "";
+            const table = `### ${cell(figureName(ref, `${ref.dataset}.${ref.metric}`))} (${label}${days})\n\n${markdownTable(columns, records)}`;
             checkPending(table);
             return table;
           });

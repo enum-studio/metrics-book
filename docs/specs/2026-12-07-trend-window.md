@@ -37,9 +37,10 @@ the automatic grain stays for trends without a window.
 
 The window's last step is the grain step that holds the end of the page's
 period. Its first day is the first day of the step `window - 1` steps
-before that. The window ends on the page period's last day, so its
-last step may be partial, as the page period itself is. Weeks start on the
-brand's `week_starts`, as everywhere else. The page's dimension filters and
+before that. Over a running period the window ends on the period's last day,
+so its last step may be partial, as the period itself is. Over a period that
+is over it ends on the last whole step, and counts back from there. Weeks start
+on the brand's `week_starts`, as everywhere else. The page's dimension filters and
 entity parameter still apply. The page period decides where the window
 ends, never how long it is.
 
@@ -82,7 +83,9 @@ exports cannot disagree:
 - the PDF and PowerPoint export scope (`apps/api/src/services/page-exports.ts`):
   those formats are rendered by a browser drawing the trend block, so the
   export pins each trend's range and comparison for the datasets of that
-  trend's metrics only, and one notes scope per metric and trend range;
+  trend's metrics only, and one notes scope per metric and notes range
+  (`noteDays`: the trend's days and any of the period that whole steps leave
+  out);
 - the trend block (`apps/web/src/pages/blocks/trend.tsx`): its series, its
   annotations and its series scope;
 - a drawn trend's script data (`apps/web/src/pages/blocks/custom/data.ts`).
