@@ -226,6 +226,11 @@ register(
                 "packages/kit/components.yml",
                 "apps/cli/src/metrics_book/assets/kit/kit.css",
                 "apps/cli/src/metrics_book/assets/kit/components.yml",
+                # The core's page layouts, which mb build resolves.
+                "packages/layouts/standard.yml",
+                "packages/layouts/fill.yml",
+                "apps/cli/src/metrics_book/assets/layouts/standard.yml",
+                "apps/cli/src/metrics_book/assets/layouts/fill.yml",
             }
         ),
     )
