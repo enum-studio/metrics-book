@@ -13,13 +13,15 @@ export const FRESH_SECONDS = 300;
 /**
  * What a browser tab compares to know whether the answers it keeps still
  * hold for this reader: the served run, the newest passed catalog sync, this
- * api process, and the reader's own roles and row rule values. Any of them
+ * api process, a digest of the page catalog (the menu and every page: the
+ * caller passes it), and the reader's own roles and row rule values. Any of them
  * changing changes the version, and the tab asks every answer again. Only a
  * digest leaves the api: it names no run, sync, role or value.
  */
 export async function answerVersion(
   db: Queryable,
   principal: Principal,
+  catalog = "",
 ): Promise<string> {
   let parts: unknown[];
   try {
@@ -54,7 +56,7 @@ export async function answerVersion(
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   ];
   return createHash("sha256")
-    .update(JSON.stringify([STARTED, ...parts, reader]))
+    .update(JSON.stringify([STARTED, catalog, ...parts, reader]))
     .digest("hex")
     .slice(0, 32);
 }

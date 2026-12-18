@@ -87,9 +87,21 @@ filter values included, so each page and filter combination is kept on its
 own. A project sets how long an answer is shown again without asking the api
 in `shell.yml` (`cache.fresh_seconds`, 0 to 3600, default 300), which also
 replaces the 30 s default in memory. `GET /api/v1/cache` returns that window
-and a version: a digest of the served run, the catalog sync, the api process
-and the reader's own access. The tab checks it on load, every minute while
-visible and on returning; another version asks every answer again at once.
+and a version: a digest of the served run, the catalog sync, the api process,
+the page catalog (the menu and every page) and the reader's own access. The tab
+checks it on load, every minute while visible and on returning, and every 5 s
+after a check failed (an api restarting in a deploy); another version asks every
+answer again at once.
+
+The menu is the shell's, read once and never stale on its own (`staleTime:
+Infinity`), so it is the answer most likely to outlive a deploy. Two rules keep
+it from naming a page the api does not serve. The api computes the menu against
+the same catalog its page routes read, so an entry or sub page with no page is
+left out and logged once at start (`unresolvedMenuEntries`). The tab, when a
+page answers "not found", reads the menu and the version again at once, at most
+once in 10 s (`apps/web/src/api/missing-page.ts`), and forgets the early read
+recorded for that address. This stops being right if the menu is served from
+anything but the catalog the pages come from.
 
 Why these choices:
 - `sessionStorage` rather than `localStorage` or IndexedDB: it answers the

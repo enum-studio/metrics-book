@@ -10,6 +10,7 @@ import {
   tableDataset,
   tableSortColumn,
 } from "@metrics-book/charts/page-queries";
+import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import type { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
@@ -20,6 +21,7 @@ import {
   catalogUi,
   type CatalogPage,
   type PageCatalog,
+  unresolvedMenuEntries,
   validPagePath,
 } from "../access/page-catalog.js";
 import { ownAbout, questionsOf } from "./page-about.js";
@@ -504,6 +506,20 @@ export function createPageService({
   logger,
 }: PageDeps) {
   const byPath = new Map(pages.pages.map((page) => [page.path, page]));
+  // The menu and the pages are one build, so this is empty. When it is not,
+  // the shell leaves the entry out (a page that is not served is never
+  // offered) and the api says so once, instead of a reader finding out.
+  for (const { path, where } of unresolvedMenuEntries(pages))
+    logger?.warn("the navigation names a page the catalog does not hold", {
+      path,
+      where,
+    });
+  // What the shell and the pages are made of: it changes with any page file
+  // or shell.yml change, and rides in the cache version, so a tab's menu is
+  // asked again whenever the pages it was read from are not these.
+  const catalogDigest = createHash("sha256")
+    .update(JSON.stringify([pages.shell, pages.pages]))
+    .digest("hex");
   const nameMetrics = new Map(Object.entries(pages.figure_name_metrics ?? {}));
   // One scoped catalog read for all the pages in a link listing. A page
   // without inferred names opens without a catalog read.
@@ -936,7 +952,7 @@ export function createPageService({
      * and the version that ends it early. Reads no data: not audited.
      */
     getCache: async (principal: Principal) => ({
-      version: await answerVersion(pool, principal),
+      version: await answerVersion(pool, principal, catalogDigest),
       fresh_seconds: pages.shell.cache?.fresh_seconds ?? FRESH_SECONDS,
     }),
     getShell: (principal: Principal, requestId?: string) =>

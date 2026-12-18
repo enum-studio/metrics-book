@@ -9,6 +9,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter } from "./router";
 import { afterFirstFigure } from "./api/after-first-figure";
+import { refreshOnMissingPage } from "./api/missing-page";
 import { DEFAULT_FRESH_MS, watchVersion } from "./api/answer-cache";
 import { api } from "./api/client";
 import { keepAnswers, restoreKept } from "./api/kept-answers";
@@ -42,6 +43,8 @@ prefetchOnRest(queryClient);
 
 // Only the app's own entry: the page preview's bundle never holds it.
 api.use(afterFirstFigure());
+// A page the api does not hold makes the tab read its menu again at once.
+api.use(refreshOnMissingPage(queryClient));
 const root = appRoot();
 
 startTheme();

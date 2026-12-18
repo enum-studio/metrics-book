@@ -151,6 +151,38 @@ export function forgetEarlyReads(storage: Storage | undefined = localStore()) {
   }
 }
 
+/**
+ * Forgets the reads recorded for one page's addresses: the page is gone, and
+ * the HTML must not start a read for it at the next visit.
+ */
+export function forgetEarlyReadsOf(
+  path: string,
+  storage: Storage | undefined = localStore(),
+) {
+  try {
+    const parsed: unknown = JSON.parse(
+      storage?.getItem(EARLY_READS_KEY) ?? "null",
+    );
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+      return;
+    const address = `/pages/${path}`;
+    const kept = Object.entries(parsed as Record<string, unknown>);
+    const left = kept.filter(([key]) => {
+      const pathname = safeDecode(key.split("?")[0] ?? key);
+      return pathname !== address;
+    });
+    if (left.length === kept.length) return;
+    if (left.length === 0) storage?.removeItem(EARLY_READS_KEY);
+    else
+      storage?.setItem(
+        EARLY_READS_KEY,
+        JSON.stringify(Object.fromEntries(left)),
+      );
+  } catch {
+    // Storage blocked: nothing was recorded.
+  }
+}
+
 /** For tests: a tab that has not left its account. */
 export function rememberEarlyReads() {
   forgotten = false;

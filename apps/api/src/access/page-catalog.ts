@@ -853,6 +853,36 @@ export function loadPageCatalog(projectRoot: string): PageCatalog {
 }
 
 /**
+ * What the navigation names that the catalog holds no page for: a shell
+ * entry, a listed sub page, a guide. `mb check` refuses each of them in a
+ * project, so one here means the menu and the pages come from different
+ * builds. The shell route leaves them out; the api logs them once at start.
+ */
+export function unresolvedMenuEntries(
+  catalog: Pick<PageCatalog, "shell" | "pages">,
+): { path: string; where: string }[] {
+  const held = new Set(catalog.pages.map((each) => each.path));
+  const missing: { path: string; where: string }[] = [];
+  const check = (path: string, where: string) => {
+    if (!held.has(path)) missing.push({ path, where });
+  };
+  for (const group of catalog.shell.groups)
+    for (const entry of group.pages) {
+      if (typeof entry !== "string" && "app" in entry) continue;
+      check(
+        typeof entry === "string" ? entry : entry.page,
+        `shell group ${group.name}`,
+      );
+    }
+  for (const section of catalog.shell.guides ?? [])
+    for (const entry of section.pages)
+      check(entry.path, `guides section ${section.key}`);
+  for (const page of catalog.pages)
+    for (const sub of page.subpages) check(sub, `sub pages of ${page.path}`);
+  return missing;
+}
+
+/**
  * Cerbos decides each page it is asked about, on its path, shell group and
  * audience. A sub page is not in the shell, so it takes its parent's group.
  */

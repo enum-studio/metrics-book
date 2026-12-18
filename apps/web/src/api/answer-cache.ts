@@ -16,6 +16,13 @@ export const DEFAULT_FRESH_MS = 300_000;
 /** How often an open, visible tab asks whether its answers still hold. */
 export const VERSION_EVERY_MS = 60_000;
 
+/**
+ * How soon a tab asks again after the version could not be read: the api is
+ * restarting, as in a deploy. The answer that ends the old menu is the first
+ * one after the api is back, not the next minute's.
+ */
+export const VERSION_RETRY_MS = 5_000;
+
 let freshMs = DEFAULT_FRESH_MS;
 
 /** The project's fresh window, in milliseconds. */
@@ -32,7 +39,8 @@ export const cacheQuery = queryOptions({
   queryFn: () => read(api.GET("/api/v1/cache", { baseUrl: location.origin })),
   // The interval and a return to the tab ask again; a second covers one load.
   staleTime: 1000,
-  refetchInterval: VERSION_EVERY_MS,
+  refetchInterval: (query) =>
+    query.state.status === "error" ? VERSION_RETRY_MS : VERSION_EVERY_MS,
   refetchOnWindowFocus: "always",
   retry: false,
 });
