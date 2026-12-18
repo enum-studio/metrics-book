@@ -354,14 +354,6 @@ def test_heat_from_another_dataset_passes_and_reaches_the_catalog(
     }
 
 
-@pytest.mark.parametrize(
-    ("key", "value", "code", "suggestion"),
-    [
-        ("latitude", "areas.latitud", "pages.unknown_dimension", "areas.latitude"),
-        ("label", "areas.area", "pages.unknown_dimension", "areas.area_id"),
-        ("metric", "number_of_customer", "pages.unknown_metric", "number_of_customers"),
-    ],
-)
 def test_heat_without_views_passes_with_the_points_own_category(
     page_project: Path,
 ) -> None:
@@ -372,6 +364,14 @@ def test_heat_without_views_passes_with_the_points_own_category(
     assert findings(page_project) == []
 
 
+@pytest.mark.parametrize(
+    ("key", "value", "code", "suggestion"),
+    [
+        ("latitude", "areas.latitud", "pages.unknown_dimension", "areas.latitude"),
+        ("label", "areas.area", "pages.unknown_dimension", "areas.area_id"),
+        ("metric", "number_of_customer", "pages.unknown_metric", "number_of_customers"),
+    ],
+)
 def test_heat_names_dimensions_and_a_metric_the_project_has(
     page_project: Path, key: str, value: str, code: str, suggestion: str
 ) -> None:
