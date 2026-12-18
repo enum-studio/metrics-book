@@ -344,9 +344,9 @@ class TableBreakdowns:
                 "part would repeat the row's own number",
                 "Write the join as 'two_way', or leave the direction out",
             )
-        # A filter reaches the bridge through the rows' model too, and it takes the
-        # dataset's joins there, never the metric's own: over a two-way join of the
-        # facts, a metric on its own date would lose parts by the other date.
+        # Over a two-way join of the facts a filter reaches the bridge through them
+        # too. anfra then works the filtered bridge out once for a whole query, so a
+        # metric on its own date loses parts by the date of the column before it.
         through = around | self._filtering(data, {join[0]})
         changed = [
             own

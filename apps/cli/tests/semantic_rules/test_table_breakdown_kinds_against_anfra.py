@@ -307,6 +307,9 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         ) -> None:
             for period in ("", PERIOD):
                 shown = parts(name, metrics, field, period)
+                # Nor does the order of a table's columns change a number.
+                turned = parts(name, metrics[::-1], field, period)
+                assert turned == shown, (name, field, period)
                 for at in product(CATEGORIES, values):
                     narrowed = alone(name, metrics, field, at, period)
                     if at in shown:
@@ -365,11 +368,10 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             found = proof.part_kind(name, metric, "products.category", field)
             assert isinstance(found, Stop), (name, metric, found)
             assert found.value.startswith(stopped_by), (name, metric, found)
-            read = list(dict.fromkeys((metric, *beside)))
-            seen = parts(name, read, field, period).get(at, {}).get(metric)
+            seen = parts(name, [*beside, metric], field, period).get(at, {})
             # What the part is worth where nothing but the bridge joins it.
             worth = alone("plain", [metric], field, at, period)[metric]
-            assert (seen, worth) == (wrong, right), (name, metric)
+            assert (seen.get(metric), worth) == (wrong, right), (name, metric)
 
         basics, gifts = ("Shoes", "Basics"), ("Bags", "Gifts")
         refused("bridge_one_way", "n", "relationship(collections", basics, 4, 3)
@@ -387,8 +389,9 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         refused("added_undated", "per_stocked", "dates", gifts, None, 2, PERIOD)
         # A click has a sale and a collection, so anfra lists the days of clicks.
         refused("clicked", "per_listed_day", "unique()", ("Shoes", "Summer"), 1, 4 / 3)
-        # Product 2 was ordered in time and sold after it. Alone the metric is right,
-        # and beside the columns a table reads with it, it is not.
+        # Product 2 was ordered in time and sold after it. Alone the metric is right.
+        # After a column with the same filter on the date of sale, anfra takes that
+        # column's filtered products for both.
         refused(
             "facts_two_way",
             "ordered_past",
@@ -396,7 +399,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             ("Shoes", "Summer"),
             3,
             4,
-            beside=tuple(ACCEPTED),
+            beside=("past",),
         )
         # A mailing that filters its collection hides those mailed outside it.
         refused("mailed_two_way", "n", "dates", basics, None, 2, PERIOD)
