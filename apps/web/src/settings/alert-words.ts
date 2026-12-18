@@ -205,9 +205,27 @@ export function latestName(grain: Grain, start: string, now = new Date()) {
   });
 }
 
-/** A latest period after its preposition: "in November", "last week". */
+/**
+ * The period a preview ends on, as a person names it. "last week" and
+ * "yesterday" mean the latest complete one, so a `past` day or week, one a
+ * notification named, is called by its date.
+ */
+export function namedPeriod(
+  grain: Grain,
+  start: string,
+  past: boolean,
+  now = new Date(),
+) {
+  if (!past || grain === "month") return latestName(grain, start, now);
+  const year = day(start).getUTCFullYear();
+  const name = periodName(grain, start);
+  return year === now.getUTCFullYear() ? name : `${name} ${String(year)}`;
+}
+
+/** A named period after its preposition: "in November", "on 7 Dec", "last week". */
 export function inPeriod(name: string) {
-  return /^(?:last|yesterday)/u.test(name) ? name : `in ${name}`;
+  if (/^(?:last|yesterday)/u.test(name)) return name;
+  return /^\d/u.test(name) ? `on ${name}` : `in ${name}`;
 }
 
 /** A period's short name on a strip of them: "Jun", "7 Dec". */

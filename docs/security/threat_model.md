@@ -12746,9 +12746,12 @@ fails closed on more than 1000 groups, as project rules do. Project alerts in
 ## Alert preview and trend, 16 December 2026
 
 `POST /api/v1/alerts/preview` (`preview_alert`, `mb alerts preview`) answers how
-one rule would have fired over its last complete periods: a draft that is not
-saved, the caller's own personal rule, a team rule they see, or a project rule
-by name. It is a data request on a new route, so it is held to the rules a
+one rule would have fired over its last complete periods, or over those ending
+with a `period` no older than 2000-01-01: a draft that is not saved, the
+caller's own personal rule, a team rule they see, or a project rule by name.
+A `period` that is not a complete one on the rule's grain is refused naming the
+grain, so the rule's source is decided first: a rule the caller may not read
+is the same 404 whatever period it is asked for. It is a data request on a new route, so it is held to the rules a
 query is.
 
 - One service path. Each period is one `evaluate` of the alert service as the

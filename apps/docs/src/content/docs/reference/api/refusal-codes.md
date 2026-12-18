@@ -40,6 +40,7 @@ An ambiguous name lists only visible candidates.
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
 | `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
+| `alerts.invalid_period` | 400 | Name the first day of a complete period on the alert's grain, as `suggestion` shows. |
 | `alerts.no_change` | 400 | Send at least one changed field. |
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
 | `alerts.stale_revision` | 409 | Read the alert and send its current revision. |

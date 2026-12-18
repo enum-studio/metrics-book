@@ -1048,6 +1048,7 @@ mb alerts preview [OPTIONS] [TARGET]
 - `--filter VALUE`: Keep rows whose dimension is this value, as model.field=value. Repeat the flag for more; the same field repeated means is one of. A comma is part of the value, not a list. A value with no rows in a period never triggers the alert.
 - `--by VALUE`: Check each value of one dimension (model.field) on its own. A breakdown over 1000 values fails each check; filter it first.
 - `--periods VALUE`: How many complete periods back, 1 to 12. Default: `6`.
+- `--period VALUE`: The first day (YYYY-MM-DD) of the latest period to read, as an alert's notification names it. Defaults to the latest complete one.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
@@ -1059,7 +1060,7 @@ mb alerts preview net_sales_down --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+`usage`, `alerts.invalid_period`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
 
 ### `mb alerts recipients`
 
