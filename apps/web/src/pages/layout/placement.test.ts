@@ -68,3 +68,10 @@ it("follows a layout that moves the filters under the title and the tabs apart",
   expect(placed.filtersFirst).toBe(false);
   expect(placed.actionsWithFilters).toBe(false);
 });
+
+it("draws one bar for the rows of class mb-bar, and no bar without it", () => {
+  const plain = structuredClone(FILL_LAYOUT);
+  for (const row of plain.widths.phone.top) row.class = [];
+  const placed = placement(plain, "phone");
+  expect([placed.bar, placed.filtersInHead]).toEqual([false, false]);
+});

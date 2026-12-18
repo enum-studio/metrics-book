@@ -19,14 +19,15 @@ decides where each stands. `actions` stand with the filters or else with the
 title, and `views` and `freshness` stay with the filters. A title's row of class
 `mb-bar`, or one that holds the filters, is one slim bar, and the `mb-bar` rows
 after it are its lines. Tabs in a row of their own right under the title's are
-the header's second line. It also reads `body.scroll`, `below`, `parts.filters`
+the header's second line, and on a phone the tabs take that line even from the
+title's row. It also reads `body.scroll`, `below`, `parts.filters`
 and `parts.title.facts`. These do nothing yet:
 
 - `top_bar`: what the shell's top bar carries.
 - `top.row`: a row's name.
 - `top.sticky`: a row's `sticky`.
 - `top.scroll`: a row's `scroll`.
-- `top.class`: a row's `class`.
+- `top.class`: a row's `class`, but for `mb-bar`.
 - `top.groups`: whether a part is in `start`, `middle` or `end`, and the order
   inside them.
 - `top.views`: the row `views` stands in.

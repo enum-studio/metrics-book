@@ -238,7 +238,7 @@ const pageAnswer = z.object({
    * top_bar, top.row, top.sticky, top.scroll, top.class, top.groups,
    * top.views, top.freshness, parts.title.size, parts.title.subtitle,
    * parts.title.crumb, parts.freshness.size, parts.actions.labels and
-   * parts.actions.counts.
+   * parts.actions.counts. Of a row's classes it reads `mb-bar` alone.
    */
   layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */
