@@ -225,7 +225,7 @@ const finish = (handle: string, channel?: string, result = "ok") =>
     handle,
     result,
     channel === "slack"
-      ? { channel: "D0123ABCD", ts: "1766051234.000100" }
+      ? { channel: "D0123ABCD", ts: "1766051234.000100", user: "U0MEMBER1" }
       : {},
   ]);
 /** Claims, reviews, releases and finishes every due event, as the lane does. */
