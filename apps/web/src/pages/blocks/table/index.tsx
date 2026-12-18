@@ -2,7 +2,12 @@ import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { useContext, useId, useRef, useState, type ReactNode } from "react";
 import {
   formatResultCell,
@@ -121,8 +126,11 @@ const partsFailure = (error: Error) =>
       ? LOCKED_TEXT
       : error.message
     : undefined;
-/** The most rows an address keeps open by name. */
-const OPEN_ROWS = 50;
+/**
+ * The longest address the open rows may make, in characters as it is sent. The
+ * api refuses one over 2,048, its own origin included.
+ */
+const OPEN_ADDRESS = 1800;
 /** The most parts an open row shows. Their sum is checked over all of them. */
 const SHOWN_PARTS = 50;
 /** The longest text a cell holds on one line where the block is narrow, in characters. */
@@ -190,6 +198,7 @@ function SplitTable({
   );
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
+  const router = useRouter();
   // Each table keeps its search, sort and page under its own place on the
   // page, so two tables with the same rows never share them.
   const prefix =
@@ -294,21 +303,21 @@ function SplitTable({
             : inputs.direction === "desc"
           : print === null;
   const pageNumber = Math.max(0, Number(state[`${prefix}page`] ?? 0));
-  const set = (
-    values: Readonly<Record<string, string | string[] | undefined>>,
-  ) => {
+  type Values = Readonly<Record<string, string | string[] | undefined>>;
+  const searchWith = (previous: object, values: Values) =>
+    pagesSearch({
+      ...previous,
+      ...Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [
+          `${prefix}${key}`,
+          // An emptied search or sort leaves the address.
+          value === "" ? undefined : value,
+        ]),
+      ),
+    });
+  const set = (values: Values) => {
     void navigate({
-      search: (previous) =>
-        pagesSearch({
-          ...previous,
-          ...Object.fromEntries(
-            Object.entries(values).map(([key, value]) => [
-              `${prefix}${key}`,
-              // An emptied search or sort leaves the address.
-              value === "" ? undefined : value,
-            ]),
-          ),
-        }),
+      search: (previous) => searchWith(previous, values),
       resetScroll: false,
     });
   };
@@ -871,9 +880,15 @@ function SplitTable({
     }
     const next = [...named].filter((each) => each !== "" && each !== name);
     if (!named.has(name)) next.push(name);
-    set({
-      [toggled]: next.length === 0 ? undefined : next.slice(-OPEN_ROWS),
-    });
+    // Past what an address holds, the row toggled first goes back.
+    const { pathname } = router.state.location;
+    const tooLong = () =>
+      pathname.length +
+        router.options.stringifySearch(searchWith(search, { [toggled]: next }))
+          .length >
+      OPEN_ADDRESS;
+    while (next.length > 1 && tooLong()) next.shift();
+    set({ [toggled]: next.length === 0 ? undefined : next });
   };
   const headed = (name: string) => {
     const index = declared.findIndex((each) => each.name === name);
@@ -949,7 +964,11 @@ function SplitTable({
     const missed = gaps.get(partsKey(row, key)) ?? [];
     const { by, kind } = breakdown;
     if (own.length === 0 && missed.length === 0)
-      return say(`No parts by ${partWords} in this period.`);
+      return say(
+        folded.isPlaceholderData
+          ? `Loading the parts by ${partWords}`
+          : `No parts by ${partWords} in this period.`,
+      );
     const bySort = sortsMetric ? sortColumn.name : by;
     const sortedParts = orderTableRows(own, (part) => part[bySort], {
       key: by,
@@ -1321,6 +1340,7 @@ function SplitTable({
           const name = text(row[key]);
           const id = `${foldId}-${whole ? "whole" : "block"}-${String(at)}`;
           const parts = `${rowName(row)} by ${partWords}`;
+          const under = partsOf(row);
           const drawn = (
             <DataRow
               key={name}
@@ -1329,7 +1349,8 @@ function SplitTable({
                 breakdown && {
                   open: isOpen(row),
                   label: parts,
-                  controls: id,
+                  // With every row open one state stands for all, under one.
+                  controls: under === undefined ? undefined : id,
                   toggle: () => {
                     toggle(row);
                   },
@@ -1368,7 +1389,7 @@ function SplitTable({
             drawn
           ) : (
             <DataParts key={name} id={id} label={parts} row={drawn}>
-              {partsOf(row)}
+              {under}
             </DataParts>
           );
         })}

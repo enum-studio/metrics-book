@@ -9,6 +9,8 @@ afterEach(() => {
   close();
   served.queries.length = 0;
   served.rereads.length = 0;
+  served.versions = 0;
+  served.version = "v1";
   served.again = undefined;
   served.answer = undefined;
   served.table = undefined;

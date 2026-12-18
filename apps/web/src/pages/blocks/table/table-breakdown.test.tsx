@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { close } from "../../test-open";
+import { watchVersion } from "../../../api/answer-cache";
 import { button, notes, open, press, rows, TABLE } from "./test-breakdown";
 import { answer, parts, PARTS, served } from "./test-breakdown-client";
 
@@ -109,6 +110,58 @@ it("reads the rows again before it says a difference, and says none after a publ
     "Parts by sub category overlap in Customers: they can add up to more than Footwear.",
   ]);
   expect(document.querySelectorAll(".data-part")).toHaveLength(4);
+});
+
+it("asks for the version after such a publish, and not after a real difference", async () => {
+  let stop: () => void = () => undefined;
+  const watched = (search: string) =>
+    open(search, TABLE, {}, (client) => {
+      stop = watchVersion(client, "v1");
+    });
+  await watched("?table.0.0.open=Bags");
+  const asked = served.versions;
+  expect(notes()).toHaveLength(1);
+  stop();
+  close();
+
+  served.versions = 0;
+  served.again = [["Bags", 7]];
+  await watched("?table.0.0.open=Bags");
+  expect(notes()).toEqual([]);
+  expect(served.versions).toBe(asked + 1);
+  stop();
+});
+
+it("shows no parts where two rows have one key", async () => {
+  served.table = answer(
+    ["category", "net_sales", "customers", "rating"],
+    [
+      ["Footwear", 10, 6, 4.1],
+      ["Footwear", 20, 9, 4.8],
+    ],
+  );
+  await open("?table.0.0.openall=1");
+  expect(served.queries).toEqual([]);
+  expect(document.querySelector(".data-part")).toBeNull();
+  expect(rows()[1]?.[0]).toMatch(/^Several rows have the same key/u);
+});
+
+it("keeps the address short enough to send, the row opened last in it", async () => {
+  const names = Array.from(
+    { length: 12 },
+    (_, at) => `${"\u0421".repeat(30)} ${String(at)}`,
+  );
+  served.table = answer(
+    ["category", "net_sales", "customers", "rating"],
+    names.map((name) => [name, 1, 1, 4]),
+  );
+  const { router } = await open();
+  for (const name of names) await press(`Show ${name} by sub category`);
+  const { href, search } = router.state.location;
+  expect(href.length).toBeLessThanOrEqual(1800);
+  const kept = (search as Record<string, string[]>)["table.0.0.open"];
+  expect(kept?.at(-1)).toBe(names.at(-1));
+  expect(kept?.length).toBeGreaterThan(5);
 });
 
 it("says that a row with a number and no parts does not add up", async () => {
@@ -259,6 +312,11 @@ it("says why when the parts are more than one read holds, or did not come", asyn
   expect(rows()[1]?.[0]).toMatch(/^There are too many parts by sub category/u);
   // One read serves the table, so with every row open it is said once.
   expect(rows()).toHaveLength(3);
+  // No button names parts that are not on the page.
+  for (const each of document.querySelectorAll("[aria-controls]"))
+    expect(
+      document.getElementById(each.getAttribute("aria-controls") ?? ""),
+    ).not.toBeNull();
   expect(document.querySelector(".data-part")).toBeNull();
   close();
 

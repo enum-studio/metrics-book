@@ -349,16 +349,32 @@ class TableBreakdowns:
         # too, and anfra mixes the two: a column's own filter on the bridge loses
         # the page's period, and a metric on its own date takes the date of the
         # column before it.
+        bridge = bridges[0]
         for scope in (data, *scopes):
-            back = (facts - {parent}) & self._filtering(scope, {join[0]})
+            reached_back = self._filtering(scope, {parent}, without=bridge)
+            back = (facts - {parent}) & reached_back
             if back:
                 fact = min(back)
+                # The fact's own join on the way there, the one to change.
+                own = next(
+                    (
+                        f"{left}.{column} > {right}.{to}"
+                        for left, column, right, to, active, direction, operator in (
+                            scope.relationships
+                        )
+                        if active
+                        and left == fact
+                        and right in reached_back
+                        and (direction, operator) == ("two_way", ">")
+                    ),
+                    None,
+                )
                 return Stop(
-                    f"{fact} to {parent}",
+                    f"relationship({own}, true)" if own else f"{fact} to {parent}",
                     f"{fact} filters {parent} back over a two-way join, so a filter "
                     "on one column or the page could change the parts of another",
-                    f"Write the join of {fact} towards {parent} as 'one_way', or name "
-                    "another dimension",
+                    (f"Write the join {own} as 'one_way', or name " if own else "Name ")
+                    + "another dimension",
                 )
         through = around | self._filtering(data, {join[0]})
         changed = [
@@ -380,7 +396,6 @@ class TableBreakdowns:
         # outside it. It can also come down to the bridge from the rows' model,
         # by a join that is not the metric's. The metric's own joins count, not
         # only the dataset's.
-        bridge = bridges[0]
         for scope in (data, *scopes):
             apart = self._filtering(scope, {join[0]}, without=bridge)
             shared = apart & self._filtering(scope, facts, without=bridge)

@@ -1207,12 +1207,23 @@ in one query.
 - **The row keeps the metric's own number.** Parts of a `rollup:sum` metric are
   added up and compared with it, and a difference is said with both numbers. The
   rows are read again first: a publish between the page's read and the opened
-  row would look the same. Parts that overlap are said to overlap and never
+  row would look the same. After one, nothing is said and the page asks whether
+  its answers still hold. The anonymous demo is told no version, so its rows
+  follow at their next read. Parts that overlap are said to overlap and never
   added, and a metric without a `rollup:` tag is said to be unchecked.
 - **An open row shows 50 parts and says how many more,** and all of them are in
   the sum.
 - **A read that reaches its row limit shows no parts.** Which rows it holds whole
   cannot be told.
+- **Open rows stand in the address by their key,** as a filter's values do, so a
+  link shows what its sender saw. Past 1,800 characters the row opened first
+  closes, since the api refuses an address over 2,048. A key masked for the
+  reader is in the address as masked.
+- **Two rows with one key show no parts.** A `label` with several values per key
+  makes such rows, and every part would land under both.
+- **The metric's own rows join one way where a row has several values.** Over a
+  two-way join anfra let a column's own filter drop the page's period: 4 sales
+  shown where 3 were in it.
 - **One level.** A third is a page of its own behind `link`.
 
 This stops being right when a query's answer names the publish it read. The

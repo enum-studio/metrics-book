@@ -106,6 +106,39 @@ it("does not name a withheld column whose parts would overlap", async () => {
   expect(notes()).toEqual([]);
 });
 
+it("reads no withheld column when it reads the rows again", async () => {
+  served.table = {
+    ...answer(["category", "net_sales"], [["Footwear", 13]]),
+    table_layout: {
+      dataset: "shop",
+      key: "products.category",
+      fields: [
+        { name: "products.category", alias: "category" },
+        { name: "net_sales", alias: "net_sales" },
+      ],
+      withheld: ["customers", "rating"].map((name) => ({
+        dataset: "shop",
+        name,
+        error: { status: 403, code: "masked_field_use", message: "Withheld" },
+      })),
+    },
+  };
+  served.answer = () => ({
+    status: 200,
+    body: answer(
+      ["category", "sub_category", "net_sales"],
+      [["Footwear", "Boots", 7]],
+    ),
+  });
+  await open("?table.0.0.open=Footwear");
+  expect(served.rereads).toHaveLength(1);
+  expect(served.rereads[0]?.aql).toContain("measures { net_sales: net_sales }");
+  expect(served.rereads[0]?.aql).not.toMatch(/customers|rating/u);
+  expect(notes()).toEqual([
+    "Does not add up: the parts make 7 in Net sales, not 13.",
+  ]);
+});
+
 it("places no part where the row key is masked to a value rows share", async () => {
   served.answer = () => ({
     status: 200,
@@ -131,6 +164,10 @@ it("reads the parts under the page's filters and its entity, and names no row to
     ]),
   );
   expect(JSON.stringify(query)).not.toMatch(/Footwear|Bags/u);
+  // The bags miss a sale, so the rows are read again, under the same limits.
+  expect(served.rereads).toHaveLength(1);
+  expect(served.rereads[0]?.input.filters).toEqual(query?.input.filters);
+  expect(JSON.stringify(served.rereads)).not.toMatch(/Footwear|Bags/u);
 });
 
 it("holds an anonymous reader's parts to the public demo's rows", async () => {

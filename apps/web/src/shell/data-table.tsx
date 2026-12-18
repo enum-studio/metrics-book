@@ -299,7 +299,8 @@ export function DataRow({
     open: boolean;
     /** What it shows, such as "Footwear by sub category". */
     label: string;
-    controls: string;
+    /** The id of its parts, while they are drawn. */
+    controls: string | undefined;
     toggle: () => void;
   };
   /** Marks a row that needs a second look, such as a refused one. */

@@ -308,3 +308,20 @@ def test_a_table_that_cannot_fold_out_is_refused_where_it_is_written(
     found = check(page_project, TABLE | change, text)
     assert (code, field) in [(p.code, p.field.split(".table.")[-1]) for p in found]
     assert all(p.suggestion and p.rule for p in found)
+
+
+def test_a_refused_join_is_the_one_to_change(page_project: Path) -> None:
+    """Each suggestion leads to a page that passes, never to the same refusal."""
+    sales = "relationship(sales.product_id > products.product_id, true"
+    two_way = semantic().replace(f"{sales}, 'one_way')", f"{sales})")
+    [problem] = check(page_project, TABLE | SEVERAL, two_way)
+    assert "sales.product_id > products.product_id as 'one_way'" in str(
+        problem.suggestion
+    )
+    # The sales already filter one way, and the date is what both sides share.
+    shared = semantic(
+        extra=", relationship(collections.added > dates.day, true, 'one_way')"
+    )
+    [problem] = check(page_project, TABLE | SEVERAL, shared)
+    assert "dates" in str(problem.suggestion)
+    assert "sales.product_id" not in str(problem.suggestion)

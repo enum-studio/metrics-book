@@ -976,10 +976,11 @@ const PART = "part of a row";
  * The parts of a table's rows, read when a reader opens the first one: the
  * table's own query grouped by the finer dimension too, under the same
  * filters, entity and viewer. It is kept beside the table's answer, whose key
- * names the publish it read, so the parts of a newer one are read again.
+ * names the publish it read, so the parts of a newer one are read again. Until
+ * they come the last ones stay, as the table's rows do.
  */
 export const tableBreakdownQuery = (
-  table: { queryKey: readonly unknown[] },
+  table: Pick<ReturnType<typeof tableQuery>, "queryKey" | "placeholderData">,
   answer: TableAnswer | undefined,
   inputs: Readonly<Record<string, unknown>>,
   filters: PageFilters,
@@ -990,12 +991,31 @@ export const tableBreakdownQuery = (
     queryKey: [...table.queryKey, "breakdown", filters.comparison],
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+    placeholderData: (previous, previousQuery) => {
+      const { queryKey, placeholderData } = table;
+      const last = previousQuery?.queryKey ?? [];
+      const keep = placeholderData as
+        ((data: unknown, query: unknown) => unknown) | undefined;
+      return last.at(-1) === filters.comparison &&
+        keep?.(previous, { queryKey: last.slice(0, queryKey.length) }) !==
+          undefined
+        ? previous
+        : undefined;
+    },
     queryFn: async ({ client, signal }) => {
       const breakdown = tableBreakdown(inputs);
       if (breakdown === undefined || answer?.behind === undefined)
         throw new TableJoinError("This table has no parts to open.");
       const { by } = breakdown;
       const { key, behind, withheld = [], formats } = answer;
+      // Parts are found by the row's key, so a key on two rows has none to show.
+      if (
+        new Set(answer.rows.map((row) => partsKey(row, key))).size <
+        answer.rows.length
+      )
+        throw new TableJoinError(
+          "Several rows have the same key, so their parts cannot be told apart. Use a label with one value per row, or remove it.",
+        );
       const tagsOf = (name: string) => answer.tags?.[name] ?? [];
       const { dataset } = behind;
       // A column withheld from this reader is in no query, and keeps its
@@ -1102,7 +1122,8 @@ export const tableBreakdownQuery = (
         );
       });
       if (same) return { cut: false, parts, gaps, type };
-      // A new version makes the page, and with it these parts, read again.
+      // A new version makes the page, and with it these parts, read again. The
+      // anonymous demo is told no version: its rows follow at the next read.
       void client.invalidateQueries({ queryKey: cacheQuery.queryKey });
       return { cut: false, parts, gaps: new Map(), type };
     },

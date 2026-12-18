@@ -30,7 +30,12 @@ from .test_table_split_shapes_against_anfra import model
 MODELS = {
     "products": model(
         "products",
-        [("product_id", "number"), ("category", "text"), ("sub_category", "text")],
+        [
+            ("product_id", "number"),
+            ("category", "text"),
+            ("sub_category", "text"),
+            ("launched", "date"),
+        ],
         "  measure products_listed { label: 'p' type: 'number' "
         "definition: @aql count(products.product_id) ;; }",
     ),
@@ -82,6 +87,8 @@ MODELS = {
 ORDERED = "relationship(sales.order_date > dates.calendar_date, true, 'one_way')"
 ACCEPTED = {
     "n": "sales.n",
+    # It counts the rows of the table's own model.
+    "listed": "products.products_listed",
     "customers": "sales.customers",
     "rating": "sales.average_rating",
     "per_customer": "safe_divide(sales.n, sales.customers)",
@@ -100,6 +107,7 @@ COLUMNS = {
     "leather": "n | where(tags.tag == 'Leather')",
     "summer_or_gifts": "n | where(collections.collection in ['Summer', 'Gifts'])",
     "boots": "per_customer | where(products.sub_category == 'Boots')",
+    "listed_leather": "listed | where(tags.tag == 'Leather')",
     "past_leather": "n | where(dates.is_past == true, tags.tag == 'Leather')",
 }
 ONE_DAY = {
@@ -140,6 +148,7 @@ def dataset(
     added: str = "",
     mailed: str = "",
     clicked: bool = False,
+    launched: bool = False,
 ) -> str:
     joins = [
         f"relationship(sales.product_id > products.product_id, true, '{facts}')",
@@ -152,6 +161,8 @@ def dataset(
         "relationship(stock.product_id > products.product_id, true, 'one_way')",
         "relationship(stock.counted > dates.calendar_date, true, 'one_way')",
     ]
+    if launched:
+        joins.append("relationship(products.launched > dates.calendar_date, true)")
     if clicked:
         joins += [
             "relationship(clicks.sale_id > sales.id, true, 'one_way')",
@@ -188,9 +199,11 @@ def shop() -> duckdb.DuckDBPyConnection:
     for name, columns, rows in (
         (
             "products",
-            "product_id, category, sub_category",
-            "(1,'Shoes','Boots'),(2,'Shoes','Sneakers'),(3,'Bags','Totes'),"
-            "(4,'Bags','Totes')",
+            "product_id, category, sub_category, launched",
+            "(1,'Shoes','Boots',date '2026-01-01'),"
+            "(2,'Shoes','Sneakers',date '2026-01-02'),"
+            "(3,'Bags','Totes',date '2026-01-03'),"
+            "(4,'Bags','Totes',date '2026-01-02')",
         ),
         (
             "collections",
@@ -256,9 +269,11 @@ SHAPES = {
     # No date filters the sales until a metric switches its own join on.
     "added_undated": dataset("added_undated", sold="false", added="one_way"),
     "clicked": dataset("clicked", clicked=True),
+    # The products have the date, and the sales reach it through them.
+    "launched": dataset("launched", sold="false", launched=True),
     "mailed_two_way": dataset("mailed_two_way", mailed="two_way"),
 }
-RIGHT = ("plain", "tags_one_way", "mailed", "clicked")
+RIGHT = ("plain", "tags_one_way", "mailed", "clicked", "launched")
 
 
 def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
@@ -337,6 +352,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             left_out: tuple[str, ...] = ()
             if name == "clicked" and field == "collections.collection":
                 left_out = ("per_listed_day",)
+            elif name == "launched":  # The order date reaches both sides.
+                left_out = ("ordered", "ordered_past")
             metrics = [metric for metric in ACCEPTED if metric not in left_out]
             assert kinds(name, metrics, field) == {"several"}, (name, field)
             holds(name, [*metrics, *COLUMNS], field, values)
@@ -401,15 +418,16 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         # A click has a sale and a collection, so anfra lists the days of clicks.
         refused("clicked", "per_listed_day", "unique()", ("Shoes", "Summer"), 1, 4 / 3)
         # A two-way join of the sales: a column's own tag drops the page's period.
+        back = "relationship(sales.product_id > products.product_id, true)"
         shoes = ("Shoes", "Leather")
-        refused("facts_two_way", "leather", "sales to", shoes, 4, 3, PERIOD, "tags.tag")
+        refused("facts_two_way", "leather", back, shoes, 4, 3, PERIOD, "tags.tag")
         # Product 2 was ordered in time and sold after it. Alone the metric is right.
         # After a column with the same filter on the date of sale, anfra takes that
         # column's filtered products for both.
         refused(
             "facts_two_way",
             "ordered_past",
-            "sales to products",
+            back,
             ("Shoes", "Summer"),
             3,
             4,

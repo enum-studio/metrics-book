@@ -22,7 +22,10 @@ export const served: {
   table?: Record<string, unknown> | undefined;
   /** The rows of the comparison period, for a table that shows a change. */
   comparison?: unknown[][] | undefined;
-} = { queries: [], rereads: [] };
+  /** How often the version of the answers was asked for, and what it is. */
+  versions: number;
+  version: string;
+} = { queries: [], rereads: [], versions: 0, version: "v1" };
 /** The client of these tests: one page whose table is read, and every query a row opened sends. */
 export const breakdownClient = (
   original: typeof import("../../../api/client"),
@@ -34,6 +37,10 @@ export const breakdownClient = (
       const { pathname } = new URL(request.url);
       if (pathname === "/api/v1/me/recents")
         return new Response(null, { status: 204 });
+      if (pathname === "/api/v1/cache") {
+        served.versions += 1;
+        return Response.json({ version: served.version, fresh_seconds: 300 });
+      }
       if (pathname === "/api/v1/query") {
         const query = (await request.json()) as Query;
         if (!query.aql.includes("sub_category:")) {

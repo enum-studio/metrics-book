@@ -451,7 +451,7 @@ The largest group wins every ranking by size. `change` on a metric column adds i
 
 - The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value.
 - Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40.
-- Open rows stand in the address, so a shared link opens the same ones. "Open all" opens every row. The CSV, the Markdown export, PDF, PowerPoint and `get_page` show the rows closed.
+- Open rows stand in the address, so a shared link opens the same ones. An address too long to send drops the rows opened first. "Open all" opens every row. The CSV, the Markdown export, PDF, PowerPoint and `get_page` show the rows closed.
 - An open row shows its first 50 parts in the table's order, then how many more there are.
 - There is one level. A part does not open, and it has no link of its own.
 - In a table with a list of `rows`, write `breakdown` in the entry it belongs to. An entry without it does not open.
