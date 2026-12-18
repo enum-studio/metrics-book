@@ -70,6 +70,7 @@ import { createSearchService } from "../services/search.js";
 import { seedMetricLinks } from "../../test/catalog-fixture.js";
 import { serveFlaggedRun } from "../../test/lineage-flags.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const state = resolve("../../.metrics_book/state");
 mkdirSync(state, { recursive: true });
@@ -422,6 +423,7 @@ function appWith(
         name === "finance" ? [`${fixture.prefix}/finance/by-market`] : [],
       tab: name,
       kind: "guide",
+      layout_definition: STANDARD_LAYOUT,
       parameter: null,
       dimension: null,
       audience:
@@ -451,6 +453,7 @@ function appWith(
       subpages: [],
       tab: "Pivot",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       parameter: null,
       dimension: null,
       audience: "everyone",
@@ -535,6 +538,7 @@ function appWith(
       subpages: [],
       tab: "Sales",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       parameter: null,
       dimension: null,
       filters: [],
@@ -1135,6 +1139,7 @@ it.each(["sales_viewer", "admin"])(
         title: "Sales",
         subtitle: "",
         kind: "guide",
+        layout_definition: STANDARD_LAYOUT,
         family: null,
         filters: [],
         exports: ["markdown"],
@@ -1233,6 +1238,7 @@ it.each([
           title: "Sales",
           subtitle: "",
           kind: "guide",
+          layout_definition: STANDARD_LAYOUT,
           family: null,
           filters: [],
           exports: ["markdown"],

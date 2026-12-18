@@ -45,6 +45,7 @@ import { createQueryService, queryHash } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createSearchService } from "./search.js";
 import { blockKey, findBlock } from "./space-blocks.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const SALES = "ecommerce_sales";
 const PROFIT = "ecommerce_profit";
@@ -249,6 +250,7 @@ const pages: PageCatalog = {
     tab: String(path),
     subtitle: "A guide.",
     kind: "guide" as const,
+    layout_definition: STANDARD_LAYOUT,
     parameter: null,
     dimension: null,
     filters: [],
@@ -789,6 +791,7 @@ it("writes get_page Markdown for equation, bridge and drivers without a hidden t
     subtitle: "A guide.",
     family: null,
     kind: "guide",
+    layout_definition: STANDARD_LAYOUT,
     filters: [],
     exports: ["markdown"],
     csv: false,

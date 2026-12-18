@@ -10,6 +10,7 @@ import {
   clockIn,
   dayLabel,
   lengthWords,
+  momentWords,
   periodWords,
   readerZone,
   stampIn,
@@ -154,7 +155,7 @@ function StateLegend({ days }: { days: boolean }) {
       </span>
       <span className="inline-flex items-center gap-2">
         <span className="refresh-key refresh-missed" aria-hidden="true" />
-        Planned, no run
+        Planned, no load
       </span>
       {!days && (
         <span className="inline-flex items-center gap-2">
@@ -232,7 +233,7 @@ function DayTrack({
   const missed = planned.filter((entry) => entry.missed).length;
   const label = `${name(source)}: ${count(runs.length, "run")}${
     failed ? `, ${String(failed)} failed` : ""
-  }${missed ? `, ${String(missed)} planned ${missed === 1 ? "run" : "runs"} without a run` : ""}`;
+  }${missed ? `, ${count(missed, "planned load")} did not happen` : ""}`;
   return (
     <div
       className="refresh-track"
@@ -253,7 +254,7 @@ function DayTrack({
             ]
               .filter(Boolean)
               .join(" ")}
-            title={`${entry.missed ? "No run at " : "Planned "}${clockIn(at, zone)} (${utcClock(at)})`}
+            title={`${entry.missed ? "No load at " : "Planned "}${clockIn(at, zone)} (${utcClock(at)})`}
           />
         );
       })}
@@ -334,7 +335,7 @@ type RunGroup = {
   took: number;
   stages: Set<string>;
   partial: boolean;
-  outcomes: { source: Source; status: string }[];
+  outcomes: { source: Source; status: string; loaded: boolean }[];
 };
 
 /** One row per run, however many pipelines it loaded. */
@@ -358,7 +359,11 @@ function groupRuns(sources: readonly Source[], day: Day): RunGroup[] {
       if (run.loaded) group.stages.add("load");
       if (run.partial) group.partial = true;
       for (const stage of run.stages) group.stages.add(stage.stage);
-      group.outcomes.push({ source, status: run.status });
+      group.outcomes.push({
+        source,
+        status: run.status,
+        loaded: run.loaded,
+      });
       groups.set(run.run_id, group);
     }
   return [...groups.values()].sort((left, right) =>
@@ -394,6 +399,8 @@ function RunList({
             : run.outcomes.every((outcome) => outcome.status === "skipped")
               ? "skipped"
               : "passed";
+          // A run that failed before its first load failed in no pipeline.
+          const failedIn = failing.filter((outcome) => outcome.loaded);
           const target = failing[0]?.source ?? run.outcomes[0]?.source;
           const time: ReactNode = target ? (
             <Link
@@ -427,10 +434,10 @@ function RunList({
                   className="flex flex-wrap items-center gap-x-2 gap-y-1"
                 >
                   <StatusPill status={status} />
-                  {failing.length > 0 && (
+                  {failedIn.length > 0 && (
                     <span className="text-ink-secondary">
                       in{" "}
-                      {failing
+                      {failedIn
                         .map((outcome) => name(outcome.source))
                         .join(", ")}
                     </span>
@@ -466,7 +473,9 @@ const cellWords = (day: Activity["days"][number] | undefined) =>
   !day
     ? "no data"
     : `${count(day.runs, "run")}${day.failed ? `, ${String(day.failed)} failed` : ""}${
-        day.missed ? `, ${String(day.missed)} planned without a run` : ""
+        day.missed
+          ? `, ${count(day.missed, "planned load")} did not happen`
+          : ""
       }`;
 
 const columnsAt = (columns: number) => (element: HTMLElement | null) => {
@@ -588,7 +597,9 @@ export function RefreshesCard({
   const read = sources.filter((source) => source.activity);
   const first = period.days[0];
   const one = period.days.length === 1 && first !== undefined;
-  const nothingRan = read.every((source) => source.activity?.run_count === 0);
+  const nothingRan = read.every(
+    ({ activity }) => activity?.run_count === 0 && activity.without_load === 0,
+  );
   const nothingPlanned = read.every(
     (source) => (source.refresh_schedules ?? []).length === 0,
   );
@@ -626,10 +637,16 @@ export function RefreshesCard({
         <DaysGrid sources={read} days={period.days} />
       )}
       {one && <RunList sources={read} day={first} zone={zone} />}
+      {period.counts_since && (
+        <p className="mt-2 text-meta text-ink-muted">
+          This period has more runs than one read counts. The counts cover what
+          ran after {momentWords(period.counts_since, zone)}.
+        </p>
+      )}
       {read.some((source) => source.activity?.runs_truncated) && (
         <p className="mt-2 text-meta text-ink-muted">
-          Some pipelines ran more often than the list holds; the counts cover
-          every run.
+          Some pipelines ran more often than the list holds
+          {period.counts_since ? "." : "; the counts cover every run."}
         </p>
       )}
     </section>

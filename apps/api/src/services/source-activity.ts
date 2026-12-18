@@ -45,6 +45,15 @@ type Run = NonNullable<Source["activity"]>["runs"][number];
  * happen, and whether the newest good load is behind the schedule. Runs are
  * not limited to the published revision: yesterday's run stays when a deploy
  * has happened since. Only pipelines whose history the caller may read.
+ *
+ * A run counts for the pipelines it reached. One that failed on the first
+ * pipeline says nothing about the next: there the planned load is missed. A
+ * run that reached none at all (skipped in the queue, or failed before its
+ * first load) is listed and counted in `without_load`.
+ *
+ * Answers the start of the oldest run read when the period holds more than
+ * `limit`, so the counts cover only what came after it; null when they cover
+ * every run.
  */
 export async function addSourceActivity(
   db: Queryable,
@@ -53,13 +62,14 @@ export async function addSourceActivity(
   demo: boolean,
   period: Period,
   now: number,
-) {
+  limit = RUNS_COUNTED,
+): Promise<number | null> {
   const sources = new Map(
     answer.sources
       .filter((s) => !demo || s.id === "source:sample_ecommerce")
       .map((s) => [s.id, s]),
   );
-  if (!sources.size) return;
+  if (!sources.size) return null;
   const names = [...sources.values()].flatMap((s) =>
     s.resources.map((r) => s.name + "." + r.name),
   );
@@ -80,14 +90,24 @@ export async function addSourceActivity(
          select s.status, s.wall_ms from run_step s
           where s.run_id=r.id and s.kind='dlt_pipeline' and s.name=n.name
           order by s.id desc limit 1) p on true
-      ${visible} and (p.status is not null or r.status in ('failed','skipped')
+       left join lateral (
+         select k.id from run_step k
+          where r.status in ('failed','skipped') and k.run_id=r.id and k.kind='dlt_pipeline'
+          limit 1) any_load on true
+      ${visible} and (p.status is not null
+        or (r.status in ('failed','skipped') and any_load.id is null)
         or exists (select 1 from run_step k where k.run_id=r.id and k.kind='ops'
           and k.name='load' and k.detail @> '{"skip_load":true}'::jsonb))
-      order by r.started_at desc, r.id limit ${String(RUNS_COUNTED)}`,
+      order by r.started_at desc, r.id limit ${String(limit + 1)}`,
     [...visibleArguments, new Date(period.since), new Date(period.until)],
   );
+  const read = runs.rows.slice(0, limit);
+  const countsSince =
+    runs.rows.length > limit
+      ? (read.at(-1)?.started_at.getTime() ?? null)
+      : null;
   const byId = new Map<string, Row[]>();
-  for (const row of runs.rows)
+  for (const row of read)
     byId.set(row.source_id, [...(byId.get(row.source_id) ?? []), row]);
   // The runs themselves, with their stages, are for one day; several days
   // come back as counts per day, so a month of hourly loads stays small.
@@ -147,12 +167,10 @@ export async function addSourceActivity(
     if (!good.has(id)) continue;
     const schedules = (source.refresh_schedules ?? []) as Schedule[];
     const rows = byId.get(id) ?? [];
-    // A run that loaded nothing (a chain started with skip_load) is not a load
-    // of this pipeline: it stays in the list for its other stages and out of
-    // the counts, unless it failed.
-    const loading = rows.filter(
-      (row) => row.load_status !== null || row.run_status !== "passed",
-    );
+    // A run that never loaded this pipeline (a chain started with skip_load, or
+    // one that failed before its first load) stays in the list and out of the
+    // counts.
+    const loading = rows.filter((row) => row.load_status !== null);
     const lean: LeanRun[] = loading.map((row) => ({
       job: row.job,
       trigger: row.trigger,
@@ -160,7 +178,13 @@ export async function addSourceActivity(
       status: row.load_status ?? row.run_status,
       rows: Number(row.rows ?? 0),
     }));
-    const { days, planned } = dayCounts(period, lean, schedules, now);
+    const { days, planned } = dayCounts(
+      period,
+      lean,
+      schedules,
+      now,
+      countsSince,
+    );
     const shown = period.days.length === 1 ? rows.slice(0, RUNS_LISTED) : [];
     source.activity = {
       runs: shown.map((row) => ({
@@ -196,6 +220,7 @@ export async function addSourceActivity(
         : null,
     );
   }
+  return countsSince;
 }
 
 /** Gives each schedule its words (the reader's time first), the stages it runs and whether it loads. */
