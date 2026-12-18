@@ -13,6 +13,14 @@ Press Follow on a metric's page. Its alerts then reach you. Settings, under Foll
 
 "Set up alert" on a metric or a data app asks when a number should tell you.
 
+## Set up an alert
+
+In Settings, under Alert rules, press New alert. Name it, choose the metric to watch, and narrow it to the values you care about with Filter. Check the total, or each value of a field such as each country. Then say when it should tell you: when it goes over or under a limit, or when it drops, rises or changes by a share of the period before.
+
+While you type, the right side shows the latest number against your limit, how often the alert would have told you over the last six periods, and the message you would get. Every number is one you may see. A team's alert editors can make the alert for the whole team instead of only for themselves.
+
+Each alert in the list shows its recent trend against the limit and its latest number, in red when it is over. Open one to see which values are over now, and change it with Edit alert.
+
 ## Read your alerts newest first
 
 The bell in the left column opens [Alerts](app:/inbox): what fired for you, newest first. "Mark read" clears one, and "Mark all read" clears them all. "Older alerts" loads more.
