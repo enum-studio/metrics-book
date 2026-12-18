@@ -102,6 +102,7 @@ BACKUP_IN = frozenset(
         "catalog_model_test_scope",
         "catalog_node",
         "catalog_sync",
+        "chain_limit",
         "change_horizon",
         "dbt_test_result",
         "embedding_usage",
