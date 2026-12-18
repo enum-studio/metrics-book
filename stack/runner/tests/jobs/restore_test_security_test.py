@@ -556,6 +556,8 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"action_send_recover",
         b"notification_timezone_valid",
         b"notification_delivery_take",
+        b"alert_message_take",
+        b"alert_message_release",
         b"delivery_reconcile",
         b"page_export_claim",
     )
@@ -599,6 +601,8 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"notification",
         b"notification_delivery",
         b"notification_setting",
+        b"alert_message",
+        b"alert_message_event",
         b"action_send",
         b"action_send_grant",
         b"delivery_configuration",

@@ -579,6 +579,8 @@ const notificationDelivery = createNotificationDelivery({
   authorizer,
   audit,
   questionsVisibleTo: questions.visibleTo,
+  pages,
+  brand,
   onFailure: () => {
     logger.error("notification authorization failed", {
       code: "notification.authority_failed",

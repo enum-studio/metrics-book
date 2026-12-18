@@ -32,6 +32,9 @@ async function seeded() {
   });
   const runId = randomUUID();
   await fixture.db.query(
+    "update run set job='noop' where job in ('load','chain','transform','publish','rollback')",
+  );
+  await fixture.db.query(
     "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'passed','2026-12-18T02:00:10Z','2026-12-18T02:10:00Z')",
     [runId, fixture.gitSha],
   );
@@ -76,12 +79,14 @@ it("gives a period's runs and freshness only to a caller who may read a pipeline
       expect(denied.sources[0]?.activity).toBeUndefined();
       expect(denied.sources[0]?.freshness).toBeUndefined();
       expect(denied.sources[0]?.history_visible).toBeFalsy();
+      expect(denied).not.toHaveProperty("models");
       expect(JSON.stringify(denied)).not.toContain(runId);
     }
     expect(asAdmin.sources[0]?.activity?.runs.map((run) => run.run_id)).toEqual(
       [runId],
     );
     expect(asAdmin.sources[0]?.freshness?.last_success_at).toBeTruthy();
+    expect(asAdmin.models?.state).toBe("current");
   } finally {
     await fixture.remove();
     await migrator.query(
@@ -107,6 +112,7 @@ it("gives the anonymous demo no more of a period than it had before", async () =
         expect(entry.activity).toBeUndefined();
         expect(entry.freshness).toBeUndefined();
       }
+      expect(read).not.toHaveProperty("models");
       expect(JSON.stringify(read)).not.toContain(runId);
     }
   } finally {
@@ -141,6 +147,7 @@ it("gives an impersonated admin no run history, as it gives a viewer none", asyn
     expect(read.sources[0]?.activity).toBeUndefined();
     expect(read.sources[0]?.freshness).toBeUndefined();
     expect(read.sources[0]?.history_visible).toBeFalsy();
+    expect(read).not.toHaveProperty("models");
     expect(JSON.stringify(read)).not.toContain(runId);
   } finally {
     await fixture.remove();
@@ -172,6 +179,42 @@ it("reads the demo's runs for the one sample pipeline and no other", async () =>
        values($1,'dlt_pipeline','sample_ecommerce','2026-12-18T04:00:00Z',60000,'passed')`,
       [runId],
     );
+    // A later run stopped at the other pipeline and never reached the sample.
+    const stopped = randomUUID();
+    await fixture.db.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'failed','2026-12-18T05:00:00Z','2026-12-18T05:10:00Z')",
+      [stopped, fixture.gitSha],
+    );
+    await fixture.db.query(
+      "insert into run_step(run_id,kind,name,started_at,wall_ms,status) values($1,'dlt_pipeline',$2,'2026-12-18T05:00:00Z',60000,'failed')",
+      [stopped, other.name],
+    );
+    // And one loaded the sample, then failed at the other pipeline.
+    const later = randomUUID();
+    await fixture.db.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'failed','2026-12-18T06:00:00Z','2026-12-18T06:10:00Z')",
+      [later, fixture.gitSha],
+    );
+    await fixture.db.query(
+      "insert into run_step(run_id,kind,name,started_at,wall_ms,status) values($1,'dlt_pipeline','sample_ecommerce','2026-12-18T06:00:00Z',60000,'passed'),($1,'dlt_pipeline',$2,'2026-12-18T06:01:00Z',60000,'failed')",
+      [later, other.name],
+    );
+    // One was refused before it loaded anything.
+    const refused = randomUUID();
+    await fixture.db.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'load','manual',$2,'failed','2026-12-18T06:30:00Z','2026-12-18T06:30:01Z')",
+      [refused, fixture.gitSha],
+    );
+    // The newest load run died before it reached the sample.
+    const died = randomUUID();
+    await fixture.db.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'load','manual',$2,'failed','2026-12-18T07:00:00Z','2026-12-18T07:01:00Z')",
+      [died, fixture.gitSha],
+    );
+    await fixture.db.query(
+      "insert into run_step(run_id,kind,name,started_at,wall_ms,status) values($1,'dlt_pipeline',$2,'2026-12-18T07:00:00Z',1,'failed')",
+      [died, other.name],
+    );
     const entry = (id: string, name: string) => ({
       id,
       name,
@@ -195,15 +238,81 @@ it("reads the demo's runs for the one sample pipeline and no other", async () =>
       ),
       Date.parse("2026-12-19T09:00:00Z"),
     );
-    expect(answer.sources[0]?.activity?.runs.map((run) => run.run_id)).toEqual([
-      runId,
+    // Its own load passed; how the run ended after it is not told.
+    expect(answer.sources[0]?.activity?.runs).toMatchObject([
+      {
+        run_id: later,
+        status: "passed",
+        run_status: "passed",
+        broke_at: null,
+        stages: [],
+      },
+      { run_id: runId, run_status: "passed", broke_at: null },
     ]);
     expect(answer.sources[1]?.activity).toBeUndefined();
     expect(answer.sources[1]?.freshness).toBeUndefined();
+    expect(answer).not.toHaveProperty("models");
+    expect(JSON.stringify(answer)).not.toContain(stopped);
+    expect(JSON.stringify(answer)).not.toContain(refused);
+    expect(JSON.stringify(answer)).not.toContain(died);
+    expect(answer.sources[0]?.freshness?.state).not.toBe("failed");
   } finally {
     await fixture.db.query(
       "delete from catalog_node where id='source:sample_ecommerce'",
     );
+    await fixture.remove();
+  }
+});
+
+it("names no hidden source in the state of the models, and gives none to a reader of row-restricted sources", async () => {
+  const { fixture } = await seeded();
+  const now = Date.parse("2026-12-19T09:00:00Z");
+  const read = async (unrestricted: string[], name: string) => {
+    const answer = {
+      sources: [{ id: fixture.id.source, name, resources: [] }],
+      truncated: false,
+    } as unknown as SourceCatalog;
+    await addSourceActivity(
+      fixture.db,
+      answer,
+      unrestricted,
+      false,
+      resolvePeriod({ day: "2026-12-18", tz: "UTC" }, now),
+      now,
+    );
+    return answer;
+  };
+  try {
+    const stopped = randomUUID();
+    await fixture.db.query(
+      "insert into run(id,job,trigger,git_sha,status,started_at,finished_at) values($1,'chain','schedule',$2,'failed','2026-12-18T05:00:00Z','2026-12-18T05:10:00Z')",
+      [stopped, fixture.gitSha],
+    );
+    await fixture.db.query(
+      "insert into run_step(run_id,kind,name,started_at,wall_ms,status) values($1,'dlt_pipeline','hidden_payroll','2026-12-18T05:00:00Z',60000,'failed')",
+      [stopped],
+    );
+    const own = await fixture.db.query<{ name: string; datasets: string[] }>(
+      "select name, datasets from catalog_node where id=$1",
+      [fixture.id.source],
+    );
+    const { name = "", datasets = [] } = own.rows[0] ?? {};
+    const told = await read(datasets, name);
+    expect(told.models).toEqual({
+      state: "failed",
+      broke_at: "transform",
+      run_id: stopped,
+      started_at: "2026-12-18T05:00:00.000Z",
+    });
+    expect(JSON.stringify(told)).not.toContain("hidden_payroll");
+    expect(
+      told.sources[0]?.activity?.runs.map((run) => run.run_id),
+    ).not.toContain(stopped);
+    // Every dataset of the source carries a row rule for this reader.
+    const restricted = await read([], name);
+    expect(restricted).not.toHaveProperty("models");
+    expect(restricted.sources[0]?.activity).toBeUndefined();
+  } finally {
     await fixture.remove();
   }
 });

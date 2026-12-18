@@ -10,7 +10,7 @@ import {
   trendTabPlanned,
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
-import { ChartLine, Table } from "lucide-react";
+import { ChartLine, Plus, Table } from "lucide-react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
 import {
   useEffect,
@@ -304,6 +304,11 @@ export type NoteTools = {
   open: (state: NoteSheetState) => void;
 };
 
+// A note's actions are words in its row, not boxed buttons; a phone or a finger
+// still gets a 44 px target.
+const NOTE_ACTION =
+  "inline-flex min-h-6 shrink-0 cursor-pointer items-center justify-center gap-1 rounded border-0 bg-transparent px-1 text-meta max-sm:min-h-(--tap) max-sm:min-w-(--tap) pointer-coarse:min-h-(--tap) pointer-coarse:min-w-(--tap)";
+
 /** The notes as a short visible list, so a reader, a screen reader and a page find reach their text. */
 export function TrendNotes({
   notes,
@@ -325,11 +330,12 @@ export function TrendNotes({
             key={action.name}
             type="button"
             data-add-note
-            className="mb-button"
+            className={`${NOTE_ACTION} text-accent hover:underline`}
             onClick={() => {
               tools.open({ kind: "add", action });
             }}
           >
+            <Plus size={14} aria-hidden="true" />
             {tools.writer.actions.length > 1
               ? `Add note · ${action.label}`
               : "Add note"}
@@ -338,18 +344,24 @@ export function TrendNotes({
       </div>
       <ul className="mt-1 flex min-w-0 flex-col gap-1 text-meta text-ink">
         {notes.map((note) => (
-          <li key={note.id} className="min-w-0 break-words">
-            <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
-            {noteText(note, valueName)}
+          <li
+            key={note.id}
+            className="flex min-w-0 flex-wrap items-center gap-x-2"
+          >
+            {/* The text wraps beside its actions rather than pushing them down. */}
+            <span className="min-w-0 break-words max-sm:flex-1 max-sm:basis-40">
+              <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
+              {noteText(note, valueName)}
+            </span>
             {tools !== undefined &&
               first !== undefined &&
               note.author === tools.writer.me && (
-                <span className="mt-1 flex gap-2 sm:ml-2 sm:mt-0 sm:inline-flex">
+                <span className="flex gap-1">
                   {(["edit", "hide"] as const).map((kind) => (
                     <button
                       key={kind}
                       type="button"
-                      className="mb-button"
+                      className={`${NOTE_ACTION} text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink`}
                       data-note-action={kind}
                       onClick={() => {
                         tools.open({ kind, action: first, note });

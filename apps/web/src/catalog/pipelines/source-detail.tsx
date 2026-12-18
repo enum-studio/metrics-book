@@ -163,7 +163,6 @@ function SourceOverview({ source }: { source: Source }) {
   const schedules = source.refresh_schedules;
   const now = useScheduleClock();
   const next = schedules ? nextRun(schedules, now) : undefined;
-  const name = source.label ?? readable(source.name);
   return (
     <>
       {loadFailed(source) && (
@@ -239,9 +238,7 @@ function SourceOverview({ source }: { source: Source }) {
           )}
         </Stat>
       </dl>
-      {schedules !== undefined && (
-        <SourceSchedules name={name} schedules={schedules} />
-      )}
+      {schedules !== undefined && <SourceSchedules schedules={schedules} />}
       {source.resources.length > 0 && (
         <section aria-labelledby="source-resources">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">

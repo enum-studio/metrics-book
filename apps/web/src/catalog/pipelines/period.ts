@@ -57,30 +57,6 @@ const DAY_LABEL = new Intl.DateTimeFormat("en-GB", {
 export const dayLabel = (date: string) =>
   DAY_LABEL.format(new Date(`${date}T00:00:00Z`));
 
-/** The card's heading and the words for the period in sentences. */
-export function periodWords(state: SourcesState): {
-  title: string;
-  rows: string;
-} {
-  switch (state.period) {
-    case "yesterday":
-      return { title: "Yesterday's refreshes", rows: "yesterday" };
-    case "7d":
-      return { title: "Refreshes, last 7 days", rows: "in the last 7 days" };
-    case "30d":
-      return { title: "Refreshes, last 30 days", rows: "in the last 30 days" };
-    case "day":
-      return state.day
-        ? {
-            title: `Refreshes on ${dayLabel(state.day)}`,
-            rows: `on ${dayLabel(state.day)}`,
-          }
-        : { title: "Today's refreshes", rows: "today" };
-    default:
-      return { title: "Today's refreshes", rows: "today" };
-  }
-}
-
 /** A zone's short name at an instant: CET, GMT+1, UTC. */
 export function zoneName(zone: string, at: number): string {
   return (
@@ -137,6 +113,15 @@ export function ageWords(seconds: number): string {
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `${String(hours)} h ago`;
   return `${String(Math.round(hours / 24))} days ago`;
+}
+
+/** How far ahead, in the coarsest unit that says enough: "in 21 min". */
+export function aheadWords(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 90) return `in ${String(minutes)} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `in ${String(hours)} h`;
+  return `in ${String(Math.round(hours / 24))} days`;
 }
 
 /** A run's length: "9 min", "42 s", "1 h 05 min". */
