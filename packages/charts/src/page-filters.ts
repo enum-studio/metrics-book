@@ -769,8 +769,9 @@ export const offeredBlockChoices = (
  * - Without `window`, a trend reads the page's period at its grain
  *   (`trendGrain`).
  * - With `window` and `grain`, it reads that many steps of its grain. The
- *   last step holds the page period's last day and ends on it; a week starts
- *   on the brand's `week_starts`.
+ *   last step holds the page period's last day; over a period that is over it
+ *   is the last step that is whole (`wholeEnd`). A week starts on the brand's
+ *   `week_starts`.
  * - A step the reader chose (`withTrendGrain`) is taken where the trend offers
  *   it (`trendSteps`); it draws the same days.
  * - A month, quarter or year trend compares its own range a year earlier,
@@ -868,6 +869,31 @@ export function unfinishedStep(
   const running = !ENDED.includes(period);
   if (end < range.end || (end === range.end && !running)) return null;
   return running ? "running" : "cut";
+}
+
+/**
+ * The words that follow the date of a step that is not whole (`unfinishedStep`):
+ * "to date" while it runs, and how many of its days it holds where a period
+ * that is over cuts it. The chart and the Markdown export both say these.
+ */
+export function unfinishedWords(
+  step: string,
+  grain: TrendGrain,
+  filters: Pick<PageFilters, "period" | "range">,
+): string | null {
+  const unfinished = unfinishedStep(step, grain, filters);
+  if (unfinished === null) return null;
+  if (unfinished === "running") return "to date";
+  const days = ({ start, end }: Range) =>
+    Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1;
+  const held = days(pointDays(step, { grain, range: filters.range }));
+  const whole = days(
+    pointDays(step, {
+      grain,
+      range: { start: "0001-01-01", end: "9999-12-31" },
+    }),
+  );
+  return `(${String(held)} of ${String(whole)} days)`;
 }
 
 /**
