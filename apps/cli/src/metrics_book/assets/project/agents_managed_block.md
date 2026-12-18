@@ -1248,8 +1248,9 @@ the proof and the `suggestion` a form that passes. It reads these forms:
   it, so `a + b | with_relationships(...)` is refused. Each pin names one join
   of the dataset, and the facts must reach the row field on the joins the pins
   leave. Switch on a role join, never off the join towards the row field. A
-  metric that reads one fact on two sets of joins is split by another model's
-  field, never by a field of that fact's own model;
+  metric whose expression reads one fact on two sets of joins, such as a pinned
+  value beside a plain one, is split by another model's field, never by a field
+  of that fact's own model;
 - a balance on one day of a calendar: `| where(dates.calendar_date ==
   (max(dates | filter(dates.is_past == true), dates.calendar_date) |
   keep_grains(dates)))`. The filter names the calendar's own columns and
