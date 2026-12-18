@@ -234,7 +234,9 @@ export function City({
   const beside = wide ?? true;
   const [height, setHeight] = useState(0);
   const [folded, setFolded] = useState(false);
-  const [stand, setStand] = useState<Stand>("half");
+  // A phone's map opens with the list lowered to its search, the map in sight:
+  // a drag, a tap on the grip or a point raises it.
+  const [stand, setStand] = useState<Stand>("peek");
   const [view, setView] = useState<View>(views[0] ?? "points");
   const [only, setOnly] = useState<readonly string[]>([]);
   const [search, setSearch] = useState("");
