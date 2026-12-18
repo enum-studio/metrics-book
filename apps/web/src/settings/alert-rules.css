@@ -1,0 +1,66 @@
+/*
+ * One alert rule as a row of the list: on a phone a card, its trend and
+ * number side by side under the name; from 768 px the number and who it
+ * reaches share a line; from 1280 px one line of five columns.
+ */
+.alert-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name switch"
+    "trend figure"
+    "who who"
+    "more more";
+  align-items: center;
+  column-gap: var(--space-4);
+  row-gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.alert-name {
+  grid-area: name;
+}
+.alert-trend {
+  grid-area: trend;
+  min-width: 0;
+}
+.alert-figure {
+  grid-area: figure;
+}
+.alert-who {
+  grid-area: who;
+}
+.alert-switch {
+  grid-area: switch;
+  align-self: start;
+  justify-self: end;
+}
+.alert-more {
+  grid-area: more;
+}
+
+@media (width >= 48rem) {
+  .alert-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) minmax(0, 12rem) auto;
+    grid-template-areas:
+      "name name name switch"
+      "trend figure who who"
+      "more more more more";
+    padding-inline: var(--space-5);
+  }
+}
+
+@media (width >= 80rem) {
+  .alert-row {
+    grid-template-columns:
+      minmax(0, 1fr) minmax(0, 12.5rem) minmax(0, 11rem) minmax(0, 11rem)
+      auto;
+    grid-template-areas:
+      "name trend figure who switch"
+      "more more more more more";
+    column-gap: var(--space-6);
+  }
+  .alert-switch {
+    align-self: center;
+  }
+}
