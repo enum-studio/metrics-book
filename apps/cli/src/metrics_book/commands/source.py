@@ -1,4 +1,5 @@
 import json
+from typing import Annotated
 
 import typer
 
@@ -11,13 +12,50 @@ app = typer.Typer(help="Inspect published dlt sources and raw tables.")
 
 
 @app.command("list")
-@refusing("source list", codes.REMOTE_CODES)
-def list_sources(url: UrlOption = None, json_output: JsonOption = False) -> None:
-    """List visible dlt sources, resources, raw tables and load history.
+@refusing("source list", (codes.USAGE, *codes.REMOTE_CODES))
+def list_sources(
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+    day: Annotated[
+        str | None,
+        typer.Option(
+            help="One calendar day (YYYY-MM-DD) in --tz, at most 400 days back. "
+            "Default: today."
+        ),
+    ] = None,
+    since: Annotated[
+        str | None,
+        typer.Option(help="First day of a period (YYYY-MM-DD), with --until."),
+    ] = None,
+    until: Annotated[
+        str | None,
+        typer.Option(help="Last day of a period (YYYY-MM-DD), at most 31 days."),
+    ] = None,
+    tz: Annotated[
+        str | None,
+        typer.Option(help="IANA time zone the days are in. Default: UTC."),
+    ] = None,
+) -> None:
+    """List visible dlt sources, resources, raw tables and what ran.
 
-    Example: mb source list --json
+    Each source carries its schedule in words (`refresh_schedules`, in --tz
+    first and UTC second), per-day counts including planned loads that did not
+    happen (`activity.days`), and `freshness`: `failed` when its latest load
+    failed, `late` when nothing loaded since the schedule asked, else `fresh`.
+    The runs themselves (`activity.runs`, with trigger, stages, `loaded` and
+    `partial`) come back for one day only. A run started by hand has trigger
+    `manual`; one with `loaded: false` loaded no source. With no period it
+    reads today. A bad period is refused with the field and a value that
+    passes.
+
+    Example: mb source list --day 2026-12-17 --tz Europe/Copenhagen --json
     """
-    result = execute_read("list_catalog_sources", url=url)
+    given = {"day": day, "since": since, "until": until, "tz": tz}
+    result = execute_read(
+        "list_catalog_sources",
+        url=url,
+        parameters={key: value for key, value in given.items() if value is not None},
+    )
     emit(
         "source list",
         result,

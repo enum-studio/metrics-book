@@ -1053,6 +1053,15 @@ it.each([
   ["/lineage/node?direction=left&level=table", "direction"],
   ["/lineage/node?direction=up&level=bad", "level"],
   ["/lineage/node?direction=up&level=table&depth=11", "depth"],
+  ["/catalog/sources?day=2026-02-31", "day"],
+  ["/catalog/sources?day=2020-01-01", "day"],
+  ["/catalog/sources?since=2026-01-01&until=2026-12-31", "until"],
+  ["/catalog/sources?since=2026-12-18&until=2026-12-01", "since"],
+  ["/catalog/sources?day=2026-12-17&since=2026-12-01", "day"],
+  ["/catalog/sources?tz=Mars/Olympus", "tz"],
+  ["/catalog/sources?tz=UTC';select+1;--", "tz"],
+  ["/catalog/sources?until=2026-12-17", "until"],
+  ["/catalog/sources?hours=24", "hours"],
 ])("refuses invalid query parameters on %s", async (path, field) => {
   const response = await request(path, headers.viewer);
   expect(response.status).toBe(400);
