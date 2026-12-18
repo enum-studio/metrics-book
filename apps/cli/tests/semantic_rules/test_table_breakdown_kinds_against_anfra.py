@@ -112,13 +112,8 @@ ACCEPTED = {
 LIMITS = {
     "boots": ("products.sub_category", "products.sub_category == 'Boots'"),
     "past": ("dates.is_past", "dates.is_past == true"),
+    "regular": ("sales.customer_id", "sales.customer_id in [10, 11]"),
 }
-COLUMNS = {
-    f"{metric}_of_{limit}": f"{metric} | where({condition})"
-    for metric, (limit, (_, condition)) in product(ACCEPTED, LIMITS.items())
-}
-# The sales reach a tag through no many-to-one join, so no column is limited by it.
-LEATHER = {"leather": "n | where(tags.tag == 'Leather')"}
 ONE_DAY = {
     "latest": "sales.n | where(sales.sale_date == max(sales.sale_date))",
     "balance": "sales.n | where(dates.calendar_date == (max(dates "
@@ -130,7 +125,17 @@ REFUSED = ONE_DAY | {
     "whole": "coalesce(sales.n | of_all(collections.collection), 0)",
 }
 # A share of everything the query reads, so a part is no metric narrowed to it.
-WHOLE = {"of_total": "percent_of_total(sales.n, 'grand_total')"}
+WHOLE = {
+    "of_total": "percent_of_total(sales.n, 'grand_total')",
+    "of_column": "percent_of_total(sales.n, 'column_total')",
+    "of_row": "percent_of_total(sales.n, 'row_total')",
+}
+COLUMNS = {
+    f"{metric}_of_{limit}": f"{metric} | where({condition})"
+    for metric, (limit, (_, condition)) in product(
+        ACCEPTED | ONE_DAY | WHOLE, LIMITS.items()
+    )
+}
 VALUES: dict[str, tuple[Any, ...]] = {
     "collections.collection": ("Summer", "Basics", "Gifts"),
     "tags.tag": ("Leather", "Canvas", "Vegan", "Sale"),
@@ -146,8 +151,7 @@ PERIOD = "dates.calendar_date >= @2026-01-02, dates.calendar_date <= @2026-01-03
 
 
 def measures_of(columns: list[str]) -> str:
-    written = COLUMNS | LEATHER
-    return ", ".join(f"v_{name}: {written.get(name, name)}" for name in columns)
+    return ", ".join(f"v_{name}: {COLUMNS.get(name, name)}" for name in columns)
 
 
 def dataset(
@@ -474,19 +478,24 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             assert isinstance(
                 proof.part_kind(name, "of_total", "products.category", field), str
             )
-            [[whole]] = asked(
-                name, f"explore {{ measures {{ v: n }} filters {{ {period} }} }}"
-            )
-            shown = parts(name, ["n", "of_total"], field, period)
-            assert {at for at in shown if at[1] in listed}, (name, field)
-            for pair, part in shown.items():
-                expected = (part["n"] or 0) / whole
-                assert (part["of_total"] or 0) == pytest.approx(expected), (
+            for limit in ("", "_of_boots", "_of_past", "_of_regular"):
+                shares = [f"of_total{limit}", f"of_column{limit}"]
+                [[whole]] = asked(
                     name,
-                    field,
-                    pair,
-                    period,
+                    f"explore {{ measures {{ {measures_of([f'n{limit}'])} }} "
+                    f"filters {{ {period} }} }}",
                 )
+                shown = parts(name, [f"n{limit}", *shares], field, period)
+                assert {at for at in shown if at[1] in listed}, (name, field)
+                for (pair, part), share in product(shown.items(), shares):
+                    expected = (part[f"n{limit}"] or 0) / whole
+                    case = (name, field, pair, period, share)
+                    assert (part[share] or 0) == pytest.approx(expected), case
+        # Any other total is the part itself: 100% in each.
+        found = proof.part_kind("plain", "of_row", "products.category", "tags.tag")
+        assert isinstance(found, Stop) and "row_total" in found.value, found
+        own = parts("plain", ["of_row"], "tags.tag")
+        assert {part["of_row"] for part in own.values()} == {1}
 
         # What the proof refuses, with the number a reader would have seen.
         def refused(
@@ -500,8 +509,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             field: str = "collections.collection",
             beside: tuple[str, ...] = (),
         ) -> None:
-            named = LEATHER.get(metric, metric).partition(" | ")[0]
-            found = proof.part_kind(name, named, "products.category", field)
+            found = proof.part_kind(name, metric, "products.category", field)
             assert isinstance(found, Stop), (name, metric, found)
             assert found.value.startswith(stopped_by), (name, metric, found)
             seen = parts(name, [*beside, metric], field, period).get(at, {})
@@ -532,10 +540,11 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         for name, field in product(RIGHT, VALUES):
             found = proof.part_kind(name, "n", "products.category", field, ["tags.tag"])
             assert isinstance(found, Stop) and found.value == "sales to tags", found
-        # A two-way join of the sales: a column's own tag drops the page's period.
+        # A two-way join of the sales: the page's filter on a tag drops its period.
         back = "relationship(sales.product_id > products.product_id, true)"
         shoes = ("Shoes", "Leather")
-        refused("facts_two_way", "leather", back, shoes, 4, 3, PERIOD, "tags.tag")
+        tagged = f"tags.tag == 'Leather', {PERIOD}"
+        refused("facts_two_way", "n", back, shoes, 4, 3, tagged, "tags.tag")
         # Product 2 was ordered in time and sold after it. Alone the metric is right.
         # After a column with the same filter on the date of sale, anfra takes that
         # column's filtered products for both.

@@ -1222,7 +1222,7 @@ in one query.
 - **Two rows with one key show no parts.** A `label` with several values per key
   makes such rows, and every part would land under both.
 - **The metric's own rows join one way where a row has several values.** Over a
-  two-way join anfra let a column's own filter drop the page's period: 4 sales
+  two-way join anfra let the page's filter on a tag drop its period: 4 sales
   shown where 3 were in it.
 - **One level.** A third is a page of its own behind `link`.
 

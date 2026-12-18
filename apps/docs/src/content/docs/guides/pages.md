@@ -449,7 +449,7 @@ The largest group wins every ranking by size. `change` on a metric column adds i
       - number_of_orders
 ```
 
-- The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value. A `percent_of_total` part is its share of the same whole as the row, never 100%.
+- The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value. A `percent_of_total` part is its share of the same whole as the row, never 100%, so a `'row_total'` is refused.
 - Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40.
 - Open rows stand in the address, so a shared link opens the same ones. An address too long to send drops the rows opened first. "Open all" opens every row. The CSV, the Markdown export, PDF, PowerPoint and `get_page` show the rows closed.
 - An open row shows its first 50 parts in the table's order, then how many more there are.
@@ -465,7 +465,7 @@ It refuses what it cannot prove:
 
 - `pages.table_breakdown_dataset`: a metric that does not split by both dimensions at once, with what stopped the proof. A column's own `where` counts: every table the metric reads must reach its field. For a dimension with several values that includes:
   - a join written `'one_way'`, which would repeat the row's number in every part
-  - a join from the metric's own rows written without `'one_way'`, which would let a filter on one column change the parts of another
+  - a join from the metric's own rows written without `'one_way'`: beside a page's filter on the finer dimension, the parts would lose the page's period. Writing it changes the join for every metric of the dataset
   - a metric read on one day, such as a balance or the latest number
   - a metric that changes those joins itself, or leaves the finer dimension out
   - a model whose filter reaches the metric and the finer dimension apart, such as the calendar, where the page's period would hide the parts dated outside it
