@@ -2029,14 +2029,18 @@ export function createPageMarkdown(deps: Deps) {
             breakdown === undefined
               ? undefined
               : context?.openRows?.get(inputs);
-          // A table whose rows open is read whole, open or closed, and sorted
-          // here: both files then hold the rows the screen shows, and no query
-          // sorts by a column that a mask lets no query sort by.
+          const opens =
+            openRows !== undefined &&
+            (openRows.all || openRows.named.length > 0);
+          // A row is not opened without every row's key. And a table whose rows
+          // open and that declares no sort is sorted here, as on the screen: a
+          // mask can allow a metric and let no query sort by it.
           const joins =
             grouped ||
             parts.length > 1 ||
             over === "rows" ||
-            breakdown !== undefined;
+            opens ||
+            (breakdown !== undefined && inputs.sort === undefined);
           const detail =
             first && !joins
               ? await metric({ dataset, metric: first.metric })

@@ -365,6 +365,9 @@ describe("the open rows of an export", () => {
     ).toBe("| Row 59 | 59 | 1 |");
     for (const { input } of [...asked, ...closed.asked])
       expect(input.aql).not.toContain("sorts");
+    // A sort the page declares stays the warehouse's, over every row there is.
+    const sorted = await read({}, { inputs: { ...table, sort: "customers" } });
+    expect(sorted.asked[0]?.input.aql).toMatch(/sorts \{ \w+ desc \}/u);
   });
 
   it("shows the first 50 parts and says how many more there are", async () => {
