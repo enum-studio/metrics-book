@@ -447,15 +447,16 @@ it("says that a linked alert's follow-ups could not be read", async () => {
   const traffic = answering((request) =>
     new URL(request.url).pathname === "/api/v1/me/notifications"
       ? Response.json(
-          // Refused outright: a 503 would be retried for seconds first.
           { error: "unavailable", message: "The inbox cannot be read now." },
-          { status: 403 },
+          { status: 503 },
         )
       : undefined,
   );
   await openAt("/settings/alerts", (client) => {
     seed(client);
     client.removeQueries({ queryKey: ["notifications", "alert"] });
+    // The harness retries a failed read for seconds before it shows.
+    client.setQueryDefaults(["notifications", "alert"], { retry: false });
   });
   act(() => {
     button(MINE.label).click();
