@@ -122,6 +122,8 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.column_conflict` | current |
 | `pipelines.pseudonymize_key` | current |
 | `pipelines.pseudonymize_value` | current |
+| `pipelines.source_database` | current |
+| `pipelines.store_moved` | current |
 | `load.scratch_ceiling` | current |
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
@@ -1141,6 +1143,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-18: `pipelines.source_database` and `pipelines.store_moved` added. A
+  pipeline may set `store: lake` in its `pipeline.yml`. `mb check` refuses a dbt
+  source whose `database` is not the store its pipeline loads into, and a load
+  refuses a package whose raw tables are already in the other store.
 - 2026-12-18: `pages.table_dataset` accepts three more forms in a table with
   several `rows` or a `change`: a value under `with_relationships` inside a
   wrapper such as `coalesce`, a balance on a calendar's last day kept with
