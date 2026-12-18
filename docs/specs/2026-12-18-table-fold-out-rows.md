@@ -95,14 +95,19 @@ The proof is the one `pages.table_dataset` already runs
   a bridge model many-to-one to the parent's model, and the finer dimension is
   on the bridge or on a model the bridge reaches many-to-one, such as a table
   of tags. Each part then reads as the metric filtered to that value, which is
-  what a reader opening "Sauna" expects. Three things break that and are
+  what a reader opening "Sauna" expects. Four things break that and are
   refused, each measured:
   - The bridge's join is written `'one_way'`. anfra then repeats the parent's
     own number in every part, with no error.
   - The metric is read on one day: a latest date, a balance on a calendar's last
     day, or a daily total. Over the bridge each part reads every day.
-  - The metric itself changes the bridge's join with `with_relationships`, or
-    leaves the finer dimension out with `of_all`.
+  - The metric itself changes a join its parts are read through with
+    `with_relationships`, or leaves the finer dimension out with `of_all`.
+  - The finer dimension shares a second model with the facts, such as a bridge
+    with a date of its own on the calendar the facts are dated on. A filter on
+    that calendar, such as the page's period, then hides every part whose own
+    date lies outside it, whichever way the join is written. Measured: a venue
+    with two visits in the period lost the facility added after it.
 - Anything else is refused, with the code that says why (below).
 
 `mb build` resolves the kind into the built page, as it resolves a tile's
@@ -156,10 +161,10 @@ Every refusal carries the stable `code`, `field`, `value`, `rule` and a
 
 | Code | When | Suggestion |
 |---|---|---|
-| `pages.table_breakdown_dataset` | A metric column cannot be proved to split by the rows and by the finer dimension: no path, or one of the three cases above. Its `value` is the join, function or token that stopped the proof. Also when the columns are of two kinds. | A form that passes. |
+| `pages.table_breakdown_dataset` | A metric column cannot be proved to split by the rows and by the finer dimension: no path, or one of the four cases above. Its `value` is the join, function or token that stopped the proof. Also when the columns are of two kinds. | A form that passes. |
 | `pages.table_breakdown_fan_out` | More than one many-to-one join leads from the finer dimension to the rows' model, so the parts have no one meaning, or that join is not one column equal to one column. | Name a dimension one join from the rows' model. |
 | `pages.table_breakdown_same` | `breakdown` is the table's own `rows`, or a split's. | Name a different dimension. |
-| `pages.table_breakdown_unsupported` | `segments`, `actions`, `draw`, a record column or a column of a second dataset beside `breakdown`. Its `field` is the key or the column. | Remove it, or leave `breakdown` out. |
+| `pages.table_breakdown_unsupported` | `segments`, `actions`, `draw`, a record column or a metric of another dataset than the table's beside `breakdown`, or no metric column. Its `field` is the key or the column. | Remove it, or leave `breakdown` out. |
 | `pages.table_splits` (existing) | `breakdown` at the table's level beside a list of splits. | Move it into the entry of `rows` it opens. |
 | `pages.unknown_dimension` (existing) | `breakdown` names no dimension, or one outside the rows' dataset. | The nearest name. |
 
@@ -243,12 +248,12 @@ and sort, so a link reopens the same rows:
 
 - `<table>.open` repeats once per open parent, holding the parent's row key
   (at most 50);
-- `<table>.openall=1` opens every parent and lists none.
+- `<table>.openall=1` opens every parent and lists none, and `<table>.closed`
+  then holds the ones closed again (at most 50).
 
 A row whose key is blank or a moment opens, but is not kept in the address (the
 same rows `rowFilters` already cannot name). A key that no longer exists in the
-answer is ignored. Closing one row of an "Open all" leaves the others on that
-page open by name. `otherPageSearch` already strips `table.` keys from links to
+answer is ignored. `otherPageSearch` already strips `table.` keys from links to
 other pages, so an open row never leaks into another page.
 
 The browser keeps the part read beside the table's own answer, under a key that
@@ -312,13 +317,14 @@ so there is nothing to contradict.
 
 Every case below holds because the part read is an ordinary query through the
 same service as the table's own rows. It adds no route, no action and no way
-around a mask or a row rule, and it never sends a parent value to the server.
+around a mask or a row rule, and its query holds no parent value. The address of
+the page does, for an open row, as it does for a search or a filter today.
 
 | Case | What the open row shows | Why nothing leaks |
 |---|---|---|
 | The finer dimension is masked with a hash for the reader | The parts, named by their hash (`h_` and 16 hex characters), ordered by what is shown | A hash already tells everyone how many distinct values exist, since a tag with `aggregates: allowed` lets any query count them. A tag that does not allow it refuses the grouping, and that is the next row. |
 | Masked another way (`null`, `deny`, `constant`, `last4`, `year`, `round`) or `aggregates` is not `allowed` | One line in the parts' place: the service's own refusal. No parts, no note, no count. | The service refuses with `masked_field_use`, `masked_field_denied` or `masked_field_filter`, and the table shows only that. A part row would be a count, a difference would be a total. |
-| The dataset has a row rule | The parts of the rows the reader may see, and nothing else | The part read carries the same rule through the same plan checker as the parent read. A part whose rows are all hidden has no group, so it looks like a part that never existed. A plan the checker cannot prove is refused by the service; the open row shows the refusal and never half the parts. `mb check` cannot know a reader's rules, so this is a runtime state, not a refusal at check time. |
+| The dataset has a row rule | The parts of the rows the reader may see, and nothing else | The part read carries the same rule through the same plan checker as the parent read. A part whose rows are all hidden has no group, so it looks like a part that never existed. A plan the checker cannot prove is refused by the service; the open row shows the refusal and never half the parts. The checker accepts many-to-one joins only, so a `several` level is refused to every reader with a row rule. `mb check` cannot know a reader's rules, so this is a runtime state, not a refusal at check time. |
 | A metric the reader may not see | An empty column in the parts as in the parents | The read leaves the metric out of the query as the table's own read does (`layout.withheld`). The sentence under the parts never names it. |
 | The reader may not query the dataset | No table, so no caret | Nothing was added. |
 | The anonymous demo | Opens like any reader, inside the same cap on rows | The same cap applies to the part read (`ANONYMOUS_TABLE_ROWS`), and the same masks. |
@@ -382,16 +388,16 @@ Read with the pictures.
 - **Structure for assistive technology.** The parts are their own `tbody`
   (`role="rowgroup"`, `aria-label="Gym, by sub type"`) after the parent's, as
   `DataGroup` already writes groups. The caret's `aria-controls` names it.
-  Opening, loading, a refusal and an empty answer are announced once through a
-  polite live region. The keyboard model is the disclosure pattern: Tab to the
-  caret, Enter or Space toggles, focus stays on it. There is no arrow-key tree
+  Loading, a refusal, a failed read and a cut one are announced once for the
+  table through a polite live region, however many rows are open. The keyboard
+  model is the disclosure pattern: Tab to the caret, Enter or Space toggles, focus stays on it. There is no arrow-key tree
   model: this is a table, not a tree widget, and the page already has a Tab order
   that readers know.
 - **Phone, below 1024.** A table is already a card per row. A parent card gains
   the caret in its title row, a 44 pixel high target. Opened, the parent's part
   cards sit inside it, indented 20 pixels under a rule, each a smaller card with
   the same values. The sentences sit under the part cards. Nothing scrolls sideways, as the pictures show at 375.
-- **Loading** is one line under the row, announced. **A refusal** is one line in
+- **Loading** is one line under the row. **A refusal** is one line in
   the parts' place, and a read that failed has a "Try again" beside it.
 - **A table that is reflowed to cards because it has no room** (`give`) shows the
   parts as cards the same way.
