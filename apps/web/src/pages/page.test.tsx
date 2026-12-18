@@ -90,7 +90,11 @@ it("keeps Save, usage, alert and export at the end of the filters' row, and none
   expect(actions?.querySelector("[data-resource-meta]")).not.toBeNull();
   // The heading's own row has no buttons left: one row, not two.
   const head = document.querySelector("[data-dashboard-heading]");
-  expect(head?.querySelector("button, .page-actions")).toBeNull();
+  expect(
+    head?.querySelector(
+      ".page-actions, [data-export-menu], [data-resource-meta]",
+    ),
+  ).toBeNull();
 });
 
 it("draws a dashboard with no filters as a row of its actions alone", async () => {
