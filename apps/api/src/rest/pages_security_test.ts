@@ -50,6 +50,7 @@ import { visibleLabelled } from "../services/labels.js";
 import type { Principal } from "../access/principal.js";
 import { anonymousPrincipal } from "../access/anonymous.js";
 import type { DatasetCatalog } from "../services/query.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const metric = { metric: "net_sales", dataset: "orders" };
 const page = (
@@ -65,6 +66,7 @@ const page = (
   subpages: [],
   tab: title,
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   parameter: entity?.parameter ?? null,
   dimension: entity?.dimension ?? null,
   filters: ["period"],
@@ -275,6 +277,7 @@ it("lists only the pages a person may view and drops an emptied group", async ()
           path: "overview",
           title: "Overview",
           kind: "dashboard",
+          layout_definition: STANDARD_LAYOUT,
           subpages: [],
           badge: metric,
           icon: null,
@@ -283,6 +286,7 @@ it("lists only the pages a person may view and drops an emptied group", async ()
           path: "sales/orders",
           title: "Orders by day",
           kind: "dashboard",
+          layout_definition: STANDARD_LAYOUT,
           subpages: [],
           badge: null,
           icon: null,
@@ -1893,6 +1897,7 @@ it("lists in the shell only the sub pages the person may view", async () => {
           path: "overview",
           title: "Overview",
           kind: "dashboard",
+          layout_definition: STANDARD_LAYOUT,
           subpages: [],
           badge: null,
           icon: null,
@@ -1906,6 +1911,7 @@ it("lists in the shell only the sub pages the person may view", async () => {
           path: profit,
           title: "Profit",
           kind: "dashboard",
+          layout_definition: STANDARD_LAYOUT,
           subpages: [
             { path: byMarket, title: "Profit by market", tab: "By market" },
           ],

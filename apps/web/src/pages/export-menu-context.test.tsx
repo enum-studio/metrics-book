@@ -4,6 +4,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ExportMenu } from "./export-menu";
+import { STANDARD_LAYOUT } from "./test-layouts";
 
 vi.mock("../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -26,6 +27,7 @@ const original: Props = {
     subtitle: "",
     family: null,
     kind: "dashboard",
+    layout_definition: STANDARD_LAYOUT,
     filters: ["country"],
     parameter: null,
     sections: [],

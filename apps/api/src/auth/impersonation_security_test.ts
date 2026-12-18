@@ -39,6 +39,7 @@ import { writeProjectCatalog } from "../../test/project-catalog.js";
 import { seedCatalog } from "../../test/catalog-fixture.js";
 import { createCatalogService } from "../services/catalog.js";
 import type { createSearchService } from "../services/search.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 let anfra: Awaited<ReturnType<typeof warmAnfraFixture>>;
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
@@ -875,6 +876,7 @@ it("places no model and shows no build or test result to an admin viewing as a r
       tab: path,
       subtitle: "",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       parameter: null,
       dimension: null,
       filters: [],

@@ -41,6 +41,7 @@ import { createQueryResultStore } from "../services/query-results-store.js";
 import { createPageExportRender } from "../auth/page-export-render.js";
 import { createPageRead, pagePlanAnswer } from "../services/page-read.js";
 import type { QueryService } from "../services/query.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 const MASKING_KEY = maskingKey("5e".repeat(32));
@@ -64,6 +65,7 @@ const pages: PageCatalog = {
       subpages: [],
       tab: "Sales",
       kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
       audience: "everyone",
       parameter: null,
       dimension: null,
@@ -355,6 +357,7 @@ function familyPages(
     subtitle: "",
     tab: family.path,
     kind: "dashboard" as const,
+    layout_definition: STANDARD_LAYOUT,
     parameter: null,
     dimension: null,
     filters: [],
