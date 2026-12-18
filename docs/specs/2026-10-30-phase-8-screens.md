@@ -487,17 +487,21 @@ Reports, the Values page and Operations follow the same rules:
   comparison, a plan or an unfinished last step; sparklines have neither. The
   charts that draw their own lines (the Usage and data quality screens) have no
   end labels yet.
+- A trend or a tile's sparkline over a period that is over draws whole steps
+  only (docs/decisions/pages.md, "A period that is over draws whole steps
+  only"), so a week holding one day never ends a line.
 - An end label is written in the format the metric's KPI tile shows (`€29.7K`,
   not `€29,739.50`; a percentage stays as it is), and the tooltip keeps the full
   value. Two ends that would read alike take one more digit each. A small marker
   in the line's colour, the shape of its end dot (filled when finished, a ring
   when not), stands before the words, so a label moved away from its dot or from
   an overlapping one still names its line; the words keep the text colour.
-- Wherever a line's unfinished last step is drawn dashed, the chart carries a
-  plain key for it, "Partial period", a dashed swatch in the line's colour with
-  the words, also on a chart with one line. It is no legend item: it has no
-  pointer, hover or click, and hides nothing. A plan keeps its own legend entry
-  in the plan's colour, so a dash is never left to guess at.
+- A line's unfinished last step is drawn solid like the rest of the line, with
+  no legend key of its own: dashes and dots are kept for what a line is compared
+  with. Its ring, tooltip and table row still say it is not whole.
+- A previous period is dashed and a plan dotted, each in its own legend entry
+  with a swatch in its pattern, so they differ by pattern as well as colour: a
+  colour-blind reader and a grey print still tell them apart.
 - End labels get room on the right for the widest. Labels whose boxes overlap
   sideways move a line of text at most to stay apart and are dropped rather than
   overlapped, from the group furthest out: comparisons and plans first, then
@@ -589,7 +593,7 @@ answer.
     `#ffffff`, sunken `#ececea`, ink `#161716`, `#464946`, `#5c5f5b`; accent
     `#1f4a3a` on `#d5e0d8`.
   - Roles: current `#2f6e55`; previous `#94958f` (dark `#6b737a`);
-    plan `#464946`, dashed;
+    plan `#464946`, dotted (the previous period stays dashed);
     better is the accent on its wash; worse `#9a2f22` on `#f4e4e1`.
     Previous was raised from `#c4c5bf` to pass 3:1 on the light surface
     ([palette contrast decisions](../design/palettes.md#bottle-the-default)).

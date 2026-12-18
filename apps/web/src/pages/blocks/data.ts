@@ -30,7 +30,7 @@ import {
   type PartSource,
   type QueryAnswer,
 } from "../page-read";
-import type { PageFilters, Range } from "../filters";
+import { sparkRanges, type PageFilters, type Range } from "../filters";
 import type { PageMetricRead, PageViewer } from "../viewer";
 import type { Direction } from "../../charts/change";
 import { scopedInput, type Parameter } from "./types";
@@ -188,14 +188,16 @@ export const tileQuery = (
         source === undefined
           ? metricSeriesData(client, signal, ref, range, "week", input, date)
           : fromPart(client, signal, source, part, date).then(seriesData);
+      // A period that is over draws the weeks it holds whole (`sparkRanges`).
+      const weeks = sparkRanges(filters);
       const [value, comparison, spark, previousSpark] = await Promise.all([
         scalar(filters.range, "current"),
         filters.comparison === null
           ? null
           : scalar(filters.comparison, "comparison"),
-        sparkline ? series(filters.range, "spark") : null,
-        sparkline && !deferComparisonSpark && filters.comparison !== null
-          ? series(filters.comparison, "previous_spark")
+        sparkline ? series(weeks.range, "spark") : null,
+        sparkline && !deferComparisonSpark && weeks.comparison !== null
+          ? series(weeks.comparison, "previous_spark")
           : null,
       ]);
       const summary: TileSummary = {
@@ -371,15 +373,16 @@ export const tileGroupQuery = (
                 ),
               ),
             );
+          const weeks = sparkRanges(filters);
           const [current, comparison, sparks, previousSparks] =
             await Promise.all([
               scalarReads(client, signal, tiles, filters.range, input),
               filters.comparison === null
                 ? null
                 : scalarReads(client, signal, tiles, filters.comparison, input),
-              sparkline ? series(filters.range) : null,
-              sparkline && filters.comparison !== null
-                ? series(filters.comparison)
+              sparkline ? series(weeks.range) : null,
+              sparkline && weeks.comparison !== null
+                ? series(weeks.comparison)
                 : null,
             ]);
           for (const [index, tile] of tiles.entries()) {

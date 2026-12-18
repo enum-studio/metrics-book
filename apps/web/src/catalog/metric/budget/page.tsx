@@ -1558,7 +1558,7 @@ export function BudgetView({
             fromZero={amount}
             format={metric.format}
             brand={brand}
-            label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is dashed from start to end.`}
+            label={`Actual and ${hasPlan ? "plan" : "target"} by ${byDay ? "day" : "month"}. The ${hasPlan ? "plan" : "target"} is dotted from start to end.`}
           />
         )}
         {byDay && budget.can_set && periods.some((p) => !isClosed(p, now)) && (
