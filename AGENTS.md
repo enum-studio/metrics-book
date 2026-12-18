@@ -400,6 +400,10 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
 3. A branch reaches `main` through a pull request from
    `.github/pull_request_template.md`: what changed in business words, the
    layers touched, the checks you ran, and `expected_changes`.
+   A change to how something works updates, in the same pull request, every
+   text that explains it: the docs, the app's guides, `--help`, the managed
+   block and the spec or decision. Search for the old behaviour's words before
+   you push, so no text still describes it.
 4. A person reviews; `CODEOWNERS` names the reviewer of the sensitive
    paths. Agents propose; people merge.
 5. Migrations apply themselves when the api starts.
