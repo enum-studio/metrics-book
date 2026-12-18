@@ -718,7 +718,9 @@ function ClearFiltersButton({
  * until a reader takes it off (`off`); with none left to add there is no
  * "+ Filter".
  * `clear` adds Clear filters after them while a filter is set, `views` the
- * reader's saved views, and `trailing` ends the bar.
+ * reader's saved views, `trailing` ends the bar with the page's freshness, and
+ * `actions` are the page's own buttons (Save, usage, alert, export), which a
+ * dashboard keeps on the filters' row, at its end.
  */
 export function FilterBar({
   filters,
@@ -730,6 +732,7 @@ export function FilterBar({
   clear,
   views,
   trailing,
+  actions,
 }: {
   filters: readonly ShellFilter[];
   page: Pick<Page, "filters" | "parameter" | "title">;
@@ -745,6 +748,8 @@ export function FilterBar({
   views?: ReactNode;
   /** Shown at the bar's end, such as the page's freshness. */
   trailing?: ReactNode;
+  /** The page's buttons, at the bar's end: its own row would repeat the heading. */
+  actions?: ReactNode;
 }) {
   const set = useSetFilter();
   const write = useFilterAddress();
@@ -834,7 +839,12 @@ export function FilterBar({
     };
   }, []);
 
-  if (compact && shown.length === 0 && trailing === undefined)
+  if (
+    compact &&
+    shown.length === 0 &&
+    trailing === undefined &&
+    actions === undefined
+  )
     return views ?? null;
   const opener = (name: string) => (open: boolean) => {
     // Its last value was unticked: the chip goes with its list.
@@ -925,10 +935,16 @@ export function FilterBar({
         )}
         {!aboveHeading && reset}
         {views}
-        {(trailing !== undefined || (aboveHeading && clear !== undefined)) && (
-          <span className="ms-auto flex min-w-0 items-center gap-2">
+        {(trailing !== undefined ||
+          actions !== undefined ||
+          (aboveHeading && clear !== undefined)) && (
+          <span
+            data-filter-end
+            className="filter-end ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2"
+          >
             {trailing}
             {aboveHeading && reset}
+            {actions}
           </span>
         )}
       </fieldset>

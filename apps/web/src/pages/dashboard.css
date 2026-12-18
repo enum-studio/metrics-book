@@ -32,7 +32,7 @@
   .page-filters[data-dashboard-filters] {
     margin-inline: calc(var(--sheet-pad-x) * -1);
     padding-inline: var(--sheet-pad-x);
-    margin-block-end: var(--space-4);
+    margin-block-end: var(--space-3);
   }
 
   /* A saved grouping can be the only control above the heading. */
@@ -318,6 +318,82 @@
 
   .page-controls > [data-dashboard-filters] {
     border-block-end: 0;
+  }
+}
+
+/* The page's own buttons end the filters' row: Save, usage, alert, export.
+   Below 1536 they say it with icons so the row keeps its filters in view; the
+   words stay for assistive technology. Save still names itself from 1024 and
+   sits in the top bar below it. */
+.filter-actions {
+  flex: none;
+  min-inline-size: 0;
+}
+
+.filter-actions > .resource-meta {
+  margin: 0;
+}
+
+@media (width < 1536px) {
+  .filter-actions .button-words,
+  .filter-actions .u-text {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+
+  .filter-actions .button-words ~ svg {
+    display: none;
+  }
+
+  .filter-actions .button-icon {
+    display: block;
+  }
+
+  .filter-actions :is([data-export-menu], .relative) > .mb-button {
+    padding-inline: calc(var(--space-1) * 2.5);
+  }
+}
+
+/* A phone's strip scrolls the filters sideways; the buttons stay at its end,
+   on the strip's own surface, so they are never scrolled off. */
+@media (width < 640px) {
+  .filter-end {
+    display: contents;
+  }
+
+  /* The strip fades both ends while there is more to scroll; with buttons
+     stuck at its end only the start fades, so they never sit under a fade. */
+  @supports (animation-timeline: scroll()) {
+    .page-controls:has(.filter-actions) {
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        var(--mask-opaque) var(--edge-start)
+      );
+    }
+  }
+
+  .filter-actions {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 1;
+    margin-inline: auto calc(var(--sheet-pad-x) * -1);
+    padding-inline: var(--space-2) var(--sheet-pad-x);
+    background: var(--mb-surface);
+  }
+
+  .filter-actions .mb-button {
+    justify-content: center;
+    inline-size: var(--tap);
+    min-inline-size: 0;
+    padding-inline: 0;
+  }
+
+  .filter-actions .resource-meta > :is(.u-chip, [data-questions-chip]) {
+    display: none;
   }
 }
 
