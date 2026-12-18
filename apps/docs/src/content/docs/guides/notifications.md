@@ -100,7 +100,7 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 | The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
 | Access changed, so not everyone may see the number | Notify people or roles instead. |
 
-A message that Slack refused is tried again at the next check. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
+A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
 
 ## Choose channels and delivery times
 
@@ -110,7 +110,7 @@ Defaults use UTC with quiet hours and daily digest off. Quiet hours defer email 
 
 Without the digest, you get one message per alert and period on each channel. An alert that checks each group lists the groups over the limit with their numbers, furthest past the limit first. It lists up to 20 and counts the rest. A group that passes the limit later in the same period arrives as a reply in the Slack thread. On email it is one more message with the same subject, at most one a day per alert. A percentage-change alert shows the change next to each number. The link opens the alert on that period, so the numbers read the same there. Each message is checked against your access when it is sent.
 
-If an email or Slack message does not arrive, the alert says so in your inbox and on its own page, such as "Slack: not delivered", with the reason. The alert itself is always in the inbox. A failed message is not sent again, because a provider's unclear answer can mean that it arrived.
+If your newest email or Slack message about an alert does not arrive, the alert says so in your inbox and beside its numbers, such as "Slack: not delivered", with the reason. "Not confirmed" means that the service gave no clear answer. The message may have arrived, so it is not sent again. If you left the inbox out of an alert's channels, you do not see this.
 
 Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
 

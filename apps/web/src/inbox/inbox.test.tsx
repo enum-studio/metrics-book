@@ -882,6 +882,7 @@ it("says under an alert that its Slack message did not arrive, and why", async (
     channel: "slack" as const,
     reason: "slack_user_not_found",
     message: "Slack has no account with your address.",
+    uncertain: false,
   };
   await openAt("/inbox", (client) => {
     client.setQueryData(inboxQuery().queryKey, {
@@ -904,7 +905,9 @@ it("says under an alert that its Slack message did not arrive, and why", async (
           period: one.period,
           ids: ["2", "3"],
           unread: 2,
-          undelivered: [{ ...failed, channel: "email" as const }],
+          undelivered: [
+            { ...failed, channel: "email" as const, uncertain: true },
+          ],
         },
         { rule: "quiet", period: one.period, ids: ["4"], unread: 1 },
       ],
@@ -918,7 +921,7 @@ it("says under an alert that its Slack message did not arrive, and why", async (
   ).toBe("Slack: not delivered. Slack has no account with your address.");
   const grouped = document.querySelector("[data-inbox-message]");
   expect(grouped?.querySelectorAll("[data-undelivered]")).toHaveLength(1);
-  expect(grouped?.textContent).toContain("Email: not delivered.");
+  expect(grouped?.textContent).toContain("Email: not confirmed.");
   expect(
     document.querySelector('[data-notification="4"] [data-undelivered]'),
   ).toBeNull();

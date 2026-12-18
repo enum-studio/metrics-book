@@ -657,7 +657,7 @@ it("keeps the rows of an alert apart once its metric or severity was edited with
   );
 });
 
-it("says which email or Slack message of an entry did not arrive, from the newest send, and only to its reader", async () => {
+it("says which email or Slack message of an entry did not arrive, from the newest send, never for the person's own choice, and only to its reader", async () => {
   const reader = async () => {
     const cookie = await signIn(built, ["viewer"]);
     const session = await built.auth.api.getSession({
@@ -681,6 +681,7 @@ it("says which email or Slack message of an entry did not arrive, from the newes
     channel: string,
     reasons: string[],
     severity = "warning",
+    released = true,
   ) => {
     const id = (
       await migrator.query<{ id: string }>(
@@ -690,8 +691,9 @@ it("says which email or Slack message of an entry did not arrive, from the newes
     ).rows[0]?.id;
     for (const [index, reason] of reasons.entries())
       await migrator.query(
-        `insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,status,reason,attempted_at)
-          values($1,$2,$3,$4,$5,'fired',now(),$6,case when $7='ok' then 'done' else 'failed' end,$7,now())`,
+        `insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,status,reason,attempted_at,released_at)
+          select $1,$2,$3,$4,$5,'fired',now(),$6,case $7 when 'ok' then 'done' when 'cancelled' then 'cancelled' else 'failed' end,
+            nullif($7,'cancelled'),case when $7<>'cancelled' then now() end,case when $8 and $7<>'cancelled' then now() end`,
         [
           id,
           index + 1,
@@ -700,23 +702,60 @@ it("says which email or Slack message of an entry did not arrive, from the newes
           rule,
           { metric: "shop.sales", severity },
           reason,
+          released,
         ],
       );
   };
-  for (const rule of ["failed", "arrived_later", "muted", "critical_only"])
+  for (const rule of [
+    "failed",
+    "arrived_later",
+    "muted",
+    "turned_off",
+    "critical_only",
+    "not_checked",
+    "waited",
+    "withdrawn",
+  ])
     await notice(one.id, rule);
   await message(one.id, "failed", "slack", ["ok", "slack_user_not_found"]);
   await message(one.id, "failed", "email", ["ok"]);
   await message(one.id, "arrived_later", "slack", ["network", "ok"]);
   await message(one.id, "muted", "slack", ["recipient_unavailable"]);
+  await message(one.id, "turned_off", "slack", ["channel_disabled"]);
   await message(one.id, "critical_only", "slack", ["network"], "critical");
-  const digest = await notice(one.id, "digest");
-  await migrator.query(
-    `insert into notification_delivery(notification_id,channel,status,reason,due_at,batch_key,attempted_at)
-      values($1,'email','failed','timeout',now(),'test',now())
-      on conflict (notification_id,channel) do update set status='failed',reason='timeout',attempted_at=now()`,
-    [digest],
+  await message(
+    one.id,
+    "not_checked",
+    "slack",
+    ["sender_failed"],
+    "warning",
+    false,
   );
+  await message(one.id, "waited", "slack", ["network", "cancelled"]);
+  await message(one.id, "withdrawn", "slack", ["ok", "cancelled"]);
+  await migrator.query(
+    "update alert_message set withdrawn_at=now() where recipient_user_id=$1 and rule='withdrawn'",
+    [one.id],
+  );
+  // A digest failed for two values; after one of them a message arrived.
+  const digest = async (rule: string) => {
+    for (const country of ["DK", "SE"]) {
+      const { rows } = await migrator.query<{ id: string }>(
+        `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+         values($1,$2,'warning','shop.sales','2026-11-16',$3,false,'/catalog/metrics/shop/sales') returning id`,
+        [one.id, rule, { country }],
+      );
+      await migrator.query(
+        `insert into notification_delivery(notification_id,channel,status,reason,due_at,batch_key,attempted_at)
+          values($1,'email','failed','timeout',now(),'test',now()-interval '1 hour')
+          on conflict (notification_id,channel) do update set status='failed',reason='timeout',attempted_at=now()-interval '1 hour'`,
+        [rows[0]?.id],
+      );
+    }
+  };
+  await digest("digest");
+  await digest("digest_then_message");
+  await message(one.id, "digest_then_message", "email", ["ok"]);
   await notice(other.id, "failed");
   const undelivered = async (cookie: string) =>
     Object.fromEntries(
@@ -734,17 +773,20 @@ it("says which email or Slack message of an entry did not arrive, from the newes
           : [
               [
                 entry.rule,
-                entry.undelivered.map(({ channel, reason }) => [
+                entry.undelivered.map(({ channel, reason, uncertain }) => [
                   channel,
                   reason,
+                  uncertain,
                 ]),
               ],
             ],
       ),
-    ) as Record<string, string[][]>;
+    ) as Record<string, unknown[][]>;
   expect(await undelivered(one.cookie)).toEqual({
-    failed: [["slack", "slack_user_not_found"]],
-    digest: [["email", "timeout"]],
+    failed: [["slack", "slack_user_not_found", false]],
+    not_checked: [["slack", "not_reviewed", false]],
+    waited: [["slack", "expired", false]],
+    digest: [["email", "timeout", true]],
   });
   expect(await undelivered(other.cookie)).toEqual({});
 });

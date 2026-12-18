@@ -55,9 +55,13 @@ and it lists the values. Spec:
   exception: only 500 are stored, so a later message also needs a new inbox
   row.
 - **A failed message is shown where the alert is.** The inbox answer carries the
-  newest send of each entry that failed, per channel, with its closed reason and
-  a sentence from the api. The inbox and the alert's page show it. A send that
-  the person's own mute or quiet hours ended is no failure and is not shown.
+  newest send of each entry and channel when it failed, with a closed reason and
+  a sentence from the api. It says "not confirmed" when the answer left it open
+  whether the message arrived. The inbox shows it, and the alert's page beside
+  the numbers. A send that the person's own choice ended, such as a mute or a
+  channel they turned off, is no failure and is not shown. Two gaps stay: a
+  person who left the inbox out of the alert's channels sees nothing, and a
+  reply that arrives hides an earlier one that did not.
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
   person who adds a channel, leaves the digest or is upgraded to this queue is
   not sent the alerts they had. A value the older queue carries on the same
@@ -107,17 +111,20 @@ and it lists the values. Spec:
   it. No answer means no message. The database holds the channel's name only;
   its id comes from `stack.yml` in the image, and the alert's own file there
   must still name the channel. So no stored value can point a number at a channel
-  the project did not choose for that alert. Without `chat:write.public`, Slack itself refuses a
-  channel the app is not in. Slack could still change the channel in the moment
+  the project did not choose for that alert. Without `chat:write.public`, Slack
+  itself refuses a channel the app is not in. Slack could still change the channel in the moment
   between the question and the post.
 - **The admins hear why a channel got nothing.** A refusal of the policy or a
   send that failed puts a notice in the inbox of every admin: the alert, the
   channel and a closed reason, never a value, a group or Slack's own words. It
   can tell an admin that the alert fired. It is shown only while its reader is
-  an admin, and the same reason comes at most once a calendar week.
+  an admin, and the same reason comes at most once a calendar week. A message
+  that the api did not decide in time is told too, because a daily alert's next
+  check looks at another day. Two ends stay quiet: a newer publication, which
+  brings a check of its own, and a message with no value left to say.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
-  check queues them again. A timeout counts as told, and so does one of Slack's
+  check of the same period queues them again. A timeout counts as told, and so does one of Slack's
   own server errors, which can follow a message that was posted.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.

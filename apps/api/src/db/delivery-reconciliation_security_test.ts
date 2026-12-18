@@ -400,7 +400,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
     const kept = [
       { rule: "abandoned", status: "failed", reason: "sender_failed" },
       { rule: "fresh", status: "sending", reason: null },
-      { rule: "unreleased", status: "failed", reason: "superseded" },
+      { rule: "unreleased", status: "failed", reason: "not_reviewed" },
       { rule: "waiting", status: "pending", reason: null },
       { rule: "waits_too_long", status: "failed", reason: "expired" },
     ];
@@ -414,7 +414,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
           : each,
       ),
     );
-    // Slack was turned off, or nothing was sent: no notice. The others are told.
+    // Turning Slack off is a choice. The others are told to each admin.
     expect(
       (
         await client.query(
@@ -425,6 +425,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
     ).toEqual([
       { alert: "abandoned", reason: "sender_failed" },
       { alert: "old", reason: "expired" },
+      { alert: "unreleased", reason: "not_reviewed" },
       { alert: "waits_too_long", reason: "expired" },
     ]);
   });

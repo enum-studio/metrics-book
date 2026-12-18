@@ -16660,6 +16660,7 @@ export interface operations {
                 channel: "email" | "slack";
                 message: string;
                 reason: string;
+                uncertain: boolean;
               }[];
               unread: number;
             }[];
@@ -16772,6 +16773,7 @@ export interface operations {
                     | "row_rule"
                     | "policy_tag"
                     | "no_longer_allowed"
+                    | "not_reviewed"
                     | "slack_channel_unlisted"
                     | "slack_channel_missing"
                     | "slack_channel_not_member"

@@ -3827,7 +3827,7 @@ export const alertChannelEvent = pgTable(
     ),
     check(
       "alert_channel_event_reason",
-      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused')`,
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused')`,
     ),
     check(
       "alert_channel_event_lifecycle",

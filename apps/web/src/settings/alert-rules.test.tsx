@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -360,8 +360,8 @@ it("opens an alert with each country past the limit and lists only its follow-up
           {
             channel: "slack" as const,
             reason: "network",
-            message:
-              "The send was not confirmed, so the message may still have arrived.",
+            message: "Nothing confirmed that the message arrived.",
+            uncertain: true,
           },
         ],
         notifications: [
@@ -420,7 +420,7 @@ it("opens an alert with each country past the limit and lists only its follow-up
   ).not.toBeNull();
   expect(sheet?.textContent).toContain("Edit alert");
   expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
-    "Slack: not delivered. The send was not confirmed, so the message may still have arrived.",
+    "Slack: not confirmed. Nothing confirmed that the message arrived.",
   );
 });
 
@@ -454,6 +454,43 @@ it("reads a linked alert's notifications by its rule and period, every page", as
     ]);
   });
   traffic.done();
+});
+
+it("shows only what the newest wording of an alert failed to deliver", async () => {
+  const entry = (message: string | null) => ({
+    rule: MINE.name,
+    period: "2026-11-01",
+    ids: [],
+    unread: 0,
+    ...(message && {
+      undelivered: [
+        { channel: "slack", reason: "expired", message, uncertain: false },
+      ],
+    }),
+  });
+  for (const [newest, shown] of [
+    ["The newest failed.", ["Slack: not delivered. The newest failed."]],
+    [null, []],
+  ] as const) {
+    const traffic = answering((request) =>
+      new URL(request.url).pathname === "/api/v1/me/notifications"
+        ? Response.json({
+            notifications: [],
+            messages: [entry(newest), entry("An older one failed.")],
+            next_cursor: null,
+            unread_count: 0,
+          })
+        : undefined,
+    );
+    const client = new QueryClient();
+    const { undelivered } = await client.query(
+      alertNotificationsQuery(MINE.name, "2026-11-01"),
+    );
+    expect(
+      undelivered.map(({ message }) => `Slack: not delivered. ${message}`),
+    ).toEqual(shown);
+    traffic.done();
+  }
 });
 
 it("says that a linked alert's follow-ups could not be read", async () => {

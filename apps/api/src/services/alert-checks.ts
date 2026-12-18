@@ -184,6 +184,8 @@ export const inboxMessage = z.object({
         channel: z.enum(["email", "slack"]),
         reason: z.string(),
         message: z.string(),
+        /** Nobody knows whether it arrived. */
+        uncertain: z.boolean(),
       }),
     )
     .optional(),
@@ -543,38 +545,47 @@ export function createNotifications(
             entry.ids.push(notice.id);
             if (notice.read_at === null) entry.unread += 1;
           }
-          // The newest send of each entry and channel. Immediate messages are
-          // events of the message queue, a digest's items rows of the old one.
-          const { rows: failed } = await pool.query<{
+          // The newest send of each entry and channel that the person did not
+          // end by their own choice. Immediate messages are events of the
+          // message queue, a digest's items rows of the older one.
+          const { rows: sends } = await pool.query<{
             id: string;
             channel: "email" | "slack";
+            arrived: boolean;
             reason: string;
           }>(
-            `select s.id,s.channel,s.reason from (
-              select distinct on (n.id,e.channel) n.id,e.channel,e.status,e.reason
+            `select distinct on (id,channel) id,channel,arrived,reason from (
+              select n.id,e.channel,e.status='done' as arrived,e.sequence,coalesce(e.attempted_at,e.created_at) as at,
+                  case when e.status='cancelled' then 'expired'
+                    when e.reason='sender_failed' and e.released_at is null then 'not_reviewed' else e.reason end as reason
                 from notification n
-                join alert_message m on m.recipient_user_id=n.recipient_user_id and m.rule=n.rule and m.period=n.period
+                join alert_message m on (m.recipient_user_id,m.rule,m.period)=(n.recipient_user_id,n.rule,n.period)
                 join alert_message_event e on e.message_id=m.id and e.state->>'metric'=n.metric and e.state->>'severity'=n.severity
-                where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and e.status<>'cancelled'
-                order by n.id,e.channel,e.sequence desc
-              ) s where s.status='failed'
-            union all
-            select d.notification_id,d.channel,d.reason from notification_delivery d
-              join notification n on n.id=d.notification_id and n.recipient_user_id=$1
-              where d.notification_id=any($2::uuid[]) and d.channel in ('email','slack') and d.status='failed'
-            order by channel`,
-            [principal.id, messages.flatMap(({ ids }) => ids)],
+                where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and n.kind='alert'
+                  and (e.status in ('done','failed') or (e.status='cancelled' and m.withdrawn_at is null))
+              union all
+              select n.id,d.channel,d.status='done',0,coalesce(d.attempted_at,d.due_at),d.reason
+                from notification n
+                join notification o on (o.recipient_user_id,o.rule,o.metric,o.period,o.severity,o.kind)=(n.recipient_user_id,n.rule,n.metric,n.period,n.severity,n.kind)
+                join notification_delivery d on d.notification_id=o.id and d.channel in ('email','slack') and d.status in ('done','failed')
+                where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and n.kind='alert'
+              ) s where reason is null or reason not in ('channel_disabled','recipient_unavailable')
+              order by id,channel,at desc,sequence desc,arrived,reason`,
+            [principal.id, messages.flatMap(({ ids }) => ids.slice(0, 1))],
           );
           for (const entry of messages) {
-            const reasons = new Map<"email" | "slack", string>();
-            for (const { id, channel, reason } of failed)
-              if (entry.ids.includes(id) && !reasons.has(channel))
-                reasons.set(channel, reason);
-            const undelivered = [...reasons].flatMap(([channel, reason]) => {
-              const message = PERSON_FAILURES[reason];
-              return message === undefined
+            const undelivered = sends.flatMap((send) => {
+              const failure = PERSON_FAILURES[send.reason];
+              return send.id !== entry.ids[0] || send.arrived || !failure
                 ? []
-                : [{ channel, reason, message }];
+                : [
+                    {
+                      channel: send.channel,
+                      reason: send.reason,
+                      message: failure.message,
+                      uncertain: failure.uncertain ?? false,
+                    },
+                  ];
             });
             if (undelivered.length > 0) entry.undelivered = undelivered;
           }

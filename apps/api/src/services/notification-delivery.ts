@@ -416,10 +416,13 @@ export function createNotificationDelivery(deps: {
    * check refuses it, and the database tells the admins.
    */
   async function reviewChannel(claim: ChannelClaim): Promise<void> {
-    const approve = (refused: boolean, payload: object | null = null) =>
+    const approve = (
+      decision: "send" | "refused" | "nothing" | "failed",
+      payload: object | null = null,
+    ) =>
       deps.pool.query("select public.alert_channel_approve($1,$2,$3)", [
         claim.handle,
-        refused,
+        decision,
         payload === null ? null : JSON.stringify(payload),
       ]);
     try {
@@ -430,29 +433,28 @@ export function createNotificationDelivery(deps: {
         [{ ...state, id: claim.handle, personal: true, evenWithheld: false }],
       );
       if (!allowed.has(claim.handle)) {
-        // An older catalog is no refusal: the next check reads the alert again.
-        await approve(!stale.has(claim.handle));
+        // An older catalog is no refusal: the newer one has a check of its own.
+        await approve(stale.has(claim.handle) ? "nothing" : "refused");
         return;
       }
-      await approve(
-        false,
-        renderAlertMessage({
-          channel: "slack",
-          kind: claim.kind,
-          state,
-          told: alertGroups.parse(claim.told),
-          label: sentence(claim.rule),
-          period: claim.period,
-          valueNames: readableValueNames(
-            deps.pages ?? {},
-            deps.datasets,
-            queryable,
-          ),
-          brand: deps.brand ?? DEFAULT_NUMBER_BRAND,
-        }),
-      );
+      const payload = renderAlertMessage({
+        channel: "slack",
+        kind: claim.kind,
+        state,
+        told: alertGroups.parse(claim.told),
+        label: sentence(claim.rule),
+        period: claim.period,
+        valueNames: readableValueNames(
+          deps.pages ?? {},
+          deps.datasets,
+          queryable,
+        ),
+        brand: deps.brand ?? DEFAULT_NUMBER_BRAND,
+      });
+      // Nothing to say when every value left over the limit was said before.
+      await approve(payload === null ? "nothing" : "send", payload);
     } catch (error) {
-      await approve(false);
+      await approve("failed");
       throw error;
     }
   }

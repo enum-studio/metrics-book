@@ -29,7 +29,7 @@ export const alertNotificationsQuery = (rule: string, period: string) =>
     queryKey: ["notifications", "alert", rule, period],
     queryFn: async () => {
       const notifications = [];
-      const undelivered: Undelivered[] = [];
+      let undelivered: Undelivered[] | undefined;
       let cursor: string | undefined;
       do {
         const page = await read(
@@ -38,11 +38,9 @@ export const alertNotificationsQuery = (rule: string, period: string) =>
           }),
         );
         notifications.push(...page.notifications);
-        for (const each of page.messages?.flatMap(
-          (message) => message.undelivered ?? [],
-        ) ?? [])
-          if (!undelivered.some(({ channel }) => channel === each.channel))
-            undelivered.push(each);
+        // The first entry is the newest: an alert edited within the period has
+        // an older one for what it said before.
+        undelivered ??= page.messages?.[0]?.undelivered ?? [];
         cursor = page.next_cursor ?? undefined;
       } while (cursor !== undefined);
       return { notifications, undelivered };

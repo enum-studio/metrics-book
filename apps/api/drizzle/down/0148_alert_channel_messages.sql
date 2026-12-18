@@ -64,7 +64,7 @@ drop function public.alert_channel_release(uuid);
 --> statement-breakpoint
 drop function public.alert_channel_take();
 --> statement-breakpoint
-drop function public.alert_channel_approve(uuid,boolean,jsonb);
+drop function public.alert_channel_approve(uuid,text,jsonb);
 --> statement-breakpoint
 drop function public.alert_channel_queue(uuid,text,text,date,jsonb);
 --> statement-breakpoint
