@@ -16627,6 +16627,12 @@ export interface operations {
         };
         content: {
           "application/json": {
+            messages?: {
+              ids: string[];
+              period: string | null;
+              rule: string | null;
+              unread: number;
+            }[];
             next_cursor: string | null;
             notifications: (
               | {
@@ -23943,6 +23949,227 @@ export interface operations {
             labels?: string[];
             /** @constant */
             layout?: "fill";
+            layout_definition: {
+              name: string;
+              widths: {
+                desktop: {
+                  below: "questions"[];
+                  body: {
+                    /** @enum {string} */
+                    scroll: "page" | "block";
+                  };
+                  parts: {
+                    actions: {
+                      /** @enum {string} */
+                      counts: "shown" | "hidden";
+                      /** @enum {string} */
+                      labels: "words" | "icons" | "auto";
+                    };
+                    filters: {
+                      name_when_stuck: boolean;
+                      /** @enum {string} */
+                      order: "period_first" | "as_listed";
+                    };
+                    freshness: {
+                      /** @enum {string} */
+                      size: "chip" | "icon";
+                    };
+                    questions: Record<string, never>;
+                    tabs: Record<string, never>;
+                    title: {
+                      /** @enum {string} */
+                      crumb: "above" | "inline";
+                      /** @enum {string} */
+                      facts: "line" | "inline";
+                      /** @enum {string} */
+                      size: "title" | "heading";
+                      /** @enum {string} */
+                      subtitle: "hint" | "line";
+                    };
+                    views: Record<string, never>;
+                  };
+                  top: {
+                    class: string[];
+                    end: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    middle: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    row: string;
+                    /** @enum {string} */
+                    scroll: "wrap" | "sideways";
+                    start: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    sticky: boolean;
+                  }[];
+                  top_bar: "actions.save"[];
+                };
+                phone: {
+                  below: "questions"[];
+                  body: {
+                    /** @enum {string} */
+                    scroll: "page" | "block";
+                  };
+                  parts: {
+                    actions: {
+                      /** @enum {string} */
+                      counts: "shown" | "hidden";
+                      /** @enum {string} */
+                      labels: "words" | "icons" | "auto";
+                    };
+                    filters: {
+                      name_when_stuck: boolean;
+                      /** @enum {string} */
+                      order: "period_first" | "as_listed";
+                    };
+                    freshness: {
+                      /** @enum {string} */
+                      size: "chip" | "icon";
+                    };
+                    questions: Record<string, never>;
+                    tabs: Record<string, never>;
+                    title: {
+                      /** @enum {string} */
+                      crumb: "above" | "inline";
+                      /** @enum {string} */
+                      facts: "line" | "inline";
+                      /** @enum {string} */
+                      size: "title" | "heading";
+                      /** @enum {string} */
+                      subtitle: "hint" | "line";
+                    };
+                    views: Record<string, never>;
+                  };
+                  top: {
+                    class: string[];
+                    end: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    middle: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    row: string;
+                    /** @enum {string} */
+                    scroll: "wrap" | "sideways";
+                    start: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    sticky: boolean;
+                  }[];
+                  top_bar: "actions.save"[];
+                };
+                tablet: {
+                  below: "questions"[];
+                  body: {
+                    /** @enum {string} */
+                    scroll: "page" | "block";
+                  };
+                  parts: {
+                    actions: {
+                      /** @enum {string} */
+                      counts: "shown" | "hidden";
+                      /** @enum {string} */
+                      labels: "words" | "icons" | "auto";
+                    };
+                    filters: {
+                      name_when_stuck: boolean;
+                      /** @enum {string} */
+                      order: "period_first" | "as_listed";
+                    };
+                    freshness: {
+                      /** @enum {string} */
+                      size: "chip" | "icon";
+                    };
+                    questions: Record<string, never>;
+                    tabs: Record<string, never>;
+                    title: {
+                      /** @enum {string} */
+                      crumb: "above" | "inline";
+                      /** @enum {string} */
+                      facts: "line" | "inline";
+                      /** @enum {string} */
+                      size: "title" | "heading";
+                      /** @enum {string} */
+                      subtitle: "hint" | "line";
+                    };
+                    views: Record<string, never>;
+                  };
+                  top: {
+                    class: string[];
+                    end: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    middle: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    row: string;
+                    /** @enum {string} */
+                    scroll: "wrap" | "sideways";
+                    start: (
+                      | "title"
+                      | "tabs"
+                      | "filters"
+                      | "views"
+                      | "freshness"
+                      | "actions"
+                      | "questions"
+                    )[];
+                    sticky: boolean;
+                  }[];
+                  top_bar: "actions.save"[];
+                };
+              };
+            };
             list?: {
               path: string;
               title: string;

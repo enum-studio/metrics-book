@@ -36,6 +36,11 @@ def inbox(
 ) -> None:
     """List your inbox, 50 notifications at a time.
 
+    The answer groups the rows of this page per alert and period under
+    `messages`: each has the rule, the period, the ids of its rows and how many
+    are unread. An alert whose metric or severity changed within the period has
+    one message for each.
+
     Examples: mb inbox --unread --json
     mb inbox --rule net_sales_down --period 2026-11-01 --json
     """

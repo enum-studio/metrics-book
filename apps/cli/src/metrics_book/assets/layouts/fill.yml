@@ -1,0 +1,36 @@
+# The core's fill page (docs/specs/2026-12-18-page-layouts.md, L1 and L2): one
+# block fills the window under one slim bar and scrolls inside itself. The bar
+# holds the title and the tabs at its start, the page's buttons at its end, and
+# the filters between them where they fit, else on a line of their own. Below
+# 640 the title and the buttons share the bar's first line, and the tabs and the
+# filters each take one under it. The questions open in a sheet from the buttons.
+label: One block fills the window
+top:
+  - row: bar
+    class: mb-bar
+    start: [title, tabs]
+    middle: [filters, views, freshness]
+    end: [actions]
+body:
+  scroll: block
+below: []
+parts:
+  title: { size: heading, crumb: inline, facts: inline }
+  filters: { order: as_listed, name_when_stuck: false }
+tablet:
+  top_bar: [actions.save]
+phone:
+  top:
+    - row: bar
+      class: mb-bar
+      start: [title]
+      end: [actions]
+    - row: tabs
+      class: mb-bar
+      start: [tabs]
+    - row: controls
+      class: mb-bar
+      scroll: sideways
+      start: [filters, views, freshness]
+  parts:
+    actions: { labels: icons, counts: hidden }

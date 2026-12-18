@@ -59,6 +59,7 @@ import {
 } from "../../test/anfra-fixture.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
 
 const state = resolve("../../.metrics_book/state");
 mkdirSync(state, { recursive: true });
@@ -283,6 +284,7 @@ const bookPages: PageCatalog = {
     tab: String(path),
     subtitle: "A guide.",
     kind: "guide" as const,
+    layout_definition: STANDARD_LAYOUT,
     parameter: null,
     dimension: null,
     filters: [],

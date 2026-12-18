@@ -16,6 +16,7 @@ import { pageQuery, shellQuery, type Page, type Shell } from "../data";
 import { pageFilters } from "../filters";
 import { tileQuery, trendQuery } from "./data";
 import "../../styles.css";
+import { STANDARD_LAYOUT } from "../test-layouts";
 
 /*
  * Tiles that draw their weeks, with a weekly chart under them that the tiles
@@ -72,6 +73,7 @@ const PAGE: Page = {
   family: null,
   subtitle: "How the shops sell.",
   kind: "dashboard",
+  layout_definition: STANDARD_LAYOUT,
   filters: ["period", "compare"],
   parameter: null,
   sections: [

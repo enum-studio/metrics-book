@@ -98,6 +98,17 @@ export const questionNotificationShape = z.object({
   created_at: z.string(),
   read_at: z.string().nullable(),
 });
+/**
+ * One entry of the inbox: the rows of one alert rule, period, metric and
+ * severity on this page, or a single row that is not an alert. A rule and period of null mean the
+ * entry is that one row.
+ */
+export const inboxMessage = z.object({
+  rule: z.string().nullable(),
+  period: z.string().nullable(),
+  ids: z.array(z.uuid()),
+  unread: z.number().int().nonnegative(),
+});
 export const inboxAnswer = z.object({
   notifications: z.array(
     z.discriminatedUnion("kind", [
@@ -105,6 +116,8 @@ export const inboxAnswer = z.object({
       questionNotificationShape,
     ]),
   ),
+  /** The rows of this page grouped per alert rule, period, metric and severity, in order of first appearance. */
+  messages: z.array(inboxMessage).optional(),
   unread_count: z.number(),
   next_cursor: z.string().nullable(),
 });
@@ -396,9 +409,38 @@ export function createNotifications(
           });
           const counted = count.rows[0];
           if (!counted) throw new Error("Missing inbox count");
+          const messages: z.infer<typeof inboxMessage>[] = [];
+          const byKey = new Map<string, z.infer<typeof inboxMessage>>();
+          for (const notice of notifications) {
+            // An alert edited within the period keeps its rule name: what it
+            // said before the edit is an entry of its own.
+            const key =
+              notice.kind === "alert"
+                ? [
+                    notice.rule,
+                    notice.period,
+                    notice.metric,
+                    notice.severity,
+                  ].join("\u0000")
+                : null;
+            const entry: z.infer<typeof inboxMessage> =
+              notice.kind === "alert" && key !== null
+                ? (byKey.get(key) ?? {
+                    rule: notice.rule,
+                    period: notice.period,
+                    ids: [],
+                    unread: 0,
+                  })
+                : { rule: null, period: null, ids: [], unread: 0 };
+            if (key !== null) byKey.set(key, entry);
+            if (entry.ids.length === 0) messages.push(entry);
+            entry.ids.push(notice.id);
+            if (notice.read_at === null) entry.unread += 1;
+          }
           return {
             answer: {
               notifications,
+              messages,
               unread_count: counted.count,
               next_cursor:
                 listed.length > 50 ? (notifications.at(-1)?.id ?? null) : null,

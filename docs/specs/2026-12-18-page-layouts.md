@@ -43,8 +43,8 @@ of them moved parts that already existed.
 
 ## What is hard-coded today
 
-Read on `main` at 701a90f8, with #761 (filter row actions) open. The page shell is
-`apps/web/src/pages/page.tsx` and `content.tsx`; its CSS is `page-head.css`,
+Read on `main` at a12622ad, with #761 (filter row actions) merged. The page shell
+is `apps/web/src/pages/page.tsx` and `content.tsx`; its CSS is `page-head.css`,
 `dashboard.css` and `fill-page.css`.
 
 ### The parts
@@ -56,8 +56,8 @@ Read on `main` at 701a90f8, with #761 (filter row actions) open. The page shell 
 | Tabs | the family's sub pages | `page-tabs.tsx`, placed by `content.tsx` |
 | Filters | period and comparison chips, dimension chips, `+ Filter`, Clear or Reset filters, the page's name once the bar is stuck | `filter-bar.tsx` |
 | Saved views | the reader's views and Save view | `views.tsx`, passed into the filter bar |
-| Freshness | the pill that says how fresh the inputs are | `freshness.tsx`, passed as the bar's `trailing` |
-| Actions | Save and the usage chip (`ResourceMeta`), Set up alert, Export and Present, and on a fill page Add to your space | `page.tsx` (`page-actions`) |
+| Freshness | the chip that says how fresh the inputs are: a clock and a word, or the warning alone when inputs are late, its sentence in a tip | `freshness.tsx`, passed as the bar's `trailing` |
+| Actions | Save and the usage chip (`ResourceMeta`), Set up alert, Export and Present, and on a fill page Add to your space | `page.tsx` (`filter-actions` on a dashboard, `page-actions` beside a fill page's title) |
 | Sections | each section's title, its (?), its breakdown toggle and its fold, then its blocks | `content.tsx` (`ReportSection`) |
 | Blocks | each block in a six column grid by `width` | `content.tsx` (`PageBlock`, `SPAN`) |
 | Questions | the page's questions under the sections | `page.tsx` (`QuestionsSection`) |
@@ -74,12 +74,12 @@ Read on `main` at 701a90f8, with #761 (filter row actions) open. The page shell 
 | The bar names the page once stuck | only once the heading has scrolled past | `filter-bar.tsx`: `headingPast` |
 | The bar sticks under the top | from 640, not on a fill page | `filter-bar.tsx` (`sm:sticky`), `fill-page.css` |
 | Below 640 filters and views are one sideways strip | `edge-strip` | `page.tsx`, `dashboard.css` |
-| Freshness ends the filter bar | `trailing` | `page.tsx` |
-| Actions share the title's line, else take the next | flex wrap | `page-head.css` (`.page-head`) |
-| Below 640 actions are icons beside the title | grid of two columns | `page-head.css` |
-| Below 640 the usage chip and the questions count hide | | `page-head.css` |
-| Tabs stand on their own line under the title | | `content.tsx`: `{!fill && tabs}` |
-| A fill page's bar: title and tabs left, buttons right, controls between when they fit, else a line of their own | floats from a 40rem container | `fill-page.css` |
+| Freshness, then the actions, end the filter bar on a dashboard (#761) | `trailing`, `actions` | `page.tsx`: `onBar` |
+| Below 1536 the actions on the filter bar are icons | | `dashboard.css` (`.filter-actions`) |
+| Below 640 the actions stay at the end of the sideways strip, as icons, and the usage chip and the questions count hide | | `dashboard.css` |
+| Below 1024 Save stands in the shell's top bar | | `saved.css`, `save-button.tsx` |
+| From 1024 the tabs share the title's row, under one rule; below, they take the line under it; an entity page's tabs always do | | `content.tsx` (`tabsInHead`), `page-head.css` |
+| A fill page's bar: title and tabs left, buttons right, controls between when they fit, else a line of their own | floats from a 40rem container, so a tablet has the desktop's bar; below it the buttons are icons and the tabs and controls each take a line | `fill-page.css` |
 | A fill page's title is a size smaller, and its crumb sits inline with a slash | | `fill-page.css` |
 | Questions stand under the sections, or open in a sheet on a fill page | | `page.tsx`: `questions={fill ? "sheet" : "below"}` |
 | Add to your space sits over each block, or in the bar on a fill page | | `page.tsx`: `blockControls` |
@@ -144,35 +144,43 @@ Its file stem is its name, as with every other definition. A layout has:
 - `extends`: another layout this one starts from, the core's or the project's.
 
 ```yaml
-# layouts/standard.yml, as the core ships it (today's dashboard, before #761)
+# packages/layouts/standard.yml, the core's (the dashboard as #761 left it)
 label: Standard page
 top:
   - row: controls
     sticky: true
     start: [filters, views]
-    end: [freshness]
+    end: [freshness, actions]
   - row: heading
-    start: [title]
-    end: [actions]
-  - row: tabs
-    start: [tabs]
+    start: [title, tabs]
 body:
   scroll: page
 below: [questions]
+parts:
+  actions: { labels: auto }
 tablet:
+  top:
+    - row: controls
+      sticky: true
+      start: [filters, views]
+      end: [freshness, actions]
+    - row: heading
+      start: [title]
+    - row: tabs
+      start: [tabs]
   top_bar: [actions.save]
 phone:
   top:
     - row: controls
       scroll: sideways
       start: [filters, views, freshness]
+      end: [actions]
     - row: heading
       start: [title]
-      end: [actions]
     - row: tabs
       start: [tabs]
   parts:
-    actions: {labels: icons, counts: hidden}
+    actions: { labels: icons, counts: hidden }
 ```
 
 `top_bar` is the one place outside the page: below 1024 the shell's top bar
@@ -233,7 +241,7 @@ Why this shape:
   375 a phone, 768 a tablet, 1280 and 1920 a desktop. The base of the file is the
   desktop, where an author looks first. `tablet` changes the desktop, and `phone`
   changes the tablet. A `top` given at a width replaces the whole `top`, and
-  `parts` merges one part at a time, so what a width says is all there is to read.
+  `parts` merges one option at a time, so what a width says is all there is to read.
   Finer steps stay inside a part, such as the comparison dates in the period chip
   from 1280, because they are about the part's own room.
 - **The widths are the window's, not the page's own.** Every other width rule of
@@ -259,7 +267,7 @@ Why this shape:
   row writes that row. A layout extends one that extends nothing, so an agent
   reads at most two files to know a page. The two files merge key by key before
   the widths are worked out: `top`, `body`, `below`, `top_bar` and each width's
-  own keys come from the child where it sets them, and `parts` merges one part
+  own keys come from the child where it sets them, and `parts` merges one option
   at a time. So a child that writes only a desktop `top` keeps its parent's
   `tablet` and `phone` changes, and `mb layouts show` prints the result.
 
@@ -302,6 +310,17 @@ sections:
   the block scrolls inside. It holds one column, one section and one block of a
   kind that can draw at that size (`custom`, `map` with `places` or `draw`); the
   refusal keeps its code, `pages.fill_layout`, and now names the layout.
+- **A fill layout states its top band.** What the block gets is the window less
+  the rows above it. On core 0.5.21 a map page in a 1024 by 768 window began
+  169 px down, flush with the menu and both far edges but under three lines: the
+  title, the tabs and the filters. Martin, on that page: "we are not at full
+  screen yet". A layout whose body scrolls the block says the most its rows may
+  take, `body: {scroll: block, top_band: 4rem}`, with a width's own where it
+  differs, and the core's `fill` says its own. The preview measures it: each
+  width's band and the body's size in pixels, beside the layout's figure, and a
+  band over the figure is the note `pages.top_band_over`, naming the rows that
+  took the room. A layout wins room back by placing parts in fewer rows, never by
+  leaving one out.
 
 **Tiles per row.** How many KPI tiles stand in one row is a setting of the
 layout's body, `tiles: {per_row: 4}`, default 4, from 2 to 6. A row never ends
@@ -559,11 +578,11 @@ part also takes `class:`.
 
 | Part | What | Options, default first |
 |---|---|---|
-| `title` | the `h1`, its (?) with the hint, the subtitle and `about`; on an entity page the crumb, the name, the switcher, the status and the facts | `size: title \| heading`; `subtitle: hint \| line` (on paper it is always a line); `crumb: above \| inline`; `facts: line \| inline` |
+| `title` | the `h1`, its (?) with the hint, the subtitle and `about`; on an entity page the crumb, the name, the switcher, the status and the facts | `size: title \| heading`; `subtitle: hint \| line` (on paper it is always a line); `crumb: above \| inline`; `facts: line \| inline` (on a line, an entity page's facts fill the title's row, so tabs placed beside the title take the line under it) |
 | `tabs` | the family's sub pages | none |
 | `filters` | the chips, `+ Filter`, Clear or Reset filters | `order: period_first \| as_listed`; `name_when_stuck: true \| false` |
 | `views` | the reader's saved views, Save view | none |
-| `freshness` | how fresh the page's inputs are | `size: pill \| chip \| icon` (`chip` as #761 draws it; `icon`: the clock or the warning alone, its words in the tip on hover and focus, the list on a press) |
+| `freshness` | how fresh the page's inputs are | `size: chip \| icon` (`chip` as #761 draws it: the clock and a word, or the warning alone when inputs are late; `icon`: the clock or the warning alone, its words in the tip on hover and focus, the list on a press) |
 | `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
 | `questions` | the page's questions | placed in `below`, or left out: then a sheet opened from the actions |
 | `sections` | the body | placed by `body`, never in a row |
@@ -683,6 +702,7 @@ says (`mb dev up`, then every touched screen at the four widths, light and dark)
 | `layouts.group_conflict` | a page that two menu groups list with different layouts | a `layout` on the page |
 | `layouts.top_bar` | `top_bar` at the desktop, or holding anything but `actions.save` | the row to place it in |
 | `pages.block_part_dropped` (note) | a block that, at a width this page's layout gives it, leaves out a part: a waterfall's chart under 35rem, a map's list under its width | names the block, the width and the part, and the wider place that keeps it; a note, which never fails the check |
+| `pages.top_band_over` (note) | a fill page whose rows above the block, as the preview measures them, take more than the layout's `top_band` at a width | names the width, the measured band, the figure and the rows; a note |
 | `layouts.limit` | more than a limit (L7) allows | the setting that raises it, within its bound |
 | `pages.fill_layout` (exists) | a page whose layout scrolls the block and does not hold one block that can fill | now names the layout |
 
@@ -768,21 +788,22 @@ a contract name of L3 changes, `mb upgrade` rewrites it (L3).
 
 ### 1. Today's standard page
 
-The core's `standard`, as in L1, as `main` draws it before #761. Filters first,
-then the title with the actions, then the tabs. Below 1024 Save stands in the
-shell's top bar; on a phone the other actions are icons on the title's line. No
-stylesheet.
+The core's `standard`, as in L1: the dashboard as #761 left it. The filters
+first, with the freshness and the actions at their end; then the title with the
+tabs beside it. Below 1024 the title and Save stand in the shell's top bar and
+the tabs take a line of their own; on a phone the filters scroll sideways and the
+other actions stay at the strip's end, as icons. No stylesheet.
 
 ```
 1280                                                     375
 +-------------------------------------------------------+ +----------------------+
-|                                                       | | = Metrics Book  Save | <- shell top bar
-| [Last 30 days] [vs last year] [Market] +Filter  Fresh | | [30 days][vs LY][Mar>| <- sideways
-| Sales overview (?)              Save  Alert  Export   | | Sales overview  Al Ex|
-| Overview | By country | By channel                    | | Overview | By countr |
-| [tile] [tile] [tile] [tile]                           | | [tile]               |
-| [trend                          ] [table             ]| | [tile] [tile]        |
-| Questions                                             | | [trend]              |
+|                                                       | | = Sales overview Save| <- shell top bar
+|(Last 30 days)(vs last year)(Market) +Filter  o S A E  | |(30 days)(vs LY)(> A E| <- sideways
+| Sales overview (?)   Overview | By country | Channels | | Overview | By countr |
+| ----------------------------------------------------- | | [tile] [tile]        |
+| [tile] [tile] [tile] [tile]                           | | [tile] [tile]        |
+| [trend                          ] [table             ]| | [trend]              |
+| Questions                                             | | Questions            |
 +-------------------------------------------------------+ +----------------------+
 ```
 
@@ -792,7 +813,7 @@ The core's `fill`, and the page that uses it. The bar's look is the kit's own
 class, `mb-bar`, which the core's layouts may use and a project's may too.
 
 ```yaml
-# layouts/fill.yml, as the core ships it
+# packages/layouts/fill.yml, the core's
 label: One block fills the window
 top:
   - row: bar
@@ -802,9 +823,13 @@ top:
     end: [actions]
 body:
   scroll: block
+below: []
 parts:
-  title: {size: heading, crumb: inline}
+  title: { size: heading, crumb: inline, facts: inline }
+  filters: { order: as_listed, name_when_stuck: false }
 tablet:
+  top_bar: [actions.save]
+phone:
   top:
     - row: bar
       class: mb-bar
@@ -818,9 +843,13 @@ tablet:
       scroll: sideways
       start: [filters, views, freshness]
   parts:
-    actions: {labels: icons, counts: hidden}
-  top_bar: [actions.save]
+    actions: { labels: icons, counts: hidden }
 ```
+
+A tablet keeps the desktop's bar: today's floats take their room from a 40rem
+container, which a tablet's page is. Below 640 the three rows share the bar's
+ground: rows of `mb-bar` that stand together draw as one bar with one rule under
+it.
 
 ```yaml
 # pages/stores/map.yml
@@ -849,11 +878,12 @@ No `below`: the questions open in a sheet from the actions.
 
 ### 3. A compact header: title and tabs on one row, actions in the filter row
 
-What #761 and the shorter header would have been, as a project's files: the
-layout moves the parts, and one class gives the controls row a quiet ground. As
-#761 draws it, below 1024 the tabs take the line under the title and Save stays
-in the shell's top bar (from `standard`); on a phone the chips scroll sideways
-and the other actions stay at the row's end.
+#761 moved the actions into the filter row and the tabs beside the title, which
+is now the core's `standard`. Before #761 it would have been this project file:
+the layout moves the parts, and one class gives the controls row a quiet ground.
+Below 1024 the tabs take the line under the title and Save stays in the shell's
+top bar (from `standard`); on a phone the chips scroll sideways and the other
+actions stay at the row's end.
 
 ```yaml
 # layouts/compact.yml
@@ -991,34 +1021,45 @@ sections:
 Each slice is its own pull request, and each changes nothing a reader sees until
 the slice that says so.
 
-1. **The core's layouts as data, drawn from data.** `standard` and `fill` as files
-   in a new `packages/layouts`, copied into the CLI's assets with a test that they
-   match, as the kit's `components.yml` is. The api fills `layout_definition` from
-   them by name. The web app draws the rows, the body and the questions from it,
-   sets the public hooks (`data-mb-page`, `data-part`, `data-row`, `data-column`)
-   and the seals, and every `page.layout === "fill"` branch becomes a part or body
-   option. The fill bar's look moves into the kit as `mb-bar`. Proof: screenshots
-   before and after through a real stack, at the four widths, light and dark, on a
-   standard page, an entity page with tabs and a fill page; the pixel difference
-   is zero or explained. Starts on top of #761. Security review: the page API.
-2. **The project's layouts and `mb check`.** The schema of `layouts/*.yml`,
+1. **The core's layouts as data.** `standard` and `fill` as files in a new
+   `packages/layouts`, as #761 left the pages, copied into the CLI's assets with a
+   test that they match, as the kit's `components.yml` is. `mb build` resolves the
+   page's layout into the page catalog as `layout_definition`, the three widths
+   written out, and the api serves it with the page. Every `page.layout === "fill"`
+   branch of the web app becomes a read of that definition: where the filters,
+   the actions, the tabs and the questions stand, whether the body scrolls the
+   block, and the filters' order. The markup follows the desktop's arrangement and
+   the stylesheet still draws the narrower widths, so nothing a reader sees
+   changes. Proof: the page tests, and screenshots before and after through a real
+   stack. Security review: the page API.
+2. **The rows drawn per width.** One hook reads the window's width and the page
+   draws that width's rows, each part in a slot with the public hooks
+   (`data-mb-page`, `data-part`, `data-row`, `data-column`) and the seals. The fill
+   bar's look moves into the kit as `mb-bar`, and its rule that the middle stands
+   between the start and the end when it fits, else on its own line, becomes the
+   rule of every row. A fill layout's top band is measured (L2). Proof:
+   screenshots before and after through a real stack, at the four widths, light
+   and dark, on a standard page, an entity page with tabs and a fill page; the
+   pixel difference is zero or explained.
+3. **The project's layouts and `mb check`.** The schema of `layouts/*.yml`,
    `extends`, the project default in `shell.yml` and its groups, the actions'
-   members, the layout refusals of L6, the limits of L7, `mb build` resolving
-   into the page catalog, and `in`, `class` and `two_thirds` in the page schema, `tiles: {per_row}` with the two tile rules reading it, and the
-   note `pages.block_part_dropped`.
-3. **The project stylesheet.** The parser and the rules of L3 in `mb check` and
+   members, the layout refusals of L6, the limits of L7, `mb build` resolving a
+   project's layouts into the page catalog, `in`, `class` and `two_thirds` in the
+   page schema, `tiles: {per_row}` with both tile rules reading it, and the note
+   `pages.block_part_dropped`.
+4. **The project stylesheet.** The parser and the rules of L3 in `mb check` and
    `mb build`, the served `/brand/project.css` in its layer and scope, the shell
    answer's `styles`, the contract list and its version, the sealed elements'
    inherited values, the browser test of a hostile stylesheet, and
    `docs/design/brand.md`, which then says custom CSS lives in `styles.css` alone,
    under these rules, and nowhere in the brand. Security review and the threat
    model entry.
-4. **The commands and the previews.** `mb layouts`, `show`, `copy`, `preview`,
+5. **The commands and the previews.** `mb layouts`, `show`, `copy`, `preview`,
    `mb styles`, `mb help styles`, and `--width` on `mb page preview`.
-5. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
+6. **The docs.** `mb help layouts`, the managed `AGENTS.md` block, the docs site's
    pages guide, `docs/decisions/pages.md` (One block can fill the window becomes one
    paragraph pointing here), and `layouts.core_changed`.
-6. **A guide's reading layout** as the core's `guide`, when it is asked for.
+7. **A guide's reading layout** as the core's `guide`, when it is asked for.
 
 ## Decisions settled in review
 

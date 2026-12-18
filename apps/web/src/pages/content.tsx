@@ -40,6 +40,7 @@ import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
 import { EntityHead } from "./page-head";
+import { placement } from "./layout/placement";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
@@ -576,9 +577,15 @@ function PageBody({
           : [],
       )
     : [];
-  // The block fills the window on the live page alone: an export, Present and a
-  // preview have no window to fill, and draw it at its own height.
-  const fill = dashboard && page.layout === "fill";
+  // Where the layout puts the parts. The block fills the window on the live page
+  // alone: an export, Present and a preview have no window to fill, and draw it
+  // at its own height.
+  const placed = placement(page.layout_definition);
+  const fill = dashboard && placed.fills;
+  // One bar holds the title, the tabs, the filters and the buttons; else the
+  // filters have their own row, above the title's or under it.
+  const bar = dashboard && placed.oneBar;
+  const filtersFirst = dashboard && !bar && placed.filtersFirst;
   // On screen the (?) beside the title opens with the subtitle. Paper, a slide
   // and a picture have nothing to open, so there it keeps its line.
   const folded = dashboard && print === null && previewIdentity === undefined;
@@ -586,11 +593,15 @@ function PageBody({
     sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
     waiting || guide || !parameter ? undefined : page,
   );
-  // A page with sub pages: its tabs share the title's row, as the fill layout's
-  // bar holds them. An entity's header carries facts of its own, so its tabs
-  // keep the line under it.
+  // A page with sub pages: its tabs share the title's row where the layout puts
+  // them there. An entity's header carries its facts on a line of their own, so
+  // its tabs keep the line under it, unless the facts stand inline.
   const tabsInHead =
-    tabs !== undefined && dashboard && !fill && !guide && parameter === null;
+    tabs !== undefined &&
+    dashboard &&
+    !guide &&
+    placed.tabsWithTitle &&
+    (parameter === null || placed.parts.title.facts === "inline");
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -682,11 +693,11 @@ function PageBody({
                   : [`Currency: ${filters.currency}`]),
               ].join("; ")}
             </span>
-            {dashboard && !fill && controls}
+            {filtersFirst && controls}
             <header
-              data-dashboard-heading={dashboard && !fill ? "" : undefined}
+              data-dashboard-heading={dashboard && !bar ? "" : undefined}
               className={
-                fill
+                bar
                   ? "fill-bar"
                   : controls === undefined
                     ? "mb-(--density-gap)"
@@ -697,7 +708,7 @@ function PageBody({
             >
               <div
                 className={
-                  fill
+                  bar
                     ? "fill-title"
                     : guide
                       ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
@@ -707,11 +718,11 @@ function PageBody({
                 {title}
               </div>
               {headerActions}
-              {(fill || tabsInHead) && tabs}
-              {fill && controls}
+              {tabsInHead && tabs}
+              {bar && controls}
             </header>
-            {!fill && !tabsInHead && tabs}
-            {!dashboard && controls}
+            {!tabsInHead && tabs}
+            {!filtersFirst && !bar && controls}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">
