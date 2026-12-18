@@ -374,10 +374,10 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
     );
     const event = (rule: string, seconds: number | null, hours = 0, days = 0) =>
       client.query(
-        `insert into alert_channel_event(channel,rule,period,sequence,kind,state,status,attempted_at,handle,created_at)
+        `insert into alert_channel_event(channel,rule,period,sequence,kind,state,status,attempted_at,released_at,handle,created_at)
           select 'leadership',$1,(now() at time zone 'UTC')::date-$4::int,1,'fired','{"metric":"sales.margin"}',
-            case when at is null then 'pending' else 'sending' end,at,case when at is not null then gen_random_uuid() end,
-            now()-make_interval(days=>$4::int,hours=>$3::int)
+            case when at is null then 'pending' else 'sending' end,at,case when $1<>'unreleased' then at end,
+            case when at is not null then gen_random_uuid() end,now()-make_interval(days=>$4::int,hours=>$3::int)
             from (select clock_timestamp()-make_interval(secs=>$2::int) as at) t`,
         [rule, seconds, hours, days],
       );
@@ -391,14 +391,16 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
       "update delivery_configuration set channels='{email,slack}'",
     );
     await event("abandoned", 61);
-    await event("expired", null, 0, 91);
+    await event("old", null, 0, 91);
     await event("fresh", 5);
+    await event("unreleased", 61);
     await event("waiting", null, 1);
     await event("waits_too_long", null, 49);
     await reconcile(client);
     const kept = [
       { rule: "abandoned", status: "failed", reason: "sender_failed" },
       { rule: "fresh", status: "sending", reason: null },
+      { rule: "unreleased", status: "failed", reason: "superseded" },
       { rule: "waiting", status: "pending", reason: null },
       { rule: "waits_too_long", status: "failed", reason: "expired" },
     ];
@@ -412,7 +414,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
           : each,
       ),
     );
-    // Turning Slack off is a choice. The other two are told to each admin.
+    // Slack was turned off, or nothing was sent: no notice. The others are told.
     expect(
       (
         await client.query(
@@ -422,6 +424,7 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
       ).rows,
     ).toEqual([
       { alert: "abandoned", reason: "sender_failed" },
+      { alert: "old", reason: "expired" },
       { alert: "waits_too_long", reason: "expired" },
     ]);
   });

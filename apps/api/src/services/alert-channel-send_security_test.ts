@@ -167,7 +167,20 @@ it("posts the numbers a viewer may see, decided again at the send and audited as
     slack_thread: null,
     payload: { reply: null },
   });
-  expect(JSON.stringify(released)).toContain("Channel send");
+  const texts = [...JSON.stringify(released).matchAll(/"text":"([^"]*)"/g)].map(
+    ([, text]) => text,
+  );
+  expect(texts).toContain("Channel send");
+  // Every value the check stored is in the message, as a number a reader knows.
+  const { rows: stored } = await migrator.query<{ values: number }>(
+    "select jsonb_array_length(state->'over') as values from alert_channel_event where handle=$1",
+    [handle],
+  );
+  expect(stored[0]?.values).toBeGreaterThan(0);
+  expect(
+    texts.filter((text) => /^[^A-Za-z]*\d[\d.,\s]*[^A-Za-z]*$/.test(text ?? ""))
+      .length,
+  ).toBeGreaterThanOrEqual(Math.min(stored[0]?.values ?? 0, 20));
   const { rows } = await migrator.query(
     "select distinct principal_kind,principal_id,action,decision from audit_event where request_id=$1 order by action",
     [handle],
@@ -180,6 +193,57 @@ it("posts the numbers a viewer may see, decided again at the send and audited as
       decision: "allow",
     })),
   );
+});
+
+it("renders only what is new for a thread, and drops an event a publication overtook without a word", async () => {
+  const admin = await identity(["admin"]);
+  await check(open);
+  const first = await claim();
+  if (!first) throw new Error("Missing claim");
+  await review();
+  await release(first);
+  await consumer.query(
+    `select public.alert_channel_finish($1,'ok','{"channel":"C0123ABCD","ts":"1766051234.000100"}')`,
+    [first],
+  );
+  // As if the message had shown one value less than the next check finds.
+  await migrator.query(
+    "update alert_channel_event set state=state||jsonb_build_object('over',(state->'over') - 0,'over_count',(state->>'over_count')::int - 1)",
+  );
+  await check(open);
+  const second = await claim();
+  if (!second) throw new Error("Missing claim");
+  await review();
+  expect(await release(second)).toMatchObject({
+    kind: "changed",
+    payload: { message: null },
+    slack_thread: { channel: "C0123ABCD" },
+  });
+  await consumer.query(
+    "select public.alert_channel_finish($1,'network','{}')",
+    [second],
+  );
+  await migrator.query("delete from alert_channel_event");
+  await migrator.query("delete from notification where kind='delivery'");
+  await check(open);
+  const third = await claim();
+  if (!third) throw new Error("Missing claim");
+  const overtaking = randomUUID();
+  await migrator.query(
+    "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 hour',now()+interval '1 hour')",
+    [overtaking],
+  );
+  try {
+    await review();
+    expect(await release(third)).toEqual({ send: false });
+  } finally {
+    await migrator.query("delete from catalog_sync where id=$1", [overtaking]);
+  }
+  const { rowCount } = await migrator.query(
+    "select from notification where kind='delivery' and recipient_user_id=$1",
+    [admin.id],
+  );
+  expect(rowCount).toBe(0);
 });
 
 it("queues nothing while Slack is off", async () => {

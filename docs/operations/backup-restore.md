@@ -592,7 +592,8 @@ IF EXISTS (SELECT FROM public.action_send_grant
   UNION ALL SELECT FROM public.action_send WHERE status IN ('pending','sending')
   UNION ALL SELECT FROM public.notification_delivery
     WHERE channel IN ('email','slack') AND status IN ('pending','sending')
-  UNION ALL SELECT FROM public.alert_message_event WHERE status IN ('pending','sending'))
+  UNION ALL SELECT FROM public.alert_message_event WHERE status IN ('pending','sending')
+  UNION ALL SELECT FROM public.alert_channel_event WHERE status IN ('pending','sending'))
 THEN RAISE EXCEPTION 'restored outbound authority remains'; END IF; END $$;
 SQL
 ```

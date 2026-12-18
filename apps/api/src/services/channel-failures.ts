@@ -17,7 +17,7 @@ export const CHANNEL_FAILURES = {
   policy_tag: `A policy tag hides the number or its breakdown from some people. ${NOT_ALLOWED}`,
   no_longer_allowed: `The access rules changed before the message went out. ${NOT_ALLOWED}`,
   slack_channel_unlisted:
-    "The channel is not listed under notifications.slack_channels in stack.yml.",
+    "stack.yml lists no such channel under notifications.slack_channels, or the alert no longer names it.",
   slack_channel_missing:
     "Slack finds no such channel for the app. If it is private, add the app to it in Slack. Otherwise check its ID in stack.yml.",
   slack_channel_not_member:

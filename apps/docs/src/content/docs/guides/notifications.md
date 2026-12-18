@@ -89,7 +89,7 @@ The same is decided again when the alert is checked and when the message is sent
 
 ### When a channel gets nothing
 
-Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a week. These are the usual ones:
+Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
 
 | What happened | What to do |
 |---|---|

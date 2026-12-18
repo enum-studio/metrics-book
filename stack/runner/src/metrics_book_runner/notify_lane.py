@@ -83,7 +83,8 @@ EMAIL_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # The only tags an alert email's html may hold, each without attributes.
 EMAIL_TAG = re.compile(r"</?(?:p|table|thead|tbody|tr|th|td|strong)>|<br>")
 # What Slack's refusal of a channel request means here. Every other error is
-# `slack_refused`; Slack's own words are never stored.
+# `slack_refused`; Slack's own words are never stored. The server errors at the
+# end can follow a message that was posted, so they count as no answer.
 SLACK_REFUSALS = {
     "channel_not_found": "slack_channel_missing",
     "not_in_channel": "slack_channel_not_member",
@@ -96,6 +97,10 @@ SLACK_REFUSALS = {
     "account_inactive": "slack_token_refused",
     "token_revoked": "slack_token_refused",
     "token_expired": "slack_token_refused",
+    "fatal_error": "callback",
+    "internal_error": "callback",
+    "request_timeout": "callback",
+    "service_unavailable": "callback",
 }
 # A link with any of these is left out: it could end Slack's link markup.
 UNSAFE_LINK = re.compile(r"[\s<>|]")
@@ -742,6 +747,7 @@ async def send_channel_message(
     release: Mapping[str, object],
     *,
     channels: Mapping[str, str],
+    named: Mapping[str, Sequence[str]],
     enabled: tuple[str, ...],
     credentials: Mapping[str, str],
     public_base_url: str,
@@ -750,7 +756,8 @@ async def send_channel_message(
 ) -> tuple[str, Reference]:
     """Send what the api rendered for one Slack channel. The database names the
     channel as the project does; only `stack.yml` gives its Slack id, so no
-    stored value can point a number at another channel. Slack is asked about
+    stored value can point a number at another channel, and the alert's own file
+    must still name it. Slack is asked about
     the channel first, once, and nothing is sent unless the app is in it, it is
     open, and no other organisation shares it."""
     kind, name, payload = release["kind"], release["channel_name"], release["payload"]
@@ -758,7 +765,12 @@ async def send_channel_message(
         return "invalid", {}
     if "slack" not in enabled:
         return "channel_disabled", {}
-    channel = channels.get(name) if type(name) is str else None
+    rule = release["rule"]
+    channel = (
+        channels.get(name)
+        if type(name) is str and type(rule) is str and name in named.get(rule, ())
+        else None
+    )
     if channel is None or not SLACK_TEAM_CHANNEL.fullmatch(channel):
         return "slack_channel_unlisted", {}
     operation = _operation("slack_message")
@@ -823,6 +835,11 @@ async def send_channel_message(
     )
     if result.reason == "ok" and refused:
         return refused[0], {}
+    if result.status == 429:
+        return "slack_refused", {}
+    if result.reason == "invalid":
+        # Slack's answer did not fit the sender, after the message left.
+        return "callback", {}
     return result.reason, _kept(reference, result.reason, token)
 
 
@@ -844,7 +861,9 @@ async def _slack_channel(channel: str, key: str, credential: str) -> str:
         if parsed.get("ok") is False:
             reason = _slack_refusal(parsed)
             found.append(
-                "slack_channel_unchecked" if reason == "slack_refused" else reason
+                "slack_channel_unchecked"
+                if reason in ("slack_refused", "callback")
+                else reason
             )
             return
         about = parsed.get("channel")
@@ -854,7 +873,7 @@ async def _slack_channel(channel: str, key: str, credential: str) -> str:
             or about.get("id") != channel
         ):
             raise ValueError("slack_response")
-        if about.get("is_im") is True or about.get("is_mpim") is True:
+        if about.get("is_im") is not False or about.get("is_mpim") is not False:
             found.append("slack_channel_missing")
         elif about.get("is_archived") is not False:
             found.append("slack_channel_archived")
@@ -955,6 +974,7 @@ def deliver_next(
     value_names: ValueNames | None = None,
     messages_first: bool = True,
     slack_channels: Mapping[str, str] | None = None,
+    alert_channels: Mapping[str, Sequence[str]] | None = None,
 ) -> bool:
     """Deliver one unit of work: an alert message event, or a batch of the
     older queue with its digests and questions. The caller varies which queue
@@ -983,6 +1003,7 @@ def deliver_next(
         return send_channel_message(
             release,
             channels=slack_channels or {},
+            named=alert_channels or {},
             enabled=enabled,
             credentials=credentials,
             public_base_url=public_base_url,
