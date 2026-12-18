@@ -259,8 +259,8 @@ export function LimitLine({
               <rect
                 x={0}
                 width={width}
-                y={up ? 0 : y(limit)}
-                height={up ? y(limit) : height - y(limit)}
+                y={y(up ? high : limit)}
+                height={up ? y(limit) - y(high) : y(low) - y(limit)}
                 className="fill-worse-soft"
               />
               <line
