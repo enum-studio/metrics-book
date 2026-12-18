@@ -8016,11 +8016,13 @@ Daily digests and question events stay on the queue above.
   answer. Guests of the own workspace are not seen: the reviewer of the pull
   request answers for them. Slack could change the channel between the question
   and the post.
-- When a channel gets nothing, every admin gets an inbox notice with the alert,
-  the channel and a reason from a closed list. It holds no value, no group and
+- When a channel gets nothing it should have had, every admin gets an inbox
+  notice with the alert, the channel and a reason from a closed list. Only a
+  message that a newer publication overtook ends without one, because that
+  publication has a check of its own. It holds no value, no group and
   none of Slack's text. One about a message that was refused or failed at the
-  send also tells the admin that a limit was passed. It is listed and counted only while its reader holds the
-  role `admin`.
+  send also tells the admin that a limit was passed. It is listed and counted
+  only while its reader holds the role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with

@@ -100,7 +100,7 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 | The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
 | Access changed, so not everyone may see the number | Notify people or roles instead. |
 
-A message that Slack refused is tried again at the next check. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
+A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
 
 ## Choose channels and delivery times
 

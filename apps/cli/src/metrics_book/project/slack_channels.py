@@ -26,8 +26,8 @@ def channel_targets(alert: Mapping[str, Any]) -> tuple[str, ...]:
     """The channels an alert's notify names, in order."""
     return tuple(
         target.removeprefix(PREFIX)
-        for target in alert.get("notify", ())
-        if target.startswith(PREFIX)
+        for target in alert.get("notify") or ()
+        if isinstance(target, str) and target.startswith(PREFIX)
     )
 
 
