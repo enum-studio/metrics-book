@@ -123,3 +123,11 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
 
 `actions.save` is the one member a layout names in this version, and only in
 `top_bar`.
+
+## Where a page differs from its file
+
+- An `mb-bar` row is one slim bar only where the body is the one block
+  (`body.scroll: block`). On a page that scrolls, the tabs and the filters each
+  take a line under the title, and the filters do not stick.
+- On an entity page with `title.facts: line`, the default, the tabs take a line
+  of their own, whatever row the layout gives them.
