@@ -577,6 +577,13 @@ it("routes each alert independently and exposes only inbox deliveries in inbox r
       .sort(),
   ).toEqual(["existing", "inbox_and_email", "inherited"]);
   expect(listing.unread_count).toBe(3);
+  // The messages claim exactly the rows on the page, once each.
+  expect(listing.messages?.flatMap(({ ids }) => ids).sort()).toEqual(
+    listing.notifications.map(({ id }) => id).sort(),
+  );
+  expect(listing.messages?.reduce((sum, { unread }) => sum + unread, 0)).toBe(
+    3,
+  );
   expect(
     await (
       await from(app, "/api/v1/me/notifications/count", { headers })

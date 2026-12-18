@@ -16526,6 +16526,12 @@ export interface operations {
         };
         content: {
           "application/json": {
+            messages?: {
+              ids: string[];
+              period: string | null;
+              rule: string | null;
+              unread: number;
+            }[];
             next_cursor: string | null;
             notifications: (
               | {
