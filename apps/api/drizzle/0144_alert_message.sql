@@ -382,7 +382,8 @@ grant execute on function public.alert_message_take() to sync_grant_consumer;
 create function public.alert_message_release(handle uuid) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare ev public.alert_message_event; msg public.alert_message; setting public.notification_setting;
-  current_revision bigint; address text; metric_name text; ended text; observed timestamptz=clock_timestamp();
+  current_revision bigint; address text; metric_name text; rule_bytes bytea; rule_param text; ended text;
+  observed timestamptz=clock_timestamp();
   refused constant jsonb='{"send":false}';
 begin
   select a.revision into current_revision from public.access_state a where a.id for share;
@@ -444,8 +445,15 @@ begin
   end if;
   update public.alert_message_event e set released_at=observed where e.handle=$1;
   metric_name=ev.state->>'metric';
+  -- The alert's address: every byte of the rule name that could end a query value is
+  -- percent-encoded. The lane checks and encodes it again.
+  rule_bytes=convert_to(msg.rule,'UTF8');
+  select string_agg(case when b between 48 and 57 or b between 65 and 90 or b between 97 and 122 or b in (45,46,95,126)
+      then chr(b) else '%'||upper(lpad(to_hex(b),2,'0')) end,'' order by i) into rule_param
+    from (select i,get_byte(rule_bytes,i) as b from generate_series(0,octet_length(rule_bytes)-1) i) each_byte;
   return jsonb_build_object('send',true,'channel',ev.channel,'kind',ev.kind,'outcome',ev.outcome,'email',address,
-    'link',case when metric_name ~ '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$'
+    'link','/settings/alerts?alert='||rule_param||'&period='||to_char(msg.period::timestamp,'YYYY-MM-DD'),
+    'metric_link',case when metric_name ~ '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$'
       then '/catalog/metrics/'||split_part(metric_name,'.',1)||'/'||split_part(metric_name,'.',2) end,
     'payload',case when ev.outcome='send' then ev.payload end,
     'slack_channel',case when ev.channel='slack' and ev.kind in ('changed','withdrawn') then msg.slack_channel end,

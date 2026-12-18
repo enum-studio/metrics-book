@@ -540,11 +540,55 @@ it("queues one first message per channel, then a change only for a new value", a
     kind: "changed",
     outcome: "send",
     email: "member@example.com",
-    link: "/catalog/metrics/sales/margin",
+    link: `/settings/alerts?alert=${target.name}&period=${PERIOD}`,
+    metric_link: "/catalog/metrics/sales/margin",
     payload: reply,
     slack_channel: "D0123ABCD",
     slack_ts: "1766051234.000100",
   });
+  await finish(handle, "ok");
+});
+
+it("percent-encodes a rule's name in the alert link whatever it holds", async () => {
+  const handle = randomUUID();
+  // A project rule names itself: no personal or team rule stands behind it.
+  const named = "Aa0-._~ b&period=c#d%e+Å/€";
+  await owner.query(
+    `with message as (
+      insert into alert_message(recipient_user_id,channel,rule,period)
+        values('member','email',$1,'2026-03-09') returning *
+    ) insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,status,due_at,attempted_at,handle,access_revision,outcome,state)
+      select id,1,recipient_user_id,channel,rule,'fired','sending',now(),clock_timestamp(),$2,
+        (select revision from access_state where id),'withheld',$3 from message`,
+    [
+      named,
+      handle,
+      JSON.stringify({
+        ...state({ id: "", revision: "", check: "", name: named }, []),
+        withheld: true,
+        format: null,
+        team_rule_id: null,
+        rule_revision: null,
+      }),
+    ],
+  );
+  await consumer.query("set datestyle to 'German, DMY'");
+  try {
+    expect(await release(handle)).toEqual({
+      send: true,
+      channel: "email",
+      kind: "fired",
+      outcome: "withheld",
+      email: "member@example.com",
+      link: "/settings/alerts?alert=Aa0-._~%20b%26period%3Dc%23d%25e%2B%C3%85%2F%E2%82%AC&period=2026-03-09",
+      metric_link: "/catalog/metrics/sales/margin",
+      payload: null,
+      slack_channel: null,
+      slack_ts: null,
+    });
+  } finally {
+    await consumer.query("reset datestyle");
+  }
   await finish(handle, "ok");
 });
 
