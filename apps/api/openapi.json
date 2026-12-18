@@ -47226,6 +47226,28 @@
                       "required": ["kept"],
                       "type": "object"
                     },
+                    "opens": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "aql": {
+                            "type": "string"
+                          },
+                          "block": {
+                            "type": "string"
+                          },
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "part": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["block", "part", "dataset", "aql"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "queries": {
                       "items": {
                         "additionalProperties": false,
@@ -47337,7 +47359,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["queries", "refused", "dated_sql"],
+                  "required": ["queries", "opens", "refused", "dated_sql"],
                   "type": "object"
                 }
               },
