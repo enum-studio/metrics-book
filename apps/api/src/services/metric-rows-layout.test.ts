@@ -15,6 +15,8 @@ import {
 import type { RowList } from "./metric-rows-plan.js";
 import type { RowsFilter } from "./metric-rows-shapes.js";
 
+/** A tag this reader may see the values of. */
+const SEEN: PolicyTagNote = { name: "pii", description: null, masked: false };
 const tag = (
   mask: Extract<PolicyTagNote, { masked: true }>["mask"],
   name = "pii",
@@ -506,11 +508,23 @@ describe("the columns a project chooses", () => {
       "the id is masked",
       masked("orders", "customer_id", { tags: [tag("sha256")] }),
     ],
+    // A tag may mean a person, also to a reader who may see the value.
+    ["the name has a tag", masked("customers", "name", { tags: [SEEN] })],
+    ["the id has a tag", masked("orders", "customer_id", { tags: [SEEN] })],
+    ["the key has a tag", masked("customers", "customer_id", { tags: [SEEN] })],
   ])("keep the id where %s", (_, models) => {
     const laid = laying("orders", [], models);
     expect(laid.shown).toContain("orders.customer_id");
-    expect(laid.shown).not.toContain("customers.name");
+    expect(fieldsOf(laid)).not.toContain("customers.name");
     expect(laid.columns.every(({ link }) => link === null)).toBe(true);
+    expect(laid.hidden).not.toContain("name");
+  });
+
+  it("name by a tagged label only what the project chose, for who may see it", () => {
+    const models = masked("customers", "name", { tags: [SEEN] });
+    expect(laying("orders", ["customers.name"], models).shown[0]).toBe(
+      "customers.name",
+    );
   });
 
   it("keep the id under a rule the name does not reach, and over a two-way join", () => {

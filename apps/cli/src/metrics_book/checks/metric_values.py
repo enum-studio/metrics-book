@@ -465,10 +465,13 @@ def row_notes(root: Path) -> list[Finding]:
                     column,
                     f"{column} is joined two ways in {', '.join(losing)} "
                     f"({'; '.join(joins)}), which drops a row that finds nothing. "
-                    "The list is then made again without this column. A note: it "
+                    "Such a list is made again without this column. A note: it "
                     "does not fail the check",
-                    "Write 'one_way' on that relationship, if no metric counts on "
-                    "it to leave those rows out",
+                    "Check that dbt's not_null and relationships tests pass on the "
+                    "left-hand column: then no row is lost and nothing has to "
+                    "change. Where rows do find nothing, write 'one_way' on that "
+                    "relationship, after checking that no metric counts on the "
+                    "join to leave them out",
                     str(path),
                 )
             )

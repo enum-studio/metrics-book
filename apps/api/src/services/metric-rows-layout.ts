@@ -422,17 +422,21 @@ export function layOut(
   );
   /**
    * The field that names what an id points at, where its entity page declares
-   * one, this reader sees it in the clear and taking it can lose no row. A name
-   * is a default, so anything else leaves the id as it is.
+   * one and taking it can lose no row. A name is a default, so anything else
+   * leaves the id as it is. A policy tag on the name or the id may mean a
+   * person, who is named only where the project chose to, whoever reads it.
    */
   const nameOf = (at: string): string | undefined => {
     const to = thingOf(at);
     const page = to && choice.entity(`${to.model}.${to.field}`);
     if (page === undefined || modelOf(page.label) !== to?.model)
       return undefined;
-    return wayTo(page.label)?.only &&
+    const untagged = [page.label, page.key, at].every(
+      (each) => fields.get(each)?.tags.length === 0,
+    );
+    return untagged &&
+      wayTo(page.label)?.only &&
       !losesOn(page.label) &&
-      maskOf(fields.get(page.label)?.tags ?? []) === undefined &&
       !listed.has(page.label) &&
       standing(page.label) === "taken" &&
       standing(at) === "taken"

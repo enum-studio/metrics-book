@@ -743,6 +743,8 @@ file and grants no read or write operation.
     caller's catalog does not show is left out and not named. One reached over a
     join key that is masked at either end is left out and named, and so is one
     whose own mask cannot stand for a value. With a hash it shows the hash.
+    An entity page's label is never filled in by default where it, its key or the
+    id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a
     column whose model does not lead to the rule's is left out. Where the proof
     refuses a join, the list is asked for again without the joined columns. Where

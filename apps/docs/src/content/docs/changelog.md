@@ -45,7 +45,8 @@ and `rows.total` both.
 
 **What changes without a choice.** Where a foreign key leads to an entity page's
 model over a `one_way` relationship, the list now shows that page's label in the
-place of the id, and links it. The id stays in the CSV. `mb metric rows` as text
+place of the id, and links it. The id stays in the CSV. A label with a policy tag
+is never filled in, nor one whose id has a tag: choose it to show it. `mb metric rows` as text
 now prints the columns a person sees; `--json` prints all of them. No project has
 to change anything.
 

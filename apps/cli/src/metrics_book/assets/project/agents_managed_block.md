@@ -779,12 +779,13 @@ one to seven in the order they are shown. The same `rows:` under
 What the row adds follows on its own, and the ids stay in the CSV. A column may
 come from a model each row finds one of; `mb metric columns MODEL --json` shows
 which, over which joins, and what a reader without a policy tag gets.
-`mb check` refuses a column that would repeat rows (`metric_values.rows_repeat`). It notes one over a two-way join
-(`metric_values.rows_two_way`): that join drops a row that finds nothing, and
+`mb check` refuses a column that would repeat rows
+(`metric_values.rows_repeat`). It notes one over a two-way join
+(`metric_values.rows_two_way`), and what to check first: that join drops a row that finds nothing, and
 the list is then made again without the column, named in `dropped_columns`.
 Without a choice the list shows the key, the date, the value, then the model's
 visible dimensions, with an entity page's label in the place of an id over a
-`one_way` join.
+`one_way` join, unless the label or the id has a policy tag.
 
 `mb query` reads the first page with `--page-size` and `--sort`.
 For every row, use `mb query --csv result.csv` with the query's dataset and

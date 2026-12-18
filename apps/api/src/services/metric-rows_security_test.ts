@@ -1030,6 +1030,24 @@ describe("a column of another model", () => {
     expect(column(answer, NUMBER)).toBeUndefined();
   });
 
+  it("never fills in a name with a policy tag, not even for who may see it", async () => {
+    await tag(TITLE, { mask: "sha256", aggregates: "count_only" });
+    const title = TITLE.split(".", 2)[1] ?? "";
+    for (const principal of [viewer(), reader()]) {
+      const { read, asked } = withChoice({ chosen: undefined });
+      const answer = await read(principal, NET_SALES);
+      expect(answer.status).toBe("adds_up");
+      expect(shown(answer)).toContain(`${LINES}.product_id`);
+      // Not in the records, the CSV or the query, and not said to be left out.
+      expect(column(answer, TITLE)).toBeUndefined();
+      expect(asked.join("\n")).not.toContain(title);
+      expect(JSON.stringify(answer)).not.toContain("Product title");
+    }
+    // A choice is the project's word for it, and the mask still decides.
+    const chosen = await withChoice().read(reader(), NET_SALES);
+    expect(column(chosen, TITLE)).toMatchObject({ shown: true, mask: null });
+  });
+
   it("links to no page the reader may not open, and does not name it", async () => {
     const answer = await withChoice({
       pages: [{ ...page, audience: ["finance_viewer"] }],

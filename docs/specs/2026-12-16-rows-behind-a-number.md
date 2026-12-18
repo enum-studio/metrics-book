@@ -381,8 +381,11 @@ column only describes a row, so it must never remove one:
   already, so the column can lose no more. Any other column is named as unchecked.
 
 `mb check` points at a chosen column over a two-way join with
-`metric_values.rows_two_way` and suggests `one_way`. It is a note and fails
-nothing, because a metric may count on the join to leave those rows out.
+`metric_values.rows_two_way`. It is a note and fails nothing. It says what to
+check first: where dbt's `not_null` and `relationships` tests pass on the id, no
+row is lost and nothing has to change, as in the template. Only where rows do
+find nothing does it suggest `one_way`, once no metric counts on the join to
+leave those rows out.
 
 ### R12. Without a choice, an id shows its name where the project declares one
 
@@ -396,9 +399,14 @@ This holds for a `one_way` join only, since a default must not be able to lose a
 row (R11). An order line joins its order two ways, so it keeps the order's id
 until the project chooses the number.
 
+**A name with a policy tag is never filled in**, not even for a reader who may see
+it. Nor is one where the id or the page's key has a tag. A tag can mean that the
+value points to a person, and a person is named only where the project chose the
+name. The id then stays.
+
 Nothing is guessed from a field's name. A model without an entity page, or with
-two labels, keeps its id, as today. So does a reader for whom the name is masked,
-or cannot be proved under a row rule.
+two labels, keeps its id, as today. So does a reader for whom the name cannot be
+proved under a row rule.
 
 ### R13. A name links to its entity page
 

@@ -306,7 +306,10 @@ def test_notes_a_join_that_can_drop_a_row_and_fails_nothing(
         "cities.city",
     )
     assert "lines.order_id > orders.order_id (two-way)" in note.rule
-    assert "one_way" in note.suggestion
+    # It says what to check, and that a project may have nothing to change.
+    assert "relationships tests pass" in note.suggestion
+    assert "nothing has to change" in note.suggestion
+    assert "'one_way' on that relationship, after checking" in note.suggestion
     monkeypatch.setattr("sys.argv", ["metric_values", str(semantic / "all.aml")])
     assert metric_values.main() == 0
     [printed] = map(json.loads, capsys.readouterr().out.splitlines())
