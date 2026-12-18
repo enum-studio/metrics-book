@@ -545,6 +545,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         shoes = ("Shoes", "Leather")
         tagged = f"tags.tag == 'Leather', {PERIOD}"
         refused("facts_two_way", "n", back, shoes, 4, 3, tagged, "tags.tag")
+        # The join the refusal asks for gives the right part.
+        assert parts("plain", ["n"], "tags.tag", tagged)[shoes] == {"n": 3}
         # Product 2 was ordered in time and sold after it. Alone the metric is right.
         # After a column with the same filter on the date of sale, anfra takes that
         # column's filtered products for both.

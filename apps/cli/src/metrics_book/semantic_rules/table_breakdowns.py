@@ -337,7 +337,8 @@ class TableBreakdowns:
         if other := self.totals - {"grand_total", "column_total"}:
             return Stop(
                 f"percent_of_total '{min(other)}'",
-                f"{metric} is a share of the part itself, so every part would be 100%",
+                f"{metric} is a share of another whole than the table's, such as the "
+                "part itself, which is 100% in every part",
                 "Write percent_of_total(<value>, 'grand_total')",
             )
         one_day, scopes, left_out = self.one_day, self.scopes, self.left_out
@@ -791,8 +792,13 @@ class TableBreakdowns:
             start = i
             i += 1
             following = terms[i : i + 1]
-            if term[0] in "'\"" and term[1:-1].endswith("_total"):
-                self.totals.add(term[1:-1])
+            if term == "percent_of_total" and following == ("(",):
+                depth, end = 1, i + 1
+                while depth and end < len(terms):
+                    depth += (terms[end] == "(") - (terms[end] == ")")
+                    end += 1
+                named = terms[end - 2]
+                self.totals.add(named.strip("'\"") if named[0] in "'\"" else "")
             # A value, not a modifier's name or a case's keyword, may carry a
             # with_relationships. It is then read on the joins the pins leave:
             # anfra works out that value alone with them, the wrapper around it
