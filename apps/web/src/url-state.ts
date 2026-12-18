@@ -175,6 +175,10 @@ export const alertRulesSearch = (
 ): AlertRulesState => {
   const metric = search.metric;
   const starter = alertRuleStarter(search.starter)?.id;
+  const alert =
+    typeof search.alert === "string" && ALERT_NAME.test(search.alert)
+      ? search.alert
+      : undefined;
   return {
     ...(typeof metric === "string" &&
     metric.length <= 1024 &&
@@ -182,13 +186,10 @@ export const alertRulesSearch = (
       ? { metric }
       : {}),
     ...(starter && { starter }),
-    ...(typeof search.alert === "string" &&
-      ALERT_NAME.test(search.alert) && {
-        alert: search.alert,
-        ...(calendarDay(search.period) && {
-          period: calendarDay(search.period),
-        }),
-      }),
+    // Named even when dropped: the router keeps the address's own value under
+    // a key this answer leaves out.
+    alert,
+    period: alert ? calendarDay(search.period) : undefined,
   };
 };
 

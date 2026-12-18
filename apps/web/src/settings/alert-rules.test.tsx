@@ -458,6 +458,20 @@ it("names an old week a notification links to by its date, not as last week", as
   ).toBe("on 2 Nov 2026");
 });
 
+it("opens a linked alert on its latest period when the day in the address is none", async () => {
+  await openAt(
+    `/settings/alerts?alert=${MINE.name}&period=2026-02-30`,
+    (client) => {
+      seed(client);
+    },
+  );
+  // The router keeps what a search parser leaves out, so the day must be
+  // dropped, not merely skipped, or the sheet asks the api for it.
+  expect(document.querySelector("dialog[open]")?.textContent).toContain(
+    "2 countries are over 100 now",
+  );
+});
+
 it("opens the plain list for an alert the reader does not have, saying nothing", async () => {
   await openAt(
     "/settings/alerts?alert=personal_00000000000000000000000000000000&period=2026-11-01",
