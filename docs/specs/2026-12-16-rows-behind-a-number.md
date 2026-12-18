@@ -578,8 +578,8 @@ reader may not see, a page they may not open, and a join that repeats a row.
 Two more run on an anfra that serves orders with a second city. A sum and a distinct
 count that join that city never show its name beside the one an order ships to, and
 a product's title goes where an `==` join also leads to the product. A list whose
-column the proof refuses under a row rule leaves one denied and one allowed audit
-row, and only the reader's rows.
+column the proof refuses under a row rule leaves two audit rows, one `forbidden` and
+one `ok`, and only the reader's rows.
 
 ## Not in this change
 

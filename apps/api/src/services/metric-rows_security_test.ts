@@ -1316,14 +1316,14 @@ describe("a column of another model", () => {
       expect(answer.rows?.listed).toBe(plain.rows?.listed);
       expect(asked.filter((aql) => aql.includes(moment))).toEqual([]);
       // The number, the list that is refused, and the list without the column.
-      const { rows: audited } = await migrator.query<{ decision: string }>(
-        "select decision from audit_event where principal_id = $1 and action = 'query' and after ? 'rows_behind' order by id",
+      const { rows: audited } = await migrator.query<{ status: string }>(
+        "select status from audit_event where principal_id = $1 and action = 'query' and after ? 'rows_behind' order by id",
         [principal.id],
       );
-      expect(audited.map(({ decision }) => decision)).toEqual([
-        "allow",
-        "deny",
-        "allow",
+      expect(audited.map(({ status }) => status)).toEqual([
+        "ok",
+        "forbidden",
+        "ok",
       ]);
       // Every line listed is of an order the rule lets them read.
       const danish = await queries.queryDataset(principal, {
