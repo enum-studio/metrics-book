@@ -41,6 +41,9 @@ These do nothing yet:
 - `parts.actions.labels`
 - `parts.actions.counts`
 
+While a field is in use or holds typed text, the web app keeps the arrangement it
+has, so no resize loses what was typed.
+
 ## A file
 
 - `top`: the rows above the body, in order. A row has a name (`row`), up to three
