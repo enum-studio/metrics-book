@@ -386,6 +386,8 @@ export const partNames = {
   entity: "entity",
   /** A map block's metric at `index` in its list: `map:0:current`, `map:0:comparison`. */
   map: (index: number) => `map:${String(index)}`,
+  /** A map block's heat layer (`heat`), read over the page's period alone: `map_heat:current`. */
+  mapHeat: "map_heat",
   /** One part of a pivot's metric, by the metric's place in the pivot's list. */
   pivot: (index: number, part: PivotPart) => `pivot:${String(index)}:${part}`,
   /**
@@ -1937,16 +1939,120 @@ export type MapPlace = {
   bounds: { west: number; south: number; east: number; north: number };
 };
 
-/** A map block's views, in its own order, `points` alone when it names none. */
+/**
+ * A map block's views, in its own order, `points` alone when it names none.
+ * A map with a heat layer draws its points over the heat, so it offers no
+ * heatmap of the points themselves (`mb check` refuses one, pages.map_heat_views).
+ */
 export function mapViews(inputs: Readonly<Record<string, unknown>>): MapView[] {
   const listed: unknown[] = Array.isArray(inputs.views) ? inputs.views : [];
+  const heated = mapHeatOf(inputs) !== null;
   const views = [
     ...new Set(
-      listed.flatMap((view) => MAP_VIEWS.find((each) => each === view) ?? []),
+      listed.flatMap((view) =>
+        heated && view === "heatmap"
+          ? []
+          : (MAP_VIEWS.find((each) => each === view) ?? []),
+      ),
     ),
   ];
   return views.length === 0 ? ["points"] : views;
 }
+
+/**
+ * A map's heat layer: a second set of places, each weighted by one metric,
+ * drawn as heat under the map's points. Its own `points`, `latitude` and
+ * `longitude` name the places, `label` names one in a table, and `dataset`
+ * holds them and the metric.
+ */
+export type MapHeat = {
+  points: string;
+  latitude: string;
+  longitude: string;
+  label?: string;
+  /** The metric that weights each place, as the catalog resolves it. */
+  metric: { dataset: string; metric: string };
+  /** The dataset the heat reads: its own `dataset`, else its metric's. */
+  dataset: string;
+};
+
+/**
+ * A map block's heat layer, or null when it has none or names it in a way no
+ * query can read: a dimension that is no `model.field`, or no metric.
+ */
+export function mapHeatOf(
+  inputs: Readonly<Record<string, unknown>>,
+): MapHeat | null {
+  const heat = inputs.heat;
+  if (typeof heat !== "object" || heat === null || Array.isArray(heat))
+    return null;
+  const { points, latitude, longitude, label, metric, dataset } =
+    heat as Record<string, unknown>;
+  const field = (value: unknown): value is string =>
+    typeof value === "string" && FIGURE_FIELD.test(value);
+  if (!field(points) || !field(latitude) || !field(longitude)) return null;
+  if (label !== undefined && !field(label)) return null;
+  // The catalog names the metric with its dataset; a page file may write
+  // `dataset.metric` or a bare name beside the heat's own dataset.
+  const named =
+    typeof metric === "string"
+      ? metric.includes(".")
+        ? {
+            dataset: metric.slice(0, metric.indexOf(".")),
+            metric: metric.slice(metric.indexOf(".") + 1),
+          }
+        : typeof dataset === "string"
+          ? { dataset, metric }
+          : null
+      : typeof metric === "object" &&
+          metric !== null &&
+          typeof (metric as Record<string, unknown>).metric === "string" &&
+          typeof (metric as Record<string, unknown>).dataset === "string"
+        ? {
+            dataset: (metric as { dataset: string }).dataset,
+            metric: (metric as { metric: string }).metric,
+          }
+        : null;
+  // Every name reaches AQL, so each is a plain name, as the catalog writes it.
+  const name = (value: string) => /^[a-z][a-z0-9_]*$/u.test(value);
+  if (
+    named === null ||
+    !name(named.metric) ||
+    !name(named.dataset) ||
+    (typeof dataset === "string" && !name(dataset))
+  )
+    return null;
+  return {
+    points,
+    latitude,
+    longitude,
+    ...(typeof label === "string" && { label }),
+    metric: named,
+    dataset: typeof dataset === "string" ? dataset : named.dataset,
+  };
+}
+
+/**
+ * A heat layer's query: one row per place that has a latitude and a
+ * longitude, with its label when set, weighted by the metric over `range` on
+ * its values date (no period filter when it has none), heaviest first. It is
+ * the points' query over the heat's own fields, so the same cap holds: the
+ * heaviest MAP_POINTS places, or a table's rows for an anonymous reader.
+ */
+export const mapHeatQuery = (
+  heat: MapHeat,
+  options: { date: string | null; range: Range; anonymous?: boolean },
+) =>
+  mapQuery(
+    {
+      points: heat.points,
+      latitude: heat.latitude,
+      longitude: heat.longitude,
+      ...(heat.label !== undefined && { label: heat.label }),
+    },
+    heat.metric.metric,
+    options,
+  );
 
 /**
  * The most points a map reads for one metric: the points with the highest

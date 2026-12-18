@@ -263,6 +263,7 @@ goals.not_additive
 goals.not_connected
 goals.not_in_tree
 goals.shown_twice
+goals.split_sort
 goals.status_thresholds
 goals.target_gap
 goals.target_not_shown
@@ -393,6 +394,8 @@ pages.hint_needs_title
 pages.hint_too_long
 pages.link_parameter
 pages.map_dataset
+pages.map_heat_dataset
+pages.map_heat_views
 pages.map_places
 pages.notice_value
 pages.pivot_dataset

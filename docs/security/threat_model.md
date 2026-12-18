@@ -428,7 +428,10 @@ file and grants no read or write operation.
   the read, the exports and MCP `get_page` see it, with the sort that names
   one, and a split whose dataset they may not read is cut from its list
   (`tableInView`, `apps/api/src/services/table-in-view_security_test.ts`).
-  Nothing says a column is missing. A table whose rows that dataset decides
+  A map's `heat` whose dataset or metric's dataset the person may not both
+  describe and query is cut the same way, and the map's points stay
+  (`mapInView`, `apps/api/src/services/page-export-masking_security_test.ts`).
+  Nothing says a column or a heat is missing. A table whose rows that dataset decides
   goes as a whole. Every read is written
   to `audit_event` as a `page` view, the same way a report read is; a
   nonexistent path is audited as a digest of the text sent, never the text.
@@ -1348,10 +1351,10 @@ file and grants no read or write operation.
   read (`MAX_GOAL_QUERIES`), a batch per dataset and date.
   An alert preview opens its receipt with `openReservedRead`, which first
   reserves the preview's whole cost, one or two queries for each of at most
-  12 periods, from the principal's `alert_preview` bucket in one take; the
-  receipt then covers that principal's queries in that request without a
-  further token, and another principal's query on it pays its own `query`
-  bucket.
+  12 periods, in one take: from a browser session's `alert_preview` bucket,
+  and from every other caller's own `query` bucket. The receipt then covers
+  that principal's queries in that request without a further token, and
+  another principal's query on it pays its own `query` bucket.
   `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
@@ -5168,7 +5171,10 @@ the route in `apps/api/src/rest/pages.ts`.
 - **A map is bounded and refuses a masked coordinate.** A map reads at most 5,000
   points (2,000 for an anonymous visitor), and a masked latitude or longitude
   refuses the whole map's part with `masked_field_filter` rather than
-  plotting it. Tests: `page-export-masking_security_test.ts`.
+  plotting it. A map's heat layer is its own part, `map_heat:current`, with
+  the same cap of its own: a masked heat coordinate or metric, or a withheld
+  heat metric, refuses that part alone while the points still read. Tests:
+  `page-export-masking_security_test.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. It pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
@@ -12751,7 +12757,9 @@ query is.
   the alert check, and its own `alert_rule` audit row. The request adds one
   `alert_preview` audit row, allowed or denied, with the metric. No caller SQL
   or AQL: a draft carries only the personal rule's fields.
-- Admission before data. A draft is admitted as a personal rule's creation is
+- Admission before data. A draft is admitted on the surface that makes a
+  personal rule (`requireOwnAlertAccount`: the browser, the `mb` CLI, or MCP
+  with `alerts:write`; any other OAuth client is refused) and with its checks
   (`checkAlertFields`: every filter and breakdown field readable unmasked, and
   in the metric's `split_by`). A personal rule is found through its owner's own
   list, a team rule through the caller's team list, so a withheld team rule is
@@ -12759,23 +12767,32 @@ query is.
   caller is refused like a hidden metric, as is a project rule whose breakdown
   is. Every such refusal is the same 404 `not_found`. Draft, personal and team
   previews need a person signed in as themselves, never an impersonation or a
-  page export. The latest period runs first; a refused rule reads nothing more.
+  page export. The preview's cost is reserved before admission: a draft's
+  exact cost, from its input, and for a named rule (personal, team or
+  project, there or not) the most its periods can cost, two queries a period,
+  so neither the reservation nor its refusal tells which rules exist or what
+  they check. So a preview refused for its cost, or repeated on a hidden rule, does
+  no list, catalog or Cerbos work it has not paid for; it still writes its one
+  `alert_preview` audit row. The latest period runs first; a refused rule
+  reads nothing more.
 - A masked metric tells nothing. When the metric is masked for the caller, or a
   filtered rule's query is refused by masking, every value, count, firing and
   the message are null and no group is listed.
-- Cost. At most 12 periods (default 6), one or two queries each. A preview
-  pays from its own `alert_preview` bucket, 480 queries a minute for each
-  principal, so the Alert rules screen, which previews every listed rule, never
-  starves the caller's `query` bucket. It reserves its whole cost in one take
+- Cost. At most 12 periods (default 6), one or two queries each. A browser
+  session's preview pays from its own `alert_preview` bucket, so the Alert
+  rules screen, which previews every listed rule, never starves the person's
+  `query` bucket. Every other caller (an API key, a service account, `mb`,
+  MCP and other OAuth clients) pays its own `query` bucket, so a credential
+  outside the browser reads no more through previews than its query limit
+  allows. The `alert_preview` allowance is a setting: a multiple of the query
+  limit the api runs with, `MB_ALERT_PREVIEW_QUERY_MULTIPLE`, default 8 (480
+  a minute on the default 60), from 1 to 16, owned by the operator; lowering
+  the query limit lowers it. A preview reserves its whole cost in one take
   before the first read (`openReservedRead`): a preview that does not fit is
   refused whole with a 429 naming `periods`, the cost and a suggestion, having
   read and spent nothing, and one that fits runs to the end. The reservation
-  covers that principal's queries in that request alone. So a credential
-  outside a browser session can run 480 preview queries a minute beside the
-  60 of its `query` bucket. Page reads already allow more: such a caller's
-  token pays a page's whole dataset batch, up to 40 queries a read, and a
-  browser session has 240 reads a minute. anfra's global queue still bounds
-  how many run at once. A breakdown over 1000
+  covers that principal's queries in that request alone. anfra's global queue
+  still bounds how many run at once. A breakdown over 1000
   values fails; the latest period lists at most 50 values. Project alerts stay git-only: the
   route writes nothing but audit rows.
 

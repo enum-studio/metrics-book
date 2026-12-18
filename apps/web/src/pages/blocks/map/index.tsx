@@ -46,6 +46,7 @@ import { BlockEmpty, BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import type { CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
+import { HeatSwitch, useHeatLayer } from "./heat";
 import { EVERYWHERE, MAP_PLACE, mapPlaces, shownPlace } from "./place";
 import { PlacePicker } from "./place-picker";
 import { mapNotes, pointPage, valueText } from "./point";
@@ -297,6 +298,8 @@ function PlainMap(
   };
   const current = useQuery(period("current"));
   const comparison = useQuery(period("comparison"));
+  const heat = useHeatLayer({ inputs, filters, parameter, scope, anonymous });
+  const heatPoints = heat?.answer?.points;
   const answer = current.data;
   const format = answer?.format ?? null;
   const text = useCallback(
@@ -316,6 +319,8 @@ function PlainMap(
     const everyPoint = [answer, other].flatMap(
       (each: MapAnswer | undefined) => each?.points ?? [],
     );
+    // The map opens on its heat too, so no part of it lies out of sight.
+    const everyPlace = [...everyPoint, ...(heatPoints ?? [])];
     const { counts, place } = shownPlace(
       places,
       answer?.points ?? [],
@@ -325,11 +330,11 @@ function PlainMap(
     return {
       counts,
       place,
-      fit: place?.bounds ?? fitBounds(everyPoint),
+      fit: place?.bounds ?? fitBounds(everyPlace),
       scale: valueRange(everyPoint),
       categories: categoryNames(everyPoint),
     };
-  }, [answer, other, places, asked, inputs.opens]);
+  }, [answer, other, heatPoints, places, asked, inputs.opens]);
   const fitKey = JSON.stringify(fit);
   const roam = roamed?.fit === fitKey ? roamed.roam : null;
   const onRoam = useCallback(
@@ -359,7 +364,10 @@ function PlainMap(
   if (
     answer === undefined ||
     brand.data === undefined ||
-    (compared && comparison.data === undefined && answer.dated)
+    (compared && comparison.data === undefined && answer.dated) ||
+    // The map opens with its heat, so a print never misses it; after that the
+    // heat it has stays until the next one is read, as the points do.
+    (heat?.pending === true && heat.answer === undefined)
   )
     return <Loading what="the map" />;
   const csv =
@@ -400,11 +408,24 @@ function PlainMap(
       ? [{ name: comparisonName, points: namedOther, onBounds: undefined }]
       : []),
   ];
-  const notes = mapNotes(answer, {
-    anonymous,
-    undated:
-      inputs.compare === true && filters.comparison !== null && !answer.dated,
-  });
+  const notes = [
+    mapNotes(answer, {
+      anonymous,
+      undated:
+        inputs.compare === true && filters.comparison !== null && !answer.dated,
+    }),
+    heat?.note ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  // The heat reads the page's period alone, so it lies under that half.
+  const heated =
+    heat?.shown === true &&
+    heat.answer !== undefined &&
+    heat.answer.points.length > 0
+      ? heat.answer.points
+      : undefined;
+  const heatName = heat?.answer?.label;
   const wide = props.width === "full";
   return (
     <div className="flex min-w-0 flex-col gap-3" data-map>
@@ -497,46 +518,60 @@ function PlainMap(
               : "flex min-w-0 flex-col gap-4"
           }
         >
-          <div
-            className={
-              halves.length > 1
-                ? "grid min-w-0 gap-3 md:grid-cols-2"
-                : "min-w-0"
-            }
-          >
-            {halves.map((half) => (
-              <figure key={half.name} className="flex min-w-0 flex-col gap-1">
-                {halves.length > 1 && (
-                  <figcaption className="text-meta text-ink-secondary">
-                    {half.name}
-                  </figcaption>
-                )}
-                <Suspense
-                  fallback={
-                    // A page is not settled, so not exported, while its map's code loads.
-                    <div data-custom-settled="pending">
-                      <Loading what="the map" />
-                    </div>
-                  }
-                >
-                  <MapChart
-                    points={half.points}
-                    view={view}
-                    colour={colour}
-                    scale={scale}
-                    fit={fit}
-                    categories={categories}
-                    metric={answer.label}
-                    format={text}
-                    label={`${answer.label} by place, ${half.name.toLowerCase()}. The points in view are listed ${wide ? "beside" : "below"} the map.`}
-                    onBounds={half.onBounds}
-                    onSelect={select}
-                    roam={roam}
-                    onRoam={onRoam}
-                  />
-                </Suspense>
-              </figure>
-            ))}
+          <div className="flex min-w-0 flex-col gap-2">
+            <div
+              className={
+                halves.length > 1
+                  ? "grid min-w-0 gap-3 md:grid-cols-2"
+                  : "min-w-0"
+              }
+            >
+              {halves.map((half) => (
+                <figure key={half.name} className="flex min-w-0 flex-col gap-1">
+                  {halves.length > 1 && (
+                    <figcaption className="text-meta text-ink-secondary">
+                      {half.name}
+                    </figcaption>
+                  )}
+                  <Suspense
+                    fallback={
+                      // A page is not settled, so not exported, while its map's code loads.
+                      <div data-custom-settled="pending">
+                        <Loading what="the map" />
+                      </div>
+                    }
+                  >
+                    <MapChart
+                      points={half.points}
+                      view={view}
+                      colour={colour}
+                      scale={scale}
+                      fit={fit}
+                      categories={categories}
+                      metric={answer.label}
+                      format={text}
+                      label={`${answer.label} by place, ${half.name.toLowerCase()}. The points in view are listed ${wide ? "beside" : "below"} the map.`}
+                      onBounds={half.onBounds}
+                      onSelect={select}
+                      roam={roam}
+                      onRoam={onRoam}
+                      heat={half.onBounds === undefined ? undefined : heated}
+                    />
+                  </Suspense>
+                </figure>
+              ))}
+            </div>
+            {heat !== null &&
+              heatName !== undefined &&
+              heat.answer !== undefined &&
+              heat.answer.points.length > 0 && (
+                <HeatSwitch
+                  name={heatName}
+                  shown={heat.shown}
+                  onShown={heat.onShown}
+                  still={still}
+                />
+              )}
           </div>
           <PointList
             points={inView}

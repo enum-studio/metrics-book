@@ -297,6 +297,26 @@ export function tableInView(
   };
 }
 
+/**
+ * A map as this reader may have it: without its heat layer when they may not
+ * read every dataset the heat names, so neither the answer nor any export
+ * says it exists. The points stand on their own, as a table keeps its rows
+ * without a closed dataset's columns.
+ */
+export function mapInView(
+  block: Block,
+  datasets: ReadonlySet<string>,
+  queryable: ReadonlySet<string>,
+): Block {
+  const { map } = block;
+  if (map === undefined || map.heat === undefined) return block;
+  const open = (name: string) => datasets.has(name) && queryable.has(name);
+  if (pageDatasets(map.heat).every(open)) return block;
+  const points = { ...map };
+  delete points.heat;
+  return { ...block, map: points };
+}
+
 /** Keep a table's address when neighbours disappear. A closed first split
  * must never be named in a visible key. */
 export function blockInView(
@@ -306,7 +326,11 @@ export function blockInView(
   key: string | undefined,
   place: string,
 ): Block | undefined {
-  const shown = tableInView(block, datasets, queryable);
+  const shown = tableInView(
+    mapInView(block, datasets, queryable),
+    datasets,
+    queryable,
+  );
   if (shown === undefined || !blockVisible(shown, datasets, queryable))
     return undefined;
   const [first] = tableSplitsOf(shown.table);

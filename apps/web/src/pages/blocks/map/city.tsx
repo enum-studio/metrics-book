@@ -54,6 +54,7 @@ import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
 import { EVERYWHERE, shownPlace, type Place } from "./place";
 import { PlacePicker } from "./place-picker";
+import { HeatSwitch } from "./heat";
 import "./city.css";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
@@ -148,6 +149,14 @@ export type CityMetric = {
 /** The limits the reader set, by metric. */
 type Limits = Readonly<Record<string, Limit>>;
 
+/** A heat layer under the points: its places, its metric's name and whether it is on. */
+export type CityHeat = {
+  points: readonly MapPoint[];
+  name: string;
+  shown: boolean;
+  onShown: (shown: boolean) => void;
+};
+
 export type CityProps = {
   tiles: MapTiles & { version: string };
   places: readonly Place[];
@@ -175,6 +184,8 @@ export type CityProps = {
   onListed: (points: readonly MapPoint[]) => void;
   /** What the map leaves out, said behind a question mark. */
   notes: string;
+  /** Places drawn as heat under the points, and its switch; null when the map has none. */
+  heat?: CityHeat | null;
   actions: ReactNode;
   /** The page a point opens, drawn in the panel; null when points open nothing. */
   page: ((point: MapPoint) => ReactNode) | null;
@@ -208,6 +219,7 @@ export function City({
   photos,
   onListed,
   notes,
+  heat = null,
   actions,
   page,
   still,
@@ -222,7 +234,9 @@ export function City({
   const beside = wide ?? true;
   const [height, setHeight] = useState(0);
   const [folded, setFolded] = useState(false);
-  const [stand, setStand] = useState<Stand>("half");
+  // A phone's map opens with the list lowered to its search, the map in sight:
+  // a drag, a tap on the grip or a point raises it.
+  const [stand, setStand] = useState<Stand>("peek");
   const [view, setView] = useState<View>(views[0] ?? "points");
   const [only, setOnly] = useState<readonly string[]>([]);
   const [search, setSearch] = useState("");
@@ -424,6 +438,15 @@ export function City({
     setHot(point === null ? null : pointId(point));
   }, []);
 
+  const heatSwitch = heat !== null && heat.points.length > 0 && (
+    <HeatSwitch
+      name={heat.name}
+      shown={heat.shown}
+      onShown={heat.onShown}
+      still={still}
+      chip
+    />
+  );
   // Paper shows no button or select, so a print says the same in plain text.
   const bar = still ? (
     <div className="city-bar">
@@ -431,6 +454,7 @@ export function City({
         <MapPin size={17} aria-hidden="true" />
         {everywhere ? "Everywhere" : standing}
       </p>
+      {heatSwitch}
     </div>
   ) : (
     <div className="city-bar">
@@ -449,6 +473,8 @@ export function City({
           }}
         />
       </label>
+      {/* The heat's switch comes before the types, so a narrow bar shows it. */}
+      {heatSwitch}
       {kinds.length > 1 && (
         <div className="city-chips" role="group" aria-label="Type">
           {kinds.map((name) => {
@@ -512,6 +538,7 @@ export function City({
               ref={map}
               tiles={tiles}
               points={shown}
+              heat={heat?.shown === true ? heat.points : undefined}
               view={view}
               lowest={lowest}
               categories={categories}
@@ -805,7 +832,7 @@ export function City({
                           : categories.get(point.category)
                       }
                     >
-                      <CategoryIcon category={point.category} size={26} />
+                      <CategoryIcon category={point.category} size={20} />
                     </Photo>
                   </>
                 );

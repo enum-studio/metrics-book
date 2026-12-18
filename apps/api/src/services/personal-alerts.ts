@@ -98,6 +98,46 @@ export const removedPersonalAlertShape = z.object({ removed: z.literal(true) });
 type Input = z.infer<typeof personalAlertInput>;
 type PersonalAlert = z.infer<typeof personalAlertShape>;
 
+/**
+ * The surface a person manages their own alerts from: their own sign-in, in
+ * the browser, the Metrics Book CLI or MCP; any other OAuth client is
+ * refused. A change over MCP needs the alerts:write scope. A draft alert's
+ * preview is admitted the same way as making one (alert-preview.ts).
+ */
+export function requireOwnAlertAccount(principal: Principal, changes: boolean) {
+  if (
+    principal.kind !== "person" ||
+    principal.impersonation ||
+    principal.page_export
+  )
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "Use your own sign-in to manage personal alerts.",
+    );
+  const browser = principal.via === "browser";
+  const cli =
+    ["api", "cli"].includes(principal.via) && principal.client_id === "mb-cli";
+  const mcp = principal.via === "mcp";
+  if (!browser && !cli && !mcp)
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "Use the browser, Metrics Book CLI or MCP.",
+    );
+  if (
+    changes &&
+    !browser &&
+    !cli &&
+    !principal.scopes?.includes(PERSONAL_ALERTS_WRITE_SCOPE)
+  )
+    throw new ServiceError(
+      403,
+      "forbidden",
+      "Authorize the alerts:write scope to change personal alerts.",
+    );
+}
+
 export function createPersonalAlerts(deps: {
   pool: pg.Pool;
   audit: AuditLog;
@@ -131,39 +171,10 @@ export function createPersonalAlerts(deps: {
     }
   }
   function requireOwnAccount(principal: Principal, action: Action) {
-    if (
-      principal.kind !== "person" ||
-      principal.impersonation ||
-      principal.page_export
-    )
-      throw new ServiceError(
-        403,
-        "forbidden",
-        "Use your own sign-in to manage personal alerts.",
-      );
-    const browser = principal.via === "browser";
-    const cli =
-      ["api", "cli"].includes(principal.via) &&
-      principal.client_id === "mb-cli";
-    const mcp = principal.via === "mcp";
-    if (!browser && !cli && !mcp)
-      throw new ServiceError(
-        403,
-        "forbidden",
-        "Use the browser, Metrics Book CLI or MCP.",
-      );
-    if (
-      action !== "list" &&
-      action !== "list_alert_recipients" &&
-      !browser &&
-      !cli &&
-      !principal.scopes?.includes(PERSONAL_ALERTS_WRITE_SCOPE)
-    )
-      throw new ServiceError(
-        403,
-        "forbidden",
-        "Authorize the alerts:write scope to change personal alerts.",
-      );
+    requireOwnAlertAccount(
+      principal,
+      action !== "list" && action !== "list_alert_recipients",
+    );
   }
   async function decide<T>(
     principal: Principal,

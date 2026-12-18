@@ -2264,6 +2264,17 @@
               "objective": {
                 "type": "string"
               },
+              "split_sort": {
+                "anyOf": [
+                  {
+                    "enum": ["name", "so_far", "gap"],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "target_gap": {
                 "enum": ["absolute", "percent"],
                 "type": "string"
@@ -2283,7 +2294,8 @@
               "title",
               "objective",
               "file",
-              "target_gap"
+              "target_gap",
+              "split_sort"
             ],
             "type": "object"
           },
@@ -2308,6 +2320,43 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "name",
+                      "so_far",
+                      "target",
+                      "progress",
+                      "landing",
+                      "gap"
+                    ],
+                    "type": "string"
+                  },
+                  "direction": {
+                    "enum": ["asc", "desc", "worst_first"],
+                    "type": "string"
+                  },
+                  "gap": {
+                    "enum": ["absolute", "percent"],
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": ["request", "plan"],
+                    "type": "string"
+                  }
+                },
+                "required": ["by", "direction", "gap", "source"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "splits": {
             "items": {
@@ -2532,6 +2581,7 @@
         },
         "required": [
           "plan",
+          "sort",
           "plans",
           "period",
           "status_rules",
@@ -4757,6 +4807,7 @@
               "alert_editors.not_member",
               "alert_editors.unknown_team",
               "alerts.no_change",
+              "goals.direction_without_sort",
               "goals.invalid_period",
               "goals.plan_unavailable",
               "goals.split_not_offered",
@@ -23822,6 +23873,30 @@
                   "type": "array"
                 }
               ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "enum": ["name", "so_far", "target", "progress", "landing"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "schema": {
+              "enum": ["asc", "desc"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gap",
+            "schema": {
+              "enum": ["absolute", "percent"],
+              "type": "string"
             }
           },
           {

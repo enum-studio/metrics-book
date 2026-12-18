@@ -104,6 +104,12 @@ def test_the_plan_has_typed_targets_and_default_thresholds(goal_project: Path) -
             {"target_gap": "points"},
             {"target_gap": "absolute"},
         ),
+        (
+            "goals.split_sort",
+            "split_sort",
+            {"split_sort": "progress"},
+            {"split_sort": "gap"},
+        ),
         ("goals.invalid", "surprise", {"surprise": True}, {}),
         (
             "goals.invalid_change",

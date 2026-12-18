@@ -1,6 +1,7 @@
 import { planPage } from "./page-plan.js";
 import { describe, expect, it } from "vitest";
 import {
+  mapHeatQuery,
   mapQuery,
   partNames,
   scalarAql,
@@ -1777,4 +1778,131 @@ it("plans waterfall balances and filtered movements under the page and entity fi
   ).toBe(true);
   expect(refused).toHaveLength(2);
   expect(refused.every((part) => part.withheld === true)).toBe(true);
+});
+
+describe("a map's heat layer", () => {
+  const map = {
+    points: "stores.id",
+    latitude: "stores.lat",
+    longitude: "stores.lon",
+    metrics: [SALES],
+    compare: true,
+  };
+  const heat = {
+    points: "areas.id",
+    latitude: "areas.lat",
+    longitude: "areas.lon",
+    label: "areas.name",
+    metric: COST,
+    dataset: "profit",
+  };
+
+  it("asks the heat as one more query of its own dataset, over the period alone", async () => {
+    const { asks, refused } = await pageAsks(
+      context([{ map: { ...map, heat } }]),
+      lookups,
+    );
+    expect(refused).toEqual([]);
+    const built = mapHeatQuery(
+      { ...heat, metric: COST },
+      { date: DATE, range, anonymous: false },
+    );
+    expect(asks.map(({ part }) => part)).toEqual([
+      "map:0:current",
+      "map:0:comparison",
+      "map_heat:current",
+    ]);
+    expect(asks[2]).toEqual({
+      kind: "own",
+      block: "0.0",
+      part: "map_heat:current",
+      priority: 0,
+      dataset: "profit",
+      aql: built?.aql,
+      limit: built?.limit,
+      page_size: built?.page_size,
+      input,
+    });
+    // The heat's query reads the same shape as the points': its places, the
+    // label and the metric, heaviest first, one row past the cap.
+    expect(built?.aql).toContain("areas.lat is not null");
+    expect(built?.aql).toContain("measures { cost: cost }");
+    expect(built?.limit).toBe(5_001);
+    expect(planPage(asks, { ruled: () => false })).toHaveLength(3);
+  });
+
+  it("caps an anonymous reader's heat at a table's rows, as the points", async () => {
+    const { asks } = await pageAsks(
+      context([{ map: { ...map, heat } }], { anonymous: true }),
+      lookups,
+    );
+    const limits = Object.fromEntries(
+      asks.map((ask) => [ask.part, ask.kind === "own" ? ask.limit : null]),
+    );
+    expect(limits).toEqual({
+      "map:0:current": 2_001,
+      "map:0:comparison": 2_001,
+      "map_heat:current": 2_001,
+    });
+  });
+
+  it("reads a heat whose metric has no date without a period", async () => {
+    const { asks } = await pageAsks(
+      context([
+        {
+          map: { ...map, heat: { ...heat, metric: NODATE, dataset: "stock" } },
+        },
+      ]),
+      lookups,
+    );
+    const ask = asks.find(({ part }) => part === "map_heat:current");
+    expect(ask?.kind === "own" && ask.aql).not.toContain(DATE);
+  });
+
+  it("refuses the heat alone when the reader may not see its metric, and the points still read", async () => {
+    const { asks, refused } = await pageAsks(
+      context([
+        {
+          map: { ...map, heat: { ...heat, metric: HIDDEN, dataset: "secret" } },
+        },
+      ]),
+      lookups,
+    );
+    expect(asks.map(({ part }) => part)).toEqual([
+      "map:0:current",
+      "map:0:comparison",
+    ]);
+    expect(refused).toMatchObject([
+      { block: "0.0", part: "map_heat:current", error: { status: 403 } },
+    ]);
+    expect(JSON.stringify(asks)).not.toContain("secret");
+  });
+
+  it("refuses a withheld heat metric alone, and asks nothing of it", async () => {
+    const refusal = new ServiceError(
+      403,
+      "masked_field_use",
+      "The field is masked for you.",
+    );
+    const { asks, refused } = await pageAsks(
+      context([{ map: { ...map, heat } }]),
+      {
+        ...lookups,
+        withheld: (ref) =>
+          Promise.resolve(ref.metric === COST.metric ? refusal : null),
+      },
+    );
+    expect(JSON.stringify(asks)).not.toContain("cost");
+    expect(refused).toMatchObject([
+      { part: "map_heat:current", error: refusal, withheld: true },
+    ]);
+  });
+
+  it("plans no heat for a map a script draws, nor for a map without one", async () => {
+    const { asks } = await pageAsks(
+      context([{ map: { ...map, heat, draw: "map" } }, { map }]),
+      lookups,
+    );
+    expect(asks.map(({ part }) => part)).not.toContain("map_heat:current");
+  });
 });
