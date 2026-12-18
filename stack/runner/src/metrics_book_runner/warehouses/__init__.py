@@ -66,6 +66,8 @@ SUPPORT_MODULES = frozenset(
         "cloud_sql",
         "native",
         "native_child",
+        "raw_lake",
+        "raw_lake_step",
         "lake",
         "lake_catalog",
         "lake_catalog_child",

@@ -472,14 +472,14 @@ def attach_as_dbt_would(target: dict[str, object]) -> None:
     attachments = target["attach"]
     options = target["config_options"]
     assert isinstance(attachments, list) and isinstance(options, dict)
-    [attached] = attachments
     config = {"extension_directory": options["extension_directory"]}
     with duckdb.connect(config=config) as connection:
         connection.execute("load ducklake")
-        connection.execute(
-            f"attach '{attached['path']}' as lake "
-            f"(data_path '{attached['options']['data_path']}')"
-        )
+        for attached in attachments:
+            connection.execute(
+                f"attach '{attached['path']}' as {attached['alias']} "
+                f"(data_path '{attached['options']['data_path']}')"
+            )
 
 
 def test_a_catalog_compile_before_the_first_build_attaches_a_lake_it_can_open(
@@ -498,10 +498,14 @@ def test_a_catalog_compile_before_the_first_build_attaches_a_lake_it_can_open(
 
     write_duckdb_run(warehouse, A, net_sales=1)
     warehouse.publish(A, export_models=(), manifest=PUBLISH_MANIFEST)
-    assert warehouse.dbt_catalog_target(scratch) == warehouse.dbt_target()
+    # No package loads into the raw lake here, so a compile gets an empty one.
+    served = warehouse.dbt_target()
+    assert isinstance(served["attach"], list)
+    attached = [*served["attach"], warehouse.raw_lake.attachment(scratch)]
+    assert warehouse.dbt_catalog_target(scratch) == {**served, "attach": attached}
     # A served lake that went missing is not read as an empty one.
     shutil.rmtree(warehouse.lake.folder)
-    assert warehouse.dbt_catalog_target(scratch) == warehouse.dbt_target()
+    assert warehouse.dbt_catalog_target(scratch) == {**served, "attach": attached}
 
 
 def test_dbt_catalog_environment_points_at_the_current_marts_and_makes_nothing(
