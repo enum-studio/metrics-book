@@ -193,7 +193,8 @@ RUNNER_READS = re.compile(
 )
 # A setting reaches its reader through a constant, a helper's argument or the
 # dictionary a child starts with, not only as os.environ["NAME"]. So any string
-# shaped like a setting's name counts as one, unless it is listed here.
+# shaped like a setting's name counts as one, unless it is listed here. A name
+# read in place is a setting whatever this list holds.
 SETTING = r"[A-Z][A-Z0-9]*(?:_+[A-Z0-9]+)+"
 NOT_SETTINGS = {
     "stack/runner/src": {
@@ -349,7 +350,7 @@ def read_by(
             r'(?:CREDENTIALS_JSON|PRIVATE_KEY))"'
         ),
     )
-    read["api"] |= settings_of(repo_root, "apps/api/src")
+    read["api"] |= names_in(repo_root / "apps/api/src", "*.ts", API_READS)
     return read
 
 
@@ -384,20 +385,36 @@ def api_settings(source: str) -> set[str]:
     return found
 
 
+SERVICES = {
+    "stack/runner/src": ("*.py", RUNNER_READS, runner_settings),
+    "apps/api/src": ("*.ts", API_READS, api_settings),
+}
+
+
+def settings_in(source: str, folder: str) -> set[str]:
+    """What one file reads in place, and what else it names that is a setting."""
+    _, reads, names = SERVICES[folder]
+    return set(reads.findall(source)) | (names(source) - NOT_SETTINGS[folder])
+
+
 def settings_of(repo_root: Path, folder: str) -> set[str]:
     """The settings a service's own code names, however it reads them."""
-    pattern, names = {
-        "stack/runner/src": ("*.py", runner_settings),
-        "apps/api/src": ("*.ts", api_settings),
-    }[folder]
-    found = {
-        name
+    pattern, _, names = SERVICES[folder]
+    sources = [
+        source.read_text()
         for source in (repo_root / folder).rglob(pattern)
         if ".test." not in source.name and "_security_test." not in source.name
-        for name in names(source.read_text())
-    }
-    assert NOT_SETTINGS[folder] <= found, "Take out what the code no longer names."
-    return found - NOT_SETTINGS[folder]
+    ]
+    named = set[str]().union(*map(names, sources))
+    assert NOT_SETTINGS[folder] <= named, "Take out what the code no longer names."
+    return {name for source in sources for name in settings_in(source, folder)}
+
+
+def undeclared(reads: set[str], settings: set[str], core: set[str]) -> set[str]:
+    """What the runner reads in place or names, and no list holds. The identity and
+    what a warehouse calls a core credential for dbt may be named, never read."""
+    passed_on = (IDENTITY | set(WAREHOUSE_DBT_SECRETS)) - reads
+    return (reads | settings) - set(NOT_SECRETS) - core - passed_on
 
 
 def names_in(folder: Path, pattern: str, reads: re.Pattern[str]) -> set[str]:
@@ -444,6 +461,28 @@ def test_the_guards_see_a_setting_however_the_api_reads_it(source: str) -> None:
     assert api_settings(source) == {"MB_NEW"}
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET",
+        "DBT_ENV_SECRET_WAREHOUSE_PASSWORD",
+        "QUERY_TAG",
+    ],
+)
+def test_a_name_the_runner_may_mention_is_refused_when_it_reads_it(
+    name: str, tmp_path: Path
+) -> None:
+    (tmp_path / "secrets.yml").write_text("")
+    core = {s.name for s in load_manifest(tmp_path).secrets if not s.held_by}
+    folder = "stack/runner/src"
+    for source, refused in (
+        (f'os.environ["{name}"]', {name}),
+        (f'NAME = "{name}"', set()),
+    ):
+        reads = set(RUNNER_READS.findall(source))
+        assert undeclared(reads, settings_in(source, folder), core) == refused
+
+
 def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
     repo_root: Path, tmp_path: Path
 ) -> None:
@@ -467,8 +506,10 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
     core = {
         c: {s.name for s in manifest.for_container(c) if not s.held_by} for c in read
     }
+    named = read | {"api": read["api"] | settings_of(repo_root, "apps/api/src")}
     # jobs, serve_init and restore run the same runner code, so its reads go to either.
-    runner = settings_of(repo_root, "stack/runner/src")
+    runner = names_in(repo_root / "stack/runner/src", "*.py", RUNNER_READS)
+    settings = settings_of(repo_root, "stack/runner/src")
     production = yaml.safe_load((repo_root / "stack/compose.yml").read_text())
 
     for container in read:
@@ -483,9 +524,10 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
                 == "${RESTORE_ADMIN_PASSWORD:-}"
             )
             declared |= {"POSTGRES_PASSWORD"}
-        unknown = read[container] - set(NOT_SECRETS) - declared
+        unknown = named[container] - set(NOT_SECRETS) - declared
         assert not unknown, (container, sorted(unknown))
         by_runner = runner if container in ("jobs", "serve_init", "restore") else set()
+        # A credential has a reader only where code reads it, not where it is named.
         assert core[container] <= read[container] | by_runner, container
         environment = production["services"][container].get("environment", {})
         inline = {
@@ -514,16 +556,8 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
                 environment[name] == "${" + name + ":-}" for name in inline["restore"]
             )
         assert not IDENTITY & set(environment), container
-    assert (
-        not runner
-        - set(NOT_SECRETS)
-        - IDENTITY
-        # What a warehouse calls a core credential when it hands it to dbt.
-        - set(WAREHOUSE_DBT_SECRETS)
-        - core["jobs"]
-        - core["serve_init"]
-        - core["restore"]
-    )
+    runner_core = core["jobs"] | core["serve_init"] | core["restore"]
+    assert not undeclared(runner, settings, runner_core)
     # Each host-only reader is named explicitly; unrelated capitalised text
     # cannot make an unused public setting appear to have a consumer.
     # The source script delegates to the renderer installed with the CLI.
@@ -559,8 +593,8 @@ def test_every_variable_a_core_container_reads_is_declared_or_not_a_secret(
             r"\$\{([A-Z][A-Z0-9_]*)", (repo_root / "stack/compose.yml").read_text()
         )
     )
-    assert set(NOT_SECRETS) <= runner.union(
-        *read.values(), public_names, host_reads, local_cli_reads, compose_inputs
+    assert set(NOT_SECRETS) <= settings.union(
+        *named.values(), public_names, host_reads, local_cli_reads, compose_inputs
     )
 
 

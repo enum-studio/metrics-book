@@ -9,7 +9,9 @@ leaves out.
 `reserved_name_guards_security_test.py` holds every list that names them equal.
 """
 
+import os
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +31,17 @@ def guard_of(item: pytest.Item) -> str | None:
     return found if found in GUARDS else None
 
 
+def named_by(config: pytest.Config) -> set[str]:
+    """The test ids the command names, however it writes their path."""
+    found = set()
+    for argument in config.args:
+        path, _, test = argument.partition("::")
+        absolute = Path(os.path.abspath(config.invocation_params.dir / path))
+        if absolute.is_relative_to(config.rootpath):
+            found.add(f"{absolute.relative_to(config.rootpath).as_posix()}::{test}")
+    return found
+
+
 # Outside every plugin that leaves tests out: -m, -k and --deselect. Put back, not
 # refused: under xdist a refusal in a worker reaches the output without its reason.
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -36,7 +49,8 @@ def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> Generator[None]:
     # A run that names only the file may still pick other tests with -k.
-    named = [item for item in items if guard_of(item) in config.args]
+    asked = named_by(config)
+    named = [item for item in items if guard_of(item) in asked]
     yield
     items += [item for item in named if item not in items]
 

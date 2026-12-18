@@ -799,9 +799,14 @@ def test_every_compose_interpolation_is_reserved_for_projects(repo_root: Path) -
         read_entries,
     )
     from metrics_book_runner import warehouses
-    from metrics_book_runner.context import STEP_ENVIRONMENT_NAMES
+    from metrics_book_runner.context import (
+        BASE_STEP_ENVIRONMENT,
+        STEP_ENVIRONMENT_NAMES,
+    )
+    from metrics_book_runner.lane_environment import PUBLIC
 
-    names = set(NOT_SECRETS)
+    # What a lane and a step pass on as they found it.
+    names = {*NOT_SECRETS, *PUBLIC, *BASE_STEP_ENVIRONMENT}
     for source in ("stack/compose.yml", "apps/cli/src/metrics_book/assets/compose.yml"):
         text = (repo_root / source).read_text()
         names.update(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", text))

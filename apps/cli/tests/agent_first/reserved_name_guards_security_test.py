@@ -55,6 +55,9 @@ def test_the_pull_request_gate_and_the_release_checks_name_both_guards(
         if "pytest" in step.get("run", "")
     ]
     assert set(command) >= GUARDS
+    # The release checks run this file with the fast suite's folder.
+    here = "apps/cli/tests/agent_first"
+    assert {f"{here}/{Path(__file__).name}", here} & set(command)
 
 
 def test_the_agents_guide_names_both_guards() -> None:
@@ -89,6 +92,9 @@ WORKER = ("-n", "1", "--dist", "loadgroup")
         (LEFT_OUT, ("-m", "not docker"), 1, "left out and run"),
         (LEFT_OUT, ("-m", "not docker", *WORKER), 1, "left out and run"),
         (LEFT_OUT, ("--deselect", SERVICE_READS), 1, "left out and run"),
+        # However the command writes the path.
+        (LEFT_OUT, ("-m", "not docker", "named=./{guard}"), 1, "left out and run"),
+        (LEFT_OUT, ("-m", "not docker", "named={root}/{guard}"), 1, "left out and run"),
         # pytest's own refusal of a name that is gone: 4, and 5 from a worker.
         ("def test_renamed(): ...", (), 4, "not found"),
         ("def test_renamed(): ...", WORKER, 5, "no tests ran"),
@@ -103,6 +109,8 @@ def test_a_run_that_names_a_guard_cannot_pass_without_it(
     (tmp_path / path).write_text("import pytest\n\n" + body.format(test=test) + "\n")
     # Another test passes, as the rest of the fast suite would.
     (tmp_path / "test_other.py").write_text("def test_other(): ...\n")
+    form = next((o[6:] for o in options if o.startswith("named=")), "{guard}")
+    options = tuple(o for o in options if not o.startswith("named="))
     environment = {
         "PATH": os.environ["PATH"],
         "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "stack/testkit/src"),
@@ -112,7 +120,7 @@ def test_a_run_that_names_a_guard_cannot_pass_without_it(
         [
             *(sys.executable, "-m", "pytest", "-p", "testkit.name_guards"),
             *("-p", "xdist.plugin", "-p", "no:cacheprovider", *options),
-            *("test_other.py", SERVICE_READS),
+            *("test_other.py", form.format(root=tmp_path, guard=SERVICE_READS)),
         ],
         cwd=tmp_path,
         env=environment,

@@ -215,7 +215,7 @@ def test_pages_plan_asks_for_the_plan_and_runs_nothing(json_output: bool) -> Non
         assert "   0.0 tile:0:comparison" in result.stdout
         assert "   |   measures { m0: total_net_sales }" in result.stdout
         # Outside the two queries of the read.
-        assert "When a row is opened (no screen opens one yet): shop" in result.stdout
+        assert "When a row is opened: shop" in result.stdout
         assert "   4.0 table_breakdown" in result.stdout
         assert "   | explore { measures { opened: orders } }" in result.stdout
         assert "Refused 1.0 tile:0:current: forbidden" in result.stdout

@@ -76,6 +76,24 @@ edges:
     )
 
 
+def test_tree_is_read_from_both_places(tmp_path: Path) -> None:
+    (tmp_path / "metric_tree.yml").write_text(
+        "roots: [a]\nedges: [{parent: a, operator: sum, children: [{metric: b}]}]\n"
+    )
+    folder = tmp_path / "metric_tree/own"
+    folder.mkdir(parents=True)
+    (folder / "metric_tree.yml").write_text(
+        "roots: [c]\nedges: [{parent: c, operator: sum, children: [{metric: b}]}]\n"
+    )
+    graph = Graph(Node(name, "metric", "semantic", name) for name in "abc")
+    warnings: dict[str, int] = {}
+    read_tree(tmp_path, graph, warnings)
+    attrs = {node.name: node.attrs for node in graph.nodes.values()}
+    assert [attrs["a"]["tree_root"], attrs["c"]["tree_root"]] == [0, 1]
+    assert attrs["a"]["tree"] == attrs["c"]["tree"]
+    assert warnings == {}
+
+
 @pytest.mark.parametrize("kind", ["fifo", "symlink", "oversize"])
 def test_tree_skips_unsafe_files_within_timeout(tmp_path: Path, kind: str) -> None:
     folder = tmp_path / "metric_tree"

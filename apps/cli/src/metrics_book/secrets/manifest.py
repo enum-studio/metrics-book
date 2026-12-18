@@ -249,8 +249,10 @@ PROJECT_RESERVED_NAMES = (
     *("LOAD__DELETE_COMPLETED_JOBS", "LOAD__TRUNCATE_STAGING_DATASET"),
     *("NORMALIZE__WORKERS", "EXTRACT__WORKERS", "DLT_USE_JSON"),
     *("DATA_WRITER__BUFFER_MAX_ITEMS", "DATA_WRITER__FILE_MAX_BYTES"),
-    # The locale a lane passes to its children (lane_environment.PUBLIC).
-    *("LC_ALL", "LC_CTYPE"),
+    # The locale, the time zone and macOS's own text encoding, which a lane and a
+    # step pass to their children (lane_environment.PUBLIC,
+    # context.BASE_STEP_ENVIRONMENT).
+    *("LANG", "LC_ALL", "LC_CTYPE", "TZ", "__CF_USER_TEXT_ENCODING"),
     # The jobs lane guard's exec marker and the entrypoint's setup password
     # constant are core-owned; a project value must never stand in for them.
     *("MB_LANE", "MONITORING_CONFIGURATION_PLACEHOLDER"),
