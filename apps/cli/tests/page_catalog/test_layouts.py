@@ -25,6 +25,7 @@ WRITTEN = {
     "parts": {"title": {"size": "heading"}},
     "tablet": {
         "top": [{"row": "wide", "start": ["title", "tabs"]}],
+        "body": {"scroll": "page"},
         "top_bar": ["actions.save"],
         "parts": {"title": {"crumb": "inline"}},
     },
@@ -54,6 +55,8 @@ def test_desktop_is_the_file_with_every_gap_filled(widths: dict[str, Any]) -> No
             "end": [],
         }
     ]
+    assert desktop["body"] == {"scroll": "block"}
+    assert desktop["below"] == ["questions"]
     assert desktop["top_bar"] == []
     assert desktop["parts"] == {
         **PART_DEFAULTS,
@@ -69,8 +72,8 @@ def test_tablet_is_desktop_with_its_changes(widths: dict[str, Any]) -> None:
         "crumb": "inline",
     }
     assert [row["row"] for row in tablet["top"]] == ["wide"]
-    for key in ("body", "below"):
-        assert tablet[key] == desktop[key]
+    assert tablet["body"] == {"scroll": "page"}
+    assert tablet["below"] == desktop["below"]
 
 
 def test_phone_is_tablet_with_its_changes(widths: dict[str, Any]) -> None:

@@ -23,13 +23,12 @@ import {
 } from "./export-formats";
 import { EmptyState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
-import { brandFile, brandQuery } from "../shell/brand";
+import { brandQuery } from "../shell/brand";
 import { accountQueryReference } from "../api/account-reference";
 import { readingTime } from "../book/data";
 import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
-import { PageTitle } from "./about";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
@@ -39,8 +38,8 @@ import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
 import { useEntityName } from "./entity";
-import { EntityHead } from "./page-head";
 import { placement } from "./layout/placement";
+import { TitlePart } from "./layout/title-part";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
@@ -389,30 +388,6 @@ function ReportSection({
   );
 }
 
-/** The brand's own logo, or its name, at the head of a printed statement; hidden on screen. */
-function PrintLogo({ theme }: { theme: Theme }) {
-  const { data: brand } = useQuery(brandQuery);
-  if (brand === undefined) return null;
-  // Only a logo the project drew: with just a dark one, the light path names
-  // the core's logo, which a partner's statement must not carry.
-  const own =
-    theme === "dark"
-      ? brand.ownLogoDark || brand.ownLogoLight
-      : brand.ownLogoLight;
-  const logo = own
-    ? brandFile(brand, "logo", theme === "dark" && brand.ownLogoDark)
-    : undefined;
-  return (
-    <div data-print-logo className="print-only">
-      {logo === undefined ? (
-        <span className="print-brand-name">{brand.name}</span>
-      ) : (
-        <img src={logo} alt={brand.name} />
-      )}
-    </div>
-  );
-}
-
 /** The page's header and sections. A page with a statement, exported as a PDF, is drawn as a printed document. */
 export function PageContent(props: ComponentProps<typeof PageBody>) {
   const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
@@ -623,40 +598,16 @@ function PageBody({
       <OnThisPage entries={contents} folded />
     </>
   ) : (
-    <>
-      {print !== null && <PrintLogo theme={theme} />}
-      {parameter === null ? (
-        <div className="page-title-line">
-          <PageTitle page={page} subtitle={folded ? page.subtitle : undefined}>
-            <h1 className="page-title">
-              {tabs !== undefined && page.family !== null
-                ? page.family.title
-                : page.title}
-            </h1>
-          </PageTitle>
-        </div>
-      ) : (
-        <EntityHead
-          page={page}
-          filters={filters}
-          entity={entity}
-          lead={folded ? page.subtitle : undefined}
-          live={folded}
-          exported={exportFormat === "pdf" || exportFormat === "pptx"}
-          waiting={Boolean(waiting)}
-          tabbed={tabs !== undefined}
-          named={print === null}
-        />
-      )}
-      {page.subtitle !== "" && !folded && (
-        <p className="page-note">{page.subtitle}</p>
-      )}
-      {readingTime(page.reading_minutes) !== null && (
-        <p data-reading-time className="mt-1 text-meta text-ink-muted">
-          {readingTime(page.reading_minutes)}
-        </p>
-      )}
-    </>
+    <TitlePart
+      page={page}
+      filters={filters}
+      theme={theme}
+      entity={entity}
+      tabbed={tabs !== undefined}
+      folded={folded}
+      exportFormat={exportFormat}
+      waiting={Boolean(waiting)}
+    />
   );
   return (
     <PageDefinition.Provider value={page}>

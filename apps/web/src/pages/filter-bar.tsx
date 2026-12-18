@@ -709,71 +709,29 @@ function ClearFiltersButton({
 }
 
 /**
- * The shell's filters in order, each with its default. The page's `filters`
- * list hides the rest. An entity page is named by its title, and by the bar
- * once that has scrolled away.
- * Period and comparison are chips that open their choices; a declared dimension
- * shows as a chip once set, and "+ Filter" offers the ones that are not. One
- * the page needs comes before the other dimensions, and one it always shows keeps its place unset
- * until a reader takes it off (`off`); with none left to add there is no
- * "+ Filter".
- * `clear` adds Clear filters after them while a filter is set, `views` the
- * reader's saved views, `trailing` ends the bar with the page's freshness, and
- * `actions` are the page's own buttons (Save, usage, alert, export), which a
- * dashboard keeps on the filters' row, at its end.
+ * The layout's filters part: the period and the comparison as chips that open
+ * their choices, a dimension's chip once set, and "+ Filter" for the rest.
  */
-export function FilterBar({
-  filters,
-  page,
+function FilterChips({
+  shown,
   values,
-  off = [],
-  compact = false,
-  aboveHeading = false,
-  order = "as_listed",
-  nameWhenStuck = true,
-  clear,
-  views,
-  trailing,
-  actions,
+  off,
+  order,
+  bar,
 }: {
-  filters: readonly ShellFilter[];
-  page: Pick<Page, "filters" | "parameter" | "title">;
+  /** The page's filters, the ones it needs first. */
+  shown: readonly ShellFilter[];
   values: PageFilters;
-  /** The always shown filters the address takes off the bar (`takenOff`). */
-  off?: readonly string[];
-  compact?: boolean;
-  /** The full-width strip at the top of a dashboard. */
-  aboveHeading?: boolean;
-  /**
-   * The layout's filters part: the period and the comparison lead, the
-   * comparison's dates beside it, or the chips stand as the page lists them.
-   */
-  order?: "period_first" | "as_listed";
-  /** The bar names the page once the heading has scrolled past it. */
-  nameWhenStuck?: boolean;
-  /** Clears the page's own filters; passed only while one is set. */
-  clear?: () => void;
-  /** The reader's saved views, and saving what is set now as one. */
-  views?: ReactNode;
-  /** Shown at the bar's end, such as the page's freshness. */
-  trailing?: ReactNode;
-  /** The page's buttons, at the bar's end: its own row would repeat the heading. */
-  actions?: ReactNode;
+  off: readonly string[];
+  order: "period_first" | "as_listed";
+  /** The bar the chips stand in, where one taken back is found again. */
+  bar: RefObject<HTMLFieldSetElement | null>;
 }) {
   const set = useSetFilter();
   const write = useFilterAddress();
-  const entity = useEntityName(page.parameter, useValueNames());
   const leading = order === "period_first";
   const { data: brand } = useQuery({ ...brandQuery, enabled: leading });
   const [menu, setMenu] = useState<Menu>(null);
-  const sentinel = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLFieldSetElement>(null);
-  const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
-  const listed = filters.filter((filter) => page.filters.includes(filter.name));
-  const shown = [
-    ...listed.filter((filter) => filter.needed !== undefined),
-    ...listed.filter((filter) => filter.needed === undefined),
-  ];
   const dimensions = shown.filter((filter) => filter.kind === "dimension");
   const always = dimensions.filter(
     ({ name, needed, show }) =>
@@ -849,6 +807,139 @@ export function FilterBar({
     };
   }, []);
 
+  const opener = (name: string) => (open: boolean) => {
+    // Its last value was unticked: the chip goes with its list.
+    if (!open && off.includes(name)) refocus.current = () => add.current;
+    // Closing is of its own list: a menu that opened another may close after it.
+    setMenu((shown) => (open ? name : shown === name ? null : shown));
+  };
+  return (
+    <>
+      {ordered.map((filter) =>
+        filter.kind === "period" ? (
+          <ChoiceChip
+            key={filter.name}
+            filter={filter}
+            allowed={PERIODS}
+            value={values.period}
+            open={menu === filter.name}
+            setOpen={opener(filter.name)}
+          />
+        ) : filter.kind === "compare" ? (
+          <ChoiceChip
+            key={filter.name}
+            filter={filter}
+            allowed={COMPARES}
+            value={values.compare}
+            dates={dates}
+            open={menu === filter.name}
+            setOpen={opener(filter.name)}
+          />
+        ) : filter.kind === "currency" ? (
+          <Currency
+            key={filter.name}
+            filter={filter}
+            value={values.currency ?? ""}
+          />
+        ) : always.includes(filter) ||
+          (values.dimensions[filter.name] ?? []).length > 0 ? (
+          <DimensionChip
+            key={filter.name}
+            filter={filter}
+            chosen={values.dimensions[filter.name] ?? []}
+            open={menu === filter.name}
+            setOpen={opener(filter.name)}
+            removed={() => {
+              refocus.current = () => add.current;
+            }}
+          />
+        ) : null,
+      )}
+      {(addable || menu === "add") && (
+        <AddFilter
+          anchor={add}
+          dimensions={added}
+          chosen={values.dimensions}
+          open={menu === "add"}
+          setOpen={opener("add")}
+          restore={({ name }) => {
+            setMenu(name);
+            void write(name, undefined);
+          }}
+          emptied={(name) => {
+            refocus.current = () =>
+              bar.current?.querySelector<HTMLElement>(
+                `[data-filter="${CSS.escape(name)}"] .dim-open`,
+              );
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The shell's filters in order, each with its default. The page's `filters`
+ * list hides the rest. An entity page is named by its title, and by the bar
+ * once that has scrolled away.
+ * Period and comparison are chips that open their choices; a declared dimension
+ * shows as a chip once set, and "+ Filter" offers the ones that are not. One
+ * the page needs comes before the other dimensions, and one it always shows keeps its place unset
+ * until a reader takes it off (`off`); with none left to add there is no
+ * "+ Filter".
+ * `clear` adds Clear filters after them while a filter is set, `views` the
+ * reader's saved views, `trailing` ends the bar with the page's freshness, and
+ * `actions` are the page's own buttons (Save, usage, alert, export), which a
+ * dashboard keeps on the filters' row, at its end.
+ */
+export function FilterBar({
+  filters,
+  page,
+  values,
+  off = [],
+  compact = false,
+  aboveHeading = false,
+  order = "as_listed",
+  nameWhenStuck = true,
+  clear,
+  views,
+  trailing,
+  actions,
+}: {
+  filters: readonly ShellFilter[];
+  page: Pick<Page, "filters" | "parameter" | "title">;
+  values: PageFilters;
+  /** The always shown filters the address takes off the bar (`takenOff`). */
+  off?: readonly string[];
+  compact?: boolean;
+  /** The full-width strip at the top of a dashboard. */
+  aboveHeading?: boolean;
+  /**
+   * The layout's filters part: the period and the comparison lead, the
+   * comparison's dates beside it, or the chips stand as the page lists them.
+   */
+  order?: "period_first" | "as_listed";
+  /** The bar names the page once the heading has scrolled past it. */
+  nameWhenStuck?: boolean;
+  /** Clears the page's own filters; passed only while one is set. */
+  clear?: () => void;
+  /** The reader's saved views, and saving what is set now as one. */
+  views?: ReactNode;
+  /** Shown at the bar's end, such as the page's freshness. */
+  trailing?: ReactNode;
+  /** The page's buttons, at the bar's end: its own row would repeat the heading. */
+  actions?: ReactNode;
+}) {
+  const entity = useEntityName(page.parameter, useValueNames());
+  const sentinel = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLFieldSetElement>(null);
+  const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
+  const listed = filters.filter((filter) => page.filters.includes(filter.name));
+  const shown = [
+    ...listed.filter((filter) => filter.needed !== undefined),
+    ...listed.filter((filter) => filter.needed === undefined),
+  ];
+  const dimensions = shown.filter((filter) => filter.kind === "dimension");
   if (
     compact &&
     shown.length === 0 &&
@@ -856,12 +947,6 @@ export function FilterBar({
     actions === undefined
   )
     return views ?? null;
-  const opener = (name: string) => (open: boolean) => {
-    // Its last value was unticked: the chip goes with its list.
-    if (!open && off.includes(name)) refocus.current = () => add.current;
-    // Closing is of its own list: a menu that opened another may close after it.
-    setMenu((shown) => (open ? name : shown === name ? null : shown));
-  };
   const reset = clear !== undefined && (
     <ClearFiltersButton
       clear={clear}
@@ -884,65 +969,13 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
-        {ordered.map((filter) =>
-          filter.kind === "period" ? (
-            <ChoiceChip
-              key={filter.name}
-              filter={filter}
-              allowed={PERIODS}
-              value={values.period}
-              open={menu === filter.name}
-              setOpen={opener(filter.name)}
-            />
-          ) : filter.kind === "compare" ? (
-            <ChoiceChip
-              key={filter.name}
-              filter={filter}
-              allowed={COMPARES}
-              value={values.compare}
-              dates={dates}
-              open={menu === filter.name}
-              setOpen={opener(filter.name)}
-            />
-          ) : filter.kind === "currency" ? (
-            <Currency
-              key={filter.name}
-              filter={filter}
-              value={values.currency ?? ""}
-            />
-          ) : always.includes(filter) ||
-            (values.dimensions[filter.name] ?? []).length > 0 ? (
-            <DimensionChip
-              key={filter.name}
-              filter={filter}
-              chosen={values.dimensions[filter.name] ?? []}
-              open={menu === filter.name}
-              setOpen={opener(filter.name)}
-              removed={() => {
-                refocus.current = () => add.current;
-              }}
-            />
-          ) : null,
-        )}
-        {(addable || menu === "add") && (
-          <AddFilter
-            anchor={add}
-            dimensions={added}
-            chosen={values.dimensions}
-            open={menu === "add"}
-            setOpen={opener("add")}
-            restore={({ name }) => {
-              setMenu(name);
-              void write(name, undefined);
-            }}
-            emptied={(name) => {
-              refocus.current = () =>
-                bar.current?.querySelector<HTMLElement>(
-                  `[data-filter="${CSS.escape(name)}"] .dim-open`,
-                );
-            }}
-          />
-        )}
+        <FilterChips
+          shown={shown}
+          values={values}
+          off={off}
+          order={order}
+          bar={bar}
+        />
         {!aboveHeading && reset}
         {views}
         {(trailing !== undefined ||

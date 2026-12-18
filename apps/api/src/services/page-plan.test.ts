@@ -511,6 +511,7 @@ describe("the cases mb check counts alike", () => {
       const context: PageReadContext = {
         sections: page.sections,
         filters: {
+          period: "month_to_date",
           range,
           comparison,
           compare:

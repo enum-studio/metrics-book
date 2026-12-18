@@ -23,6 +23,7 @@ import {
 import type { SeriesScope } from "../../charts/hover-sync";
 import { verdict, type Direction } from "../../charts/change";
 import { lastToDate, type ToDate } from "../../charts/to-date";
+import { periodText } from "../print-mode";
 import { ReportLine } from "./deferred";
 import type { Marker } from "../../charts/line";
 import { pagesSearch } from "../../url-state";
@@ -40,6 +41,8 @@ import { useMeanings } from "../meanings";
 import { useChosenRead, useTrendStep } from "../block-choices";
 import { ChosenRead } from "./chosen-read";
 import {
+  coveredDays,
+  noteDays,
   pointDays,
   trendComparisonName,
   trendGrain,
@@ -267,9 +270,17 @@ export function markersOn(
   categories: readonly string[],
   annotations: readonly NoteBody[],
   valueName?: NameOf,
+  drawn?: { start: string; end: string },
 ): Marker[] {
   const first = categories[0];
   return annotations.flatMap((annotation) => {
+    // A note on days the line leaves out stays in the list: no point is its.
+    if (
+      drawn !== undefined &&
+      (annotation.date > drawn.end ||
+        (annotation.to ?? annotation.date) < drawn.start)
+    )
+      return [];
     const category =
       first !== undefined && annotation.date < first
         ? (annotation.to ?? annotation.date) >= first
@@ -414,7 +425,7 @@ function TrendLine({
       filters,
       parameter,
       viewer ?? null,
-      ranges.range,
+      noteDays(props.inputs, filters, ranges),
     ),
     enabled: viewer != null,
   });
@@ -431,6 +442,8 @@ function TrendLine({
           },
         };
   const { start, end } = ranges.range;
+  // Whole steps can leave days of the period out: the block then says which it holds.
+  const covered = coveredDays(props.inputs, filters, ranges);
   const seriesScope = useMemo<SeriesScope>(
     () => ({ grain, range: { start, end } }),
     [grain, start, end],
@@ -439,14 +452,18 @@ function TrendLine({
     () => trend.data?.current.map((point) => point.date) ?? [],
     [trend.data],
   );
-  const { period, range } = filters;
+  const { period } = filters;
   const toDate = useMemo(
-    () => lastToDate(trend.data?.current ?? [], grain, { period, range }),
-    [trend.data, grain, period, range],
+    () =>
+      lastToDate(trend.data?.current ?? [], grain, {
+        period,
+        range: { start, end },
+      }),
+    [trend.data, grain, period, start, end],
   );
   const markers = useMemo(
-    () => markersOn(categories, visibleNotes ?? [], valueName),
-    [categories, visibleNotes, valueName],
+    () => markersOn(categories, visibleNotes ?? [], valueName, { start, end }),
+    [categories, visibleNotes, valueName, start, end],
   );
   const comparisonLabel = trendComparisonName(
     grain,
@@ -505,6 +522,11 @@ function TrendLine({
       return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
     return (
       <>
+        {covered !== null && (
+          <p data-covered-days className="text-meta text-ink-secondary">
+            {periodText(covered.start, covered.end, "en-GB", "short")}
+          </p>
+        )}
         {/* A limited line says so: its label alone could read as the metric. */}
         {metric.where !== undefined && (
           <p data-figure-about className="text-meta text-ink-secondary">
@@ -583,7 +605,7 @@ function TrendLine({
           writer={writer}
           metric={metric}
           label={data?.label ?? readable(metric.metric)}
-          range={ranges.range}
+          range={noteDays(props.inputs, filters, ranges)}
           filters={filters}
           parameter={parameter}
           close={() => {

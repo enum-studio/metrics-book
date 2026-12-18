@@ -134,12 +134,11 @@ export function rangeSummary({
   const last = shown.at(-1);
   if (first === undefined || last === undefined) return label;
   const date = (category: string) =>
-    withToDate(
-      dateGrain === undefined ? category : calendarDate(category, dateGrain),
-      category,
-      toDate,
-    );
+    dateGrain === undefined ? category : calendarDate(category, dateGrain);
+  // The range is its steps' own dates; a step that holds only part of its
+  // days says so beside its date, not glued on to it.
+  const lastDate = withToDate(date(last.category), last.category, toDate);
   const money = (value: number) => formatValue(value, format, brand);
   const numbers = shown.map((point) => point.value);
-  return `${label}: ${date(first.category)} to ${date(last.category)}, from ${money(first.value)} to ${money(last.value)}, low ${money(Math.min(...numbers))}, high ${money(Math.max(...numbers))}`;
+  return `${label}: ${date(first.category)} to ${lastDate}, from ${money(first.value)} to ${money(last.value)}, low ${money(Math.min(...numbers))}, high ${money(Math.max(...numbers))}`;
 }

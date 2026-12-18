@@ -4,7 +4,11 @@ import {
   waterfallRanges,
   waterfallRequests,
 } from "@metrics-book/charts/waterfall";
-import type { Range } from "@metrics-book/charts/page-filters";
+import {
+  sparkRanges,
+  type PageFilters,
+  type Range,
+} from "@metrics-book/charts/page-filters";
 import type { Principal } from "../access/principal.js";
 import type { PageAnswer } from "./pages.js";
 import { ServiceError } from "./service-error.js";
@@ -38,6 +42,25 @@ export type TrendPeriods = {
   metrics: readonly { dataset: string }[];
   ranges: readonly Range[];
 };
+
+/**
+ * What each tile's sparkline reads: whole weeks and those it compares with,
+ * which can reach days the page's own comparison does not (`sparkRanges`).
+ */
+export function sparkPeriods(
+  sections: PageAnswer["sections"],
+  filters: Parameters<typeof sparkRanges>[0] & Partial<PageFilters>,
+): TrendPeriods[] {
+  const weeks = sparkRanges(filters);
+  const ranges = [weeks.range, ...(weeks.comparison ? [weeks.comparison] : [])];
+  return sections.flatMap(({ blocks }) =>
+    blocks.flatMap(({ kpi_tiles }) =>
+      kpi_tiles?.sparkline === true
+        ? [{ metrics: kpi_tiles.metrics ?? [], ranges }]
+        : [],
+    ),
+  );
+}
 
 const uniqueRanges = (ranges: readonly Range[]) => [
   ...new Map(
