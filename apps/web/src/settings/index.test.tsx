@@ -157,9 +157,7 @@ it.each([
       ),
   ).toEqual([]);
   if (path === "/settings/alerts") {
-    expect(
-      main?.querySelector("#draft-alert form button[type=submit]:disabled"),
-    ).not.toBeNull();
+    expect(main?.textContent).not.toContain("New alert");
   }
   if (path === "/settings/notifications") {
     expect(

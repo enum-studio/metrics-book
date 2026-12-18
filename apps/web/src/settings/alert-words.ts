@@ -110,7 +110,11 @@ export const GRAIN_ADVERB: Record<Grain, string> = {
 
 /** A change's sign as a person says it. */
 const changeVerb = (change: string) =>
-  change.startsWith("-") ? "down" : change.startsWith("+") ? "up" : "changes";
+  change.startsWith("-")
+    ? "down"
+    : change.startsWith("+")
+      ? "up"
+      : "changes by";
 
 /** The far bound of a range, as the number the person typed. */
 export const farBound = (when: Condition) =>
@@ -122,7 +126,7 @@ export const farBound = (when: Condition) =>
 
 /** The limit a rule is checked against, as the reader reads it: "10%" or "-15%". */
 export function limitText(when: Condition, value: (n: number) => string) {
-  if ("change" in when) return when.change.replace("±", "±");
+  if ("change" in when) return when.change;
   if ("above" in when) return value(when.above);
   if ("below" in when) return value(when.below);
   return "its expected range";
