@@ -191,12 +191,18 @@
     gap: var(--mb-space-4);
   }
 }
-/* On paper the plot fits above the table, even when they cannot sit side by side. */
+/* Too narrow to sit side by side, the plot stands above the table, on
+   screen and on paper: a half width block on a wide screen keeps its chart.
+   Below 35rem the bars would be too thin to read, and the table stands alone. */
 @container waterfall (35rem < width < 56rem) {
-  [data-pdf] .mb-waterfall-chart {
+  .mb-waterfall-chart {
     display: block;
   }
-  [data-pdf] .mb-waterfall-layout {
+  .mb-waterfall .mb-segmented {
+    display: inline-flex;
+    flex: none;
+  }
+  .mb-waterfall-layout {
     gap: var(--mb-space-4);
   }
 }

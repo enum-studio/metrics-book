@@ -111,6 +111,21 @@ Four of the six become a project change. The other two each needed a part to
 behave in a new way, which this spec keeps in the core on purpose: that is where
 it is tested once for every project.
 
+### Two more, found on a project's page
+
+On 18 December a project's page showed two blocks laid out against what the page
+asked for. Both were core bugs, fixed in #768, and both say what the layout model
+has to keep true.
+
+| Case | Cause | Fixed in #768 | What this spec adds |
+|---|---|---|---|
+| A `waterfall` at `width: half` drew only its table, at 1280 and at 1920 | the block sizes by its own box (a container query), which was right; but below 56rem it hid its chart on screen, where paper set it above the table. A half column on a 1920 window is about 50rem | from 35rem the chart stands above the table on screen too; under 35rem the table stands alone | a block that drops a part for lack of room says so (L6, `pages.block_part_dropped`), so an author sees it in `mb check` and the preview, not only on the page |
+| Four `kpi_tiles` wrapped three and one, so the author added a fifth tile to even the rows | one of the four was a north-star metric, which draws two tiles wide: four tiles weighed five. The dashboard's "four across or two and two" rule turned itself off when a row held one | among four tiles a north-star tile is one tile wide and keeps its larger number | how many tiles stand in a row is one setting, `tiles: {per_row}`, read by both the dashboard's rule and the kit's, which today are two literals (L2) |
+
+Both are layout driving content: a page changed its blocks to get the look it
+asked for. A block keeps sizing by its own box, since that is the room it has;
+the layout decides that box, and the block says when the box is too small.
+
 ## Decisions
 
 ### L1. A layout is a file that places parts in rows and columns
@@ -287,6 +302,15 @@ sections:
   the block scrolls inside. It holds one column, one section and one block of a
   kind that can draw at that size (`custom`, `map` with `places` or `draw`); the
   refusal keeps its code, `pages.fill_layout`, and now names the layout.
+
+**Tiles per row.** How many KPI tiles stand in one row is a setting of the
+layout's body, `tiles: {per_row: 4}`, default 4, from 2 to 6. A row never ends
+with one tile alone: a count that does not divide leads with a whole row for its
+first tile, as an odd count does today, and a north-star tile is two tiles wide
+only where the row still comes out even. The dashboard's tile row and the kit's
+read the same value, so a report and a dashboard agree. Where a tile would be
+narrower than 10rem the row holds fewer, halving as today's rules do, so four
+tiles on a phone stand two and two. A section may set its own with `tiles: {per_row: 3}`.
 
 Inside a section nothing changes but one width. Blocks wrap in the six column grid
 by `width`, and KPI blocks still share a row. `width` gains `two_thirds` (four
@@ -539,7 +563,7 @@ part also takes `class:`.
 | `tabs` | the family's sub pages | none |
 | `filters` | the chips, `+ Filter`, Clear or Reset filters | `order: period_first \| as_listed`; `name_when_stuck: true \| false` |
 | `views` | the reader's saved views, Save view | none |
-| `freshness` | how fresh the page's inputs are | `size: pill \| chip` (`chip` once #761 lands) |
+| `freshness` | how fresh the page's inputs are | `size: pill \| chip \| icon` (`chip` as #761 draws it; `icon`: the clock or the warning alone, its words in the tip on hover and focus, the list on a press) |
 | `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
 | `questions` | the page's questions | placed in `below`, or left out: then a sheet opened from the actions |
 | `sections` | the body | placed by `body`, never in a row |
@@ -658,6 +682,7 @@ says (`mb dev up`, then every touched screen at the four widths, light and dark)
 | `layouts.span` | columns whose spans are not 6 together | spans that are |
 | `layouts.group_conflict` | a page that two menu groups list with different layouts | a `layout` on the page |
 | `layouts.top_bar` | `top_bar` at the desktop, or holding anything but `actions.save` | the row to place it in |
+| `pages.block_part_dropped` (note) | a block that, at a width this page's layout gives it, leaves out a part: a waterfall's chart under 35rem, a map's list under its width | names the block, the width and the part, and the wider place that keeps it; a note, which never fails the check |
 | `layouts.limit` | more than a limit (L7) allows | the setting that raises it, within its bound |
 | `pages.fill_layout` (exists) | a page whose layout scrolls the block and does not hold one block that can fill | now names the layout |
 
@@ -979,7 +1004,8 @@ the slice that says so.
 2. **The project's layouts and `mb check`.** The schema of `layouts/*.yml`,
    `extends`, the project default in `shell.yml` and its groups, the actions'
    members, the layout refusals of L6, the limits of L7, `mb build` resolving
-   into the page catalog, and `in`, `class` and `two_thirds` in the page schema.
+   into the page catalog, and `in`, `class` and `two_thirds` in the page schema, `tiles: {per_row}` with the two tile rules reading it, and the
+   note `pages.block_part_dropped`.
 3. **The project stylesheet.** The parser and the rules of L3 in `mb check` and
    `mb build`, the served `/brand/project.css` in its layer and scope, the shell
    answer's `styles`, the contract list and its version, the sealed elements'

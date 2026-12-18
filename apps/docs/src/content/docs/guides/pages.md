@@ -456,6 +456,35 @@ The reader picks a metric, or the category to colour points by it, and a view. P
 
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
 
+### Lay a heat under the points
+
+A map can show where one thing gathers and where another stands: where customers live as heat, and the stores as points on top. Add `heat:` with its own places and one metric:
+
+```yaml
+- map:
+    points: stores.location_id
+    latitude: stores.latitude
+    longitude: stores.longitude
+    label: stores.store_name
+    metrics: [number_of_store_visits]
+    link: stores/[location_id]
+    heat:
+      points: customers.customer_id
+      latitude: customers.home_latitude
+      longitude: customers.home_longitude
+      metric: number_of_customers
+```
+
+`points`, `latitude`, `longitude` and the optional `label` must all be dimensions of one dataset, which may be another than the points'. `metric` is a metric of that dataset, or `dataset.metric`. Set `dataset` when several datasets hold the heat's places.
+
+The heat reads the page's filters, and its period where the metric has a date. It never reads the comparison: on a map with `compare: true` it lies under the current period's half. Each place weighs its value against the heaviest place, as the heatmap view weighs points, and small groups are drawn as they are, with no floor. A place without a value, or with zero, adds no heat, so the heat's places may share a model with places the metric does not count. The points stay on top with their colours, labels and links, and the heat lets every click and hover through. Under the map, or in a street map's bar, a legend shows the heat's colours and its metric's name; pressing it turns the heat off and on. The heat uses the street map's yellow to red in light and dark, so it reads apart from the points' own colours.
+
+The heat is one query of its own in the page read, so it counts in `mb pages plan` and towards the page's 40 queries. It caps by itself, as the points do: 5,000 places, or 2,000 in the public demo, keeping the heaviest, with a sentence under the map when it cut. A reader who may not open the heat's dataset gets the map without it and no word about it, as a table leaves out a column. A reader who sees the heat's latitude, longitude or metric masked gets the points and a sentence that the heat is not shown.
+
+Without `views`, the map is the heat with the points over it, and shows no view picker. The points keep their own metric picker, `category` colours, `label` and `link`; the heat has its one metric and needs no picker. With `views`, the picker switches the points alone, between points and clusters, and the heat stays under either. A heatmap of the points would hide the heat, so a map with `heat` has no heatmap view.
+
+`mb check` refuses a heat whose fields no one dataset holds, or whose dataset cannot answer its metric, with `pages.map_heat_dataset` and a suggestion that passes. It refuses `heatmap` in the `views` of a map with `heat`, and `heat` beside a `draw` script, with `pages.map_heat_views`. Markdown exports and `get_page` add the heat's top 50 places by its metric as a second table under the points.
+
 Without `places`, the basemap is Natural Earth's world countries at 1:50m, bundled with the web app. It has no streets or city detail, so zoom stops where it has no more: two pixels to each step of its grid, so the limit depends on the map's width: a narrow map of Europe stops near zoom 40, a wider one sooner.
 
 ### Show streets

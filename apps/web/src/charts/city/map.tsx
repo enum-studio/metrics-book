@@ -26,6 +26,10 @@ import {
   FOCUS,
   focusData,
   focusLayers,
+  heatFeatures,
+  heatLayer,
+  HEAT_POINTS,
+  heatSource,
   heatStrength,
   HOT_LAYER,
   imagesInUse,
@@ -73,6 +77,8 @@ export type CityMapProps = {
   ref?: Ref<CityMapHandle>;
   tiles: MapTiles & { version: string };
   points: readonly MapPoint[];
+  /** Places of their own drawn as heat under the points; none when undefined. */
+  heat?: readonly MapPoint[] | undefined;
   view: CityView;
   /** The lowest values get their numbers first, not the highest. */
   lowest: boolean;
@@ -195,11 +201,27 @@ function cityStyle(
   features: PointData,
   open: string | null,
   strength: ReturnType<typeof heatStrength>,
+  under: { data: PointData; strength: ReturnType<typeof heatStrength> } | null,
 ): StyleSpecification {
   const base = basemapLayers(roles, looks.colours);
   const points = pointLayers(view, looks, open, strength);
   // The heat lies on the land but under the names, so they stay readable.
   const names = base.findIndex(({ type }) => type === "symbol");
+  const land = base.slice(0, names);
+  const named = base.slice(names);
+  // A heat of other places lies there too, with the points over it all.
+  const heat =
+    under === null
+      ? []
+      : [
+          heatLayer(
+            "heat-under",
+            HEAT_POINTS,
+            looks.colours,
+            under.strength,
+            0.72,
+          ),
+        ];
   return {
     version: 8,
     sources: {
@@ -224,11 +246,12 @@ function cityStyle(
       },
       [POINTS]: pointSource(features, view),
       [FOCUS]: { type: "geojson", data: focusData(features, open, null) },
+      ...(under !== null && { [HEAT_POINTS]: heatSource(under.data) }),
     },
     layers: [
       ...(view === "heatmap"
-        ? [...base.slice(0, names), ...points, ...base.slice(names)]
-        : [...base, ...points]),
+        ? [...land, ...heat, ...points, ...named]
+        : [...land, ...heat, ...named, ...points]),
       ...focusLayers(looks),
     ],
   };
@@ -239,6 +262,7 @@ export default function CityMap({
   ref,
   tiles,
   points,
+  heat,
   view,
   lowest,
   categories,
@@ -292,9 +316,15 @@ export default function CityMap({
       view === "heatmap" ? heatStrength(pointFeatures(points, looks)) : [],
     [view, points, looks],
   );
+  const under = useMemo(() => {
+    if (heat === undefined) return null;
+    const data = heatFeatures(heat);
+    return { data, strength: heatStrength(data) };
+  }, [heat]);
   const style = useMemo(
-    () => cityStyle(roles, tiles, looks, view, features, openId, strength),
-    [roles, tiles, looks, view, features, openId, strength],
+    () =>
+      cityStyle(roles, tiles, looks, view, features, openId, strength, under),
+    [roles, tiles, looks, view, features, openId, strength, under],
   );
 
   // The map outlives renders, so its handlers read the last render's values.

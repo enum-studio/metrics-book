@@ -58,6 +58,44 @@
   ) {
   text-align: right;
 }
+/* A sortable heading is a button that looks like the text around it. The
+   sorted column says which way as the data table's headings do: drawn, not
+   read, since the header announces its own aria-sort. */
+.goal-sort {
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+.goal-sort:hover {
+  color: var(--mb-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.goal-columns [aria-sort] {
+  color: var(--mb-ink);
+}
+.goal-columns [aria-sort] .goal-sort::after {
+  content: "\a0\2193";
+  content: "\a0\2193" / "";
+}
+.goal-columns [aria-sort="ascending"] .goal-sort::after {
+  content: "\a0\2191";
+  content: "\a0\2191" / "";
+}
+/* The headings are gone below 1280, so a control of its own sorts the cards. */
+.goal-sort-by {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: var(--text-meta);
+  color: var(--mb-ink-muted);
+}
 .goal-rows {
   list-style: none;
   padding: 0;
@@ -270,6 +308,11 @@
   }
   .goal-columns {
     display: none;
+  }
+  .goal-sort-by {
+    display: flex;
+    flex: 1 1 18rem;
+    justify-content: flex-end;
   }
   .goal-row {
     grid-template-columns: minmax(0, 1fr) auto;

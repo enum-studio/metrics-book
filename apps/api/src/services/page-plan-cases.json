@@ -1204,6 +1204,70 @@
         }
       ],
       "queries": 6
+    },
+    {
+      "name": "a map reads its first metric, its comparison and its heat layer",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "map": {
+                "points": "orders.store_id",
+                "latitude": "orders.latitude",
+                "longitude": "orders.longitude",
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  }
+                ],
+                "compare": true,
+                "heat": {
+                  "points": "orders.area_id",
+                  "latitude": "orders.area_latitude",
+                  "longitude": "orders.area_longitude",
+                  "metric": {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  },
+                  "dataset": "profit"
+                }
+              }
+            },
+            {
+              "map": {
+                "points": "orders.store_id",
+                "latitude": "orders.latitude",
+                "longitude": "orders.longitude",
+                "metrics": [
+                  {
+                    "metric": "units",
+                    "dataset": "stock"
+                  }
+                ],
+                "compare": true,
+                "draw": "step_chart",
+                "heat": {
+                  "points": "orders.area_id",
+                  "latitude": "orders.area_latitude",
+                  "longitude": "orders.area_longitude",
+                  "metric": {
+                    "metric": "cost",
+                    "dataset": "profit"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 4
     }
   ]
 }

@@ -311,3 +311,177 @@ def test_map_refuses_places_that_pass_the_cap_together(page_project: Path) -> No
     assert "Name at most 3 of these places" in problem.suggestion
     write_map(page_project, {**MAP, "places": places[:3]})
     assert findings(page_project, "pages.map_places") == []
+
+
+# A heat layer: customers' home areas drawn as heat under the partners' points.
+AREAS = (
+    "Model areas { dimension area_id { type: 'text' primary_key: true } "
+    "dimension area_name { type: 'text' } "
+    "dimension latitude { type: 'number' } "
+    "dimension longitude { type: 'number' } }\n"
+    "Dataset customers { models: [areas] "
+    "@tag('domain:sales.customers') metric number_of_customers { type: 'number' } }"
+)
+HEAT: dict[str, object] = {
+    "points": "areas.area_id",
+    "latitude": "areas.latitude",
+    "longitude": "areas.longitude",
+    "label": "areas.area_name",
+    "metric": "number_of_customers",
+}
+
+
+def heat_project(root: Path, extra: str = "") -> None:
+    (root / "semantic/models/areas.aml").write_text(AREAS + extra)
+
+
+def test_heat_from_another_dataset_passes_and_reaches_the_catalog(
+    page_project: Path,
+) -> None:
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "views": ["points", "clusters"], "heat": HEAT})
+    load_pages(page_project)
+    assert findings(page_project) == []
+    catalog = json.loads(page_catalog_json(page_project))
+    page = next(p for p in catalog["pages"] if p["path"] == "partners/overview")
+    inputs = page["sections"][0]["blocks"][0]["map"]
+    # The points keep their own dataset; the heat names the one that holds it.
+    assert inputs["dataset"] == "sales"
+    assert inputs["heat"] == {
+        **HEAT,
+        "dataset": "customers",
+        "metric": {"metric": "number_of_customers", "dataset": "customers"},
+    }
+
+
+def test_heat_without_views_passes_with_the_points_own_category(
+    page_project: Path,
+) -> None:
+    """The heat with the points over it is the whole map: no view to pick, and
+    the points keep their label and category."""
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "category": "partners.country", "heat": HEAT})
+    assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "code", "suggestion"),
+    [
+        ("latitude", "areas.latitud", "pages.unknown_dimension", "areas.latitude"),
+        ("label", "areas.area", "pages.unknown_dimension", "areas.area_id"),
+        ("metric", "number_of_customer", "pages.unknown_metric", "number_of_customers"),
+    ],
+)
+def test_heat_names_dimensions_and_a_metric_the_project_has(
+    page_project: Path, key: str, value: str, code: str, suggestion: str
+) -> None:
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "heat": {**HEAT, key: value}})
+    [problem] = findings(page_project, code)
+    assert problem.field.endswith(f".map.heat.{key}")
+    assert problem.value == value
+    assert problem.suggestion == suggestion
+    assert findings(page_project, "pages.map_heat_dataset") == []
+
+
+def test_heat_refuses_a_metric_its_places_dataset_cannot_answer(
+    page_project: Path,
+) -> None:
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "heat": {**HEAT, "metric": "number_of_partners"}})
+    [problem] = findings(page_project, "pages.map_heat_dataset")
+    assert problem.field.endswith(".map.heat.metric")
+    assert problem.value == "number_of_partners"
+    assert "One dataset" in problem.rule
+    assert problem.suggestion == (
+        "Use a metric of customers, or add number_of_partners to one of them"
+    )
+    # The suggestion passes.
+    write_map(page_project, {**MAP, "heat": HEAT})
+    assert findings(page_project, "pages.map_heat_dataset") == []
+
+
+def test_heat_refuses_fields_no_one_dataset_holds(page_project: Path) -> None:
+    heat_project(page_project)
+    write_map(
+        page_project,
+        {**MAP, "heat": {**HEAT, "latitude": "partners.latitude"}},
+    )
+    [problem] = findings(page_project, "pages.map_heat_dataset")
+    assert problem.field.endswith(".map.heat.points")
+    assert problem.value == "areas.area_id"
+    assert problem.suggestion == (
+        "Name the heat's fields from one dataset's models; no dataset holds "
+        "areas, partners"
+    )
+
+
+@pytest.mark.parametrize("chosen", [None, "customers", "people", "sales"])
+def test_heat_names_its_dataset_when_several_hold_it(
+    page_project: Path, chosen: str | None
+) -> None:
+    heat_project(
+        page_project,
+        "\nDataset people { models: [areas] "
+        "metric number_of_customers { type: 'number' } }",
+    )
+    heat: dict[str, object] = dict(HEAT)
+    if chosen is not None:
+        heat["dataset"] = chosen
+    write_map(page_project, {**MAP, "heat": heat})
+    problems = findings(page_project, "pages.map_heat_dataset")
+    if chosen in ("customers", "people"):
+        assert problems == []
+        return
+    [problem] = problems
+    assert problem.field.endswith(".map.heat.dataset")
+    assert problem.value == (chosen or "customers, people")
+    assert problem.suggestion == "Set dataset to customers or people"
+
+
+def test_catalog_refuses_a_heat_no_one_dataset_answers(page_project: Path) -> None:
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "heat": {**HEAT, "metric": "number_of_partners"}})
+    with pytest.raises(RefusalError) as refused:
+        page_catalog_json(page_project)
+    assert [r.code for r in refused.value.refusals] == ["pages.map_heat_dataset"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "field", "suggestion"),
+    [
+        (
+            {"views": ["points", "heatmap"]},
+            ".map.views.1",
+            "Remove heatmap from views",
+        ),
+        (
+            {"views": ["heatmap"]},
+            ".map.views.0",
+            "Remove heatmap from views, or leave views out",
+        ),
+        (
+            {"draw": "step_chart"},
+            ".map.heat",
+            "Remove heat, or remove draw to show the heat under the points",
+        ),
+    ],
+)
+def test_heat_refuses_a_heatmap_of_the_points_and_a_drawn_map(
+    page_project: Path, extra: dict[str, object], field: str, suggestion: str
+) -> None:
+    heat_project(page_project)
+    write_map(page_project, {**MAP, **extra, "heat": HEAT})
+    [problem] = findings(page_project, "pages.map_heat_views")
+    assert problem.field.endswith(field)
+    assert problem.suggestion == suggestion
+
+
+def test_heat_is_optional_and_strict(page_project: Path) -> None:
+    heat_project(page_project)
+    write_map(page_project, {**MAP, "heat": {**HEAT, "weight": "x"}})
+    with pytest.raises(ProjectError):
+        load_pages(page_project)
+    write_map(page_project, {**MAP, "heat": {"points": "areas.area_id"}})
+    with pytest.raises(ProjectError):
+        load_pages(page_project)

@@ -56,6 +56,9 @@ const DIMENSION = `dimension:${customer}`;
 const LATITUDE = `${orders}.order_total_incl_vat_eur`;
 const LONGITUDE = `${orders}.shipping_price_excl_vat_eur`;
 const PLACE = `${orders}.shipping_country_code`;
+// A heat layer's own place: two more numeric columns of the orders.
+const HEAT_LATITUDE = `${orders}.time_to_ship_in_hours`;
+const HEAT_LONGITUDE = `${orders}.time_to_deliver_in_days`;
 // One sum over order lines joined to the orders that carry the country rule,
 // so the row-plan proof accepts a map's plain select over it.
 const GROSS = "total_gross_sales_excl_vat";
@@ -184,6 +187,63 @@ const pages: PageCatalog = {
         },
       ],
     },
+    ...[
+      // Customers' places as heat under the points: the heat reads two other
+      // numeric columns of the orders, so a tag on one masks the heat alone.
+      {
+        path: "sales/heat",
+        heat: {
+          points: PLACE,
+          latitude: HEAT_LATITUDE,
+          longitude: HEAT_LONGITUDE,
+          metric: { dataset, metric: GROSS },
+          dataset,
+        },
+      },
+      // The heat of a dataset a viewer may not open: finance is restricted.
+      {
+        path: "sales/heat-restricted",
+        heat: {
+          points: PLACE,
+          latitude: HEAT_LATITUDE,
+          longitude: HEAT_LONGITUDE,
+          metric: {
+            dataset: "ecommerce_profit",
+            metric: "total_cost_of_goods_sold_excl_vat",
+          },
+          dataset: "ecommerce_profit",
+        },
+      },
+    ].map(({ path, heat }) => ({
+      path,
+      title: "Heat",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Heat",
+      kind: "dashboard" as const,
+      audience: "everyone" as const,
+      parameter: null,
+      dimension: null,
+      filters: [],
+      exports: ["markdown" as const],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            {
+              map: {
+                points: PLACE,
+                latitude: LATITUDE,
+                longitude: LONGITUDE,
+                metrics: [{ dataset, metric: GROSS }],
+                heat,
+              },
+            },
+          ],
+        },
+      ],
+    })),
   ],
   actions: [],
   record_types: [],
@@ -336,7 +396,7 @@ function exports(
     limiter: createRateLimiter(pool, { limit: 1000, windowSeconds: 86400 }),
     now: () => NOW,
   });
-  return { pageExports, queries, alerts, pageRead };
+  return { pageExports, queries, alerts, pageRead, pageService };
 }
 
 // The renderer's principal: the requester, narrowed to what the export
@@ -922,14 +982,13 @@ describe("a map on a page", () => {
     );
   });
 
-  const read = async (principal: Principal, rules: readonly RowRule[] = []) => {
+  const read = async (
+    principal: Principal,
+    rules: readonly RowRule[] = [],
+    path = "sales/places",
+  ) => {
     const { pageRead } = exports(undefined, engine, rules);
-    const started = await pageRead.start(
-      principal,
-      "sales/places",
-      {},
-      randomUUID(),
-    );
+    const started = await pageRead.start(principal, path, {}, randomUUID());
     const lines: PageReadLine[] = [];
     await started.run((line) => {
       lines.push(line);
@@ -995,6 +1054,139 @@ describe("a map on a page", () => {
     },
   );
 
+  /** A heat page's points and heat lines, by part. */
+  const heatRead = async (principal: Principal, path: string) => {
+    const lines = await read(principal, [], path);
+    const points = lines.filter((line) => line.part === "map:0:current");
+    const heat = lines.filter((line) => line.part === "map_heat:current");
+    expect(points).toHaveLength(1);
+    return { points: points[0], heat };
+  };
+
+  it("refuses the heat alone when its latitude is masked for the reader, and the points still plot", async () => {
+    const tagged = `dbt_column:${HEAT_LATITUDE}`;
+    const dimension = `dimension:${HEAT_LATITUDE}`;
+    // The other fields both layers read, listed untagged: a field the catalog
+    // does not list takes every tag of its model, fin among them.
+    const plain = [LATITUDE, LONGITUDE, PLACE, HEAT_LONGITUDE];
+    const nodes = [
+      tagged,
+      dimension,
+      ...plain.flatMap((field) => [
+        `dbt_column:${field}`,
+        `dimension:${field}`,
+      ]),
+    ];
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'mart', 'time_to_ship_in_hours', '{"policy_tags":["fin"]}'::jsonb, array[$2]),
+              ($3, 'dimension', 'semantic', $4, '{}'::jsonb, array[$2])
+       on conflict (id) do update set attrs = excluded.attrs`,
+      [tagged, dataset, dimension, HEAT_LATITUDE],
+    );
+    for (const field of plain)
+      await migrator.query(
+        `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+         values ($1, 'dbt_column', 'mart', $3, '{}'::jsonb, array[$2]),
+                ($4, 'dimension', 'semantic', $5, '{}'::jsonb, array[$2])
+         on conflict (id) do update set attrs = excluded.attrs`,
+        [
+          `dbt_column:${field}`,
+          dataset,
+          field.split(".").at(-1),
+          `dimension:${field}`,
+          field,
+        ],
+      );
+    try {
+      const viewer = person(`heat-viewer-${randomUUID()}`, [
+        "viewer",
+        "pii_reader",
+      ]);
+      const { points, heat } = await heatRead(viewer, "sales/heat");
+      // The whole line on failure, so a refusal names its own cause.
+      if (points === undefined || !("answer" in points))
+        throw new Error(`The points did not plot: ${JSON.stringify(points)}`);
+      expect(heat).toHaveLength(1);
+      expect(heat[0]).toMatchObject({
+        error: {
+          status: 403,
+          code: "masked_field_filter",
+          field: HEAT_LATITUDE,
+          value: "fin",
+        },
+      });
+      expect(heat[0] !== undefined && "answer" in heat[0]).toBe(false);
+      // The Markdown says the heat is not shown, as for any refused block,
+      // and the points' table is still there.
+      const { pageExports } = exports();
+      const answer = await pageExports.export(viewer, "sales/heat", {
+        format: "markdown",
+      });
+      if (!("markdown" in answer)) throw new Error("Expected Markdown");
+      expect(answer.markdown).toContain("_Not shown: map heat._");
+      expect(answer.markdown).toContain("You may not read it");
+      expect(answer.markdown).not.toContain("Heat under the points");
+      expect(answer.markdown).toMatch(/Top \d+ of \d+ points by/u);
+      // A reader who may unmask fin gets the heat's places.
+      const reader = person(`heat-reader-${randomUUID()}`, [
+        "viewer",
+        "pii_reader",
+        "fin_reader",
+      ]);
+      const unmasked = await heatRead(reader, "sales/heat");
+      expect(placesOf(unmasked.heat).length).toBeGreaterThan(0);
+    } finally {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [nodes],
+      );
+    }
+  });
+
+  it("leaves out the heat of a dataset the reader may not open, without a word, and the points still plot", async () => {
+    const viewer = person(`heat-outsider-${randomUUID()}`, [
+      "viewer",
+      "pii_reader",
+      "fin_reader",
+    ]);
+    const { points, heat } = await heatRead(viewer, "sales/heat-restricted");
+    expect(placesOf(points ? [points] : []).length).toBeGreaterThan(0);
+    // The read asks nothing of the closed dataset: no heat part at all.
+    expect(heat).toEqual([]);
+    const { pageExports } = exports();
+    const answer = await pageExports.export(viewer, "sales/heat-restricted", {
+      format: "markdown",
+    });
+    if (!("markdown" in answer)) throw new Error("Expected Markdown");
+    expect(answer.markdown).not.toContain("Heat under the points");
+    expect(answer.markdown).not.toContain("map heat");
+    expect(answer.markdown).not.toContain("ecommerce_profit");
+    expect(answer.markdown).not.toContain("total_cost_of_goods_sold");
+    // The page they are served has the map without its heat and no word of it.
+    const { pageService } = exports();
+    const served = await pageService.getPage(viewer, "sales/heat-restricted");
+    const said = JSON.stringify(served);
+    expect(said).toContain('"map"');
+    expect(said).not.toContain('"heat"');
+    expect(said).not.toContain("ecommerce_profit");
+    expect(said).not.toContain("total_cost_of_goods_sold");
+    // A reader of the finance domain gets the heat.
+    const finance = person(`heat-finance-${randomUUID()}`, [
+      "viewer",
+      "finance_viewer",
+      "pii_reader",
+      "fin_reader",
+    ]);
+    const opened = await heatRead(finance, "sales/heat-restricted");
+    expect(opened.heat).toHaveLength(1);
+    expect(
+      JSON.stringify(
+        await pageService.getPage(finance, "sales/heat-restricted"),
+      ),
+    ).toContain('"heat"');
+  });
+
   it("leaves out of the page read and the Markdown the place a row rule hides", async () => {
     await migrator.query(
       "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
@@ -1028,6 +1220,50 @@ describe("a map on a page", () => {
       expect(answer.markdown).toContain("| DK |");
       for (const place of hidden)
         expect(answer.markdown).not.toContain(`| ${place} |`);
+    } finally {
+      await migrator.query(
+        "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",
+        [`dataset:${dataset}`],
+      );
+    }
+  });
+
+  it("leaves out of the heat, in the page read and the Markdown, the place a row rule hides", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id=$1",
+      [`dataset:${dataset}`],
+    );
+    try {
+      const reader = (markets: string[]) => ({
+        ...person(`heat-rows-${randomUUID()}`, [
+          "viewer",
+          "pii_reader",
+          "fin_reader",
+        ]),
+        attributes: { markets },
+      });
+      const heatOf = async (markets: string[]) => {
+        const lines = await read(reader(markets), [COUNTRY], "sales/heat");
+        return placesOf(
+          lines.filter((line) => line.part === "map_heat:current"),
+        );
+      };
+      const all = await heatOf(["DK", "SE", "NO", "DE"]);
+      const hidden = [...new Set(all)].filter((place) => place !== "DK");
+      // The heat has more than one market, so the rule has one to hide.
+      expect(all).toContain("DK");
+      expect(hidden.length).toBeGreaterThan(0);
+      expect([...new Set(await heatOf(["DK"]))]).toEqual(["DK"]);
+      const { pageExports } = exports(undefined, engine, [COUNTRY]);
+      const answer = await pageExports.export(reader(["DK"]), "sales/heat", {
+        format: "markdown",
+      });
+      if (!("markdown" in answer)) throw new Error("Expected Markdown");
+      const heat = answer.markdown.slice(
+        answer.markdown.indexOf("Heat under the points"),
+      );
+      expect(heat).toContain("| DK |");
+      for (const place of hidden) expect(heat).not.toContain(`| ${place} |`);
     } finally {
       await migrator.query(
         "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id=$1",

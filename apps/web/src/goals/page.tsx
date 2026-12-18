@@ -33,7 +33,17 @@ import {
   type Goals,
   type GoalsSearch,
 } from "./data";
+import { Select } from "../shell/page";
 import { useNameOf } from "../pages/value-names";
+import {
+  clicked,
+  leavesALevel,
+  orderGoals,
+  orderSplit,
+  orders,
+  type Order,
+  type Sort,
+} from "./order";
 import "./goals.css";
 
 const route = getRouteApi("/shell/wide/goals");
@@ -441,6 +451,7 @@ function Split({
   brand,
   error,
   pending,
+  order,
 }: {
   goal: Goal;
   depth: number;
@@ -450,8 +461,16 @@ function Split({
   brand: NumberBrand;
   error: unknown;
   pending: boolean;
+  /** How the rows of this split stand among themselves; the plan's order when null. */
+  order: Order | null;
 }) {
   const nameOf = useNameOf();
+  // A row's name is what the reader sees, so a sort by name follows it.
+  const shown = (row: { value: string }) =>
+    split?.field === undefined ? row.value : nameOf(row.value, split.field);
+  const budgeted = split?.budgeted ?? false;
+  const rows =
+    split === undefined ? [] : orderSplit(goal, split.rows, order, shown);
   return (
     <>
       <div role="row" className={`goal-split-head goal-depth-${String(depth)}`}>
@@ -492,26 +511,22 @@ function Split({
           </div>
         </div>
       ) : (
-        split?.rows.map((row) => {
-          const total = Number(split.budgeted ? goal.full_target : goal.so_far);
-          const part = Number(split.budgeted ? row.full_target : row.so_far);
+        rows.map((row) => {
+          const total = Number(budgeted ? goal.full_target : goal.so_far);
+          const part = Number(budgeted ? row.full_target : row.so_far);
           const share =
             total === 0
               ? "No group value"
-              : `${String(Math.round((part / total) * 100))}% of the group ${split.budgeted ? "budget" : "so far"}`;
+              : `${String(Math.round((part / total) * 100))}% of the group ${budgeted ? "budget" : "so far"}`;
           return (
             <Row
               key={row.value}
               goal={{ ...goal, ...row, split: null, children: [] }}
               depth={depth}
               brand={brand}
-              value={
-                split.field === undefined
-                  ? row.value
-                  : nameOf(row.value, split.field)
-              }
+              value={shown(row)}
               share={share}
-              budgeted={split.budgeted}
+              budgeted={budgeted}
             />
           );
         })
@@ -572,6 +587,86 @@ function MapNode({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
   );
 }
 
+const COLUMNS: { label: string; sort?: Sort }[] = [
+  { label: "Goal", sort: "name" },
+  { label: "So far", sort: "so_far" },
+  { label: "Target to date", sort: "target" },
+  { label: "Progress", sort: "progress" },
+  { label: "Landing", sort: "landing" },
+  { label: "Last year" },
+  { label: "Status" },
+];
+const SORT_LABEL: Record<Sort, string> = {
+  name: "Goal",
+  so_far: "So far",
+  target: "Target to date",
+  progress: "Progress",
+  landing: "Landing",
+};
+/** What Progress orders by is what the gap switch shows, so its name says which. */
+const progressBy = (gap: Gap) =>
+  gap === "absolute" ? "absolute gap" : "percent of target to date";
+/** A header's name for assistive technology: the label, and for Progress what it sorts by. */
+const sortName = (sort: Sort, gap: Gap) =>
+  sort === "progress"
+    ? `Progress, sorted by ${progressBy(gap)}`
+    : SORT_LABEL[sort];
+const sortHint = (sort: Sort, gap: Gap) =>
+  sort === "name"
+    ? "Sort by name"
+    : sort === "progress"
+      ? `Sort by ${progressBy(gap)}, as the gap switch shows it`
+      : `Sort ${SORT_LABEL[sort].toLowerCase()}: rows of one metric, and goals measured in the same unit`;
+
+/** Below the table's width its headers are gone, so the sort is a control of its own. */
+function SortBy({
+  search,
+  gap,
+  change,
+}: {
+  search: GoalsSearch;
+  gap: Gap;
+  change: (patch: Partial<GoalsSearch>) => void;
+}) {
+  const desc = search.direction === "desc";
+  return (
+    <label className="goal-sort-by">
+      Sort by
+      <Select
+        className="min-w-0 flex-1"
+        aria-label="Sort rows"
+        value={search.sort ?? ""}
+        onChange={(event) => {
+          const next = event.target.value;
+          const sort = (Object.keys(SORT_LABEL) as Sort[]).find(
+            (name) => name === next,
+          );
+          change({ sort, direction: undefined });
+        }}
+      >
+        <option value="">Plan order</option>
+        {(Object.keys(SORT_LABEL) as Sort[]).map((sort) => (
+          <option key={sort} value={sort}>
+            {sort === "progress"
+              ? `Progress (${progressBy(gap)})`
+              : SORT_LABEL[sort]}
+          </option>
+        ))}
+      </Select>
+      <button
+        type="button"
+        className="mb-button"
+        disabled={search.sort === undefined}
+        onClick={() => {
+          change({ direction: desc ? undefined : "desc" });
+        }}
+      >
+        {desc ? "Descending" : "Ascending"}
+      </button>
+    </label>
+  );
+}
+
 export function GoalsContent({
   answer,
   search,
@@ -603,8 +698,9 @@ export function GoalsContent({
   const selectedPeriod = search.period ?? answer.period.key;
   // The reader's choice is in the address; the plan file's opens the page.
   const gap: Gap = search.gap ?? answer.plan.target_gap;
-  const renderTree = (goals: Goal[], depth = 0): React.ReactNode =>
-    goals.map((goal) => {
+  const order = orders(search, answer.plan.split_sort, gap);
+  const renderTree = (goals: readonly Goal[], depth = 0): React.ReactNode =>
+    orderGoals(goals, order.goals).map((goal) => {
       const dimension = opened[goal.metric.key];
       const defaultDimension =
         goal.split?.entered_by ?? goal.split?.dimensions[0];
@@ -649,28 +745,53 @@ export function GoalsContent({
               brand={brand}
               error={splitQuery.error}
               pending={splitQuery.isPending}
+              order={order.splits}
             />
           )}
           {renderTree(goal.children, depth + 1)}
         </Fragment>
       );
     });
+  const direction = search.direction ?? "asc";
   const columns = (
     <div className="goal-columns" role="row">
-      {[
-        "Goal",
-        "So far",
-        "Target to date",
-        "Progress",
-        "Landing",
-        "Last year",
-        "Status",
-      ].map((label) => (
-        <span key={label} role="columnheader">
-          {label}
-        </span>
-      ))}
+      {COLUMNS.map(({ label, sort }) => {
+        const active = sort !== undefined && search.sort === sort;
+        return (
+          <span
+            key={label}
+            role="columnheader"
+            aria-sort={
+              active
+                ? direction === "desc"
+                  ? "descending"
+                  : "ascending"
+                : undefined
+            }
+          >
+            {sort === undefined ? (
+              label
+            ) : (
+              <button
+                type="button"
+                className="goal-sort"
+                aria-label={sortName(sort, gap)}
+                title={sortHint(sort, gap)}
+                onClick={() => {
+                  change(clicked(sort, search));
+                }}
+              >
+                {label}
+              </button>
+            )}
+          </span>
+        );
+      })}
     </div>
+  );
+  const sortNote = leavesALevel(
+    [...current.tree, ...current.guardrails],
+    order.goals,
   );
   const { summary } = current;
   return (
@@ -754,6 +875,9 @@ export function GoalsContent({
         <section className="panel goal-list">
           <header className="goal-list-head">
             <h2 className="section-title">The tree</h2>
+            {!(search.view === "map" && wide) && (
+              <SortBy search={search} gap={gap} change={change} />
+            )}
           </header>
           {search.view === "map" && wide ? (
             <div className="goal-map">
@@ -772,6 +896,12 @@ export function GoalsContent({
             </div>
           )}
         </section>
+        {sortNote && (
+          <p className="text-meta text-ink-muted" role="status">
+            Goals measured in different units keep the plan's order for this
+            column. Progress as a percent and Goal sort every level.
+          </p>
+        )}
         {current.left_out > 0 && (
           <p className="text-meta text-ink-muted">
             {current.left_out === 1

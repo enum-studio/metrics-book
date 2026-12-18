@@ -232,6 +232,34 @@ it("checks its own credential", async () => {
   const { app } = application();
   expect((await from(app, "/api/v1/goals")).status).toBe(401);
 });
+it("refuses a sort it does not offer, and a direction without a sort, with the usual five fields", async () => {
+  const { app, reads } = application();
+  const cookie = await signIn(fixture.built, ["viewer"]);
+  const unknown = await from(app, "/api/v1/goals?year=2026&sort=colour", {
+    headers: { cookie },
+  });
+  expect(unknown.status).toBe(400);
+  expect(await unknown.json()).toMatchObject({
+    error: "invalid_input",
+    field: "sort",
+    value: "colour",
+    rule: "Use name, so_far, target, progress or landing.",
+    suggestion: expect.any(String) as string,
+  });
+  const alone = await from(app, "/api/v1/goals?year=2026&direction=desc", {
+    headers: { cookie },
+  });
+  expect(alone.status).toBe(400);
+  expect(await alone.json()).toMatchObject({
+    error: "goals.direction_without_sort",
+    field: "direction",
+    value: "desc",
+    rule: "Send direction only with sort.",
+    suggestion: expect.stringContaining("Add sort") as string,
+  });
+  // Both are refused before any governed read.
+  expect(reads).toHaveLength(0);
+});
 it("omits an unreadable root before batching, promotes its child and never names it in JSON or CSV", async () => {
   const { app, reads } = application();
   const cookie = await signIn(fixture.built, ["viewer"]);

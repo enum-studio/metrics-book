@@ -23,6 +23,9 @@ import {
   type GoalsInput,
   type PlanNode,
 } from "./goals-shapes.js";
+import { valueName } from "@metrics-book/charts";
+import { readableValueNames } from "./value-names.js";
+import { orderGoals, planOrder, type GoalOrder } from "./goals-order.js";
 import { addDays, day, numeric } from "./metric-values-data.js";
 import {
   type DatasetCatalog,
@@ -149,6 +152,20 @@ export function createGoalsService(deps: {
         // The opening token covers the first dataset batch; each further batch draws one more, and queries per read are capped.
         const prepaid = await openPrepaidRead(deps.limiter, principal);
         const input = goalsInput.parse(raw);
+        if (input.direction !== undefined && input.sort === undefined)
+          throw new ServiceError(
+            400,
+            "goals.direction_without_sort",
+            "A direction reverses a sort and has nothing to reverse alone.",
+            undefined,
+            {
+              field: "direction",
+              value: input.direction,
+              rule: "Send direction only with sort.",
+              suggestion:
+                "Add sort (name, so_far, target, progress or landing), or leave direction out.",
+            },
+          );
         const now = (deps.now ?? (() => new Date()))();
         const year =
           input.year ??
@@ -983,8 +1000,8 @@ export function createGoalsService(deps: {
         // together, owner reads included (the demo's visitor reads none).
         const buildAll = (nodes: PlanNode[]): Promise<GoalNode[]> =>
           Promise.all(nodes.map(build));
-        const answerTree = await buildAll(tree);
-        const answerGuardrails = await buildAll(guardrails);
+        const builtTree = await buildAll(tree);
+        const builtGuardrails = await buildAll(guardrails);
         const splits: GoalsAnswer["splits"] = [];
         for (const { node, dimension, field, budgeted } of requestedSplits) {
           const rows = numbers(node, field, budgeted);
@@ -1001,6 +1018,40 @@ export function createGoalsService(deps: {
             rows: rows ?? [],
           });
         }
+        // A reader's sort orders every level; the plan's split_sort only the
+        // splits. Neither changes what a row holds, only where it stands.
+        const reads = input.gap ?? plan.target_gap ?? "percent";
+        const order: GoalOrder | null =
+          input.sort !== undefined
+            ? {
+                by: input.sort,
+                direction: input.direction ?? "asc",
+                gap: reads,
+                source: "request",
+              }
+            : plan.split_sort !== undefined
+              ? planOrder(plan.split_sort, reads)
+              : null;
+        const valueNames = readableValueNames(
+          deps.pages,
+          deps.datasets,
+          queryable,
+        );
+        const ordered =
+          order === null
+            ? { tree: builtTree, guardrails: builtGuardrails, splits }
+            : orderGoals(
+                { tree: builtTree, guardrails: builtGuardrails, splits },
+                order,
+                // The names the reader is shown, as the shell sends them.
+                (value, field) =>
+                  field === undefined
+                    ? value
+                    : valueName(value, field, valueNames),
+              );
+        const answerTree = ordered.tree;
+        const answerGuardrails = ordered.guardrails;
+        const answerSplits = ordered.splits;
         const summary = {
           goals: 0,
           on_track: 0,
@@ -1019,6 +1070,12 @@ export function createGoalsService(deps: {
         });
         for (const split of splits)
           parameters.append("split", `${split.metric}:${split.dimension}`);
+        // The file keeps the order the page showed.
+        if (input.sort !== undefined) {
+          parameters.set("sort", input.sort);
+          parameters.set("direction", input.direction ?? "asc");
+          parameters.set("gap", reads);
+        }
         parameters.set("format", "csv");
         const answer: GoalsAnswer = {
           plan: {
@@ -1028,7 +1085,9 @@ export function createGoalsService(deps: {
             objective: plan.objective,
             file: plan.file,
             target_gap: plan.target_gap ?? "percent",
+            split_sort: plan.split_sort ?? null,
           },
+          sort: order,
           plans: plans
             .sort((a, b) =>
               a.team === null
@@ -1048,7 +1107,7 @@ export function createGoalsService(deps: {
           summary,
           tree: answerTree,
           guardrails: answerGuardrails,
-          splits,
+          splits: answerSplits,
           left_out: all.length - nodes.length,
           csv_url: `/api/v1/goals?${parameters.toString()}`,
         };

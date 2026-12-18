@@ -22,7 +22,8 @@ import {
 } from "./alert-words";
 
 /** Shown values of a breakdown at most, the rest counted. */
-const SHOWN_GROUPS = 8;
+/** How many values a preview draws as bars; the rest are counted. */
+export const SHOWN_GROUPS = 8;
 
 /** A group's name: its breakdown value as pages name it. */
 export function useGroupName() {
