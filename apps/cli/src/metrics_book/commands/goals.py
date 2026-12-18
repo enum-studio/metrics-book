@@ -79,7 +79,8 @@ def show(
         str | None,
         typer.Option(
             help="How the text shows the gap to target: absolute or percent; "
-            "default the plan file's target_gap. --json always holds both."
+            "default the plan file's target_gap. --json always holds both. "
+            "Sent to the API only with --sort, where progress reads it."
         ),
     ] = None,
     sort: Annotated[
@@ -139,8 +140,10 @@ def show(
     if sort is not None:
         parameters["sort"] = sort
         parameters["direction"] = "desc" if desc else "asc"
-    if gap is not None:
-        parameters["gap"] = gap
+        # The API reads the gap only to sort by progress. Alone, --gap changes
+        # how this command prints, so an API that predates --sort still works.
+        if gap is not None:
+            parameters["gap"] = gap
     if year is not None:
         parameters["year"] = str(year)
     if plan is not None:

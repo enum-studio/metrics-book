@@ -64,8 +64,10 @@ export const goalsInput = z.strictObject({
     .optional(),
   split: z.array(splitEntry).max(30).optional(),
   /** Order each level's rows by a column; without it the plan's own order, or its `split_sort` for splits. */
-  sort: z.enum(GOAL_SORTS).optional(),
-  /** With `sort`: asc (the default) or desc. */
+  sort: z
+    .enum(GOAL_SORTS, "Use name, so_far, target, progress or landing.")
+    .optional(),
+  /** Only with `sort`: asc (the default) or desc; alone it is refused as goals.direction_without_sort. */
   direction: z.enum(["asc", "desc"]).optional(),
   /** What `sort: progress` reads: the pace for percent, the gap for absolute; the plan's `target_gap` by default. */
   gap: targetGap.optional(),

@@ -10,7 +10,9 @@ import type { Goal, Goals, GoalsSearch } from "./data";
  * numbers are not in one unit (a count beside a rate) keeps the plan's order
  * for a sort by a number; the name and the pace, which is a ratio, always
  * sort. A row with no value comes last in both directions, and ties keep the
- * order the plan gave.
+ * order the plan gave. A goal the reader may not read numbers for counts as
+ * having none, whatever its plan says. A split's rows sort by the name shown
+ * for the value, as the API does.
  */
 export type Sort = NonNullable<GoalsSearch["sort"]>;
 export type Direction = NonNullable<GoalsSearch["direction"]>;
@@ -41,6 +43,8 @@ type Item = {
   direction: Goal["metric"]["direction"];
   /** What the numbers are measured in; two items compare only when it is the same. */
   unit: string;
+  /** The reader may not read this goal's numbers: it sorts as having none. */
+  unavailable: boolean;
 };
 
 const number = (value: string | null | undefined) =>
@@ -56,6 +60,7 @@ const behind = (direction: Item["direction"], off: number) =>
 
 function valueOf(item: Item, order: Order): number | null {
   const { numbers } = item;
+  if (item.unavailable) return null;
   switch (order.by) {
     case "so_far":
       return number(numbers.so_far);
@@ -96,6 +101,7 @@ const describeGoal = (goal: Goal): Item => ({
   level: goal.target.kind === "level" ? goal.target.level : null,
   direction: goal.metric.direction,
   unit: `${goal.metric.unit ?? ""}|${goal.metric.format ?? ""}`,
+  unavailable: goal.unavailable,
 });
 
 function ordered<T>(

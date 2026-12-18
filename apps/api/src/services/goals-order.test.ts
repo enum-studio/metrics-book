@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GoalNode, GoalsAnswer } from "./goals-shapes.js";
 import { orderGoals, planOrder, type GoalOrder } from "./goals-order.js";
+import SHARED from "../../test/goals-order-cases.json" with { type: "json" };
 
 type Numbers = Partial<
   Pick<
@@ -277,5 +278,84 @@ describe("ordering the rows of a goals answer", () => {
     const input = structuredClone(markets);
     orderGoals({ tree, ...empty, splits: input }, request("so_far", "desc"));
     expect(input).toEqual(markets);
+  });
+});
+
+// The same cases run through the Goals page's copy of the rule
+// (apps/web/src/goals/order.test.ts): a drift in either fails one of them.
+type Given = {
+  name: string;
+  so_far?: string;
+  target_to_date?: string;
+  pace?: string;
+  gap?: string;
+  landing?: string;
+  unit?: string;
+  level?: string;
+  unavailable?: boolean;
+};
+type Case = {
+  name: string;
+  kind: "goals" | "split";
+  rows: Given[];
+  parent?: Partial<GoalNode["metric"]>;
+  names?: Record<string, string>;
+  order: Pick<GoalOrder, "by" | "direction" | "gap">;
+  expect: string[];
+};
+const CASES: Case[] = SHARED.cases as Case[];
+const numbersOf = (given: Given): Numbers => ({
+  so_far: given.so_far ?? null,
+  target_to_date: given.target_to_date ?? null,
+  pace: given.pace ?? null,
+  gap: given.gap ?? null,
+  landing: given.landing ?? null,
+});
+
+describe("the order shared with the Goals page", () => {
+  it.each(CASES.map((one) => [one.name, one] as const))("%s", (_name, one) => {
+    const order: GoalOrder = {
+      ...(one.order as GoalOrder),
+      source: "request",
+    };
+    if (one.kind === "goals") {
+      const tree = one.rows.map((given) =>
+        goal(
+          given.name,
+          { ...numbersOf(given), unavailable: given.unavailable ?? false },
+          { unit: given.unit ?? "count" },
+          [],
+          given.level ?? null,
+        ),
+      );
+      expect(names(orderGoals({ tree, ...empty }, order).tree)).toEqual(
+        one.expect,
+      );
+      return;
+    }
+    const parent = {
+      ...one.parent,
+      key: "shop.parent",
+    };
+    const shown = one.names ?? {};
+    const out = orderGoals(
+      {
+        tree: [goal("parent", {}, parent)],
+        guardrails: [],
+        splits: [
+          {
+            metric: "shop.parent",
+            dimension: "market",
+            field: "shop.market",
+            budgeted: true,
+            unavailable: false,
+            rows: one.rows.map((given) => row(given.name, numbersOf(given))),
+          },
+        ],
+      },
+      order,
+      (value) => shown[value] ?? value,
+    );
+    expect(values(out)).toEqual(one.expect);
   });
 });

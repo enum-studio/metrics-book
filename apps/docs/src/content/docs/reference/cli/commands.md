@@ -2504,7 +2504,7 @@ mb goals show [OPTIONS]
 - `--plan VALUE`: company or a team; default your team's plan.
 - `--period VALUE`: YYYY, YYYY-Qn or YYYY-MM; default current quarter.
 - `--split VALUE`: Open metric=dimension; repeat for several splits.
-- `--gap VALUE`: How the text shows the gap to target: absolute or percent; default the plan file's target_gap. --json always holds both.
+- `--gap VALUE`: How the text shows the gap to target: absolute or percent; default the plan file's target_gap. --json always holds both. Sent to the API only with --sort, where progress reads it.
 - `--sort VALUE`: Order each level's rows by so_far, target, progress, landing or name, as the Goals page's headers do; default the plan's order, or its split_sort for a split. progress reads --gap.
 - `--desc`: With --sort: the largest first. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.

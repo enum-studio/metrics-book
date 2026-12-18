@@ -252,8 +252,14 @@ def _login(origin: str) -> None:
             ["--sort", "progress", "--desc", "--gap", "absolute"],
             {"sort": ["progress"], "direction": ["desc"], "gap": ["absolute"]},
         ),
-        # The gap alone is forwarded too: a plan's split_sort reads it.
-        (["--gap", "absolute"], {"gap": ["absolute"]}),
+        # The gap alone only changes the printing, so an API that predates
+        # --sort, which refuses an unknown parameter, still answers it.
+        (["--gap", "absolute"], {}),
+        (["--gap", "percent", "--json"], {}),
+        (
+            ["--sort", "name", "--desc", "--gap", "percent"],
+            {"sort": ["name"], "direction": ["desc"], "gap": ["percent"]},
+        ),
         ([], {}),
     ],
 )

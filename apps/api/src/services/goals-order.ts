@@ -15,7 +15,9 @@ import type {
  * numbers are not in one unit (a count beside a rate) keeps its own order for
  * a sort by a number; the name and the pace, which is a ratio, always sort.
  * A row with no value comes last in both directions, and ties keep the order
- * the plan gave.
+ * the plan gave. A goal the reader may not read numbers for counts as having
+ * none, whatever its plan says. A split's rows sort by the name the reader is
+ * shown for the value, where the project names them.
  */
 export const GOAL_SORTS = [
   "name",
@@ -48,6 +50,8 @@ type Item = {
   direction: GoalDirection;
   /** What the numbers are measured in; two items compare only when it is the same. */
   unit: string;
+  /** The reader may not read this goal's numbers: it sorts as having none. */
+  unavailable: boolean;
 };
 
 const number = (value: string | null | undefined) =>
@@ -55,6 +59,7 @@ const number = (value: string | null | undefined) =>
 
 function valueOf(item: Item, order: GoalOrder): number | null {
   const { numbers } = item;
+  if (item.unavailable) return null;
   switch (order.by) {
     case "so_far":
       return number(numbers.so_far);
@@ -140,12 +145,18 @@ const describeGoal = (goal: GoalNode): Item => ({
   level: goal.target.kind === "level" ? goal.target.level : null,
   direction: goal.metric.direction,
   unit: `${goal.metric.unit ?? ""}|${goal.metric.format ?? ""}`,
+  unavailable: goal.unavailable,
 });
 
-/** The answer's rows in the order asked for; the rows themselves are not changed. */
+/**
+ * The answer's rows in the order asked for; the rows themselves are not
+ * changed. `shown` is the name the reader sees for a value of a split's field.
+ */
 export function orderGoals(
   answer: Pick<GoalsAnswer, "tree" | "guardrails" | "splits">,
   order: GoalOrder,
+  shown: (value: string, field: string | undefined) => string = (value) =>
+    value,
 ): Pick<GoalsAnswer, "tree" | "guardrails" | "splits"> {
   const byKey = new Map<string, GoalNode>();
   const level = (goals: GoalNode[]): GoalNode[] =>
@@ -180,7 +191,7 @@ export function orderGoals(
           split.rows,
           (row) => ({
             ...described,
-            name: row.value,
+            name: shown(row.value, split.field),
             numbers: row,
             level: null,
           }),

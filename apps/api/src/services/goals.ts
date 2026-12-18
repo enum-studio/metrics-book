@@ -23,6 +23,8 @@ import {
   type GoalsInput,
   type PlanNode,
 } from "./goals-shapes.js";
+import { valueName } from "@metrics-book/charts";
+import { readableValueNames } from "./value-names.js";
 import { orderGoals, planOrder, type GoalOrder } from "./goals-order.js";
 import { addDays, day, numeric } from "./metric-values-data.js";
 import {
@@ -150,6 +152,20 @@ export function createGoalsService(deps: {
         // The opening token covers the first dataset batch; each further batch draws one more, and queries per read are capped.
         const prepaid = await openPrepaidRead(deps.limiter, principal);
         const input = goalsInput.parse(raw);
+        if (input.direction !== undefined && input.sort === undefined)
+          throw new ServiceError(
+            400,
+            "goals.direction_without_sort",
+            "A direction reverses a sort and has nothing to reverse alone.",
+            undefined,
+            {
+              field: "direction",
+              value: input.direction,
+              rule: "Send direction only with sort.",
+              suggestion:
+                "Add sort (name, so_far, target, progress or landing), or leave direction out.",
+            },
+          );
         const now = (deps.now ?? (() => new Date()))();
         const year =
           input.year ??
@@ -1016,12 +1032,22 @@ export function createGoalsService(deps: {
             : plan.split_sort !== undefined
               ? planOrder(plan.split_sort, reads)
               : null;
+        const valueNames = readableValueNames(
+          deps.pages,
+          deps.datasets,
+          queryable,
+        );
         const ordered =
           order === null
             ? { tree: builtTree, guardrails: builtGuardrails, splits }
             : orderGoals(
                 { tree: builtTree, guardrails: builtGuardrails, splits },
                 order,
+                // The names the reader is shown, as the shell sends them.
+                (value, field) =>
+                  field === undefined
+                    ? value
+                    : valueName(value, field, valueNames),
               );
         const answerTree = ordered.tree;
         const answerGuardrails = ordered.guardrails;
