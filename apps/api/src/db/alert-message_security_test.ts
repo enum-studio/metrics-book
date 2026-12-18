@@ -674,7 +674,10 @@ it("undoes the inbox rows of a check that a newer catalog overtook", async () =>
   ).rejects.toMatchObject({ code: "40001" });
   // Only the inbox reaches this person, so there is no message to retry.
   expect(
-    await queue(target, [{ region: "South" }], { ...overtaken, enabled: [] }),
+    await queue(target, [{ region: "South" }], {
+      ...overtaken,
+      enabled: ["inbox"],
+    }),
   ).toEqual(NOTHING);
 });
 

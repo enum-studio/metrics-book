@@ -203,7 +203,8 @@ begin
     -- notification_apply just wrote these rows under the same rule, so a catalog was
     -- published in between. Refusing undoes them, and the next check finds them new. A
     -- person only the inbox reaches has nothing to wait for and keeps them.
-    if cardinality(queued)>0 and coalesce(setting.rule_channels->rule_name,to_jsonb(setting.channels)) ?| enabled then
+    if cardinality(queued)>0 and coalesce(setting.rule_channels->rule_name,to_jsonb(setting.channels))
+        ?| array_remove(enabled,'inbox') then
       raise exception 'a newer catalog was published during the check' using errcode='40001';
     end if;
     return nothing;
