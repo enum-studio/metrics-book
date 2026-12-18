@@ -64,11 +64,12 @@ The three widths are written out, each complete:
 - `label` is left out: only the CLI shows it.
 
 `resolved.json` is both layouts resolved, which the api's and the web app's tests
-read in place of a copy of their own. `test_layouts.py` fails when it is not what
-`mb build` resolves; after changing a layout, write it again:
+read in place of a copy of their own. `test_layouts.py` and `sync_assets.py --check`
+fail when it is not what `mb build` resolves; after changing a layout, write it
+again:
 
 ```bash
-uv run python -c 'import json; from metrics_book.layouts import NAMES, resolve_layout; print(json.dumps({n: resolve_layout(n) for n in NAMES}, indent=2))' > packages/layouts/resolved.json && pnpm exec prettier --write packages/layouts/resolved.json
+uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write packages/layouts/resolved.json
 ```
 
 ```json

@@ -1,14 +1,18 @@
 """The core's layouts resolve to the shapes packages/layouts/README.md describes."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from metrics_book import layouts
-from metrics_book.layouts import NAMES, PART_DEFAULTS, core_layout, resolve_layout
+from metrics_book.layouts import (
+    NAMES,
+    PART_DEFAULTS,
+    core_layout,
+    resolve_document,
+    resolve_layout,
+)
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -19,20 +23,22 @@ WRITTEN = {
     "body": {"scroll": "block"},
     "below": ["questions"],
     "parts": {"title": {"size": "heading"}},
-    "tablet": {"top_bar": ["actions.save"], "parts": {"title": {"crumb": "inline"}}},
+    "tablet": {
+        "top": [{"row": "wide", "start": ["title", "tabs"]}],
+        "top_bar": ["actions.save"],
+        "parts": {"title": {"crumb": "inline"}},
+    },
     "phone": {
         "top": [{"row": "tabs", "sticky": True, "end": ["tabs"]}],
         "below": [],
+        "parts": {"title": {"size": "title"}},
     },
 }
 
 
 @pytest.fixture
-def widths(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
-    monkeypatch.setattr(layouts, "core_layout", lambda name: WRITTEN)
-    layouts._resolved.cache_clear()
-    yield resolve_layout("standard")["widths"]
-    layouts._resolved.cache_clear()
+def widths() -> dict[str, Any]:
+    return resolve_document("made-up", WRITTEN)["widths"]
 
 
 def test_desktop_is_the_file_with_every_gap_filled(widths: dict[str, Any]) -> None:
@@ -62,7 +68,8 @@ def test_tablet_is_desktop_with_its_changes(widths: dict[str, Any]) -> None:
         **desktop["parts"]["title"],
         "crumb": "inline",
     }
-    for key in ("top", "body", "below"):
+    assert [row["row"] for row in tablet["top"]] == ["wide"]
+    for key in ("body", "below"):
         assert tablet[key] == desktop[key]
 
 
@@ -70,7 +77,8 @@ def test_phone_is_tablet_with_its_changes(widths: dict[str, Any]) -> None:
     tablet, phone = widths["tablet"], widths["phone"]
     assert [row["row"] for row in phone["top"]] == ["tabs"]
     assert phone["below"] == []
-    for key in ("body", "top_bar", "parts"):
+    assert phone["parts"]["title"] == {**tablet["parts"]["title"], "size": "title"}
+    for key in ("body", "top_bar"):
         assert phone[key] == tablet[key]
 
 

@@ -6,6 +6,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { usageQuery } from "../../api/usage";
+import { resourceCountQuery } from "../../questions/data";
 import { pageQuery, type Page } from "../data";
 import { FILL_LAYOUT, STANDARD_LAYOUT } from "../test-layouts";
 import { close, openAt, PAGE } from "../test-open";
@@ -66,6 +68,22 @@ const SCENES: [string, Page][] = [
     },
   ],
 ];
+
+const USAGE = {
+  people_30d: 3,
+  agents_30d: 0,
+  reads_30d: 9,
+  rank: 1,
+  of: 4,
+  weeks: [],
+  doors: { web: 9, mcp: 0, api: 0, report: 0, sync: 0 },
+  teams: [],
+  last_read_day: "2026-11-23",
+  unused_days: null,
+  history_since: "2026-10-01",
+  computed_through: "2026-11-23T10:00:00.000Z",
+  how_counted: "Counted.",
+};
 
 const everywhere =
   (change: (arrangement: Arrangement) => void) => (definition: Definition) => {
@@ -177,6 +195,25 @@ const CHANGES: Record<string, (definition: Definition) => void> = {
   }),
 };
 
+/** Whether a query on the window's width holds, in either way it is written. */
+function holds(query: string, width: number): boolean {
+  const bounds = [
+    ...query.matchAll(
+      /(min-width:|max-width:|width\s*(?:<=|>=|<|>))\s*([\d.]+)(px|rem|em)/gu,
+    ),
+  ];
+  return (
+    bounds.length > 0 &&
+    bounds.every(([, test = "", value, unit]) => {
+      const edge = Number(value) * (unit === "px" ? 1 : 16);
+      const way = test.replaceAll(" ", "");
+      if (way === "min-width:" || way === "width>=") return width >= edge;
+      if (way === "max-width:" || way === "width<=") return width <= edge;
+      return way === "width<" ? width < edge : width > edge;
+    })
+  );
+}
+
 const read = (path: string) =>
   readFileSync(join(import.meta.dirname, "../../../../..", path), "utf8");
 const LISTED = [
@@ -189,16 +226,21 @@ const LISTED = [
 
 async function draw(page: Page, width: number): Promise<string> {
   localStorage.clear();
-  vi.stubGlobal("matchMedia", (query: string) => {
-    const below = /width < (\d+)px/u.exec(query)?.[1];
-    return {
-      matches: below !== undefined && width < Number(below),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    };
-  });
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: holds(query, width),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, structuredClone(page));
+    // The buttons' counts, which a layout may hide.
+    client.setQueryData(usageQuery("page", PAGE.path).queryKey, USAGE);
+    client.setQueryData(resourceCountQuery("page", PAGE.path).queryKey, {
+      open: 2,
+      answered: 0,
+      verified: 0,
+    });
   });
   // React numbers its ids by the order it mounts in, not by what it draws.
   const drawn = document.body.innerHTML.replace(/_r_\w+?_|«r\w+?»/gu, "id");
@@ -222,9 +264,13 @@ async function changes(key: string): Promise<boolean> {
   return false;
 }
 
-it("draws one page the same way twice", async () => {
-  for (const [, page] of SCENES)
-    expect(await draw(page, 1280)).toBe(await draw(page, 1280));
+it("draws one page the same way twice, with what a key could change", async () => {
+  for (const width of WIDTHS)
+    for (const [, page] of SCENES)
+      expect(await draw(page, width)).toBe(await draw(page, width));
+  const drawn = await draw(STANDARD, 1280);
+  for (const each of ["u-chip", "data-questions-chip", "Read by 3 people"])
+    expect(drawn).toContain(each);
 });
 
 it("changes every key a layout has", () => {

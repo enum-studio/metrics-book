@@ -82,9 +82,8 @@ def _finish(width: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@cache
-def _resolved(name: str) -> dict[str, Any]:
-    document = core_layout(name)
+def resolve_document(name: str, document: dict[str, Any]) -> dict[str, Any]:
+    """A layout file's desktop, tablet and phone widths, each complete."""
     desktop = _apply(
         {"top": [], "body": {}, "below": [], "top_bar": [], "parts": {}},
         document,
@@ -99,6 +98,11 @@ def _resolved(name: str) -> dict[str, Any]:
             "phone": _finish(phone),
         },
     }
+
+
+@cache
+def _resolved(name: str) -> dict[str, Any]:
+    return resolve_document(name, core_layout(name))
 
 
 def resolve_layout(name: str) -> dict[str, Any]:
