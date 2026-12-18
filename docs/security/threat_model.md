@@ -7972,7 +7972,7 @@ Daily digests and question events stay on the queue above.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with
-  them, and go with it 90 days after the period's first day. Backups keep both
+  them, and go with it 90 days after the message was created. Backups keep both
   for as long as a backup is kept.
 - `delivery_reconcile` runs in the api every ten seconds, also without a lane. It
   ends what waits on a channel the project turned off and a send abandoned for

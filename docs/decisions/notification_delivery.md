@@ -57,7 +57,7 @@ and it lists the values. Spec:
   one day, or a later one can wait a day longer.
 - **Content has an end.** The rendered text is kept only while its send is under
   way; a constraint refuses it on any other event. The message and the values it
-  showed are deleted 90 days after the period's first day. A period is a day, a
+  showed are deleted 90 days after the message was created. A period is a day, a
   week or a month, so no check still compares with them by then. The api does
   this every ten seconds with the rest of reconciliation, because a project that
   turned its last channel off runs no lane. The same pass ends what waits on a
@@ -75,8 +75,9 @@ and it lists the values. Spec:
 
 - The first Slack message is not updated in place and not rewritten when its
   reader loses access. Both need `chat.update`, a new outbound operation with
-  its own security review. The columns and function that withdraw a message come
-  with it.
+  its own security review. Until then `withdrawn_at` only closes a message: a
+  change that is refused sets it, and nothing more goes to that message. The
+  function that rewrites one comes with `chat.update`.
 - A value back within its limit sends nothing.
 - A daily digest is still a count from the old queue, not a list of values.
 
