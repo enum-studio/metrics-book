@@ -355,6 +355,8 @@ WRITE_COMMANDS = [
     "ops bench",
     "ops explain X",
     "ops restore-test",
+    "ops refresh",
+    "ops refresh --wait 5",
     "auth token",
     "sa keygen X",
     "sa revoke X",
