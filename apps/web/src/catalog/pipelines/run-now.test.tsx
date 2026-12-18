@@ -370,6 +370,26 @@ it("says at once that a run was requested, and keeps the focus", async () => {
   expect(document.activeElement).toBe(button);
 });
 
+it("takes no answer from before the start for the state after it", async () => {
+  answers(202, { request_id: RUN, replaces: null, alert_rules: 0, syncs: 0 });
+  await show(chain("passed"));
+  await press("Start a run now");
+  let late: (value: never) => void = () => undefined;
+  vi.mocked(api.GET).mockReturnValue(
+    new Promise<never>((resolve) => {
+      late = resolve;
+    }),
+  );
+  const old = client.query(chainQuery).catch(() => undefined);
+  expect(client.isFetching({ queryKey: chainQuery.queryKey })).toBe(1);
+  await press("Start the run");
+  late({ data: chain("passed"), response: new Response() } as never);
+  await old;
+  await settled();
+  expect(words()).toMatch(/^Run requested/u);
+  expect(off()).toBe(true);
+});
+
 it("shows the button, held, when the runs cannot be read", async () => {
   await show(null, SOURCES, (opened) => {
     opened.setQueryDefaults(chainQuery.queryKey, { enabled: true });
