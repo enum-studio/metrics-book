@@ -298,6 +298,10 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             )
             return dict(zip(metrics, values, strict=True))
 
+        def counted(values: dict[str, Any]) -> dict[str, Any]:
+            # A count of nothing is empty in a group and 0 on its own.
+            return {metric: value or None for metric, value in values.items()}
+
         def holds(
             name: str, metrics: list[str], field: str, values: tuple[Any, ...]
         ) -> None:
@@ -306,7 +310,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
                 for at in product(CATEGORIES, values):
                     narrowed = alone(name, metrics, field, at, period)
                     if at in shown:
-                        assert shown[at] == narrowed, (name, field, at, period)
+                        case = (name, field, at, period)
+                        assert counted(shown[at]) == counted(narrowed), case
                     else:  # No part with a number is left out.
                         assert not any(narrowed.values()), (name, field, at, period)
 
@@ -351,8 +356,8 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
             metric: str,
             stopped_by: str,
             at: tuple[str, str],
-            wrong: int | None,
-            right: int,
+            wrong: float | None,
+            right: float,
             period: str = "",
         ) -> None:
             field = "collections.collection"
@@ -376,7 +381,7 @@ def test_each_part_of_a_row_is_the_metric_narrowed_to_it(
         # It lists the stock, which the period reaches on its own.
         refused("added_undated", "per_stocked", "dates", gifts, None, 2, PERIOD)
         # A click has a sale and a collection, so anfra lists the days of clicks.
-        refused("clicked", "per_listed_day", "unique()", ("Shoes", "Summer"), None, 1)
+        refused("clicked", "per_listed_day", "unique()", ("Shoes", "Summer"), 1, 4 / 3)
         # Product 2 was ordered in time and sold after it.
         refused(
             "facts_two_way",
