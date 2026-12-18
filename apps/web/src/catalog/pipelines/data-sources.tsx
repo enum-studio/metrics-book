@@ -134,7 +134,14 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
           ))}
         </p>
       </div>
-      {data.can_start_run && <RunNow now={now} />}
+      {data.can_start_run && (
+        <RunNow
+          now={now}
+          loading={data.sources.some(
+            (source) => !!source.freshness?.loading_since,
+          )}
+        />
+      )}
     </section>
   );
 }

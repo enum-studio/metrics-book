@@ -17,9 +17,9 @@ import { count } from "./status";
 type Chain = components["schemas"]["ChainStatus"];
 type Start = Chain["start"];
 
-/** How often the page asks after a run that is going, and after none. */
+/** How often the page asks after a run that is going, and after a lost answer. */
 const GOING_MS = 10_000;
-const IDLE_MS = 60_000;
+const LOST_MS = 60_000;
 
 const isGoing = (state: string): state is keyof typeof GOING => state in GOING;
 /** The run that holds back another, and how it stands. */
@@ -35,7 +35,11 @@ export const chainQuery = queryOptions({
   queryFn: ({ signal }) => read(api.GET("/api/v1/ops/chain", { signal })),
   staleTime: 0,
   meta: { keep: () => false },
-  refetchInterval: (query) => (goingOf(query.state.data) ? GOING_MS : IDLE_MS),
+  // A lost answer is said at once, also offline: the next one is a minute away.
+  retry: false,
+  networkMode: "always",
+  refetchInterval: ({ state }) =>
+    state.status === "error" ? LOST_MS : goingOf(state.data) ? GOING_MS : false,
 });
 
 const startChain = ({ replaces, rollback_run }: Start) =>
@@ -53,46 +57,121 @@ const startChain = ({ replaces, rollback_run }: Start) =>
     }),
   );
 
-/** Starts every load, build and publish now. Only for a reader the api lets start one. */
-export function RunNow({ now }: { now: number }) {
+/**
+ * Starts every load, build and publish now. Only for a reader the api lets
+ * start one. `loading` says that the timeline shows a load going.
+ */
+export function RunNow({ now, loading }: { now: number; loading: boolean }) {
   const client = useQueryClient();
   const chain = useQuery(chainQuery);
-  const [asking, setAsking] = useState(false);
+  // What the open dialog shows is what a start confirms: a later answer does
+  // not change it under the reader.
+  const [asked, setAsked] = useState<Start | null>(null);
+  const [opening, setOpening] = useState(false);
+  const run = useMutation({
+    mutationFn: startChain,
+    // Sent now or not at all, never when a lost connection comes back.
+    networkMode: "always",
+    retry: false,
+    onSuccess: ({ request_id }) => {
+      client.setQueryData(
+        chainQuery.queryKey,
+        (last): Chain | undefined =>
+          last && {
+            ...last,
+            request: {
+              id: request_id,
+              state: "requested",
+              requested_at: new Date().toISOString(),
+              started_at: null,
+              finished_at: null,
+            },
+          },
+      );
+      setAsked(null);
+      void client.invalidateQueries({ queryKey: chainQuery.queryKey });
+    },
+    onError: async (error) => {
+      const { data, isSuccess } = await chain.refetch();
+      if (isSuccess && kindOf(error) === "confirmation_required")
+        setAsked((open) => open && data.start);
+    },
+  });
+
   const going = goingOf(chain.data);
+  const isOpen = going !== null;
   const { state, id } = chain.data?.request ?? {};
   const seen = useRef<string>(undefined);
+  // Values only: an object made anew would run this on every render, and each
+  // read of the sources renders the page again.
   useEffect(() => {
     if (state === undefined) return;
     const mark = `${String(id)} ${state}`;
     // A run that is going adds stages to the timeline between two answers.
-    if (seen.current !== undefined && (seen.current !== mark || going))
+    if (seen.current !== undefined && (seen.current !== mark || isOpen))
       void client.invalidateQueries({ queryKey: sourcesQuery.queryKey });
     seen.current = mark;
-  }, [chain.dataUpdatedAt, client, going, id, state]);
-  if (!chain.data) return null;
+  }, [chain.dataUpdatedAt, client, isOpen, id, state]);
+  useEffect(() => {
+    if (loading)
+      void client.invalidateQueries(
+        { queryKey: chainQuery.queryKey },
+        { cancelRefetch: false },
+      );
+  }, [client, loading]);
+
+  const refusal = run.isError ? refused(run.error, now) : null;
+  const held =
+    going !== null ||
+    !chain.data ||
+    chain.isError ||
+    opening ||
+    run.isPending ||
+    undefined;
+  const words = going
+    ? GOING[going.state](going.requested_at)
+    : run.isPending
+      ? "Starting a run"
+      : refusal && !asked
+        ? refusal.title
+        : chain.isError && "Cannot tell whether a run is in progress";
+  const open = async () => {
+    run.reset();
+    setOpening(true);
+    const { data, isSuccess } = await chain.refetch();
+    setOpening(false);
+    if (isSuccess && !goingOf(data)) setAsked(data.start);
+  };
   return (
     <div className="source-run-now">
       <p role="status" className="text-ink-secondary">
-        {going && GOING[going.state](going.requested_at)}
+        {words}
       </p>
       <button
         type="button"
         className="mb-button"
-        disabled={going !== null}
+        // aria-disabled, not disabled: the dialog gives the focus back to it.
+        aria-disabled={held}
         onClick={() => {
-          void chain.refetch();
-          setAsking(true);
+          if (!held) void open();
         }}
       >
         <Play size={16} aria-hidden="true" />
         Start a run now
       </button>
-      {asking && (
+      {asked && (
         <Confirm
-          start={chain.data.start}
+          start={asked}
           now={now}
+          pending={run.isPending}
+          refusal={run.isPending ? null : refusal}
+          onStart={() => {
+            run.mutate(asked);
+          }}
           onClose={() => {
-            setAsking(false);
+            setAsked(null);
+            // Closed while it was being sent, the page says how it went.
+            if (!run.isPending) run.reset();
           }}
         />
       )}
@@ -109,29 +188,24 @@ const GOING = {
 function Confirm({
   start,
   now,
+  pending,
+  refusal,
+  onStart,
   onClose,
 }: {
   start: Start;
   now: number;
+  pending: boolean;
+  refusal: Refusal | null;
+  onStart: () => void;
   onClose: () => void;
 }) {
-  const client = useQueryClient();
-  const run = useMutation({
-    mutationFn: startChain,
-    // Refused or lost, what the page shows of the last run may be old.
-    onSettled: () =>
-      client.invalidateQueries({ queryKey: chainQuery.queryKey }),
-    onSuccess: onClose,
-  });
-  const refusal = run.isError ? refused(run.error) : null;
   return (
     <Modal
       title={refusal?.final ? refusal.title : "Start a run now"}
       submit={refusal?.final ? undefined : "Start the run"}
-      pending={run.isPending}
-      onSubmit={() => {
-        run.mutate(start);
-      }}
+      pending={pending}
+      onSubmit={onStart}
       onClose={onClose}
     >
       {refusal?.final ? (
@@ -204,15 +278,26 @@ type Refusal = {
   title: string;
 };
 
+const kindOf = (error: Error) =>
+  error instanceof ApiError ? error.kind : undefined;
+
 /** The api's refusals in the screen's own words: its advice names settings and commands. */
-function refused(error: Error): Refusal {
+function refused(error: Error, now: number): Refusal {
   const final = (title: string, words: string) => ({
     title,
     words,
     final: true,
   });
-  const again = (words: string) => ({ title: "", words, final: false });
-  if (!(error instanceof ApiError)) throw error;
+  const again = (words: string) => ({
+    title: "No run was started",
+    words,
+    final: false,
+  });
+  const lost = final(
+    "The run may have started",
+    "No answer came back. Check the timeline before starting another.",
+  );
+  if (!(error instanceof ApiError)) return lost;
   switch (error.kind) {
     case "ops_busy":
       return final(
@@ -233,7 +318,7 @@ function refused(error: Error): Refusal {
         ? final("Runs by hand are turned off", "Nothing was started.")
         : final(
             "Today's runs by hand are used up",
-            `Nothing was started. More can start from ${clockIn(nextUtcDay(), readerZone())}.`,
+            `Nothing was started. More can start from ${whenWords(nextUtcDay(now), now, readerZone())}.`,
           );
     case "chain_limit_unset":
       return final(
@@ -245,18 +330,18 @@ function refused(error: Error): Refusal {
     return again(
       `You have tried too often. Try again ${error.retryAfter === undefined ? "later" : aheadWords(error.retryAfter * 1000)}.`,
     );
-  if (error.status >= 400 && error.status < 500) return again(error.message);
-  return final(
-    "The run may have started",
-    "No answer came back. Check the timeline before starting another.",
-  );
+  if (error.status === 403)
+    return final("You cannot start a run", "Nothing was started.");
+  if (error.status >= 400 && error.status < 500)
+    return again("Nothing was started. Reload the page and try again.");
+  return lost;
 }
 
-const nextUtcDay = () => {
-  const now = new Date();
+const nextUtcDay = (now: number) => {
+  const day = new Date(now);
   return Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
+    day.getUTCFullYear(),
+    day.getUTCMonth(),
+    day.getUTCDate() + 1,
   );
 };

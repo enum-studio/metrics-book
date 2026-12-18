@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-**Start a run now.** A person whose role holds the new `ops/run` permission starts the whole chain with `mb ops refresh`, and reads it with `mb ops refresh-status`. The shipped policy gives it to admins.
+**Start a run now.** A person whose role holds the new `ops/run` permission starts the whole chain from **Catalog > Data sources** or with `mb ops refresh`, and reads it with `mb ops refresh-status`. The shipped policy gives it to admins.
 
 To upgrade:
 
