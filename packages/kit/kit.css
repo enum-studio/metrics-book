@@ -347,8 +347,8 @@
 
 .mb-trend .plan {
   stroke: var(--mb-plan);
-  stroke-dasharray: 4 4;
-  stroke-width: 1.5;
+  /* Dotted, by the round caps: dashes are the comparison's. */
+  stroke-dasharray: 0 5;
 }
 
 .mb-trend-axis {

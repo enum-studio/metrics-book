@@ -5,7 +5,7 @@ import { treeQuery, type Tree } from "../../../api/catalog";
 import { metricQuery, type Metric } from "../../../catalog/metric/queries";
 import { ownersQuery } from "../../../catalog/metric/ownership";
 import { meQuery } from "../../../shell/theme";
-import { pageFilters } from "../../filters";
+import { noteDays, pageFilters, trendRanges } from "../../filters";
 import { historyQuery, recordsQuery } from "../records/data";
 import { record } from "../records/fixtures";
 import { customDataQuery } from "./data";
@@ -599,4 +599,68 @@ it("gives a drawn map its first metric's points and, when it compares, the compa
       customDataQuery({ ...props, inputs }, undefined, viewer),
     ),
   ).toEqual({ datasets: {}, data: [answer(10), answer(8)] });
+});
+
+it("asks a drawn trend's notes over the days an export pins for them", async () => {
+  const client = clientWithCatalog();
+  const metric = { dataset: "shop", metric: "sales" };
+  const filters = pageFilters(
+    [{ name: "period", kind: "period", default: "last_month" }],
+    {},
+    { today: "2026-12-05", weekStarts: "monday" },
+  );
+  const inputs = {
+    block: "trend",
+    metrics: [metric],
+    grain: "week",
+    compare: false,
+    draw: "step_chart",
+  };
+  const drawn = trendRanges(inputs, filters);
+  // November's whole weeks are drawn; its notes cover the month.
+  expect(drawn.range).toEqual({ start: "2026-11-02", end: "2026-11-29" });
+  const days = noteDays(inputs, filters, drawn);
+  expect(days).toEqual({ start: "2026-11-01", end: "2026-11-30" });
+  const trend = {
+    label: "Sales",
+    format: null,
+    direction: null,
+    current: [{ date: "2026-11-23", value: 42 }],
+    previous: [],
+    data: { current: { points: [], columns: [], rows: [] }, previous: null },
+  };
+  client.setQueryData(
+    trendQuery(
+      metric,
+      { ...filters, range: drawn.range, comparison: drawn.comparison },
+      props.parameter,
+      "week",
+      false,
+      { viewer: "person:viewer" },
+    ).queryKey,
+    trend,
+  );
+  const note = {
+    id: "note",
+    text: "Late note",
+    date: "2026-11-30",
+    to: null,
+    narrow: {},
+  };
+  // Only the pinned days are answered: another range would be read and refused.
+  client.setQueryData(
+    trendNotesQuery(metric, filters, props.parameter, "person:viewer", days)
+      .queryKey,
+    [{ ...note, author: "person-1", fields: { text: note.text } }],
+  );
+  expect(
+    await client.query(
+      customDataQuery(
+        { ...props, filters, inputs },
+        undefined,
+        "person:viewer",
+      ),
+    ),
+  ).toEqual({ datasets: {}, data: [{ ...trend, annotations: [note] }] });
+  client.clear();
 });

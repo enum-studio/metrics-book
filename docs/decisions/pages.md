@@ -1211,3 +1211,32 @@ A reader used to need the CLI or a script to explain a dip. A `trend` block now 
 This stops being right if a record type's `edit` rule must show on the screen before a write: the page answer does not carry it, so Edit and Hide show on the reader's own notes and the database refuses the rest.
 
 Edit and Hide key on the note's latest version author, the only author the records answer carries. Postgres checks the creator (`created_by`) for `edit: own`, so a note another person last changed can lose its controls for its creator, and a person who last changed another's note sees them: the database refuses the write. This stops being right when the records answer carries the creator.
+
+## A period that is over draws whole steps only
+
+A month read by week used to draw its first and last weeks with the one day each
+holds (1 November 2026 is a Sunday, 30 November a Monday): a rate over one day of
+seven is noise, and a count over one reads as a collapse, and only the last was
+marked. A trend or a tile's sparkline over a period that is over (yesterday, last
+month, quarter or year) now leaves out a step its start or end cuts, at both ends
+and for every metric. `wholeSteps`, `trendRanges` and `sparkRanges` in
+`packages/charts/src/page-filters.ts` are the one place that decides it, so the
+browser, the page read's plan, `get_page`, the Markdown and PDF exports and the
+PNG preview ask the same queries and no reader sees a number another does not.
+The weeks drawn compare with as many whole weeks before them, or the same weeks
+a year earlier, so no week is compared with a part of one; under the previous
+period those weeks can reach a few days outside the period the tile's number
+compares with. A trend's `window` keeps its steps and ends on the last whole one.
+Where days of the period are left out, the app's own chart, `get_page` and the
+Markdown export say which days are held, and the chart's notes still cover the
+whole period: a note on a day left out is listed and marks no point. A `draw`
+script is given the points and notes, not the days. A running period is unchanged: its
+first step may hold fewer days and its last is "so far", with the hollow dot and
+those words in its tooltip. The line to it is solid: dashes and dots are kept for
+comparisons and plans.
+
+A tile's number is still the whole period, so a sparkline's points add up to less
+than it. No block states that they add up to it. A period that holds no whole
+step keeps its days, and its last step says how many it holds, "(1 of 7 days)".
+
+This stops being right if a reader must see the days the whole steps leave out.
