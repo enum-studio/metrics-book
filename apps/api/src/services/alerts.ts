@@ -287,6 +287,7 @@ export function createAlertService({
       personalRule?: EvaluatedAlertRule,
       shown?: Set<string>,
       read?: AlertRead,
+      previewScope?: (rowScoped: boolean) => void,
     ) {
       // Rules are checked, then read, a few at a time; answers keep the
       // order the rules were named in. A rule that fails with anything but
@@ -366,6 +367,7 @@ export function createAlertService({
                   digest: source.digest,
                   generation: source.generation,
                   receipt: source.receipt,
+                  rowScoped: source.rowScoped,
                 },
                 rows: 0,
               };
@@ -385,7 +387,7 @@ export function createAlertService({
       const evaluated = await byRule(
         available,
         stop,
-        async ({ rule, digest, generation, receipt }) => {
+        async ({ rule, digest, generation, receipt, rowScoped }) => {
           try {
             const metric = await catalog.getMetric(principal, {
               name: `${rule.metric.dataset}.${rule.metric.metric}`,
@@ -432,6 +434,7 @@ export function createAlertService({
             return {
               generation,
               receipt,
+              rowScoped,
               answer: {
                 rule: rule.name,
                 when: rule.when,
@@ -453,6 +456,7 @@ export function createAlertService({
                     ![...masked.values()].some((entry) =>
                       (rule.by ?? []).includes(entry.field),
                     ),
+                  previewScope === undefined,
                 ),
                 ...(masked.size > 0 && {
                   masked_fields: [...masked.values()].sort(
@@ -485,12 +489,25 @@ export function createAlertService({
             ({ answer, receipt }) => `alert:${answer.rule}:${receipt}`,
           ),
         );
+      for (const item of visible) previewScope?.(item.rowScoped);
       return visible.map(({ answer }) => answer);
     },
   };
   return {
     currentWindows: (metrics: readonly string[], asOf: Date) =>
       service.currentWindows(metrics, asOf),
+    authorizeSource(principal: Principal, rule: EvaluatedAlertRule) {
+      return authorizedAlertSource(
+        pool,
+        datasets,
+        gitSha,
+        rule,
+        authorizer,
+        principal,
+      );
+    },
+    /** A project rule by name, for a caller that checks its fields first. */
+    projectRule: (name: string) => byName.get(name),
     evaluate(
       principal: Principal,
       ruleNames: readonly string[],
@@ -531,6 +548,57 @@ export function createAlertService({
         undefined,
         read,
       );
+    },
+    /**
+     * A rule's last `periods` complete periods, oldest first, for its preview
+     * and trend: each period is one `evaluate` as the principal, with its
+     * Cerbos decisions, source check, masking and audit. `rule` is a project
+     * rule's name or a personal, team or draft rule the caller has already
+     * admitted. The latest period runs first, so a refused rule reads nothing
+     * more. An empty answer means the rule is hidden from the principal.
+     */
+    async evaluatePeriods(
+      principal: Principal,
+      rule: string | EvaluatedAlertRule,
+      periods: number,
+      responseSignal?: AbortSignal,
+      asOf = now(),
+    ) {
+      const declared = typeof rule === "string" ? byName.get(rule) : rule;
+      if (declared === undefined) return [];
+      const ends: AlertPeriod[] = [
+        alertPeriod(declared.grain, queries.weekStarts, asOf),
+      ];
+      while (ends.length < periods) {
+        const last = ends.at(-1) as AlertPeriod;
+        ends.push(comparisonPeriod(last, declared.grain, "prior_period"));
+      }
+      const once = async (period: AlertPeriod) => {
+        let rowScoped = true;
+        const answers = await service.evaluate(
+          principal,
+          [declared.name],
+          // The period whose end is this day is the last complete one.
+          new Date(`${period.end}T00:00:00Z`),
+          responseSignal,
+          undefined,
+          typeof rule === "string" ? undefined : rule,
+          undefined,
+          undefined,
+          (scoped) => {
+            rowScoped = scoped;
+          },
+        );
+        return answers.map((answer) => ({ ...answer, rowScoped }));
+      };
+      const [latest] = await once(ends[0] as AlertPeriod);
+      if (latest === undefined) return [];
+      const stop = new AbortController();
+      const earlier = await byRule(ends.slice(1), stop, once);
+      if (earlier.some((answers) => answers.length === 0)) return [];
+      return [latest, ...earlier.map((answers) => answers[0])]
+        .filter((answer) => answer !== undefined)
+        .reverse();
     },
     evaluatePersonal(
       principal: Principal,

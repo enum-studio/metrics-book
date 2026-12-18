@@ -134,6 +134,35 @@ it("refuses a field the metric cannot be broken down by with its field and a sug
   ).rejects.toMatchObject({ status: 400, field: "filters", value: nope });
 });
 
+it("treats an unoffered field from a different dataset like an unknown field before reading its tags", async () => {
+  const access = deps(authorizing([fixture.sales]));
+  const connect = vi.spyOn(access.pool, "connect");
+  const offered = field(fixture.id.channel);
+  const foreign = field(fixture.id.financeDimension);
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || jsonb_build_object('policy_tags',jsonb_build_array($2::text)) where id=$1",
+    [fixture.id.financeDimension, fixture.prefix],
+  );
+  for (const asked of [foreign, `${foreign}_absent`]) {
+    await expect(
+      checkAlertFields(
+        access,
+        viewer(),
+        { split_by: [offered] },
+        [{ field: asked, values: ["x"] }],
+        null,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_body",
+      field: "filters",
+      value: asked,
+      suggestion: `Use one of ${offered}.`,
+    });
+  }
+  expect(connect).not.toHaveBeenCalled();
+});
+
 it("hides the metric when a filter or breakdown field is masked for the writer", async () => {
   const CUSTOMER = field(fixture.id.customerKey);
   const CHANNEL = field(fixture.id.channel);
@@ -190,7 +219,7 @@ it("counts a field missing from the catalog as masked when its model holds a mas
       ])
     ).size,
   ).toBe(0);
-  // The writer is told the metric is not found, as for any masked field.
+  // The metric does not offer this field. Its model's mask is immaterial.
   await expect(
     checkAlertFields(
       deps(authorizing([fixture.sales])),
@@ -199,7 +228,7 @@ it("counts a field missing from the catalog as masked when its model holds a mas
       [{ field: gone, values: ["x"] }],
       null,
     ),
-  ).rejects.toMatchObject({ status: 404, code: "metric_not_found" });
+  ).rejects.toMatchObject({ status: 400, code: "invalid_body" });
 });
 
 it("refuses a value its field's catalog type cannot take, naming field, value, rule and a suggestion", async () => {
@@ -237,7 +266,14 @@ it("refuses a value its field's catalog type cannot take, naming field, value, r
 it("withholds a team rule with a masked filter, or any filter or breakdown from one who may not query, and nothing else", async () => {
   const CUSTOMER = field(fixture.id.customerKey);
   const CHANNEL = field(fixture.id.channel);
-  const metric = `${fixture.sales}.net_sales`;
+  const metric = fixture.ask.netSales;
+  const digest = "a".repeat(64);
+  await fixture.db.query(
+    "update catalog_node set attrs=attrs || jsonb_build_object('semantic_source_digest',$2::text) where id=$1",
+    [fixture.id.salesDataset, digest],
+  );
+  let offered = [CUSTOMER, CHANNEL];
+  let datasets = fixture.datasetCatalog;
   const plain = { metric, filters: [], by: null };
   const maskedFilter = {
     metric,
@@ -256,7 +292,15 @@ it("withholds a team rule with a masked filter, or any filter or breakdown from 
     authorizer: Authorizer,
   ) => {
     const hidden = await alertWithholding(
-      { ...deps(authorizer), datasets: fixture.datasetCatalog },
+      {
+        ...deps(authorizer),
+        datasets,
+        gitSha: fixture.gitSha,
+        catalog: {
+          getMetric: () =>
+            Promise.resolve({ id: fixture.id.netSales, split_by: offered }),
+        },
+      },
       who,
       rules,
     );
@@ -290,4 +334,34 @@ it("withholds a team rule with a masked filter, or any filter or breakdown from 
     true,
     true,
   ]);
+  offered = [CHANNEL];
+  expect(await seen(reader(), authorizing([fixture.sales]))).toEqual([
+    false,
+    true,
+    false,
+    false,
+  ]);
+  offered = [CUSTOMER, CHANNEL];
+  await fixture.db.query(
+    "update catalog_node set attrs=attrs || jsonb_build_object('row_scoped',true) where id=$1",
+    [fixture.id.salesDataset],
+  );
+  datasets = {
+    ...fixture.datasetCatalog,
+    semanticSourceDigest: digest,
+    rowRules: () => [{ field: CHANNEL, attribute: "channel" }],
+  };
+  const member = reader();
+  expect(
+    await seen(
+      { ...member, attributes: { channel: ["store"] } },
+      authorizing([fixture.sales]),
+    ),
+  ).toEqual([false, true, true, false]);
+  expect(
+    await seen(
+      { ...member, attributes: { channel: ["web"] } },
+      authorizing([fixture.sales]),
+    ),
+  ).toEqual([false, true, false, false]);
 });

@@ -1,6 +1,10 @@
 import type { Principal } from "../access/principal.js";
 import type { Authorizer, AccessResource } from "../access/authorize.js";
 import type { DatasetCatalog } from "./query.js";
+import type { MetricAnswer } from "./catalog-shapes.js";
+import { readableAlertMetricSource } from "./alert-source.js";
+import { resolvedRowRules } from "./row-scope.js";
+import { ServiceError } from "./service-error.js";
 import type { AlertFilter } from "./alert-fields.js";
 import {
   maskedAlertFields,
@@ -40,13 +44,21 @@ export type WithheldCandidate = {
  * metric, condition, filters and breakdown, all or nothing. A reader who may
  * not describe its dataset never sees it. A rule with filters or a breakdown
  * is about the dataset's rows, and a filter value can be personal data, so it
- * is withheld from a reader who may not query the dataset, and from one who
- * sees any of its filter fields masked (maskedAlertFields). One describe call,
- * one query call and one tag decision cover every rule given. Team list,
- * readOne, latest_change, history and notification settings all ask this.
+ * is withheld unless its sources are queryable and its fields still offered.
+ * Stored literals on a row-scoped metric must themselves be among the reader's
+ * allowed row-rule values. No query over the underlying rows proves a literal.
  */
 export async function alertWithholding(
-  deps: AlertFieldDeps & { datasets: DatasetCatalog },
+  deps: AlertFieldDeps & {
+    datasets: DatasetCatalog;
+    gitSha: string;
+    catalog: {
+      getMetric(
+        principal: Principal,
+        input: { name: string },
+      ): Promise<Pick<MetricAnswer, "id" | "split_by">>;
+    };
+  },
   principal: Principal,
   rules: readonly WithheldCandidate[],
 ): Promise<(rule: WithheldCandidate) => boolean> {
@@ -64,27 +76,72 @@ export async function alertWithholding(
   const asked = rules.filter(
     (rule) => narrowed(rule) && described.has(datasetOf(rule)),
   );
-  const resources: AccessResource[] = [];
-  for (const id of new Set(asked.map(datasetOf))) {
-    const attr = await deps.datasets.attributes(id);
-    if (attr) resources.push({ kind: "dataset", id, attr });
+  const visible = new Map<
+    string,
+    {
+      fields: ReadonlySet<string>;
+      scope: ReturnType<typeof resolvedRowRules>;
+    }
+  >();
+  for (const metric of new Set(asked.map((rule) => rule.metric))) {
+    if (!metric) continue;
+    const source = await readableAlertMetricSource(
+      deps.pool,
+      deps.datasets,
+      deps.gitSha,
+      metric,
+      deps.authorizer,
+      principal,
+    );
+    if (!source) continue;
+    try {
+      const definition = await deps.catalog.getMetric(principal, {
+        name: metric,
+      });
+      if (definition.id !== `metric:${metric}`) continue;
+      // Source admission proves all row rules live on the primary dataset
+      // and the published policy matches the API image.
+      const scope = resolvedRowRules(
+        deps.datasets,
+        principal,
+        datasetOf({ metric }),
+      );
+      if (source.rowScoped && scope.length === 0) continue;
+      visible.set(metric, { fields: new Set(definition.split_by), scope });
+    } catch (error) {
+      if (!(error instanceof ServiceError && error.status === 404)) throw error;
+    }
   }
-  const allowed =
-    resources.length === 0
-      ? []
-      : await deps.authorizer.authorize(principal, "query", resources);
-  const queried = new Set(
-    resources.filter((_, index) => allowed[index]).map(({ id }) => id),
-  );
   const masked = await maskedAlertFields(
     deps,
     principal,
     asked.flatMap((rule) => (rule.filters ?? []).map(({ field }) => field)),
   );
-  return (rule) =>
-    !rule.metric ||
-    !described.has(datasetOf(rule)) ||
-    (narrowed(rule) &&
-      (!queried.has(datasetOf(rule)) ||
-        (rule.filters ?? []).some(({ field }) => masked.has(field))));
+  return (rule) => {
+    if (!rule.metric || !described.has(datasetOf(rule))) return true;
+    if (!narrowed(rule)) return false;
+    const access = visible.get(rule.metric);
+    if (!access || (rule.by && !access.fields.has(rule.by))) return true;
+    const filters = rule.filters ?? [];
+    if (
+      filters.some(
+        ({ field }) => !access.fields.has(field) || masked.has(field),
+      )
+    )
+      return true;
+    if (!access.scope.length || !filters.length) return false;
+    // Each scope constraint must be met and each literal must be covered.
+    return (
+      access.scope.some(({ field, values }) => {
+        const filter = filters.find((entry) => entry.field === field);
+        return (
+          !filter ||
+          filter.values.some((value) => !values.includes(String(value)))
+        );
+      }) ||
+      filters.some(
+        ({ field }) => !access.scope.some((entry) => entry.field === field),
+      )
+    );
+  };
 }

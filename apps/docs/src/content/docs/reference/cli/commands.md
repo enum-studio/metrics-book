@@ -997,6 +997,45 @@ mb alerts mute ALERT_ID --json
 
 `usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
+### `mb alerts preview`
+
+Show how an alert would have fired over its last periods, as you.
+
+**Usage**
+
+```text
+mb alerts preview [OPTIONS] [TARGET]
+```
+
+**Options**
+
+- `--team`: TARGET is a team alert's id. Default: `false`.
+- `--metric VALUE`: A draft's qualified dataset.metric, not saved.
+- `--above VALUE`: Draft: trigger above this value.
+- `--below VALUE`: Draft: trigger below this value.
+- `--at-most VALUE`: Draft: with --above, stop at this value.
+- `--at-least VALUE`: Draft: with --below, stop at this value.
+- `--change VALUE`: Draft: signed percentage, such as -10%.
+- `--against VALUE`: Draft: compare with prior_period or prior_year.
+- `--grain VALUE`: Draft: day, week or month. Defaults to week.
+- `--severity VALUE`: Draft: info, warning or critical. Defaults to warning.
+- `--label VALUE`: Draft: the name its message would carry.
+- `--filter VALUE`: Keep rows whose dimension is this value, as model.field=value. Repeat the flag for more; the same field repeated means is one of. A comma is part of the value, not a list. A value with no rows in a period never triggers the alert.
+- `--by VALUE`: Check each value of one dimension (model.field) on its own. A breakdown over 1000 values fails each check; filter it first.
+- `--periods VALUE`: How many complete periods back, 1 to 12. Default: `6`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts preview net_sales_down --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `usage`.
+
 ### `mb alerts recipients`
 
 List active people for shared alerts. Example: mb alerts recipients --json

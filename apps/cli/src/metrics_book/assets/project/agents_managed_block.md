@@ -1814,6 +1814,13 @@ field is masked for the reader, because a masked value reads as empty.
 rule's recipients. It requires admin permission and writes only audit rows.
 Use `--as EMAIL` to show one recipient's preview. A withheld item contains no
 number, change or group values.
+`mb alerts preview RULE|ID [--team] --json` shows how a rule would have
+fired over its last `--periods` (default 6, at most 12). It shows each
+period's value or how many groups crossed the threshold. For the latest
+period it ranks the groups and counts notification items before delivery
+preferences apply. If the rule fires, it includes one example notification.
+Give `--metric` and a condition to preview a draft. The request is audited
+and uses your row rules and masking. A masked metric shows no numbers.
 After each publish, the jobs lane requests checks and the API fills each
 person's inbox. A follow-up record type must attach to the metric and declare
 `status` with choices `open` and `done`. Its policy must allow the core

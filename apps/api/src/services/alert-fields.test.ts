@@ -38,12 +38,18 @@ it("writes each filter value as its field's type takes it, one value as == and s
     `${ITEMS} in [3, -2.5]`,
     `${DAY} == @2026-12-01`,
   ]);
+  expect(
+    filterClauses([{ field: DAY, values: ["2024-02-29"] }], types),
+  ).toEqual([`${DAY} == @2024-02-29`]);
   for (const [field, value] of [
     [IS_TEST, "no"],
     [IS_TEST, 1],
     [ITEMS, "three"],
     [ITEMS, true],
     [DAY, "1 Dec"],
+    [DAY, "2026-02-29"],
+    [DAY, "2024-04-31T00:00:00Z"],
+    [DAY, "2024-13-01"],
   ] as const)
     expect(() => filterClauses([{ field, values: [value] }], types)).toThrow(
       AlertFilterValueError,

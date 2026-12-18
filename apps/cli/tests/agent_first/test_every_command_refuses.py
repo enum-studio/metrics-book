@@ -51,6 +51,7 @@ REFUSALS = [
     ("page export missing", 2, "usage"),
     ("actions run missing", 2, "usage"),
     ("alerts test missing", 2, "usage"),
+    ("alerts preview", 2, "usage"),
     ("page add overview --title Overview", 2, NOT_A_PROJECT),
     ("page list", 2, NOT_A_PROJECT),
     ("packages lock", 2, NOT_A_PROJECT),

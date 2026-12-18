@@ -727,3 +727,140 @@ def test_filters_read_plainly_in_a_list() -> None:
         }
     )
     assert "orders.country in DK | SE; by orders.channel" in line
+
+
+PREVIEW_ID = "5b4f2c1e-8d3a-4f6b-9c2e-1a7d0e9b3f42"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (["sales_down"], {"rule": "sales_down", "periods": 6}),
+        ([PREVIEW_ID, "--periods", "3"], {"personal": PREVIEW_ID, "periods": 3}),
+        ([PREVIEW_ID, "--team"], {"team": PREVIEW_ID, "periods": 6}),
+        (
+            [
+                "--metric",
+                "shop.net_sales",
+                "--below",
+                "1000",
+                "--filter",
+                "orders.country=DK",
+                "--by",
+                "  orders.channel  ",
+            ],
+            {
+                "draft": {
+                    "metric": "shop.net_sales",
+                    "when": {"below": 1000},
+                    "grain": "week",
+                    "severity": "warning",
+                    "filters": [{"field": "orders.country", "values": ["DK"]}],
+                    "by": "orders.channel",
+                },
+                "periods": 6,
+            },
+        ),
+    ],
+)
+def test_alert_preview_asks_for_one_rule(
+    serve: Serve, arguments: list[str], expected: dict[str, object]
+) -> None:
+    requests: list[tuple[str, str, object]] = []
+    answer: dict[str, object] = {
+        "rule": {
+            "kind": "project",
+            "name": "sales_down",
+            "label": None,
+            "metric": "shop.net_sales",
+            "when": {"below": 1000},
+            "grain": "week",
+            "severity": "warning",
+            "filters": [],
+            "by": None,
+        },
+        "format": None,
+        "masked": False,
+        "periods": [
+            {
+                "start": "2026-10-05",
+                "end": "2026-10-12",
+                "value": "900",
+                "compared": None,
+                "values": 1,
+                "over": 1,
+                "fired": True,
+            },
+        ],
+        "latest": {
+            "start": "2026-10-05",
+            "end": "2026-10-12",
+            "groups": [],
+            "groups_total": 1,
+            "notification_items": 1,
+        },
+        "fired_periods": 1,
+        "message": "sales_down (warning)",
+    }
+
+    def respond(request: BaseHTTPRequestHandler) -> None:
+        length = int(request.headers.get("Content-Length", "0"))
+        requests.append(
+            (request.command, request.path, json.loads(request.rfile.read(length)))
+        )
+        send(request, json.dumps(answer).encode())
+
+    with serve(respond) as origin:
+        result = CliRunner().invoke(
+            app, ["alerts", "preview", *arguments, "--url", origin, "--json"]
+        )
+        assert result.exit_code == 0, result.stdout
+        assert json.loads(result.stdout)["data"]["fired_periods"] == 1
+        text = CliRunner().invoke(
+            app, ["alerts", "preview", *arguments, "--url", origin]
+        )
+        assert "2026-10-05  900  fires" in text.stdout
+        assert "Would have fired in 1 of 1." in text.stdout
+        assert "would create 1 notification before delivery" in text.stdout
+        assert "Example notification" in text.stdout
+    assert requests == [("POST", "/api/v1/alerts/preview", expected)] * 2
+
+
+def test_masked_alert_preview_text_shows_no_number() -> None:
+    from metrics_book.commands.alerts import preview_text
+
+    text = preview_text(
+        {
+            "rule": {
+                "name": "sales_down",
+                "metric": "shop.net_sales",
+                "when": {"above": 1},
+            },
+            "masked": True,
+            "periods": [{"start": "2026-10-05", "value": None, "fired": None}],
+        }
+    )
+    assert "masked for you" in text
+    assert "2026-10-05" not in text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["sales_down", "--metric", "shop.net_sales", "--above", "1"],
+        ["sales_down", "--team"],
+        ["sales_down", "--below", "0"],
+        [PREVIEW_ID, "--team", "--filter", "orders.country=DK"],
+        [PREVIEW_ID, "--by", "orders.channel"],
+        ["sales_down", "--grain", "week"],
+        [PREVIEW_ID, "--severity", "warning"],
+    ],
+)
+def test_alert_preview_usage_is_refused_with_its_fix(arguments: list[str]) -> None:
+    reply = CliRunner().invoke(app, ["alerts", "preview", *arguments, "--json"])
+    assert reply.exit_code == 2
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["code"] == "usage"
+    assert refusal["field"] == "target"
+    assert refusal["suggestion"]

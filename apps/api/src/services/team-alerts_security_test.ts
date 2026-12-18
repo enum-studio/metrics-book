@@ -1012,8 +1012,27 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
       gitSha: "test",
       datasets,
       authorizer: decider,
+      catalog,
     });
   try {
+    // A published dimension can disappear, or cease to be a breakdown of
+    // this metric, without removing the rule or its historical snapshots.
+    for (const change of [
+      "update catalog_node set attrs = attrs #- '{values,breakdowns,customer}' where id='metric:team_sales.sales'",
+      "delete from catalog_node where id='dimension:" + CUSTOMER + "'",
+    ]) {
+      await migrator.query(change);
+      try {
+        const listed = await service.list(open, randomUUID());
+        expect(
+          listed.team_alerts.find((alert) => alert.id === ruleId),
+        ).toMatchObject(withheldRule);
+        noSecret(listed);
+        noSecret(await service.history(open, randomUUID(), "finance", ruleId));
+      } finally {
+        await tagFields();
+      }
+    }
     for (const [who, teamAlerts, decider] of [
       [masked, service, authorizer],
       [open, queryless, describeOnly],

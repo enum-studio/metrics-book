@@ -128,6 +128,7 @@ export const openApiApp = createApp({
   search: searchStub(notCalled),
   reports: reportsStub(notCalled),
   alertService: { evaluate: notCalled },
+  alertPreview: { preview: notCalled },
   alertChecks: {
     test: notCalled,
     drain: notCalled,
@@ -332,6 +333,7 @@ export const contractDependencies = {
   search: searchStub(invalidInput),
   reports: reportsStub(invalidInput),
   alertService: { evaluate: invalidInput },
+  alertPreview: { preview: invalidInput },
   alertChecks: {
     test: invalidInput,
     drain: invalidInput,

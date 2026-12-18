@@ -930,7 +930,10 @@ describe("a filtered or broken-down personal or team rule", () => {
         ...queries,
         queryPageDataset: (principal, input, options) =>
           unstoredQuery(queries)(
-            { ...principal, roles: [...principal.roles, "pii_reader"] },
+            {
+              ...principal,
+              roles: [...new Set([...principal.roles, "pii_reader"])],
+            },
             input,
             options,
           ),

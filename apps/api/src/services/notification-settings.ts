@@ -1,3 +1,4 @@
+import type { CatalogService } from "./catalog.js";
 import { alertWithholding } from "./team-alert-visibility.js";
 import { grantShape } from "../access/database-access.js";
 import { storedAlertFields } from "./alert-rule.js";
@@ -117,6 +118,7 @@ export function createNotificationSettings(
   visibility: {
     rules: readonly CatalogAlertRule[];
     gitSha: string;
+    catalog: Pick<CatalogService, "getMetric">;
     datasets: DatasetCatalog;
     authorizer: Authorizer;
   },
@@ -214,7 +216,7 @@ export function createNotificationSettings(
       // The team list's rule: a rule withheld there is withheld here.
       const readable = teamRules.filter((rule) => allowed.has(rule.role));
       const hidden = await alertWithholding(
-        { pool, datasets, authorizer },
+        { pool, ...visibility },
         live,
         readable.map((rule) => ({
           metric: rule.metric,

@@ -12524,6 +12524,37 @@ snapshots may hold up to 8192 bytes. A breakdown leaves empty values out and
 fails closed on more than 1000 groups, as project rules do. Project alerts in
 `alerts/*.yml` are unchanged.
 
+## Alert preview and trend, 16 December 2026
+
+`POST /api/v1/alerts/preview` (`preview_alert`, `mb alerts preview`) answers how
+one rule would have fired over its last complete periods: a draft that is not
+saved, the caller's own personal rule, a team rule they see, or a project rule
+by name. It is a data request on a new route, so it is held to the rules a
+query is.
+
+- One service path. Each period is one `evaluate` of the alert service as the
+  caller: the same Cerbos `describe` and `query` decisions, source check,
+  condition, filters through `aqlLiteral`, breakdown, row rules and masking as
+  the alert check, and its own `alert_rule` audit row. The request adds one
+  `alert_preview` audit row, allowed or denied, with the metric. No caller SQL
+  or AQL: a draft carries only the personal rule's fields.
+- Admission before data. A draft is admitted as a personal rule's creation is
+  (`checkAlertFields`: every filter and breakdown field readable unmasked, and
+  in the metric's `split_by`). A personal rule is found through its owner's own
+  list, a team rule through the caller's team list, so a withheld team rule is
+  not found. A saved rule whose filter or breakdown field is now masked for the
+  caller is refused like a hidden metric, as is a project rule whose breakdown
+  is. Every such refusal is the same 404 `not_found`. Draft, personal and team
+  previews need a person signed in as themselves, never an impersonation or a
+  page export. The latest period runs first; a refused rule reads nothing more.
+- A masked metric tells nothing. When the metric is masked for the caller, or a
+  filtered rule's query is refused by masking, every value, count, firing and
+  the message are null and no group is listed.
+- Cost. At most 12 periods (default 6), one or two queries each, each paying
+  the caller's `query` rate-limit token; a breakdown over 1000 values fails;
+  the latest period lists at most 50 values. Project alerts stay git-only: the
+  route writes nothing but audit rows.
+
 ## dlt's working files and columns left out before the load, 8 December 2026
 
 **dlt's working files moved from memory to the build volume's disk.** The load

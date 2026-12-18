@@ -82,9 +82,8 @@ export async function alertFieldTypes(
 
 /**
  * Refuses a personal or team rule whose filters or breakdown the writer may
- * not use: a field masked for them is hidden as the metric is (rule 2 of the
- * spec), then a field the metric cannot be broken down by is a 400, then a
- * value its field's type cannot take is a 400.
+ * not use. Only fields the metric offers this reader reach the mask lookup.
+ * An offered field masked for the reader is hidden as the metric is.
  */
 export async function checkAlertFields(
   deps: AlertFieldDeps,
@@ -98,12 +97,6 @@ export async function checkAlertFields(
     ...(by ? [{ field: by, at: "by" }] : []),
   ];
   if (asked.length === 0) return;
-  const masked = await maskedAlertFields(
-    deps,
-    principal,
-    asked.map((entry) => entry.field),
-  );
-  if (masked.size > 0) throw notFound("metric_not_found");
   const offered = metric.split_by ?? [];
   const unknown = asked.find((entry) => !offered.includes(entry.field));
   if (unknown)
@@ -121,6 +114,12 @@ export async function checkAlertFields(
           : "This metric has no breakdowns; leave out filters and by.",
       },
     );
+  const masked = await maskedAlertFields(
+    deps,
+    principal,
+    asked.map((entry) => entry.field),
+  );
+  if (masked.size > 0) throw notFound("metric_not_found");
   try {
     filterClauses(
       filters,

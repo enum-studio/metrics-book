@@ -583,7 +583,15 @@ export function createTeamAlerts(deps: Deps) {
                     [id],
                   )
                 ).rows[0]
-              : {};
+              : undefined;
+            const onlyEnabled = Object.keys(parsed.data).every(
+              (key) => key === "revision" || key === "enabled",
+            );
+            // Validate inherited values only after proving the editor may read them.
+            if (prior && !onlyEnabled) {
+              const withheld = await alertWithholding(deps, live, [prior]);
+              if (withheld(prior)) throw notFound("metric_not_found");
+            }
             const body = teamAlertInput
               .strip()
               .parse({ ...prior, ...parsed.data });
@@ -619,9 +627,6 @@ export function createTeamAlerts(deps: Deps) {
             // editor's query rights, unmasked, on every edit but a pause or
             // resume alone: that changes no field, and a field masked for this
             // editor since must not keep them from stopping the rule.
-            const onlyEnabled = Object.keys(parsed.data).every(
-              (key) => key === "revision" || key === "enabled",
-            );
             if (operation === "create" || !onlyEnabled)
               await checkAlertFields(
                 deps,

@@ -79,6 +79,7 @@ export function alertGroups(
   expected?: ExpectedRange,
   /** A group whose by values are all empty (null or "") is left out. */
   skipEmpty = false,
+  includePreviousOnly = true,
 ): AlertGroup[] {
   const kept = (groups: AlertValue[]) =>
     skipEmpty
@@ -99,8 +100,9 @@ export function alertGroups(
     );
   const before = new Map(previous.map((group) => [key(group), group]));
   const groups = new Map(current.map((group) => [key(group), group]));
-  for (const [name, group] of before)
-    if (!groups.has(name)) groups.set(name, { by: group.by, value: null });
+  if (includePreviousOnly)
+    for (const [name, group] of before)
+      if (!groups.has(name)) groups.set(name, { by: group.by, value: null });
   return [...groups]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([name, group]) => {
@@ -168,7 +170,7 @@ export function decimal(value: string) {
 }
 
 /** Scale both decimals together so subtraction and boundary comparisons stay exact. */
-function align(value: string, base: string): [bigint, bigint] {
+function align(value: string, base: string): [bigint, bigint, number] {
   const left = decimal(value),
     right = decimal(base);
   const places = Math.max(left.places, right.places);
@@ -176,5 +178,62 @@ function align(value: string, base: string): [bigint, bigint] {
   return [
     left.coefficient * 10n ** BigInt(places - left.places) - scaledBase,
     scaledBase,
+    places,
   ];
+}
+
+type Score = { numerator: bigint; denominator: bigint };
+
+function compareScores(left: Score, right: Score): number {
+  const difference =
+    left.numerator * right.denominator - right.numerator * left.denominator;
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
+
+/** A signed distance from the threshold, or the exact change fraction. */
+function breachScore(
+  when: CatalogAlertRule["when"],
+  group: AlertGroup,
+  expected?: ExpectedRange,
+): Score | null {
+  if (group.value === null) return null;
+  if ("change" in when) {
+    if (group.compared === null) return null;
+    const [delta, base] = align(group.value, group.compared);
+    if (base === 0n) return null;
+    const falling = when.change.startsWith("-");
+    const either = when.change.startsWith("±");
+    return {
+      numerator: falling || (either && delta < 0n) ? -delta : delta,
+      denominator: base < 0n ? -base : base,
+    };
+  }
+  const distance = (value: string, bound: string): Score => {
+    const [numerator, , places] = align(value, bound);
+    return { numerator, denominator: 10n ** BigInt(places) };
+  };
+  if ("above" in when) return distance(group.value, String(when.above));
+  if ("below" in when) return distance(String(when.below), group.value);
+  if (!expected) return null;
+  const lower = distance(expected.min, group.value);
+  const upper = distance(group.value, expected.max);
+  return compareScores(lower, upper) > 0 ? lower : upper;
+}
+
+/** Over the limit first, then furthest past the limit. Ties retain evaluation order. */
+export function rankGroups(
+  when: CatalogAlertRule["when"],
+  groups: readonly AlertGroup[],
+  expected?: ExpectedRange,
+): AlertGroup[] {
+  return groups
+    .map((group) => ({ group, score: breachScore(when, group, expected) }))
+    .sort((left, right) => {
+      if (left.group.triggered !== right.group.triggered)
+        return left.group.triggered ? -1 : 1;
+      if (left.score === null) return right.score === null ? 0 : 1;
+      if (right.score === null) return -1;
+      return compareScores(right.score, left.score);
+    })
+    .map(({ group }) => group);
 }
