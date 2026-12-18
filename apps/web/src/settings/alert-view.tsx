@@ -23,7 +23,12 @@ import {
   usePreview,
 } from "./alert-preview-pane";
 import type { RuleShape } from "./alert-row";
-import { counted, latestName, useMetricFacts, useNumbers } from "./alert-words";
+import {
+  counted,
+  namedPeriod,
+  useMetricFacts,
+  useNumbers,
+} from "./alert-words";
 
 /** A saved rule as the open sheet reads it. */
 export type OpenRule = {
@@ -36,6 +41,8 @@ export type OpenRule = {
   /** What it is limited to, in words. */
   filtersText?: string;
   onEdit?: () => void;
+  /** Opened from a notification's link on the period it was sent for. */
+  period?: string;
 };
 
 type Notification = Extract<
@@ -231,7 +238,9 @@ export function AlertView({
       : group.value === null
         ? "No value"
         : format.value(group.value);
-  const period = latest ? latestName(rule.shape.grain, latest.start) : "";
+  const period = latest
+    ? namedPeriod(rule.shape.grain, latest.start, rule.period !== undefined)
+    : "";
   return (
     <SideSheet
       label={rule.title}
@@ -278,6 +287,12 @@ export function AlertView({
             <p className="text-ink-secondary">
               The numbers of this alert are hidden from you.
             </p>
+          ) : preview.error instanceof ApiError &&
+            preview.error.kind === "alerts.invalid_period" ? (
+            // A rule's grain can change after its notification went out.
+            <p className="text-ink-secondary">
+              This link names a period the alert does not check.
+            </p>
           ) : (
             <RequestFailure error={preview.error} />
           )
@@ -292,6 +307,7 @@ export function AlertView({
               rule={rule.shape}
               facts={facts}
               filtersText={rule.filtersText}
+              past={rule.period !== undefined}
             />
             {notifications.length > 0 && handled !== undefined && (
               <p className="text-ink-secondary">
