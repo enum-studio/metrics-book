@@ -659,7 +659,7 @@ it("groups the rows of one rule and period into one message per page, in order, 
     (
       await migrator.query<{ id: string }>(
         `insert into notification(recipient_user_id,kind,rule,question_id,question_event,question_label,question_routed_to,"group",withheld,link,created_at)
-       values($1,'question','question:asked',$2,'asked','Sales','the admins','{}',false,'/questions/'||$2::text,timestamptz '2026-11-25 12:00:00+00' - interval '4 seconds') returning id`,
+       values($1,'question','question:asked',$2::uuid,'asked','Sales','the admins','{}',false,'/questions/'||$2::uuid::text,timestamptz '2026-11-25 12:00:00+00' - interval '4 seconds') returning id`,
         [recipient, question.id],
       )
     ).rows[0]?.id ?? "";
