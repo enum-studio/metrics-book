@@ -25,10 +25,14 @@ ROWS = {
             "type": "text",
             "role": role,
             "mask": None,
+            "shown": True,
+            "link": None,
         }
         for name, role in (("order_id", "key"), ("amount", "value"))
     ],
     "hidden_columns": [],
+    "dropped_columns": [],
+    "unchecked_columns": [],
     "records": [["A\x1b[31m1", "900719925474.0992"], ["A2", "0.0001"]],
     "result_id": ID,
     "next_cursor": None,
@@ -190,7 +194,7 @@ def test_rows_text_prints_what_a_person_sees_and_names_what_was_left_out(
     key, value = columns
     rows = {
         **ROWS,
-        "columns": [{**value, "shown": True}, {**key, "shown": False}],
+        "columns": [value, {**key, "shown": False}],
         "records": [["5.00", "A1"]],
         "dropped_columns": ["City"],
         "unchecked_columns": ["Store"],

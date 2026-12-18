@@ -1,6 +1,7 @@
 """`rows` in metric_values.yml: the columns of the rows behind a number."""
 
 import json
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -60,8 +61,8 @@ Dataset sales {
 
 
 @pytest.fixture
-def project(tmp_path: Path) -> Path:
-    (tmp_path / "stack.yml").write_text("format: 4\n")
+def project(tmp_path: Path, repo_root: Path) -> Path:
+    shutil.copy(repo_root / "examples/ecommerce/stack.yml", tmp_path)
     (tmp_path / "semantic").mkdir()
     (tmp_path / "semantic/all.aml").write_text(AML)
     return tmp_path
