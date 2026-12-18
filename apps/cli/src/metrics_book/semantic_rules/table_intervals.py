@@ -372,7 +372,7 @@ class TableIntervals:
         bridges = self._bridges(data, day)
         touched: set[int] = set()
         for pin in pins:
-            written = show(" ".join(pin))
+            written = " ".join(pin)
             switch = _SWITCH.fullmatch(written)
             if switch and switch["right"] == day:
                 active = switch["state"] == "true"
