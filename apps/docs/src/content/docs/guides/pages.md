@@ -424,12 +424,14 @@ Give `rows` a list and one table answers by channel, by country and by customer 
 - The choice stands in the address as `table.<first dimension>.by=<dimension>`, so a shared link, a saved view, the CSV, an export and `get_page` all follow it. A second table that opens on the same dimension is `table.<first dimension>.2.by`.
 - Every dataset in the table must hold every dimension on offer. Otherwise `mb check` refuses with `pages.table_dataset`. A reader who may not open the dataset that decides a group's rows does not get its button.
 - Such a table has metric columns only, and no `segments` or `actions` (`pages.table_splits`).
+- Each metric must give every group the number it has when narrowed to that group. `mb check` proves it and refuses with `pages.table_dataset`, naming what stopped the proof and a form that passes. It reads facts that reach the dimension through active many-to-one or one-to-one joins of one column, a value alone between brackets or commas under `| with_relationships(...)` on the joins its pins leave, a balance on a calendar's last day kept with `keep_grains(<calendar>)`, and a dimension that is a column or `@sql` of its own columns with `case when then else end`.
 
 The largest group wins every ranking by size. `change` on a metric column adds its change beside it, against the comparison the reader picked, and works in a table with one `rows` too:
 
 - `change: percent` shows how far it moved in percent, and `change: number` by how much. A rate moves in percentage points either way. The colour follows the metric's `direction:` tag.
 - `change_min` goes with `percent`. A group whose comparison number is below it shows no percent and sorts last, so 2 orders growing to 6 do not top the list.
 - `sort: <metric>.change` opens the table on the biggest change. Readers can sort by any heading, the change too.
+- The change of a balance read on a calendar's last day is the balance on the comparison period's last day. Its metric's date in `semantic/metric_values.yml` must be a date of that calendar, or `mb check` refuses with `pages.table_change`.
 - A group with nothing this period but something in the comparison period still has its row, since a group that fell to nothing is what the column is for.
 - Without a comparison period the change columns are not there. Each dataset with a change is one more query, and one more again with `totals`.
 

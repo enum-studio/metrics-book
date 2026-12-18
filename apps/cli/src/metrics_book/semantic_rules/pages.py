@@ -1067,17 +1067,47 @@ def check_pages(
                     ]
                     if not matches:
                         continue  # check_rows reports the unresolved field or dataset
-                    if len(matches) != 1 or not table_breakdowns.splits(
-                        dataset, metric, matches[0]
-                    ):
+                    stop = (
+                        table_breakdowns.refusal(dataset, metric, matches[0])
+                        if len(matches) == 1
+                        else table_breakdowns.ambiguous(rows, matches)
+                    )
+                    if stop is not None:
+                        # The value is the construct that stopped the proof: a
+                        # function, a token or a join, never the whole metric.
                         refuse_at(
                             document,
                             (*where, "columns", index),
                             codes.PAGES_TABLE_DATASET,
-                            metric,
-                            f"{metric} must split by {rows} in {dataset}",
-                            "Use a metric whose facts reach this group through "
-                            "active many-to-one or one-to-one relationships.",
+                            stop.value,
+                            f"{metric} must split by {rows} in {dataset}: "
+                            f"{stop.reason}",
+                            stop.suggestion,
+                        )
+                        continue
+                    column = table["columns"][index]
+                    date = planner_facts().date(MetricRef(dataset, metric))
+                    if (
+                        isinstance(column, dict)
+                        and "change" in column
+                        and date is not None
+                        and table_breakdowns.calendars - {date.partition(".")[0]}
+                    ):
+                        # A balance on a calendar's last day is compared with
+                        # the balance on the comparison period's last day. Only
+                        # a period on that calendar moves the day it is read on.
+                        calendar = sorted(table_breakdowns.calendars)[0]
+                        refuse_at(
+                            document,
+                            (*where, "columns", index, "change"),
+                            codes.PAGES_TABLE_CHANGE,
+                            date,
+                            f"{metric} is read on one day of {calendar}, which only "
+                            f"a period on {calendar} moves, so its change needs the "
+                            f"metric's date on {calendar}",
+                            f"Set the date of {dataset}.{metric} in "
+                            f"semantic/metric_values.yml to a date of {calendar}, or "
+                            "remove change",
                         )
         once: list[Problem] = []
         for problem in found[before:]:
