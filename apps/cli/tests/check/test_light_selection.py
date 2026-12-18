@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from metrics_book.checks.builtin import TEST_REPORTER
 from metrics_book.checks.light import (
+    FAST_NODES,
     FAST_SUITE,
     INCREMENTAL_CHAIN,
     INCREMENTAL_NODE,
@@ -265,6 +266,27 @@ def test_the_chain_its_macros_and_fixtures_select_the_short_incremental_test(
             for token in invocation.argv
             if INCREMENTAL_CHAIN.name in token
         ] == [short]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "apps/api/src/config.ts",
+        "stack/runner/src/metrics_book_runner/context.py",
+        "stack/compose.yml",
+    ],
+)
+def test_a_new_variable_anywhere_runs_the_guards_of_reserved_names(
+    monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    monkeypatch.chdir(CORE)
+    # A renamed test would otherwise leave the light set without a word.
+    assert [n for path, n in FAST_NODES if f"def {n}(" not in path.read_text()] == []
+    planned, _ = light_invocations(select_tests([Path(changed)]))
+    tokens = [token for invocation in planned for token in invocation.argv]
+    for path, node in FAST_NODES:
+        # The one test, never its whole file.
+        assert [t for t in tokens if path.name in t] == [f"{path.as_posix()}::{node}"]
 
 
 def test_a_changed_conftest_selects_the_tests_of_its_folder(core: Repository) -> None:

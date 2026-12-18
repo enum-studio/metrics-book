@@ -100,6 +100,7 @@ NOT_SECRETS = {
     "TRUSTED_PROXIES": "the reverse proxy's addresses",
     "PORT": "the port the api listens on",
     "SPA_DIR": "the folder the api serves the SPA from, set in the image",
+    "MB_ALERT_PREVIEW_QUERY_MULTIPLE": "how many query limits alert previews may read",
     "ANONYMOUS_DISK_PATH": "the filesystem sampled by anonymous admission",
     "DOCS_DIR": "the folder the api serves bundled documentation from",
     "ANFRA_URL": "anfra's address on the internal query network",

@@ -225,6 +225,9 @@ PROJECT_RESERVED_NAMES = (
     "MB_HOST_ANFRA_PROCESSES",
     "MB_SYNC_API_ORIGIN",
     "MB_DELIVERY_ROLES",
+    # How many query limits alert previews may read: the operator's, set on the
+    # api in a Compose override.
+    "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
     "SYNC_GRANT_CONSUMER_PASSWORD",
     "SYNC_RESULT_WRITER_PASSWORD",
     "WAREHOUSE_EXPORT_READER_PASSWORD",
@@ -233,6 +236,8 @@ PROJECT_RESERVED_NAMES = (
     # folders, dlt telemetry off, and the marts root it hands over.
     *("DLT_DATA_DIR", "DLT_LOCAL_DIR", "DLT_PROJECT_DIR", "RUNTIME__DLTHUB_TELEMETRY"),
     *("MB_RUN_ID", "MB_RUN_PROFILES_DIR", "DBT_SEND_ANONYMOUS_USAGE_STATS"),
+    # "false" for a dbt build of no node (dbt_select.QUIET).
+    "DBT_ENGINE_WARN_ERROR",
     *("RUNNER_MARTS_FD", "RUNNER_MARTS_TRUSTED"),
     # The jobs lane guard's exec marker and the entrypoint's setup password
     # constant are core-owned; a project value must never stand in for them.
