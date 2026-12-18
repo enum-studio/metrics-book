@@ -118,14 +118,20 @@ export const customDataQuery = (
               throw new Error(
                 "The custom block dataset catalog is incomplete; narrow its dataset before drawing.",
               );
-            const metrics = await Promise.all(
-              dataset.metrics.map((metric) =>
-                client.query(metricQuery(name, metric.name)),
-              ),
-            );
-            const dates = [
+            // Its script sets its own days (`period: false`).
+            if (inputs.period === false)
+              return { name, dataset: reportDataset(dataset), conditions: [] };
+            // Older catalogs, or a dataset whose dates cannot safely be summarized,
+            // resolve the dates through the caller's individual metric reads.
+            const dates = dataset.period_dimensions ?? [
               ...new Set(
-                metrics.flatMap((metric) =>
+                (
+                  await Promise.all(
+                    dataset.metrics.map((metric) =>
+                      client.query(metricQuery(name, metric.name)),
+                    ),
+                  )
+                ).flatMap((metric) =>
                   metric.values?.date ? [metric.values.date] : [],
                 ),
               ),
@@ -395,15 +401,24 @@ export const customDataQuery = (
                   return trend;
                 return {
                   ...trend,
-                  annotations: await client.query(
-                    trendNotesQuery(
-                      ref,
-                      props.filters,
-                      props.parameter,
-                      viewer,
-                      ranges.range,
-                    ),
-                  ),
+                  // A script reads the note as it was always given: who wrote it and what else it holds stay with the page.
+                  annotations: (
+                    await client.query(
+                      trendNotesQuery(
+                        ref,
+                        props.filters,
+                        props.parameter,
+                        viewer,
+                        ranges.range,
+                      ),
+                    )
+                  ).map(({ id, date, to, narrow, text }) => ({
+                    id,
+                    date,
+                    to,
+                    narrow,
+                    text,
+                  })),
                 };
               }),
             ),

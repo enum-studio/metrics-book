@@ -250,9 +250,22 @@ def test_a_0_1_x_ecommerce_project_upgrades_to_a_passing_check(
         'cssText = "margin:var(--mb-space-2) var(--mb-space-3) 0;'
         in (root / STEP_CHART).read_text()
     )
-    # mb check's kit and palette checks, the ones format 2 makes refuse, pass.
+    # The old chart's two SVG sizes warn in the project check. They do not
+    # block the upgrade, and the explicit kit check still refuses both.
+    assert migrated["kit_refusals_left"] == []
+    capsys.readouterr()
+    assert kit_main(["--json", STEP_CHART]) == 0
+    warnings = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(f["severity"], f["code"], f["value"]) for f in warnings] == [
+        ("warning", "kit.literal.size", "11"),
+        ("warning", "kit.literal.size", "11"),
+    ]
     result = CliRunner().invoke(app, ["kit", "check", "--json"])
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
+    refusals = json.loads(result.stdout)["refusals"]
+    assert [(r["field"], r["code"], r["value"]) for r in refusals] == [
+        (f["field"], f["code"], f["value"]) for f in warnings
+    ]
     assert findings(palette_main, "stack.yml", capsys=capsys) == []
 
 

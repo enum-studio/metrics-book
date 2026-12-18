@@ -12,6 +12,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError, read } from "../../api/client";
+import type { NameOf } from "../value-names";
 import {
   metricDefinition,
   metricScalars,
@@ -38,8 +39,8 @@ export type Point = { date: string; value: number | null };
 
 type TileDisplay = {
   label: string;
-  /** What a figure with the page's own label measures (`figureAbout`). */
-  about?: string;
+  /** The metric's governed name, where the page gives the figure a label of its own (`figureAbout`). */
+  governed?: string;
   format: string | null;
   direction: Direction;
   /** A north-star metric's tile is drawn larger. */
@@ -57,28 +58,33 @@ export function directionOfTag(tag: string | null | undefined): Direction {
       : null;
 }
 
+/** The direction among a metric's tags, as its catalog entry carries it. */
+export const directionOfTags = (tags: readonly string[] | undefined) =>
+  directionOfTag(
+    tags
+      ?.find((each) => each.startsWith("direction:"))
+      ?.slice("direction:".length),
+  );
+
 /**
  * What a figure under the page's own label measures: the governed metric's
  * name and, when it is limited, its filter in words.
  */
-export const figureAbout = (name: string, figure: Pick<Figure, "where">) =>
-  [name, figureFilter(figure)]
-    .flatMap((line) => (line === null ? [] : [`${line}.`]))
-    .join(" ");
+export const figureAbout = (
+  name: string,
+  figure: Pick<Figure, "where">,
+  nameOf?: NameOf,
+) => `${[name, figureFilter(figure, nameOf)].filter(Boolean).join(", ")}.`;
 
 export function tileDefinition(
   metric: Pick<PageMetricDescriptor, "label" | "format" | "tags">,
   ref: MetricRef,
 ): TileDisplay {
-  const direction = directionOfTag(
-    metric.tags
-      .find((each) => each.startsWith("direction:"))
-      ?.slice("direction:".length),
-  );
+  const direction = directionOfTags(metric.tags);
   const name = metric.label ?? ref.metric;
   return {
     label: ref.heading ?? name,
-    ...(ref.heading !== undefined && { about: figureAbout(name, ref) }),
+    ...(ref.heading !== undefined && { governed: name }),
     format: metric.format,
     direction,
     hero: metric.tags.includes("tier:north_star"),
@@ -444,7 +450,10 @@ export const trendQuery = (
       const metric =
         descriptor?.metric ??
         (await metricDefinition(client, ref, descriptor?.viewer));
-      const { label, about, format, direction } = tileDefinition(metric, ref);
+      const { label, governed, format, direction } = tileDefinition(
+        metric,
+        ref,
+      );
       const date = metric.values?.date ?? null;
       if (date === null)
         throw new ApiError(
@@ -472,7 +481,7 @@ export const trendQuery = (
       ]);
       return {
         label,
-        ...(about !== undefined && { about }),
+        ...(governed !== undefined && { governed }),
         format,
         direction,
         current: current.points,
@@ -531,6 +540,10 @@ export type Annotation = {
   to: string | null;
   narrow: Record<string, string>;
   text: string;
+  /** Who wrote the note, as the record states it: the id of the person who signed in. */
+  author: string;
+  /** Every field the record holds, so an edit starts from them all. */
+  fields: Record<string, unknown>;
 };
 
 /** The conventional attach record type; a project without it answers 404. */
@@ -601,6 +614,8 @@ export const annotationsQuery = (
             ? [
                 {
                   id: record.id,
+                  author: record.author,
+                  fields: { ...record.fields },
                   text,
                   date: record.from.slice(0, 10),
                   to:

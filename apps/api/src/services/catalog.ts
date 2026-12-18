@@ -22,10 +22,13 @@ import {
   metricAnswer,
   metricNodeAttrs,
   type MetricValues,
+  type NameDescription,
+  type PageDescriptions,
   type PageMetricDescriptor,
   type ModelField,
   isOneDatasetsDimension,
   nodeAttrs,
+  shortName,
   type RelationshipAnswer,
   relationshipAnswer,
   type NodeAttrs,
@@ -33,6 +36,7 @@ import {
   type TermAnswer,
   termAnswer,
 } from "./catalog-shapes.js";
+import type { PageNames } from "./page-metric-names.js";
 import { invalidName } from "./audit-name.js";
 import {
   type CatalogTreeWithDates,
@@ -91,6 +95,7 @@ import {
   distinctionOf,
   firstSentence,
   metricText,
+  aliasLookup,
 } from "./metric-text.js";
 import {
   MODEL_BUILDS_STATEMENT,
@@ -179,7 +184,7 @@ const findOne = (name: string) =>
             or lower(name) = lower(${name})
             or exists (
               select 1 from jsonb_array_elements_text(
-                case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end
+                coalesce($5::jsonb -> id, case when jsonb_typeof(attrs->'aliases') = 'array' then attrs->'aliases' else '[]'::jsonb end)
               ) as alias where lower(alias) = lower(${name})))
      order by ${exactFirst("id", name)} desc, id
      limit 12`;
@@ -205,6 +210,11 @@ export const CATALOG_STATEMENTS = {
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
        and kind = 'metric' and id = any($3::text[])`,
+  pageDescriptions: `select id, kind, label, description, attrs
+      from catalog_node
+     where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
+       and not (kind = 'report' and id <> all($2::text[]))
+       and kind in ('metric', 'dimension') and id = any($3::text[])`,
   // $3 a node, $4 true for its children, $5 edge types, $6 kinds, $7 limit.
   neighbours: `select n.id, n.kind, n.layer, n.name, n.label, n.description, n.attrs, n.dataset, n.template
       from catalog_edge e
@@ -259,7 +269,7 @@ export const CATALOG_STATEMENTS = {
   // sees that AML hides neither by themselves nor by their model, as
   // offeredFields. The ids come from offeredValues, which already drops hidden
   // ones; the check stays here so this statement is safe on its own.
-  splitBy: `select n.id, n.attrs
+  splitBy: `select n.id, n.kind, n.label, n.description, n.attrs
       from catalog_node n
      where ((datasets && $1::text[] or (kind = 'term' and datasets = '{}') or id like 'template:%') and (kind not in ('metric', 'dataset', 'relationship') or dataset = any($1::text[]) or id like 'template:%'))
        and not (kind = 'report' and id <> all($2::text[]))
@@ -334,6 +344,29 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
 
+/** Resolve a batch of inferred page labels in the page reader's catalog scope. */
+export async function pageFigureNames(
+  db: Queryable,
+  datasets: string[],
+  names: readonly string[],
+): Promise<Map<string, string>> {
+  const allowed: CatalogVisibility = [datasets, []];
+  const reader = snapshotReader(db, KEPT_STATEMENTS);
+  const { rows } = await reader.query<{ id: string; attrs: unknown }>(
+    CATALOG_STATEMENTS.pageMetrics,
+    [...allowed, names.map((name) => `metric:${name}`)],
+  );
+  const text = await metricText(reader, allowed);
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    const attrs = nodeAttrs.parse(row.attrs);
+    const label = shortName(attrs, row.id, text).short_name;
+    if (!attrs.hidden && label !== undefined)
+      labels.set(row.id.slice("metric:".length), label);
+  }
+  return labels;
+}
+
 /** What the service reads through: a pg.Pool, or a test's one session. */
 export interface ReadPool {
   connect(): Promise<Queryable & { release(error?: Error): void }>;
@@ -388,6 +421,7 @@ export type MetricEdgeTerm =
       dataset: string;
       metric: string;
       label: string | null;
+      short_name?: string;
       /** The dataset date its values read on, else null. */
       date: string | null;
       sign: 1 | -1;
@@ -398,6 +432,7 @@ export type MetricEdges = {
   dataset: string;
   metric: string;
   label: string | null;
+  short_name?: string;
   date: string | null;
   edges: {
     operator: "sum" | "product" | "ratio" | "influences";
@@ -459,6 +494,15 @@ export interface CatalogService {
     principal: Principal,
     names: readonly string[],
   ): Promise<Record<string, PageMetricDescriptor>>;
+  /**
+   * What the named metrics and dimensions mean, a sentence each, for a page to
+   * explain a name it shows: the text the catalog shows this principal, under
+   * the catalog's own visibility. One they may not see is left out.
+   */
+  pageDescriptions(
+    principal: Principal,
+    names: PageNames,
+  ): Promise<PageDescriptions>;
   /** The page's freshness over the named metrics, each only as far as the principal may see it. */
   pageDataFreshness(
     principal: Principal,
@@ -627,6 +671,25 @@ const termTexts = (
     return { summary, definition: text(row.description, row.id) };
   const short = summary?.slice(0, 240) ?? null;
   return { summary: short, definition: short };
+};
+
+type DescribedRow = {
+  id: string;
+  kind: "metric" | "dimension";
+  label: string | null;
+  description: string | null;
+  attrs: unknown;
+};
+
+/** A name's label and one sentence, in this reader's words; undefined without one. */
+const describe = (
+  row: DescribedRow,
+  text: Awaited<ReturnType<typeof metricText>>,
+): NameDescription | undefined => {
+  const attrs = nodeAttrs.safeParse(row.attrs);
+  if (!attrs.success) return undefined;
+  const said = firstSentence(text(summaryOf(row, attrs.data), row.id));
+  return said === "" ? undefined : { label: row.label, text: said };
 };
 
 export function createCatalogService(deps: CatalogDeps): CatalogService {
@@ -931,6 +994,7 @@ function catalogService(
       ...allowed,
       name,
       kind,
+      (await aliasLookup(db, allowed)).aliases,
     ]);
     return picked(rows, name, kind);
   }
@@ -947,7 +1011,7 @@ function catalogService(
     if (asked.length > 0) {
       const { rows } = await db.query<NodeRow & { asked: string }>(
         CATALOG_STATEMENTS.findMany,
-        [...allowed, asked, kind],
+        [...allowed, asked, kind, (await aliasLookup(db, allowed)).aliases],
       );
       for (const { asked: name, ...row } of rows) found.get(name)?.push(row);
     }
@@ -987,6 +1051,7 @@ function catalogService(
     allowed: CatalogVisibility,
     own: string,
     attrs: unknown,
+    text: Awaited<ReturnType<typeof metricText>>,
   ): Promise<MetricEdges["edges"]> {
     const datasets = [own, ...deps.catalog.names()];
     const homeOf = (metric: string) =>
@@ -1024,6 +1089,7 @@ function catalogService(
                 dataset: term.dataset,
                 metric: term.name,
                 label: term.label,
+                ...shortName(nodeAttrs.parse(term.attrs), term.id, text),
                 date: metricNodeAttrs.parse(term.attrs).values?.date ?? null,
                 sign: child.sign,
               },
@@ -1131,6 +1197,46 @@ function catalogService(
         { readme: row.readme, summary: row.summary },
       ]),
     );
+  }
+
+  /** Dates the custom drawing would get from its listed metrics' exact detail reads. */
+  async function datasetPeriodDimensions(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    name: string,
+    metrics: NodeRow[],
+    dimensions: NodeRow[],
+  ): Promise<string[] | undefined> {
+    const dates = new Set<string>();
+    for (const metric of metrics) {
+      if (
+        metric.id !== `metric:${name}.${metric.name}` ||
+        metric.id.length > 200 ||
+        !/^metric:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(metric.id)
+      )
+        return undefined;
+      const attrs = metricNodeAttrs.safeParse(metric.attrs);
+      if (!attrs.success) return undefined;
+      // offeredValues filters breakdowns only. Its date is the declared value.
+      const date = attrs.data.values?.date;
+      if (date) dates.add(date);
+    }
+    if (dates.size === 0) return [];
+
+    // A visible metric may refer to a field its dataset does not list for this
+    // reader. Its date must also be visible, including its containing model.
+    const ids = new Set(
+      [...dates].map(
+        (date) => `dimension:${date.includes(".") ? date : `${name}.${date}`}`,
+      ),
+    );
+    const listed = new Set(dimensions.map((field) => field.id));
+    if (![...ids].every((id) => listed.has(id))) return undefined;
+    const { rows } = await db.query<{ id: string }>(
+      CATALOG_STATEMENTS.offeredFields,
+      [...allowed, [...ids]],
+    );
+    return rows.length === ids.size ? [...dates] : undefined;
   }
 
   function readDataset(
@@ -1380,7 +1486,17 @@ function catalogService(
             [row.id],
             served,
           );
+          const dates = truncated
+            ? undefined
+            : await datasetPeriodDimensions(
+                db,
+                allowed,
+                name,
+                metrics,
+                dimensions,
+              );
           const answer = datasetAnswer.parse({
+            ...(dates !== undefined && { period_dimensions: dates }),
             id: row.id,
             name: row.name,
             label: row.label,
@@ -1494,6 +1610,45 @@ function catalogService(
         "datasets",
       );
     },
+    pageDescriptions(principal, names) {
+      return serve(
+        principal,
+        "page-descriptions",
+        (allowed) =>
+          snapshot(async (db) => {
+            const text = await metricText(db, allowed);
+            const { rows } = await db.query<DescribedRow>(
+              CATALOG_STATEMENTS.pageDescriptions,
+              [
+                ...allowed,
+                [
+                  ...names.metrics.slice(0, 64).map((name) => `metric:${name}`),
+                  ...names.dimensions
+                    .slice(0, 64)
+                    .map((name) => `dimension:${name}`),
+                ],
+              ],
+            );
+            const answer: PageDescriptions = { metrics: {}, dimensions: {} };
+            let shown = 0;
+            for (const row of rows) {
+              const described = describe(row, text);
+              if (described === undefined) continue;
+              const list =
+                row.kind === "metric" ? answer.metrics : answer.dimensions;
+              list[row.id.slice(row.kind.length + 1)] = described;
+              shown += 1;
+            }
+            return {
+              answer,
+              id: "page-descriptions",
+              dataset: null,
+              rows: shown,
+            };
+          }),
+        "datasets",
+      );
+    },
     pageDataFreshness(principal, names) {
       return serve(
         principal,
@@ -1563,12 +1718,14 @@ function catalogService(
           const dateOf = (attrs: unknown) =>
             metricNodeAttrs.parse(attrs).values?.date ?? null;
           const own = row.dataset;
-          const edges = await treeTerms(db, allowed, own, row.attrs);
+          const text = await metricText(db, allowed);
+          const edges = await treeTerms(db, allowed, own, row.attrs, text);
           return {
             answer: {
               dataset: row.dataset,
               metric: row.name,
               label: row.label,
+              ...shortName(nodeAttrs.parse(row.attrs), row.id, text),
               date: dateOf(row.attrs),
               edges,
             },
@@ -1709,7 +1866,7 @@ function catalogService(
             const treeEdges: TreeEdge[] =
               row.dataset !== null && !row.id.startsWith("template:")
                 ? treeEdgesOf(
-                    await treeTerms(db, allowed, row.dataset, row.attrs),
+                    await treeTerms(db, allowed, row.dataset, row.attrs, text),
                   )
                 : [];
             let explainedIn:
@@ -1800,13 +1957,16 @@ function catalogService(
               row.dataset !== null &&
               !row.id.startsWith("template:")
                 ? (
-                    await db.query<{ id: string; attrs: unknown }>(
-                      CATALOG_STATEMENTS.splitBy,
-                      [...allowed, row.dataset, FIELD_LIMIT, breakdownIds],
-                    )
+                    await db.query<DescribedRow>(CATALOG_STATEMENTS.splitBy, [
+                      ...allowed,
+                      row.dataset,
+                      FIELD_LIMIT,
+                      breakdownIds,
+                    ])
                   ).rows.map((dimension) => ({
                     name: dimension.id.slice("dimension:".length),
                     attrs: nodeAttrs.parse(dimension.attrs),
+                    described: describe(dimension, text),
                   }))
                 : undefined;
             // One decision for the metric's tags and its dimensions' tags.
@@ -1828,16 +1988,20 @@ function catalogService(
             );
             // A breakdown the query service would refuse this reader is not
             // offered: a mask that merges values, or a lineage lock.
-            const splitBy = dimensionRows
-              ?.filter(
-                ({ attrs: own }) =>
-                  policyTagState(own, names).policy_tags_lineage_untagged ===
-                    undefined &&
-                  (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
-                    (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
-                  ),
-              )
-              .map(({ name }) => name);
+            const splitFields = dimensionRows?.filter(
+              ({ attrs: own }) =>
+                policyTagState(own, names).policy_tags_lineage_untagged ===
+                  undefined &&
+                (notesOf(own.policy_tags, own.policy_tags_unfit) ?? []).every(
+                  (note) => !note.masked || GROUPABLE_MASKS.has(note.mask),
+                ),
+            );
+            const splitBy = splitFields?.map(({ name }) => name);
+            const splitDescriptions = Object.fromEntries(
+              (splitFields ?? []).flatMap(({ name, described }) =>
+                described === undefined ? [] : [[name, described]],
+              ),
+            );
             const changes = generated?.changes;
             const answer = metricAnswer.parse({
               who_may_see: generated?.who_may_see ?? null,
@@ -1889,6 +2053,9 @@ function catalogService(
                 time_column: values.date,
               }),
               ...(splitBy !== undefined && { split_by: splitBy }),
+              ...(Object.keys(splitDescriptions).length > 0 && {
+                split_by_descriptions: splitDescriptions,
+              }),
               // Commit subjects are prose people wrote: a hidden metric or
               // field they name is withheld as in the documentation.
               ...(changes !== undefined && {

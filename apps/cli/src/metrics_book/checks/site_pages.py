@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from metrics_book.checks.astro_types import ASTRO_TYPES
+from metrics_book.checks.files import within
 from metrics_book.checks.registry import Check, register
 
 SOURCE_ROOT = Path(__file__).resolve().parents[5]
@@ -55,7 +56,7 @@ def is_site_input(path: Path) -> bool:
         and not Path("stack.yml").exists()
         and (SOURCE_ROOT / SITE / "package.json").is_file()
         and path != CHANGELOG
-        and any(path.is_relative_to(each) for each in INPUTS)
+        and within(path, INPUTS)
     )
 
 

@@ -316,7 +316,7 @@ def _kit_refusals_left(root: Path) -> list[dict[str, object]]:
         if read_utf8(path) is None:
             continue
         shown = path.relative_to(root).as_posix()
-        for finding in check_file(path, shown):
+        for finding in check_file(path, shown, project_check=True):
             refusal = finding.refusal
             if not finding.warning:
                 left.append(

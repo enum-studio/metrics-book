@@ -45,6 +45,7 @@ const STATUS: Record<RecordRefusalCode, 400 | 403 | 404 | 409> = {
   "records.split_value_case": 409,
   "records.period_overlaps": 409,
   "records.period_closed": 409,
+  "records.period_closed_has_target": 409,
   "records.days_incomplete": 409,
   "records.replace_uncovered": 409,
 };
@@ -79,7 +80,9 @@ const SUGGESTION: Record<RecordRefusalCode, string> = {
   "records.period_overlaps":
     "Use the grain of the record that holds the overlapping period, whose id is the value, or send replace: true with periods that cover it whole.",
   "records.period_closed":
-    "Change a closed period's number in a pull request that names the metric in expected_changes.",
+    "Fill a closed period that has no target with backfill: true (mb budgets set --backfill). A closed target that exists changes only in a pull request that names the metric in expected_changes.",
+  "records.period_closed_has_target":
+    "Leave that closed period out: a closed target does not change. Backfill the periods that have none, or change this one in a pull request that names the metric in expected_changes.",
   "records.days_incomplete":
     "Send a value for every day of the month in one write; a day with no target to reach takes 0.",
   "records.replace_uncovered":
@@ -141,6 +144,8 @@ export type BudgetChange = Omit<BudgetItem, "fields"> &
     old: string | null;
     new: string;
     change: "new" | "changed" | "unchanged";
+    /** True when Postgres wrote the item as a backfill of a closed period. */
+    backfill?: boolean;
   };
 /** A record at another grain that a batch replaced: hidden, its history kept. */
 export type BudgetReplaced = Omit<BudgetItem, "fields"> & {
@@ -151,6 +156,9 @@ export type BudgetBatch = {
   changes: BudgetChange[];
   replaced: BudgetReplaced[];
 };
+
+/** The first day of the current UTC month: a period before it is closed. */
+const firstOfCurrentMonth = () => `${new Date().toISOString().slice(0, 7)}-01`;
 
 /** The most records one batch sets, and the most it replaces. */
 export const MAX_BUDGET_BATCH = 400;
@@ -588,7 +596,11 @@ export function createRecordStore(
     type: string,
     metric: string,
     reader: Pick<Pool, "query">,
+    backfilling = false,
   ) {
+    // A backfill is its own Cerbos action, so a project's policy can keep it
+    // narrower than the write of an open period.
+    const action = backfilling ? "backfill" : "write";
     const { resource, owner } = await recordWriteInput(
       reader,
       catalog,
@@ -599,7 +611,7 @@ export function createRecordStore(
     let matched: string[] = [];
     try {
       if (owner === undefined)
-        [allowed = false] = await authorizer.authorize(principal, "write", [
+        [allowed = false] = await authorizer.authorize(principal, action, [
           resource,
         ]);
       else {
@@ -607,7 +619,7 @@ export function createRecordStore(
         // authorizer that cannot say gives no basis, so the write is refused.
         const decision = (await authorizer.decide?.(
           principal,
-          "write",
+          action,
           resource,
         )) ?? { allowed: false, outputs: [] };
         allowed = decision.allowed;
@@ -623,12 +635,13 @@ export function createRecordStore(
     const unexplained = owner !== undefined && allowed && matched.length === 0;
     if (unexplained) allowed = false;
     const decisionInputs =
-      owner === undefined
+      owner === undefined && !backfilling
         ? null
         : {
             ...owner,
             matched_roles: matched,
             ...(unexplained && { allowed_without_owner_role: true }),
+            ...(backfilling && { backfill: true }),
           };
     return { allowed, owner, decisionInputs };
   }
@@ -643,6 +656,7 @@ export function createRecordStore(
     fields: RecordFields | null,
     dryRun: boolean,
     transaction?: { client: PoolClient; denied: (values: unknown[]) => void },
+    backfill = false,
   ): Promise<Written> {
     if (principal.kind === "anonymous")
       throw new ServiceError(403, "forbidden", "Sign in to write records.");
@@ -670,11 +684,21 @@ export function createRecordStore(
     }
     const reader = transaction?.client ?? pool;
     const metric = await recordMetric(type, id, target, reader);
+    // Only a period that has closed is a backfill. The database decides what
+    // is closed; this only picks the Cerbos action asked about the write.
+    const backfilling =
+      backfill &&
+      type === "budget" &&
+      operation === "create" &&
+      target !== null &&
+      "attach_from" in target &&
+      target.attach_from < firstOfCurrentMonth();
     const { allowed, owner, decisionInputs } = await decideWrite(
       principal,
       type,
       metric,
       reader,
+      backfilling,
     );
     let result: Written | null;
     const values: unknown[] = [
@@ -723,7 +747,9 @@ export function createRecordStore(
         "forbidden",
         owner === undefined
           ? `Your roles do not write ${type} records.`
-          : `Your roles do not let you set a target for ${metric}.`,
+          : backfilling
+            ? `Your roles do not let you backfill a closed period of ${metric}.`
+            : `Your roles do not let you set a target for ${metric}.`,
         undefined,
         {
           field: "type",
@@ -736,7 +762,9 @@ export function createRecordStore(
               }
             : {
                 rule: "the role of the team that sets the metric's targets, or admin",
-                suggestion: `Ask an admin for the role that sets the targets of ${metric}.`,
+                suggestion: backfilling
+                  ? `Ask an admin to backfill it, or to let the team that sets the targets of ${metric} backfill (the backfill action of access/policies/record_type.yaml, then mb access policies sync --dry-run).`
+                  : `Ask an admin for the role that sets the targets of ${metric}.`,
               }),
         },
       );
@@ -751,6 +779,7 @@ export function createRecordStore(
       items: readonly BudgetItem[],
       dryRun = false,
       replace = false,
+      backfill = false,
     ): Promise<BudgetBatch> {
       if (principal.impersonation)
         throw new ServiceError(
@@ -855,6 +884,7 @@ export function createRecordStore(
                 fields,
                 false,
                 transaction,
+                backfill,
               ),
             );
           } catch (error) {
@@ -1103,6 +1133,73 @@ export function createRecordStore(
         ],
       );
       return rows;
+    },
+
+    /**
+     * One page of the current, shown records of a type, most recently updated
+     * first, after `after` (the `cursor` of the last record of the page before).
+     * `where` is exact choice values of fields; `metrics` the attached metrics
+     * to read, each with the row rules of its datasets; a page of `limit` rows.
+     */
+    async findCurrent(
+      type: string,
+      find: {
+        where: Record<string, string>;
+        metrics?: readonly string[];
+        key?: string;
+        range?: { from: string; to: string };
+        /** Per metric; a rule without a metric holds for every record. */
+        rules: readonly (NarrowRowRule & { metric?: string })[];
+        after?: { at: string; id: string };
+        limit: number;
+      },
+    ): Promise<(StoredRecord & { cursor: string })[]> {
+      const { rows } = await pool.query<StoredRecord & { cursor: string }>(
+        `select ${RECORD_COLUMNS},
+           to_char(v.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '_' || r.id as cursor
+         from record r
+         cross join lateral (select * from record_version where record_id=r.id order by version desc limit 1) v
+         where r.type=$1 and not v.hidden
+         and ($2::text[] is null or r.attach_metric=any($2::text[]))
+         and ($3::text is null or r.entity_key=$3)
+         and ($4::date is null or (r.attach_from <= $5::date and coalesce(r.attach_to, r.attach_from) >= $4::date))
+         and v.fields @> $6::jsonb
+         and not exists (
+           select from jsonb_to_recordset($7::jsonb) as rule(metric text, keys jsonb, "values" jsonb)
+           where (rule.metric is null or rule.metric=r.attach_metric)
+           and not exists (
+             select from jsonb_array_elements_text(rule.keys) as k(key)
+             where r.narrow ? k.key and rule."values" @> jsonb_build_array(r.narrow->k.key)
+           )
+         )
+         and ($8::timestamptz is null or (v.at, r.id) < ($8::timestamptz, $9::uuid))
+         order by v.at desc, r.id desc limit $10`,
+        [
+          type,
+          find.metrics === undefined ? null : [...find.metrics],
+          find.key ?? null,
+          find.range?.from ?? null,
+          find.range?.to ?? null,
+          JSON.stringify(find.where),
+          JSON.stringify(find.rules),
+          find.after?.at ?? null,
+          find.after?.id ?? null,
+          find.limit,
+        ],
+      );
+      return rows;
+    },
+
+    /** The distinct metrics the shown records of an attach type hold, at most `limit` and one more. */
+    async attachedMetrics(type: string, limit: number): Promise<string[]> {
+      const { rows } = await pool.query<{ metric: string }>(
+        `select distinct r.attach_metric as metric from record r
+         cross join lateral (select hidden from record_version where record_id=r.id order by version desc limit 1) v
+         where r.type=$1 and r.attach_metric is not null and not v.hidden
+         order by 1 limit $2`,
+        [type, limit + 1],
+      );
+      return rows.map((row) => row.metric);
     },
 
     /**

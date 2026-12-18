@@ -1,18 +1,30 @@
-import { KindLink } from "../shell/ui";
+import { KindLink, useOpens } from "../shell/ui";
 import {
   changeText,
+  differenceRoundsToZero,
+  formatDifference,
   formatValue,
+  percentFormat,
+  pointsRoundToZero,
+  pointsText,
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ApiError } from "../api/client";
 import { verdict } from "../charts/change";
 import { brandQuery } from "../shell/brand";
 import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
 import { calendarDate } from "../shell/dates";
+import { CatalogMetricName } from "../catalog/metric/metric-name";
 import { readable, sentence } from "../shell/text";
 import {
   goalsQuery,
@@ -21,6 +33,7 @@ import {
   type Goals,
   type GoalsSearch,
 } from "./data";
+import { useNameOf } from "../pages/value-names";
 import "./goals.css";
 
 const route = getRouteApi("/shell/wide/goals");
@@ -37,6 +50,65 @@ const subscribe = (listener: () => void) => {
     media.removeEventListener("change", listener);
   };
 };
+
+type Gap = NonNullable<GoalsSearch["gap"]>;
+/** How every row of the page reads its gap to target: the reader's choice. */
+const GapMode = createContext<Gap>("percent");
+
+/**
+ * The gap to target as a line of words, in the shown mode. Absolute is the
+ * metric's own difference, signed, in points for a rate; percent is the pace.
+ * `tone` follows the metric's direction: ahead of a higher-is-better target is
+ * better, and a gap that shows as zero or has no direction has none.
+ */
+export function gapLine(goal: Goal, mode: Gap, brand: NumberBrand) {
+  const level = goal.target.kind === "level";
+  const against = level
+    ? "the level"
+    : `${goal.target.kind === "budget" ? "budget" : "target"} to date`;
+  if (mode === "percent") {
+    if (goal.pace === null) return null;
+    return {
+      text: `${formatValue(goal.pace, "0%", brand)} of ${against}`,
+      tone: undefined,
+    };
+  }
+  if (goal.gap === null) return null;
+  const format = goalFormat(goal);
+  const gap = Number(goal.gap);
+  const points = percentFormat(format);
+  const zero = points
+    ? pointsRoundToZero(gap, format)
+    : differenceRoundsToZero(gap, format, brand);
+  const direction = goal.metric.direction;
+  return {
+    text: `${
+      points
+        ? pointsText(zero ? 0 : gap, format, brand)
+        : formatDifference(zero ? 0 : gap, format, {
+            ...brand,
+            signDisplay: "exceptZero",
+          })
+    } vs ${against}`,
+    tone:
+      zero || direction === "in_band"
+        ? undefined
+        : gap > 0 === (direction === "higher_is_better")
+          ? ("better" as const)
+          : ("worse" as const),
+  };
+}
+
+function GapText({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
+  const line = gapLine(goal, useContext(GapMode), brand);
+  return line === null ? null : (
+    <span
+      className={`goal-gap tabular-nums ${line.tone === "better" ? "text-better" : line.tone === "worse" ? "text-worse" : "text-meta text-ink-muted"}`}
+    >
+      {line.text}
+    </span>
+  );
+}
 
 function Segments({
   label,
@@ -100,6 +172,19 @@ function MetricLink({
     >
       {children}
     </KindLink>
+  );
+}
+
+function GoalName({ goal }: { goal: Goal }) {
+  const { dataset, name } = goal.metric;
+  return (
+    <CatalogMetricName
+      dataset={dataset}
+      metric={name}
+      alone={!useOpens("metric", { dataset, name })}
+    >
+      {goal.metric.label ?? readable(goal.metric.name)}
+    </CatalogMetricName>
   );
 }
 
@@ -251,7 +336,7 @@ function Row({
           <div className="font-medium">
             {value === undefined ? (
               <MetricLink goal={goal} className="goal-name">
-                {goal.metric.label ?? readable(goal.metric.name)}
+                <GoalName goal={goal} />
               </MetricLink>
             ) : (
               value
@@ -305,11 +390,7 @@ function Row({
             {budgeted ? (
               <>
                 <Bar goal={goal} brand={brand} />
-                {value !== undefined && goal.pace !== null && (
-                  <span className="text-meta text-ink-muted">
-                    {formatValue(goal.pace, "0%", brand)} of budget to date
-                  </span>
-                )}
+                <GapText goal={goal} brand={brand} />
               </>
             ) : (
               <span className="text-meta text-ink-muted">
@@ -370,6 +451,7 @@ function Split({
   error: unknown;
   pending: boolean;
 }) {
+  const nameOf = useNameOf();
   return (
     <>
       <div role="row" className={`goal-split-head goal-depth-${String(depth)}`}>
@@ -423,7 +505,11 @@ function Split({
               goal={{ ...goal, ...row, split: null, children: [] }}
               depth={depth}
               brand={brand}
-              value={row.value}
+              value={
+                split.field === undefined
+                  ? row.value
+                  : nameOf(row.value, split.field)
+              }
               share={share}
               budgeted={split.budgeted}
             />
@@ -449,7 +535,7 @@ function MapNode({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
     <li>
       <MetricLink goal={goal} className="goal-map-card panel">
         <span className="font-medium">
-          {goal.metric.label ?? readable(goal.metric.name)}
+          <GoalName goal={goal} />
         </span>
         <span className="flex flex-wrap items-center justify-between gap-1">
           {goal.unavailable ? (
@@ -469,8 +555,9 @@ function MapNode({ goal, brand }: { goal: Goal; brand: NumberBrand }) {
             <span className="text-meta text-ink-muted">
               {goal.target.kind === "level"
                 ? `${goal.metric.direction === "lower_is_better" ? "At most" : "At least"} ${formatValue(goal.target.level, goalFormat(goal), brand)}`
-                : `${formatValue(goal.pace, "0%", brand)} of ${goal.target.kind === "budget" ? "budget" : "target"} to date`}
+                : null}
             </span>
+            <GapText goal={goal} brand={brand} />
           </>
         )}
       </MetricLink>
@@ -514,6 +601,8 @@ export function GoalsContent({
   const selectedPlan = answer.plan.key;
   const options = periods();
   const selectedPeriod = search.period ?? answer.period.key;
+  // The reader's choice is in the address; the plan file's opens the page.
+  const gap: Gap = search.gap ?? answer.plan.target_gap;
   const renderTree = (goals: Goal[], depth = 0): React.ReactNode =>
     goals.map((goal) => {
       const dimension = opened[goal.metric.key];
@@ -585,120 +674,134 @@ export function GoalsContent({
   );
   const { summary } = current;
   return (
-    <div className="goals-page">
-      <h1 className="page-title">Goals</h1>
-      <p className="page-note">{answer.plan.objective}</p>
-      <div className="goal-tools">
-        {answer.plans.length > 1 && (
+    <GapMode value={gap}>
+      <div className="goals-page">
+        <h1 className="page-title">Goals</h1>
+        <p className="page-note">{answer.plan.objective}</p>
+        <div className="goal-tools">
+          {answer.plans.length > 1 && (
+            <Segments
+              label="Plan"
+              options={[...answer.plans]
+                .sort(
+                  (a, b) =>
+                    Number(b.key === "company") - Number(a.key === "company") ||
+                    a.key.localeCompare(b.key),
+                )
+                .map((plan) => ({
+                  key: plan.key,
+                  label:
+                    plan.key === "company" ? "Company" : sentence(plan.key),
+                }))}
+              value={selectedPlan}
+              onChange={(plan) => {
+                setOpened({});
+                change({ plan });
+              }}
+            />
+          )}
           <Segments
-            label="Plan"
-            options={[...answer.plans]
-              .sort(
-                (a, b) =>
-                  Number(b.key === "company") - Number(a.key === "company") ||
-                  a.key.localeCompare(b.key),
-              )
-              .map((plan) => ({
-                key: plan.key,
-                label: plan.key === "company" ? "Company" : sentence(plan.key),
-              }))}
-            value={selectedPlan}
-            onChange={(plan) => {
-              setOpened({});
-              change({ plan });
+            label="Period"
+            options={options}
+            value={selectedPeriod}
+            onChange={(period) => {
+              change({ period });
             }}
           />
-        )}
-        <Segments
-          label="Period"
-          options={options}
-          value={selectedPeriod}
-          onChange={(period) => {
-            change({ period });
-          }}
-        />
-        {wide && (
           <Segments
-            label="View"
+            label="Show the gap to target as"
             options={[
-              { key: "list", label: "List" },
-              { key: "map", label: "Map" },
+              { key: "percent", label: "Percent gap" },
+              { key: "absolute", label: "Absolute gap" },
             ]}
-            value={search.view ?? "list"}
-            onChange={(view) => {
-              change({ view: view === "map" ? "map" : "list" });
+            value={gap}
+            onChange={(next) => {
+              change({ gap: next === "absolute" ? "absolute" : "percent" });
             }}
           />
-        )}
-      </div>
-      <div className="goal-summary">
-        <p aria-live="polite">
-          <strong>
-            {summary.goals} {summary.goals === 1 ? "goal" : "goals"}
-          </strong>{" "}
-          · {summary.on_track} on track ·{" "}
-          <span className="text-warning">{summary.at_risk} at risk</span> ·{" "}
-          <span className="text-worse">{summary.off_track} off track</span>
-        </p>
-        <p className="text-meta text-ink-muted">
-          Through{" "}
-          {current.period.through === null
-            ? "no completed day"
-            : calendarDate(current.period.through)}
-          . A budget is spread over its days, so budget to date is what the plan
-          expected by now.
-        </p>
-      </div>
-      <section className="panel goal-list">
-        <header className="goal-list-head">
-          <h2 className="section-title">The tree</h2>
-        </header>
-        {search.view === "map" && wide ? (
-          <div className="goal-map">
-            <ul>
-              {current.tree.map((goal) => (
-                <MapNode key={goal.metric.key} goal={goal} brand={brand} />
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <div role="table" aria-label="The tree">
-            {columns}
-            <div className="goal-rows" role="rowgroup">
-              {renderTree(current.tree)}
-            </div>
-          </div>
-        )}
-      </section>
-      {current.left_out > 0 && (
-        <p className="text-meta text-ink-muted">
-          {current.left_out === 1
-            ? "1 goal is left out because you cannot read its metric. Numbers above are not affected."
-            : `${String(current.left_out)} goals are left out because you cannot read their metrics. Numbers above are not affected.`}
-        </p>
-      )}
-      {current.guardrails.length > 0 && (
-        <section className="panel goal-list" aria-label="Guardrails">
+          {wide && (
+            <Segments
+              label="View"
+              options={[
+                { key: "list", label: "List" },
+                { key: "map", label: "Map" },
+              ]}
+              value={search.view ?? "list"}
+              onChange={(view) => {
+                change({ view: view === "map" ? "map" : "list" });
+              }}
+            />
+          )}
+        </div>
+        <div className="goal-summary">
+          <p aria-live="polite">
+            <strong>
+              {summary.goals} {summary.goals === 1 ? "goal" : "goals"}
+            </strong>{" "}
+            · {summary.on_track} on track ·{" "}
+            <span className="text-warning">{summary.at_risk} at risk</span> ·{" "}
+            <span className="text-worse">{summary.off_track} off track</span>
+          </p>
+          <p className="text-meta text-ink-muted">
+            Through{" "}
+            {current.period.through === null
+              ? "no completed day"
+              : calendarDate(current.period.through)}
+            . A budget is spread over its days, so budget to date is what the
+            plan expected by now.
+          </p>
+        </div>
+        <section className="panel goal-list">
           <header className="goal-list-head">
-            <h2 className="section-title">
-              Guardrails{" "}
-              <span className="text-ink-muted">
-                {current.guardrails.length}
-              </span>
-            </h2>
-            <span className="text-meta text-ink-muted">
-              What must not break on the way
-            </span>
+            <h2 className="section-title">The tree</h2>
           </header>
-          <div role="table" aria-label="Guardrails list">
-            {columns}
-            <div className="goal-rows" role="rowgroup">
-              {renderTree(current.guardrails)}
+          {search.view === "map" && wide ? (
+            <div className="goal-map">
+              <ul>
+                {current.tree.map((goal) => (
+                  <MapNode key={goal.metric.key} goal={goal} brand={brand} />
+                ))}
+              </ul>
             </div>
-          </div>
+          ) : (
+            <div role="table" aria-label="The tree">
+              {columns}
+              <div className="goal-rows" role="rowgroup">
+                {renderTree(current.tree)}
+              </div>
+            </div>
+          )}
         </section>
-      )}
-    </div>
+        {current.left_out > 0 && (
+          <p className="text-meta text-ink-muted">
+            {current.left_out === 1
+              ? "1 goal is left out because you cannot read its metric. Numbers above are not affected."
+              : `${String(current.left_out)} goals are left out because you cannot read their metrics. Numbers above are not affected.`}
+          </p>
+        )}
+        {current.guardrails.length > 0 && (
+          <section className="panel goal-list" aria-label="Guardrails">
+            <header className="goal-list-head">
+              <h2 className="section-title">
+                Guardrails{" "}
+                <span className="text-ink-muted">
+                  {current.guardrails.length}
+                </span>
+              </h2>
+              <span className="text-meta text-ink-muted">
+                What must not break on the way
+              </span>
+            </header>
+            <div role="table" aria-label="Guardrails list">
+              {columns}
+              <div className="goal-rows" role="rowgroup">
+                {renderTree(current.guardrails)}
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+    </GapMode>
   );
 }
 

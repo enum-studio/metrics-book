@@ -5,6 +5,7 @@ import yaml
 from cli_support import Repository
 
 from metrics_book.checks import project_files
+from metrics_book.output.refusal import RefusalError
 from metrics_book.project.warehouse_drops import (
     DropEntry,
     DropsError,
@@ -88,3 +89,19 @@ def test_record_retirement_checks_a_nested_project(repository: Repository) -> No
     repository.commit()
     (finding,) = project_files.record_publish_findings(repository.root / "nested")
     assert finding["value"] == "raw_records.customer_note"
+
+
+def test_record_retirement_passes_before_the_first_commit(tmp_path: Path) -> None:
+    repository = Repository(tmp_path)
+    repository.write("records/customer_note.yml", "publish: true\n")
+
+    assert project_files.record_publish_findings(tmp_path) == []
+
+
+def test_record_retirement_refuses_a_head_git_cannot_read(tmp_path: Path) -> None:
+    repository = Repository(tmp_path)
+    repository.write("records/customer_note.yml", "publish: true\n")
+    (tmp_path / ".git/HEAD").write_text("not a ref\n")
+
+    with pytest.raises(RefusalError):
+        project_files.record_publish_findings(tmp_path)

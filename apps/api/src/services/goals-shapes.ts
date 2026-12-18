@@ -23,6 +23,8 @@ export const planNode = z.strictObject({
     return z.array(planNode);
   },
 });
+/** How the Goals screen first shows the gap to target; the reader can switch. */
+export const targetGap = z.enum(["absolute", "percent"]);
 export const goalPlan = z.strictObject({
   year: z.number().int(),
   team: z.string().nullable(),
@@ -33,6 +35,8 @@ export const goalPlan = z.strictObject({
   tree: planNode,
   guardrails: z.array(planNode),
   status: statusRules,
+  /** Absent in a catalog baked before the key: the plan opens on percent. */
+  target_gap: targetGap.optional(),
 });
 export type GoalPlan = z.infer<typeof goalPlan>;
 export type PlanNode = z.infer<typeof planNode>;
@@ -60,6 +64,8 @@ export const goalNumbers = z.object({
   target_to_date: decimal.nullable(),
   full_target: decimal.nullable(),
   pace: decimal.nullable(),
+  /** So far minus target to date, in the metric's own unit; null without both. */
+  gap: decimal.nullable(),
   landing: decimal.nullable(),
   last_year: decimal.nullable(),
   status: z.enum(["on_track", "at_risk", "off_track"]).nullable(),
@@ -115,6 +121,8 @@ export const goalsAnswer = z
       title: z.string(),
       objective: z.string(),
       file: z.string(),
+      /** The gap the plan file opens on: its `target_gap`, percent when it says nothing. */
+      target_gap: targetGap,
     }),
     plans: z.array(
       z.object({
@@ -144,6 +152,11 @@ export const goalsAnswer = z
       z.object({
         metric: z.string(),
         dimension: z.string(),
+        /**
+         * The field the split reads, as `model.field`: the shell's
+         * `value_names` are by it. Left out of a withheld split.
+         */
+        field: z.string().optional(),
         budgeted: z.boolean(),
         unavailable,
         unavailable_code: unavailableCode,

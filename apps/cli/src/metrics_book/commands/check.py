@@ -45,6 +45,7 @@ from metrics_book.checks.light import (
     without_docker,
 )
 from metrics_book.checks.node_dependencies import require_node_dependencies
+from metrics_book.checks.planning import planning
 from metrics_book.checks.registry import (
     TEST_IMAGE_CHECK,
     check_deadline,
@@ -698,31 +699,32 @@ def command(
         )
         else paths
     )
-    try:
-        checks = checks_for(paths, all=everything)
-        if all_paths is not paths:
-            seen = {check.name for check in checks}
-            checks += [
-                check
-                for check in checks_for(all_paths, all=everything)
-                if check.name in widened and check.name not in seen
+    with planning():
+        try:
+            checks = checks_for(paths, all=everything)
+            if all_paths is not paths:
+                seen = {check.name for check in checks}
+                checks += [
+                    check
+                    for check in checks_for(all_paths, all=everything)
+                    if check.name in widened and check.name not in seen
+                ]
+            planned = [
+                invocation
+                for check in checks
+                if mode != "light" or check.name not in AREA_TESTS
+                for invocation in invocations(
+                    check, all_paths if check.name in widened else paths
+                )
             ]
-        planned = [
-            invocation
-            for check in checks
-            if mode != "light" or check.name not in AREA_TESTS
-            for invocation in invocations(
-                check, all_paths if check.name in widened else paths
-            )
-        ]
-        left_out = [
-            invocation.name
-            for check in checks
-            if mode == "light" and check.name in AREA_TESTS
-            for invocation in invocations(check, paths)
-        ]
-    except ProjectError as error:
-        raise project_unusable(error) from error
+            left_out = [
+                invocation.name
+                for check in checks
+                if mode == "light" and check.name in AREA_TESTS
+                for invocation in invocations(check, paths)
+            ]
+        except ProjectError as error:
+            raise project_unusable(error) from error
     light, unrun = light_invocations(selected) if mode == "light" else ([], [])
     planned += light
     if no_docker:

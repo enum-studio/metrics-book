@@ -606,6 +606,8 @@ def test_the_kit_child_launches_the_stored_previews_confined_browser() -> None:
     run = inspect.getsource(kit_preview.run)
     # Through child_results, so render_command drops it to the render uid.
     assert "child_results(" in run and "module=__name__" in run
+    # What the top of an entity page reads is allowed as its blocks' reads are.
+    assert '"datasets": read_datasets(entry)' in run
     assert "render_page(" in inspect.getsource(kit_preview.shoot)
 
 

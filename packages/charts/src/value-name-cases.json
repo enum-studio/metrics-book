@@ -1,0 +1,41 @@
+{
+  "field": "dim_products.category",
+  "codes": [
+    ["running_shoes", "Running Shoes"],
+    ["pay_per_use", "Pay per Use"],
+    ["web", "Web"],
+    ["size_10", "Size 10"],
+    ["of_the_day", "Of the Day"],
+    ["utm_source", "UTM Source"],
+    ["Home & garden", "Home & garden"],
+    ["DK", "DK"],
+    ["gift-card", "gift-card"],
+    ["gift__card", "gift__card"],
+    ["_hidden", "_hidden"],
+    ["ada@example.com", "ada@example.com"],
+    ["2026-01-01", "2026-01-01"],
+    ["", ""],
+    ["h_ab12cd34ef56ab12", "h_ab12cd34ef56ab12"],
+    ["true", "Yes"],
+    ["false", "No"]
+  ],
+  "names": {
+    "tv": "TV",
+    "gift_card": "Gifts & Cards"
+  },
+  "named": [
+    ["gift_card", "Gifts & Cards"],
+    ["tv", "TV"],
+    ["shoes", "Shoes"]
+  ],
+  "key_values": [
+    ["cus_a1b2", "cus_a1b2"],
+    ["paid_search", "Paid Search"]
+  ],
+  "id_fields": [
+    "orders.id",
+    "orders.customer_id",
+    "orders.order_sk",
+    "orders.sku"
+  ]
+}

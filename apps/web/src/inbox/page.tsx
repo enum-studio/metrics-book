@@ -16,6 +16,7 @@ import { BlockFailure } from "../pages/blocks/state";
 import { readable, sentence } from "../shell/text";
 import { AnswerLink } from "../shell/ui";
 import { inboxQuery } from "./data";
+import { useNameOf } from "../pages/value-names";
 
 type Notification =
   operations["list_notifications"]["responses"][200]["content"]["application/json"]["notifications"][number];
@@ -55,6 +56,7 @@ function QuestionCells({ item }: { item: QuestionEvent }) {
 function NumberValue({ item }: { item: Alert }) {
   const metric = useQuery(metricQuery(item.metric));
   const brand = useQuery(brandQuery);
+  const nameOf = useNameOf();
   const error = metric.error ?? brand.error;
   if (error) return <BlockFailure error={error} />;
   if (!metric.data || !brand.data) return <Loading what="the metric format" />;
@@ -68,7 +70,7 @@ function NumberValue({ item }: { item: Alert }) {
         <span key={key}>
           {" "}
           {readable(key)}:{" "}
-          {value === null ? "(blank)" : readable(String(value))}
+          {value === null ? "(blank)" : nameOf(String(value), key)}
         </span>
       ))}
     </span>

@@ -88,7 +88,8 @@ folder sets the targets of every metric in it and in the folders below it.
 ## Unchanged
 
 - A period that starts before the current month is closed (budgets, B5). A day
-  earlier in the current month can still be changed.
+  earlier in the current month can still be changed. A closed period with no
+  target can be filled once with a backfill; see `docs/decisions/budgets.md`.
 - The plan mart already spreads a period over its days, and a day is a period
   of one day. Its formula does not change.
 - Week targets stay out of the template.

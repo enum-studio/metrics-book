@@ -577,6 +577,54 @@ it("draws nothing of a block whose page the person can no longer open", async ()
   expect(document.querySelector("[data-block]")).toBeNull();
 });
 
+it.each([
+  ["orders.country", true],
+  ["orders.removed", false],
+] as const)(
+  "uses a saved table split only while the card offers %s",
+  async (split, offered) => {
+    const saved = withBlock({ country: "DK", "table.orders.date.2.by": split });
+    mockReads(NONE, saved);
+    const held: QueryClient[] = [];
+    await openAt("/saved?folder=f3", (client) => {
+      held.push(client);
+      seedSaved(client, saved);
+      client.setQueryData(pageQuery("sales/overview").queryKey, {
+        ...BLOCK_PAGE,
+        filters: ["country"],
+        sections: [
+          {
+            blocks: [
+              {
+                table: {
+                  rows: "orders.date",
+                  splits: [{ rows: "orders.date" }, { rows: "orders.country" }],
+                  columns: [],
+                },
+              },
+            ],
+          },
+        ],
+      });
+    });
+    const reads = held[0]
+      ?.getQueryCache()
+      .findAll({ queryKey: ["pages", "read"] });
+    expect(reads).toHaveLength(1);
+    const query = JSON.stringify(reads?.[0]?.queryKey);
+    expect(query.includes('"table.orders.date.by":"orders.country"')).toBe(
+      offered,
+    );
+    expect(query).not.toContain("orders.removed");
+    const caption = document.querySelector(
+      ".space-block .sv-sub-line",
+    )?.textContent;
+    expect(caption).toContain("Country: DK");
+    expect(caption?.includes("By ")).toBe(offered);
+    expect(caption).not.toContain("removed");
+  },
+);
+
 it("reads a kept step under the name its chart has on the page now", async () => {
   // Kept when another chart of the same metric stood before it.
   const saved = withBlock({ country: "DK", "trend.sales.2.grain": "week" });

@@ -98,6 +98,12 @@ def test_the_plan_has_typed_targets_and_default_thresholds(goal_project: Path) -
             {"status": {"at_risk": 0.9, "off_track": 0.95}},
             {"status": {"at_risk": 0.9, "off_track": 0.85}},
         ),
+        (
+            "goals.target_gap",
+            "target_gap",
+            {"target_gap": "points"},
+            {"target_gap": "absolute"},
+        ),
         ("goals.invalid", "surprise", {"surprise": True}, {}),
         (
             "goals.invalid_change",
@@ -130,6 +136,15 @@ def test_refusals_have_actionable_fields(
         del document["surprise"]
     path.write_text(yaml.safe_dump(document))
     load_goal_plan(goal_project, 2026)
+
+
+def test_the_gap_opens_on_percent_unless_the_plan_says_absolute(
+    goal_project: Path,
+) -> None:
+    assert load_goal_plan(goal_project, 2026).target_gap == "percent"
+    path = goal_project / "goals/2026.yml"
+    path.write_text(path.read_text() + "target_gap: absolute\n")
+    assert load_goal_plan(goal_project, 2026).target_gap == "absolute"
 
 
 @pytest.mark.parametrize("metric", ["total_sales", "sales.total_sales"])

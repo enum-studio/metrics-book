@@ -1,3 +1,9 @@
+import {
+  waterfallOf,
+  waterfallRanges,
+  waterfallRequests,
+  waterfallRefs,
+} from "@metrics-book/charts/waterfall";
 import type {
   Compare,
   QueryInput,
@@ -9,6 +15,11 @@ import {
   figureAql,
   figureMetric,
   figureOf,
+  HEADER_BLOCK,
+  headerDimensions,
+  headerLabel,
+  headerOf,
+  headerQuery,
   mapDataset,
   mapMetricPlanned,
   mapQuery,
@@ -22,6 +33,7 @@ import {
   statementLabel,
   statementQuery,
   tableColumnsQuery,
+  tableComparison,
   tableDataset,
   passOverHidden,
   tableDatasetOrder,
@@ -32,6 +44,7 @@ import {
   tableWithout,
   trendTabPlanned,
   type FigureFilter,
+  type PageHeader,
   type PartPeriod,
   type Grain,
   type TableSchema,
@@ -87,6 +100,8 @@ export type PageLookups = {
 };
 
 export type PageReadContext = {
+  /** The UTC reference day pinned for this read. */
+  today?: string;
   sections: readonly {
     blocks: readonly Readonly<
       Record<string, Readonly<Record<string, unknown>>>
@@ -103,8 +118,19 @@ export type PageReadContext = {
   };
   /** The ranges guide figures read (`figureRanges`). */
   figures: { range: Range; comparison: Range | null };
-  parameter: { dimension: string; value: string } | null;
+  parameter: {
+    dimension: string;
+    value: string;
+    choices?: { dataset: string; label: string | null };
+  } | null;
+  kind?: string;
+  /** What an entity page shows under its title (`headerOf`). */
+  header?: PageHeader;
+  /** A separate, period-bound read supplies Markdown's entity details. */
+  skipHeader?: boolean;
   anonymous: boolean;
+  /** An export's read: every query carries all of the export's filters. */
+  exported?: boolean;
   /** The project's areas, for a metrics block's reading order. */
   areas?: readonly { name: string }[];
   /** The page's record types the reader may see, whose keys a table's rows may carry. */
@@ -265,13 +291,19 @@ export async function pageAsks(
     await Promise.allSettled(refs.map(metricDate));
   };
 
-  const blocks = context.sections
-    .flatMap((section, sectionIndex) =>
+  const header = context.skipHeader ? undefined : headerOf(context);
+  const blocks = [
+    // The top of the page: read before every block below it.
+    ...(header === undefined
+      ? []
+      : [{ entry: { header }, block: "header" satisfies typeof HEADER_BLOCK }]),
+    ...context.sections.flatMap((section, sectionIndex) =>
       section.blocks.map((entry, blockIndex) => ({
         entry,
         block: `${String(sectionIndex)}.${String(blockIndex)}`,
       })),
-    )
+    ),
+  ]
     .map((block, priority) => ({ ...block, priority }))
     .filter(({ block }) => only === undefined || only.has(block));
   const result = {
@@ -483,6 +515,38 @@ export async function pageAsks(
             ...(typeof inputs.draw !== "string" && { onKpiInspection: true }),
           });
       }
+    } else if (kind === "waterfall") {
+      const spec = waterfallOf(inputs);
+      if (!spec) return;
+      const ranges = waterfallRanges(spec, context.filters, context.today);
+      if (!ranges) return;
+      await lookAhead(waterfallRefs(spec));
+      for (const { part, ref, range } of waterfallRequests(spec, ranges)) {
+        try {
+          const date = await refusing(part, metricDate(ref));
+          if (date === null) {
+            refused.push({
+              ...at,
+              part,
+              error: new ServiceError(
+                400,
+                "metric_values.not_offered",
+                "A waterfall metric needs a date field.",
+                undefined,
+                {
+                  field: ref.metric,
+                  suggestion: "Configure a date in semantic/metric_values.yml.",
+                },
+              ),
+            });
+          } else {
+            asks.push(scalar(part, ref, date, range));
+          }
+        } catch (error) {
+          if (!(error instanceof RefusedAsk)) throw error;
+          refused.push({ ...at, part, error: error.cause });
+        }
+      }
     } else if (kind === "trend") {
       const trend = trendRanges(inputs, context.filters);
       for (const [index, ref] of refsOf(inputs.metrics).entries()) {
@@ -572,6 +636,35 @@ export async function pageAsks(
       for (const { part, ask } of planned.parts) asks.push(own(part, ask));
     } else if (kind === "profit_and_loss") {
       await statementAsks();
+    } else if (at.block === HEADER_BLOCK) {
+      if (header === undefined || context.parameter === null) return;
+      const { parameter } = context;
+      asks.push(
+        // The entity's own facts: the page's filters do not narrow them.
+        {
+          ...own(partNames.entity, {
+            dataset: header.dataset,
+            ...headerQuery(
+              parameter.dimension,
+              headerLabel(header, parameter),
+              headerDimensions(header),
+            ),
+          }),
+          ...(context.exported !== true && {
+            input: scopedInput(
+              { ...context.filters.input, filters: [] },
+              parameter,
+            ),
+          }),
+        },
+      );
+      const measured = header.facts.flatMap((fact) => refOf(fact) ?? []);
+      await lookAhead(measured);
+      for (const ref of measured) {
+        const part = partNames.period(partNames.figure(ref), "current");
+        const date = await shownDate(part, ref);
+        if (date !== null) asks.push(scalar(part, ref, date, range));
+      }
     } else if (kind === "statement") {
       const { label, dataset } = inputs;
       if (label === undefined || context.parameter === null) return;
@@ -694,7 +787,8 @@ export async function pageAsks(
    * first that holds all it reads, else the first that holds its rows, as the
    * browser finds it, passing over a dataset whose schema cannot be read.
    * Each other dataset its metric columns name is one query more, and so is
-   * each dataset's Total row with `totals: true`. A Total of the shown rows
+   * each dataset's Total row with `totals: true`. A column that shows its
+   * change adds its dataset's comparison period, rows and Total alike. A Total of the shown rows
    * (`totals: rows`) needs their keys, so the browser reads it after the rows
    * and it is planned here not at all. None when the browser reads the table
    * itself.
@@ -815,7 +909,15 @@ export async function pageAsks(
                   ],
             )
           : [];
-      return [main, ...others, ...totals];
+      return [
+        main,
+        ...others,
+        ...totals,
+        ...comparedAsks(open, dataset, built.key, (name) => {
+          const at = parts.findIndex((part) => part.dataset === name);
+          return dates[at] ?? null;
+        }),
+      ];
     }
     throw new ServiceError(
       400,
@@ -828,6 +930,48 @@ export async function pageAsks(
         suggestion: "Name a dimension of the table's metric's dataset.",
       },
     );
+  }
+
+  /** What a table's change columns read of the comparison period, when the page compares. */
+  function comparedAsks(
+    inputs: Readonly<Record<string, unknown>>,
+    main: string,
+    key: string,
+    dateOf: (dataset: string) => string | null,
+  ) {
+    const range = context.filters.comparison;
+    if (range === null) return [];
+    return tableComparison(
+      inputs,
+      main,
+      key,
+      (dataset) => dateOf(dataset) !== null,
+    ).flatMap(({ dataset, metrics, changing, beside }) => {
+      const options = { date: dateOf(dataset), range };
+      const { aql, limit, page_size } = tableColumnsQuery(key, metrics, {
+        ...options,
+        anonymous: context.anonymous,
+        beside,
+      });
+      return [
+        {
+          part: partNames.tableCompared(dataset),
+          dataset,
+          aql,
+          limit,
+          page_size,
+        },
+        ...(inputs.totals === true && changing.length > 0
+          ? [
+              {
+                part: partNames.tableTotalCompared(dataset),
+                dataset,
+                aql: tableTotalQuery(changing, options).aql,
+              },
+            ]
+          : []),
+      ];
+    });
   }
 
   /**

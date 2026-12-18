@@ -13,8 +13,8 @@ const statements = async (file: string) =>
     .filter(Boolean);
 
 const DATABASE = "alert_filters_round_trip";
-const UP = "drizzle/0141_alert_filters.sql";
-const DOWN = "drizzle/down/0141_alert_filters.sql";
+const UP = "drizzle/0143_alert_filters.sql";
+const DOWN = "drizzle/down/0143_alert_filters.sql";
 const FIELD = "shop.country";
 const OLD_KEYS = [
   "condition",
@@ -63,7 +63,7 @@ const BAD_FILTERS: [string, unknown][] = [
     [{ field: `shop.${"c".repeat(196)}`, values: ["DK"] }],
   ],
 ];
-// The API before 0141 read every history snapshot with exactly these keys and
+// The API before 0143 read every history snapshot with exactly these keys and
 // refused any other (team-alerts.ts at that version), in the team list's
 // latest change and in history.
 const olderSnapshot = z.strictObject({
@@ -99,7 +99,7 @@ const GOOD_FILTERS = [
 it("adds filters and a breakdown, refuses what the API cannot read and rolls back to the older shape", async () => {
   await withMigrationDatabase(
     DATABASE,
-    "0140_quality_page",
+    "0142_record_written_xact",
     async ({ owner, migrateUp }) => {
       await migrateUp();
       await owner.query(
@@ -126,7 +126,7 @@ it("adds filters and a breakdown, refuses what the API cannot read and rolls bac
           )
         ).rows.map((row) => row.grant),
       });
-      // Rules and history from before 0141 keep their exact form.
+      // Rules and history from before 0143 keep their exact form.
       await owner.query(
         `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values('p','Old','shop.orders','{"above":5}','day','warning')`,
       );

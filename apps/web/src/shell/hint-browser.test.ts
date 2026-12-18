@@ -11,7 +11,7 @@ import { startTestVite } from "../test-vite-server";
 const path = "/hint-test";
 const SHOTS = process.env["MB_SHOTS_DIR"];
 const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
-<body><main style="padding:16px"></main><script type="module">
+<body style="--mb-accent: rgb(0, 90, 200)"><main style="padding:16px"></main><script type="module">
   import "/src/styles.css";
   import "/src/pages/dashboard.css";
   import "/src/space/space.css";
@@ -20,6 +20,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
   import { createElement as h, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { Hint } from "/src/shell/hint.tsx";
+  import { Explained } from "/src/shell/explained.tsx";
   function Section({ title, hinted, children }) {
     const [open, setOpen] = useState(true);
     const heading = h("h2", { className: "mb-section-title dashboard-section-title" },
@@ -45,6 +46,29 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       h("div", { className: "hinted kpi-hinted" },
         h("h3", { "data-kpi-title": true }, "Net sales, orders and new customers in every country. ".repeat(6)),
         h(Hint, { about: "these tiles" }, "Short."))),
+    h("div", { style: { marginTop: "48px", overflow: "hidden" } },
+      h("button", { type: "button", id: "sort", onClick: (event) => event.currentTarget.toggleAttribute("data-sorted") },
+        h(Explained, { meaning: { name: "Net sales", text: "What customers paid after returns. ".repeat(3) } }, "Sales")),
+      h("p", { id: "row" }, "A first row")),
+    h("div", { className: "block-host", style: { "--sheet-pad-x": "var(--space-4)" } },
+      h("button", { type: "button", className: "space-add", "aria-label": "Add table" }, "+"),
+      h("div", { "data-table-toolbar": true, className: "flex flex-wrap items-center gap-3" },
+        h("div", { className: "edge-strip" },
+          h("fieldset", { className: "mb-segmented flex-wrap", "aria-label": "Segments" },
+            ["All orders", "Fulfilled orders", "Partially fulfilled orders", "Unfulfilled orders"].map(label =>
+              h("button", { key: label, type: "button" }, label)))),
+        h("input", { type: "search", className: "field min-w-0", "aria-label": "Search rows" }),
+        h("div", { className: "ml-auto flex items-center gap-2" },
+          h("button", { className: "icon-button large-view-button", "aria-label": "View large" }, "↗")))),
+    h("div", { className: "block-host", style: { marginTop: "48px", "--sheet-pad-x": "var(--space-4)" } },
+      h("button", { type: "button", className: "space-add", "aria-label": "Add empty table" }, "+"),
+      h("div", { className: "space-y-3" },
+        h("div", { "data-table-toolbar": true },
+          h("div", { className: "edge-strip" },
+            h("div", { className: "mb-segmented", role: "group", "aria-label": "Show by", "data-table-splits": true },
+              ["Shipping country", "Marketing campaign", "Order status"].map(label =>
+                h("button", { key: label, type: "button" }, label))))),
+        h("p", null, "No rows in this period."))),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -262,3 +286,134 @@ it.each([
   },
   60_000,
 );
+
+it("keeps scrollable table segments clear of Add to Your space on a phone", async () => {
+  const page = await open(375, true);
+  const strip = page.locator("[data-table-toolbar] > .edge-strip").first();
+  await strip.scrollIntoViewIfNeeded();
+  const segments = await strip.boundingBox();
+  const add = await page
+    .getByRole("button", { name: "Add table" })
+    .boundingBox();
+  const large = await page
+    .getByRole("button", { name: "View large" })
+    .boundingBox();
+  if (!segments || !add || !large) throw new Error("Missing table controls");
+  expect(add.width).toBeGreaterThanOrEqual(44);
+  expect(add.height).toBeGreaterThanOrEqual(44);
+  expect(segments.y).toBeLessThan(add.y + add.height);
+  expect(segments.y + segments.height).toBeGreaterThan(add.y);
+  expect(segments.x + segments.width).toBeLessThanOrEqual(add.x);
+  // Wrapping View large onto another line uses the same reserved space once.
+  expect(large.x + large.width).toBeCloseTo(segments.x + segments.width, 0);
+  await page.getByRole("button", { name: "Unfulfilled orders" }).tap();
+  expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
+    0,
+  );
+  await page.context().close();
+}, 60_000);
+
+it("keeps the grouping choices clear of Add when a table has no rows", async () => {
+  const page = await open(375, true);
+  const strip = page.locator(".edge-strip:has([data-table-splits])");
+  await strip.scrollIntoViewIfNeeded();
+  const groups = await strip.boundingBox();
+  const add = await page
+    .getByRole("button", { name: "Add empty table" })
+    .boundingBox();
+  if (!groups || !add) throw new Error("Missing empty table controls");
+  const host = await page
+    .locator(".block-host:has([data-table-splits])")
+    .boundingBox();
+  if (!host) throw new Error("Missing empty table");
+  expect(add.y).toBeCloseTo(host.y, 0);
+  expect(add.x + add.width).toBeCloseTo(host.x + host.width, 0);
+  expect(groups.x + groups.width).toBeLessThan(add.x);
+  await page.getByRole("button", { name: "Order status" }).tap();
+  expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
+    0,
+  );
+  await page.context().close();
+}, 60_000);
+
+it("says what a heading means, moves nothing, and closes the moment the pointer goes down into the rows", async () => {
+  const page = await open(1280);
+  const sort = page.locator("#sort");
+  const text = page.locator("[data-explained]");
+  const places = () =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          "main *:not([data-explained], [data-explained] *)",
+        ),
+      ].map((each) => JSON.stringify(each.getBoundingClientRect())),
+    );
+  // A font that arrives late changes every width on the page.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const before = await places();
+  const name = sort.locator(".explained-name");
+  const look = () =>
+    name.evaluate((each) => {
+      const { color, textDecorationLine, cursor } = getComputedStyle(each);
+      return { color, textDecorationLine, cursor };
+    });
+  const rest = await look();
+  expect(rest.textDecorationLine).toBe("none");
+  await sort.hover();
+  await text.waitFor();
+  await page.waitForTimeout(200);
+  expect(await places()).toEqual(before);
+  const pointed = await look();
+  expect(pointed.color).not.toBe(rest.color);
+  expect(pointed).toEqual({ ...rest, color: pointed.color });
+  // The row it covers has the pointer, and the text is gone in that move.
+  const row = await page.locator("#row").boundingBox();
+  const box = await text.boundingBox();
+  if (box === null || row === null) throw new Error("nothing is drawn");
+  const at = { x: box.x + 10, y: row.y + row.height / 2 };
+  expect(at.y > box.y && at.y < box.y + box.height).toBe(true);
+  await page.mouse.move(at.x, at.y);
+  expect(await text.count()).toBe(0);
+  expect(
+    await page.locator("#row").evaluate((it) => it.matches(":hover")),
+  ).toBe(true);
+  await page.context().close();
+}, 60_000);
+
+it("says it to the keyboard on focus, and Enter still sorts", async () => {
+  const page = await open(1280);
+  const sort = page.locator("#sort");
+  await page.getByRole("button", { name: "Add tiles" }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.locator("[data-explained]").waitFor();
+  await page.keyboard.press("Enter");
+  expect(await sort.getAttribute("data-sorted")).toBe("");
+  await page.context().close();
+}, 60_000);
+
+it("says it to a finger that holds the heading, inside a phone's screen, and a tap sorts", async () => {
+  const page = await open(375, true);
+  const sort = page.locator("#sort");
+  await sort.scrollIntoViewIfNeeded();
+  const at = await sort.boundingBox();
+  if (at === null) throw new Error("no heading");
+  const touch = await page.context().newCDPSession(page);
+  const points = [{ x: at.x + 8, y: at.y + at.height / 2 }];
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: points,
+  });
+  const text = page.locator("[data-explained]");
+  await text.waitFor();
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  const box = await text.boundingBox();
+  expect(box !== null && box.x >= 0 && box.x + box.width <= 375).toBe(true);
+  expect(await sort.getAttribute("data-sorted")).toBeNull();
+  await sort.tap();
+  expect(await sort.getAttribute("data-sorted")).toBe("");
+  await page.context().close();
+}, 60_000);

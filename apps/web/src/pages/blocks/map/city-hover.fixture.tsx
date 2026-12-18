@@ -50,9 +50,9 @@ const bounds = {
 const PLACES = [{ name: "Lisbon", bounds }];
 const TILES = { version: "none", areas: [], names: [], credits: [] };
 const CATEGORIES = new Map([
-  ["gym", "#0b5a8a"],
-  ["hotel", "#f08c00"],
-  ["cafe", "#f4927a"],
+  ["gym", "var(--mb-cat-1)"],
+  ["hotel", "var(--mb-cat-2)"],
+  ["cafe", "var(--mb-cat-3)"],
 ]);
 const METRICS: CityMetric[] = [
   {
@@ -74,6 +74,7 @@ createRoot(root).render(
     tiles={TILES}
     places={PLACES}
     asked={undefined}
+    opensEverywhere={false}
     onPlace={nothing}
     points={POINTS}
     capped={false}

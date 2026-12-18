@@ -124,8 +124,8 @@ it("offers the needed filter's values in the page's place, and reads nothing unt
     each.setQueryDefaults(READS, { enabled: true });
   });
   expect(chips()).toEqual([
-    "Customer Choose",
     "Period Month to date",
+    "Customer Choose",
     "Market All",
     "",
   ]);
@@ -146,7 +146,7 @@ it("offers the needed filter's values in the page's place, and reads nothing unt
   expect(panel()).toBeNull();
   expect(reads(client)).toBe(1);
   expect(document.body.textContent).toContain("Trend");
-  expect(chips()[0]).toBe("Customer Globex");
+  expect(chips()[1]).toBe("Customer Globex");
   // Focus follows to the chip that changes it, which has no cross.
   expect(document.activeElement).toBe(opener("customer"));
   expect(cross("customer")).toBeNull();
@@ -176,7 +176,7 @@ it("changes the one value from its chip, replacing the last and closing the list
 it("asks again for an address with several values where the page takes one", async () => {
   const several = encodeURIComponent(JSON.stringify(["Acme", "Globex"]));
   await openAt(`${AT}?customer=${several}`, seed());
-  expect(chips()[0]).toBe("Customer Choose");
+  expect(chips()[1]).toBe("Customer Choose");
   expect(panel()).not.toBeNull();
 });
 
@@ -199,7 +199,7 @@ it("takes several values where the page does, and keeps the last one", async () 
   });
   // The list stays open for the next one, and either may now go.
   expect(acme()?.getAttribute("aria-disabled")).toBeNull();
-  expect(chips()[0]).toBe("Customer 2 chosen");
+  expect(chips()[1]).toBe("Customer 2 chosen");
 });
 
 it("lists a chosen value the data no longer holds, so it can be taken off", async () => {
@@ -242,7 +242,7 @@ it("leaves a needed filter with a default to open on it", async () => {
     },
   ]);
   const { router } = await openAt(AT, seed(opening));
-  expect(chips()[0]).toBe("Customer Acme");
+  expect(chips()[1]).toBe("Customer Acme");
   act(() => {
     opener("customer").click();
   });
@@ -256,7 +256,7 @@ it("leaves a needed filter with a default to open on it", async () => {
     });
     await act(() => router.invalidate());
     expect(router.state.location.search).toEqual(search);
-    expect(chips()[0]).toBe("Customer Acme");
+    expect(chips()[1]).toBe("Customer Acme");
   }
 });
 
@@ -287,6 +287,18 @@ it("puts an always shown filter away with its cross, set or not, until Default o
     (each) => {
       seed()(each);
       each.setQueryDefaults(READS, { enabled: true });
+      // Default stands beside a reader's own views, and only there.
+      each.setQueryData(viewsQuery(PAGE.path).queryKey, {
+        views: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "South",
+            page_path: PAGE.path,
+            search_params: { market: ["South"] },
+            created_at: "2026-11-20T10:00:00Z",
+          },
+        ],
+      });
     },
   );
   const press = async (found: HTMLElement | null | undefined) => {

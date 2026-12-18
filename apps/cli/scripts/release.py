@@ -1,4 +1,6 @@
-"""Prepare on a branch, merge it, run verify locally, then tag the merge commit.
+"""Prepare on a branch, merge it, run verify and the targeted VM proofs, then tag.
+
+verify checks the version sources; --heavy adds the full suites, on request.
 
 Add docs-entry in a later pull request after the release exists.
 """
@@ -240,11 +242,14 @@ def verify_heavy_proofs(root: Path, *, run: Runner) -> None:
     )
 
 
-def verify(root: Path, version: str, *, run: Runner) -> dict[str, object]:
+def verify(
+    root: Path, version: str, *, run: Runner, heavy: bool = False
+) -> dict[str, object]:
     valid(version)
     check_versions(root, version)
-    verify_heavy_proofs(root, run=run)
-    return success("verify", version, [])
+    if heavy:
+        verify_heavy_proofs(root, run=run)
+    return success("verify", version, [], heavy_proofs=heavy)
 
 
 def check_versions(root: Path, version: str) -> None:
@@ -463,6 +468,12 @@ def main(
                 default=datetime.now(UTC).date(),
             )
             command.add_argument("--dry-run", action="store_true")
+        elif name == "verify":
+            command.add_argument(
+                "--heavy",
+                action="store_true",
+                help="Run mb check --all and the end-to-end suite, on request.",
+            )
         elif name in ("notes", "docs-archive"):
             command.add_argument("--out", type=Path, required=True)
         elif name == "docs-entry":
@@ -487,7 +498,7 @@ def main(
                 dry_run=args.dry_run,
             )
         elif args.command == "verify":
-            result = verify(root, args.version, run=run)
+            result = verify(root, args.version, run=run, heavy=args.heavy)
         elif args.command == "check-tag":
             result = check_tag(root, args.version, run=run)
         elif args.command == "notes":

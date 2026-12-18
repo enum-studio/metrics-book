@@ -1,3 +1,4 @@
+import { valueMatches } from "@metrics-book/charts";
 import {
   ArrowDownWideNarrow,
   ArrowLeft,
@@ -40,17 +41,19 @@ import {
   topPoints,
   type Bounds,
   type MapPoint,
+  shownCategory,
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
-import { Select } from "../../../shell/page";
+import type { Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
-import { readable } from "../../../shell/text";
 import { Presenting } from "../../preview-context";
+import { MetricSelect } from "../metric-select";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
 import { Grip, sheetHeight, useSheetSwipe, type Stand } from "./sheet";
-import { placeCounts, shownPlace, type Place } from "./place";
+import { EVERYWHERE, shownPlace, type Place } from "./place";
+import { PlacePicker } from "./place-picker";
 import "./city.css";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
@@ -62,8 +65,6 @@ const VIEWS: Readonly<Record<View, { name: string; icon: LucideIcon }>> = {
   clusters: { name: "Clusters", icon: Boxes },
 };
 
-/** The choice that shows every point, wherever it is. */
-const EVERYWHERE = "everywhere";
 /** From this width the list floats beside the points; below it, it is a sheet over the map's foot. */
 const BESIDE = 760;
 /** The points by value, highest or lowest first; those without a number come last either way. */
@@ -134,6 +135,8 @@ function Change({ text, change, direction }: PointChange) {
 export type CityMetric = {
   value: string;
   name: string;
+  /** What the metric is, where this reader may see it. */
+  meaning?: Meaning;
   text: (value: MapPoint["value"]) => string;
   /** Each point's value by its id; undefined until it is read. */
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
@@ -150,6 +153,8 @@ export type CityProps = {
   places: readonly Place[];
   /** The place the address names. */
   asked: string | undefined;
+  /** Whether the map opens on all its points instead of the first place. */
+  opensEverywhere: boolean;
   onPlace: (name: string) => void;
   points: readonly MapPoint[];
   /** The answer was cut at the cap, so there are more points than these. */
@@ -187,6 +192,7 @@ export function City({
   tiles,
   places,
   asked,
+  opensEverywhere,
   onPlace,
   points,
   capped,
@@ -274,26 +280,19 @@ export function City({
     if (sheet) standAt("full");
   };
 
-  const counts = useMemo(() => placeCounts(places, points), [places, points]);
-  // Another map on the page shares the address: a place of its own moves only it.
-  const [mine, setMine] = useState(asked);
-  if (
-    mine !== asked &&
-    (asked === undefined ||
-      asked === EVERYWHERE ||
-      places.some(({ name }) => name === asked))
-  )
-    setMine(asked);
-  const everywhere = mine === EVERYWHERE;
-  const place = shownPlace(places, counts, mine);
+  const { counts, place } = useMemo(
+    () => shownPlace(places, points, asked, opensEverywhere),
+    [places, points, asked, opensEverywhere],
+  );
+  const everywhere = place === undefined;
   const start = useMemo(
     () =>
-      (everywhere ? fitBounds(points) : place?.bounds) ??
+      place?.bounds ??
       fitBounds(points) ?? { west: -180, south: -60, east: 180, north: 75 },
-    [everywhere, place, points],
+    [place, points],
   );
   // A new place, not a new answer for the same one, moves the map.
-  const standing = everywhere ? EVERYWHERE : (place?.name ?? "");
+  const standing = place?.name ?? EVERYWHERE;
   const stood = useRef(standing);
   useEffect(() => {
     if (stood.current === standing) return;
@@ -331,7 +330,7 @@ export function City({
     return points.filter(
       (point) =>
         (wanted.length === 0 || wanted.includes(point.category ?? "")) &&
-        (words === "" || point.label.toLowerCase().includes(words)) &&
+        (words === "" || valueMatches(words, point.key, point.label)) &&
         ranges.every(({ values, capped: cut, range: [low, high] }) => {
           const value = values.get(pointId(point));
           if (value === undefined && cut) return low === null;
@@ -437,27 +436,18 @@ export function City({
     <div className="city-bar">
       <label className="city-place">
         <MapPin size={17} aria-hidden="true" />
-        <span className="sr-only">City</span>
-        <Select
+        <PlacePicker
+          places={places}
+          counts={counts}
+          hasPoints={points.length > 0}
           value={standing}
-          onChange={(event) => {
+          onPlace={(name) => {
             // The reader is at the picker, so the closed point's card takes no focus.
             left.current = null;
             setOpened(null);
-            onPlace(event.target.value);
+            onPlace(name);
           }}
-        >
-          {places.map(({ name }, index) => (
-            <option
-              key={name}
-              value={name}
-              disabled={points.length > 0 && counts[index] === 0}
-            >
-              {name}
-            </option>
-          ))}
-          <option value={EVERYWHERE}>Everywhere</option>
-        </Select>
+        />
       </label>
       {kinds.length > 1 && (
         <div className="city-chips" role="group" aria-label="Type">
@@ -481,7 +471,7 @@ export function City({
                 >
                   <CategoryIcon category={name} size={15} />
                 </span>
-                {readable(name)}
+                {shownCategory(name, points)}
                 {on && <X size={14} aria-hidden="true" />}
               </button>
             );
@@ -681,21 +671,23 @@ export function City({
                 )}
               </label>
               <div className="city-sort">
-                <label className="city-metric">
-                  <span>Sort by</span>
-                  <Select
-                    value={chosen}
-                    onChange={(event) => {
-                      onMetric(event.target.value);
-                    }}
-                  >
-                    {metrics.map(({ value, name }) => (
-                      <option key={value} value={value}>
-                        {name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
+                <MetricSelect
+                  label="Sort by"
+                  meaning={
+                    metrics.find(({ value }) => value === chosen)?.meaning
+                  }
+                  labelClass="city-metric"
+                  value={chosen}
+                  onChange={(event) => {
+                    onMetric(event.target.value);
+                  }}
+                >
+                  {metrics.map(({ value, name }) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ))}
+                </MetricSelect>
                 <button
                   type="button"
                   className="icon-button"
@@ -735,26 +727,29 @@ export function City({
               </div>
               {filtering && (
                 <div className="city-limits">
-                  {metrics.map(({ value, name, values, failed, text: say }) => (
-                    <Range
-                      key={value}
-                      name={name}
-                      values={values}
-                      failed={failed}
-                      text={say}
-                      chosen={limits[value]}
-                      onChoose={(range) => {
-                        const rest = Object.fromEntries(
-                          Object.entries(limits).filter(
-                            ([each]) => each !== value,
-                          ),
-                        );
-                        setLimits(
-                          range === null ? rest : { ...rest, [value]: range },
-                        );
-                      }}
-                    />
-                  ))}
+                  {metrics.map(
+                    ({ value, name, meaning, values, failed, text: say }) => (
+                      <Range
+                        key={value}
+                        name={name}
+                        meaning={meaning}
+                        values={values}
+                        failed={failed}
+                        text={say}
+                        chosen={limits[value]}
+                        onChoose={(range) => {
+                          const rest = Object.fromEntries(
+                            Object.entries(limits).filter(
+                              ([each]) => each !== value,
+                            ),
+                          );
+                          setLimits(
+                            range === null ? rest : { ...rest, [value]: range },
+                          );
+                        }}
+                      />
+                    ),
+                  )}
                   {limited > 0 && (
                     <button
                       type="button"
@@ -798,7 +793,7 @@ export function City({
                       </span>
                       {point.category !== null && (
                         <span className="city-card-kind">
-                          {readable(point.category)}
+                          {point.categoryName ?? point.category}
                         </span>
                       )}
                     </span>

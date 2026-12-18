@@ -75,6 +75,22 @@ def test_the_catalog_takes_a_breakdowns_field_and_order_from_metric_values(
     ]
 
 
+def test_the_catalog_carries_the_names_of_stored_values(pivot_project: Path) -> None:
+    write(pivot_project, {"metrics": ["number_of_orders"]})
+    names = {"shoes": "Shoes & Boots"}
+    (pivot_project / "semantic/metric_values.yml").write_text(
+        yaml.safe_dump(VALUES | {"value_names": {CATEGORY: names}})
+    )
+    catalog = json.loads(page_catalog_json(pivot_project))
+    named = {entry["field"]: entry for entry in catalog["value_names"]}
+    assert named[CATEGORY]["names"] == names
+    assert "ecommerce_sales" in named[CATEGORY]["datasets"]
+    # The countries' primary key: its values may be ids, as a customer id is,
+    # but a field called customer_id says so itself.
+    assert named[COUNTRY]["key"] is True
+    assert not [field for field in named if field.endswith("_id")]
+
+
 def test_a_breakdown_the_metric_does_not_offer_is_refused(pivot_project: Path) -> None:
     write(
         pivot_project,

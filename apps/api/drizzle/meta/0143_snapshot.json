@@ -1,6 +1,6 @@
 {
-  "id": "2673c11b-8e4d-48f5-9cf7-055ed06689cb",
-  "prevId": "094a0ace-f5d2-4c11-bb3b-d34be887a4da",
+  "id": "696e3d12-e385-498d-9500-f1179564066d",
+  "prevId": "b27f4cbe-d74a-4886-b4ee-9334a63e4ec0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5314,19 +5314,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "filters": {
-          "name": "filters",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "breakdown": {
-          "name": "breakdown",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "enabled": {
           "name": "enabled",
           "type": "boolean",
@@ -5347,6 +5334,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "filters": {
+          "name": "filters",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "breakdown": {
+          "name": "breakdown",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -5405,13 +5405,13 @@
           "name": "personal_alert_rule_condition",
           "value": "octet_length(\"personal_alert_rule\".\"condition\"::text)<=256 and (\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'above')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_most')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('above',\"personal_alert_rule\".\"condition\"->'above','at_most',\"personal_alert_rule\".\"condition\"->'at_most') and\n          (\"personal_alert_rule\".\"condition\"->>'at_most')::numeric > (\"personal_alert_rule\".\"condition\"->>'above')::numeric\n        else false end)) or\n      (\n      jsonb_typeof(\"personal_alert_rule\".\"condition\"->'below')='number' and (\n        \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below') or\n        case when jsonb_typeof(\"personal_alert_rule\".\"condition\"->'at_least')='number' then\n          \"personal_alert_rule\".\"condition\"=jsonb_build_object('below',\"personal_alert_rule\".\"condition\"->'below','at_least',\"personal_alert_rule\".\"condition\"->'at_least') and\n          (\"personal_alert_rule\".\"condition\"->>'at_least')::numeric < (\"personal_alert_rule\".\"condition\"->>'below')::numeric\n        else false end)) or\n      (jsonb_typeof(\"personal_alert_rule\".\"condition\"->'change')='string' and \"personal_alert_rule\".\"condition\"->>'change' ~ '^[+\u00b1-][0-9]+([.][0-9]+)?%$' and\n      \"personal_alert_rule\".\"condition\"->>'against' in ('prior_period','prior_year') and\n      \"personal_alert_rule\".\"condition\"=jsonb_build_object('change',\"personal_alert_rule\".\"condition\"->'change','against',\"personal_alert_rule\".\"condition\"->'against'))\n    ) is true"
         },
-        "personal_alert_rule_filters": {
-          "name": "personal_alert_rule_filters",
-          "value": "public.alert_filters_valid(\"personal_alert_rule\".\"filters\")"
-        },
         "personal_alert_rule_breakdown": {
           "name": "personal_alert_rule_breakdown",
           "value": "\"personal_alert_rule\".\"breakdown\" is null or public.alert_field_valid(\"personal_alert_rule\".\"breakdown\")"
+        },
+        "personal_alert_rule_filters": {
+          "name": "personal_alert_rule_filters",
+          "value": "public.alert_filters_valid(\"personal_alert_rule\".\"filters\")"
         }
       },
       "isRLSEnabled": false
@@ -7072,6 +7072,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "written_xact": {
+          "name": "written_xact",
+          "type": "xid8",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "pg_catalog.pg_current_xact_id()"
         }
       },
       "indexes": {
@@ -9711,19 +9718,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "filters": {
-          "name": "filters",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "breakdown": {
-          "name": "breakdown",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "enabled": {
           "name": "enabled",
           "type": "boolean",
@@ -9744,6 +9738,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "filters": {
+          "name": "filters",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "breakdown": {
+          "name": "breakdown",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

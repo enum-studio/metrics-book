@@ -13,6 +13,7 @@ import { partSource, useBlockRead } from "../../page-read";
 import { BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { statementData, statementQuery } from "./data";
+import { usePageNameOf } from "../../value-names";
 import "./statement.css";
 
 /** A statement identifies the entity and period; the page's sections are its contents. */
@@ -86,6 +87,7 @@ function StatementHeader({
   facts,
 }: ReturnType<typeof statementData>) {
   const print = usePrintMode();
+  const nameOf = usePageNameOf();
   return (
     <header
       data-statement-size={size}
@@ -103,7 +105,9 @@ function StatementHeader({
       )}
       {facts.length > 0 && (
         <p data-statement-facts className="text-ink-secondary">
-          {facts.map((fact) => `${fact.label}: ${fact.value}`).join(" · ")}
+          {facts
+            .map((fact) => `${fact.label}: ${nameOf(fact.value, fact.field)}`)
+            .join(" · ")}
         </p>
       )}
       {print !== null && <Issued />}

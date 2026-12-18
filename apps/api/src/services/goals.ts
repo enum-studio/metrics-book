@@ -57,6 +57,7 @@ const WITHHELD = {
   target_to_date: null,
   full_target: null,
   pace: null,
+  gap: null,
   landing: null,
   last_year: null,
   status: null,
@@ -990,6 +991,8 @@ export function createGoalsService(deps: {
           splits.push({
             metric: node.metric,
             dimension,
+            // A withheld split says nothing past its dimension's name.
+            ...(rows === null ? {} : { field }),
             budgeted,
             unavailable: rows === null,
             ...(conflicted.has(node.metric)
@@ -1024,6 +1027,7 @@ export function createGoalsService(deps: {
             title: plan.title,
             objective: plan.objective,
             file: plan.file,
+            target_gap: plan.target_gap ?? "percent",
           },
           plans: plans
             .sort((a, b) =>
@@ -1095,6 +1099,7 @@ export function goalsCsv(answer: GoalsAnswer): string {
     "target_to_date",
     "full_target",
     "pace",
+    "gap",
     "landing",
     "last_year",
     "status",
@@ -1110,6 +1115,7 @@ export function goalsCsv(answer: GoalsAnswer): string {
       "target_to_date",
       "full_target",
       "pace",
+      "gap",
       "landing",
       "last_year",
     ].includes(name)
@@ -1125,6 +1131,7 @@ export function goalsCsv(answer: GoalsAnswer): string {
         node.target_to_date,
         node.full_target,
         node.pace,
+        node.gap,
         node.landing,
         node.last_year,
         node.status,
@@ -1161,6 +1168,7 @@ export function goalsCsv(answer: GoalsAnswer): string {
                 row.target_to_date,
                 row.full_target,
                 row.pace,
+                row.gap,
                 row.landing,
                 row.last_year,
                 row.status,

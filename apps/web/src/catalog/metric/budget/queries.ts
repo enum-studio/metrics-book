@@ -30,8 +30,9 @@ export type WriteAnswer = {
 };
 
 /**
- * The budget records of a metric whose period overlaps the range. Records
- * attach to the metric's bare name, not `dataset.metric`.
+ * The budget records of a metric whose period overlaps the range, totals and
+ * splits: without include_narrower the API leaves out every record narrowed
+ * to a market. Records attach to the metric's bare name, not `dataset.metric`.
  */
 export const budgetRecordsQuery = (metric: string, from: string, to: string) =>
   queryOptions({
@@ -42,7 +43,7 @@ export const budgetRecordsQuery = (metric: string, from: string, to: string) =>
           api.GET("/api/v1/records/{type}", {
             params: {
               path: { type: "budget" },
-              query: { metric, from, to },
+              query: { metric, from, to, include_narrower: "true" },
             },
           }),
         )

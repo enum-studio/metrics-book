@@ -662,6 +662,7 @@ it("limits actual and prior-year split values to Denmark through the query servi
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       status: null,
     });
@@ -997,6 +998,7 @@ it("withholds a goal whose batch row rules refuse and keeps every other goal", a
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       last_year: null,
       status: null,
@@ -1025,6 +1027,14 @@ it("withholds a goal whose batch row rules refuse and keeps every other goal", a
     const csv = goalsCsv(answer);
     expect(csvField(csv, "DK")).toBe(true);
     expect(csvField(csv, "SE")).toBe(false);
+    // The withheld goal is listed with no gap, as with its other numbers.
+    const [header = "", ...rows] = csv.split(/\r?\n/u);
+    const cells = (line: string) => line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/u);
+    const withheld = rows.filter((line) => cells(line)[2] === SALES);
+    expect(withheld.length).toBeGreaterThan(0);
+    for (const line of withheld) {
+      expect(cells(line)[cells(header).indexOf("gap")]).toBe("");
+    }
     // Net sales' batch reads by the calendar date. Its first read is refused
     // before it executes, and nothing of the batch is read after it.
     const ofNet = (aql: string) =>
@@ -1328,6 +1338,7 @@ it("keeps readable actuals when their budget measure is masked", async () => {
       target_to_date: null,
       full_target: null,
       pace: null,
+      gap: null,
       landing: null,
       status: null,
     });
@@ -1794,6 +1805,7 @@ it("keeps populated datasets current when another dataset's row scope has no dat
     target_to_date: null,
     full_target: null,
     pace: null,
+    gap: null,
     landing: null,
     last_year: null,
     status: null,
@@ -2201,7 +2213,7 @@ it("refuses the 61st goals read of a window with 429 and the audit row a refusal
   ]);
 }, 180_000);
 
-it("lets only the goals and page read services hold a prepaid receipt, and honours no forged one", async () => {
+it("limits prepaid receipts to the services that share a read and their wiring", async () => {
   const { execFileSync } = await import("node:child_process");
   const files = execFileSync(
     "grep",
@@ -2216,10 +2228,15 @@ it("lets only the goals and page read services hold a prepaid receipt, and honou
     .split("\n")
     .filter((file) => file !== "" && !/_test\.ts$|\.test\.ts$/.test(file));
   expect(files.sort()).toEqual([
+    "src/app.ts",
     "src/services/goals.ts",
+    "src/services/metric-rows.ts",
     "src/services/page-read.ts",
     "src/services/query.ts",
   ]);
+});
+
+it("charges a query given a forged prepaid receipt", async () => {
   const { queries } = application(
     fixture.datasets,
     NOW,

@@ -1,3 +1,4 @@
+import { valueName } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -9,7 +10,11 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { tilesBreakDown } from "@metrics-book/charts/page-queries";
+import {
+  headerDimensions,
+  pageDates,
+  tilesBreakDown,
+} from "@metrics-book/charts/page-queries";
 import {
   exportSections,
   placedSections,
@@ -33,15 +38,18 @@ import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { BlockHint, Hinted, HintsDrawn, ToolsHint } from "./hint";
 import { PageDefinition } from "./definition-context";
+import { useEntityName } from "./entity";
+import { EntityHead } from "./page-head";
 import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
+  PdfLayout,
   printsAsDocument,
   usePrintMode,
   usePrintState,
 } from "./print-mode";
 import { BlockIdContext } from "./page-read";
-import { TrendStepsContext, type TrendSteps } from "./trend-steps";
+import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
 import "./guide.css";
@@ -55,6 +63,19 @@ const SPAN = {
 } as const;
 const memberBlock = (block: Page["sections"][number]["blocks"][number]) =>
   "alerts" in block || "records" in block;
+
+/** A statement the top of its page leaves nothing to: its own drawing, or a fact the header does not show, stays. */
+const saidAbove = (
+  page: Page,
+  { statement }: Page["sections"][number]["blocks"][number],
+) => {
+  if (statement === undefined || inputsOf(statement).draw !== undefined)
+    return false;
+  const { facts } = inputsOf(statement);
+  const shown: unknown[] =
+    page.header === undefined ? [] : headerDimensions(page.header);
+  return !Array.isArray(facts) || facts.every((fact) => shown.includes(fact));
+};
 
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
@@ -396,7 +417,9 @@ export function PageContent(props: ComponentProps<typeof PageBody>) {
   const state = usePrintState(printsAsDocument(props.page, props.exportFormat));
   return (
     <PrintMode value={state}>
-      <PageBody {...props} />
+      <PdfLayout value={props.exportFormat === "pdf"}>
+        <PageBody {...props} />
+      </PdfLayout>
     </PrintMode>
   );
 }
@@ -443,6 +466,10 @@ function PageBody({
 }) {
   const { parameter } = page;
   const print = usePrintMode();
+  const names = page.value_names ?? {};
+  const dimensionOf = (filter: string) =>
+    page.filter_definitions?.find(({ name }) => name === filter)?.dimension ??
+    filter;
   const dashboard =
     page.kind === "dashboard" &&
     controls !== undefined &&
@@ -467,20 +494,30 @@ function PageBody({
     viewer?.kind !== "person";
   // Each block keeps its place in the page's file, which names it in the
   // page read, even where member blocks are left out.
+  // On screen the title already names the entity, the bar its dates and the
+  // header its facts, so a statement would say it all again.
+  const said =
+    dashboard &&
+    print === null &&
+    previewIdentity === undefined &&
+    parameter !== null;
   const sections = useMemo(
     () =>
       placedSections(page, exportFormat).flatMap((section): PlacedSection[] => {
         const blocks = section.blocks.filter(
           ({ block, index }) =>
             !(hideMemberBlocks && memberBlock(block)) &&
+            !(said && saidAbove(page, block)) &&
             (only === undefined ||
               only.has(`${String(section.index)}.${String(index)}`)),
         );
-        return (hideMemberBlocks || only !== undefined) && blocks.length === 0
+        const left = said && blocks.length < section.blocks.length;
+        return (hideMemberBlocks || left || only !== undefined) &&
+          blocks.length === 0
           ? []
           : [{ ...section, blocks }];
       }),
-    [hideMemberBlocks, page, exportFormat, only],
+    [hideMemberBlocks, page, exportFormat, only, said],
   );
   const actions = useMemo(
     () => [
@@ -518,10 +555,14 @@ function PageBody({
   const hasNaming = sections.some((section) =>
     section.blocks.some(({ block }) => "naming" in block),
   );
-  // A guide's meta line: its minutes and, on a business guide, the period.
-  const meta = [readingTime(page.reading_minutes), period].filter(
-    (part) => part !== null && part !== undefined && part !== "",
-  );
+  // A guide's meta line: what it is open for, its minutes and, on a business
+  // guide, the period.
+  const known = useEntityName(parameter, page.value_names ?? {});
+  const meta = [
+    known ?? parameter?.value,
+    readingTime(page.reading_minutes),
+    period,
+  ].filter((part) => part !== null && part !== undefined && part !== "");
   const anchors = sectionAnchors(sections);
   const contents = guide
     ? sections.flatMap(({ title: heading, index }) =>
@@ -538,6 +579,13 @@ function PageBody({
   // The block fills the window on the live page alone: an export, Present and a
   // preview have no window to fill, and draw it at its own height.
   const fill = dashboard && page.layout === "fill";
+  // On screen the (?) beside the title opens with the subtitle. Paper, a slide
+  // and a picture have nothing to open, so there it keeps its line.
+  const folded = dashboard && print === null && previewIdentity === undefined;
+  const dates = pageDates(
+    sections.flatMap(({ blocks }) => blocks.map(({ block }) => block)),
+    waiting || guide || !parameter ? undefined : page,
+  );
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -561,23 +609,30 @@ function PageBody({
   ) : (
     <>
       {print !== null && <PrintLogo theme={theme} />}
-      <div className="page-title-line flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <PageTitle page={page} subtitle={fill ? page.subtitle : undefined}>
-          <h1 className="page-title">
-            {tabs !== undefined && page.family !== null
-              ? page.family.title
-              : page.title}
-          </h1>
-        </PageTitle>
-        {entity}
-      </div>
-      {parameter !== null && entity === undefined && (
-        <p data-parameter-title className="text-section">
-          {sentence(parameter.name)}:{" "}
-          <strong title={parameter.value}>{parameter.value}</strong>
-        </p>
+      {parameter === null ? (
+        <div className="page-title-line">
+          <PageTitle page={page} subtitle={folded ? page.subtitle : undefined}>
+            <h1 className="page-title">
+              {tabs !== undefined && page.family !== null
+                ? page.family.title
+                : page.title}
+            </h1>
+          </PageTitle>
+        </div>
+      ) : (
+        <EntityHead
+          page={page}
+          filters={filters}
+          entity={entity}
+          lead={folded ? page.subtitle : undefined}
+          live={folded}
+          exported={exportFormat === "pdf" || exportFormat === "pptx"}
+          waiting={Boolean(waiting)}
+          tabbed={tabs !== undefined}
+          named={print === null}
+        />
       )}
-      {page.subtitle !== "" && !fill && (
+      {page.subtitle !== "" && !folded && (
         <p className="page-note">{page.subtitle}</p>
       )}
       {readingTime(page.reading_minutes) !== null && (
@@ -596,6 +651,7 @@ function PageBody({
       >
         <div
           className={guide ? "guide-reading" : "contents"}
+          data-pdf={exportFormat === "pdf" ? "" : undefined}
           data-print={print === null ? undefined : ""}
         >
           {guide && <OnThisPage entries={contents} folded={false} />}
@@ -604,21 +660,24 @@ function PageBody({
           >
             <span hidden data-export-filters>
               {[
-                `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                filters.comparison === null
-                  ? "No comparison"
-                  : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ...(dates ?? [
+                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                  filters.comparison === null
+                    ? "No comparison"
+                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                ]),
                 ...Object.entries(filters.dimensions)
                   .filter(([, values]) => values.length > 0)
                   .map(
                     ([name, values]) =>
-                      `${sentence(name)}: ${values.join(", ")}`,
+                      `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
                   ),
                 ...(filters.currency === null
                   ? []
                   : [`Currency: ${filters.currency}`]),
               ].join("; ")}
             </span>
+            {dashboard && !fill && controls}
             <header
               data-dashboard-heading={dashboard && !fill ? "" : undefined}
               className={
@@ -626,14 +685,18 @@ function PageBody({
                   ? "fill-bar"
                   : controls === undefined
                     ? "mb-(--density-gap)"
-                    : "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                    : guide
+                      ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                      : "page-head"
               }
             >
               <div
                 className={
                   fill
                     ? "fill-title"
-                    : "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                    : guide
+                      ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                      : "page-head-title"
                 }
               >
                 {title}
@@ -643,7 +706,7 @@ function PageBody({
               {fill && controls}
             </header>
             {!fill && tabs}
-            {!fill && controls}
+            {!dashboard && controls}
             {waiting}
             {waiting === undefined && selectedSections.length === 0 && (
               <EmptyState title="This page has no sections">
@@ -785,7 +848,7 @@ function OnThisPage({
   );
 }
 
-const NO_STEPS: TrendSteps = { chosen: {} };
+const NO_CHOICES: BlockChoices = { chosen: {} };
 
 /**
  * One block of a page on its own, at its place on the page as the reader
@@ -794,7 +857,7 @@ const NO_STEPS: TrendSteps = { chosen: {} };
  * read in PageReadContext, which reads this block alone. A place the page no
  * longer has draws nothing.
  *
- * `steps` is the step a trend is drawn at: never the address's, which names
+ * `choices` is the step or split its block is drawn at: never the address's, which names
  * another page's charts.
  */
 export function PinnedBlock({
@@ -803,14 +866,14 @@ export function PinnedBlock({
   filters,
   theme,
   blocks,
-  steps = NO_STEPS,
+  choices = NO_CHOICES,
 }: {
   page: Page;
   place: string;
   filters: PageFilters;
   theme: Theme;
   blocks: Readonly<Record<string, Block>>;
-  steps?: TrendSteps;
+  choices?: BlockChoices;
 }) {
   const [section = -1, index = -1] = place.split(".").map(Number);
   const block = page.sections[section]?.blocks[index];
@@ -820,7 +883,7 @@ export function PinnedBlock({
   const [name, inputs] = entry;
   return (
     <PageDefinition.Provider value={page}>
-      <TrendStepsContext.Provider value={steps}>
+      <BlockChoicesContext.Provider value={choices}>
         <div className="grid grid-cols-1">
           <PageBlock
             blocks={blocks}
@@ -837,7 +900,7 @@ export function PinnedBlock({
             actions={[]}
           />
         </div>
-      </TrendStepsContext.Provider>
+      </BlockChoicesContext.Provider>
     </PageDefinition.Provider>
   );
 }

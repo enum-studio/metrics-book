@@ -1,0 +1,399 @@
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { viewsQuery } from "../../views";
+import { pageQuery, type Page } from "../../data";
+import { close, openAt, PAGE } from "../../test-open";
+
+type Asked = { filters?: Record<string, unknown>; blocks?: string[] };
+const served = vi.hoisted(() => ({
+  asked: [] as Asked[],
+  maskBefore: false,
+  downloads: [] as string[],
+}));
+vi.mock("../../../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../../../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: async (request) => {
+        if (new URL(request.url).pathname === "/api/v1/me/recents")
+          return new Response(null, { status: 204 });
+        const body = (await request.json()) as Asked;
+        served.asked.push(body);
+        return new Response(answerTo(body), {
+          headers: { "content-type": "application/x-ndjson" },
+        });
+      },
+    }),
+  };
+});
+
+const KEY = "table.orders.country.by";
+type Row = [string, number | null, number | null];
+/** Net sales and the return rate this period, and a year earlier, by split. */
+const DATA: Record<string, { now: Row[]; before: Row[] }> = {
+  "orders.country": {
+    now: [
+      ["Denmark", 1200, 0.1],
+      ["Sweden", 900, 0.2],
+      ["Malta", 30, 0.1],
+    ],
+    before: [
+      ["Denmark", 1000, 0.12],
+      ["Sweden", 1000, 0.2],
+      ["Malta", 5, 0.1],
+      ["Norway", 400, 0.1],
+    ],
+  },
+  "orders.campaign": {
+    now: [["Spring", 500, 0.1]],
+    before: [["Spring", 400, 0.1]],
+  },
+};
+const answer = (fields: string[], records: unknown[][]) => ({
+  columns: fields.map((name) => ({ name, semantic_type: null })),
+  result: { fields, records },
+  result_id: "result",
+  next_cursor: null,
+  has_more: false,
+  total_rows: records.length,
+});
+function answerTo({ filters }: Asked) {
+  const asked = String(filters?.[KEY]);
+  const split = asked in DATA ? asked : "orders.country";
+  const { now, before } = DATA[split] ?? { now: [], before: [] };
+  const name = split.split(".")[1] ?? "";
+  const metrics = ["net_sales", "return_rate"];
+  return [
+    {
+      block: "0.0",
+      part: "table",
+      answer: {
+        ...answer([name, ...metrics], now),
+        table_layout: {
+          dataset: "shop",
+          key: split,
+          fields: [
+            { name: split, alias: name },
+            ...metrics.map((each) => ({ name: each, alias: each })),
+          ],
+        },
+      },
+    },
+    {
+      block: "0.0",
+      part: "table_comparison:shop",
+      answer: {
+        ...answer([name, ...metrics], before),
+        ...(served.maskBefore && {
+          masked_fields: [{ field: name, mask: "constant", tag: "private" }],
+        }),
+      },
+    },
+    {
+      block: "0.0",
+      part: "table_total:shop",
+      answer: answer(metrics, [[2130, 0.14]]),
+    },
+    {
+      block: "0.0",
+      part: "table_total_comparison:shop",
+      answer: answer(metrics, [[2405, 0.14]]),
+    },
+    { done: true, queries: 4 },
+  ]
+    .map((line) => `${JSON.stringify(line)}\n`)
+    .join("");
+}
+afterEach(() => {
+  close();
+  served.asked.length = 0;
+  served.maskBefore = false;
+});
+
+const country = {
+  rows: "orders.country",
+  button: "Country",
+  link: "sales/[partner]",
+  dataset: "shop",
+};
+const TABLE = {
+  rows: "orders.country",
+  link: "sales/[partner]",
+  dataset: "shop",
+  splits: [
+    country,
+    { rows: "orders.campaign", button: "Campaign", dataset: "shop" },
+  ],
+  columns: [
+    {
+      metric: "net_sales",
+      dataset: "shop",
+      change: "percent",
+      change_min: 100,
+    },
+    { metric: "return_rate", dataset: "shop", change: "number" },
+  ],
+  totals: true,
+  search: true,
+};
+const settle = () =>
+  act(async () => {
+    for (let turn = 0; turn < 8; turn += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+const open = async (
+  search = "",
+  table: Record<string, unknown> = TABLE,
+  filters = PAGE.filters,
+) => {
+  const metric = (label: string, format: string, direction: string) => ({
+    label,
+    format,
+    tags: ["unit:money", "rollup:sum", `direction:${direction}`],
+    values: { date: "orders.ordered_at" },
+  });
+  const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      filters,
+      metric_descriptors: {
+        viewer: "person:viewer",
+        items: {
+          "shop.net_sales": metric("Net sales", "#,##0", "higher_is_better"),
+          "shop.return_rate": {
+            ...metric("Return rate", "0.0%", "lower_is_better"),
+            tags: ["rollup:ratio", "direction:lower_is_better"],
+          },
+        },
+      },
+      sections: [{ blocks: [{ table }] }],
+    } as unknown as Page);
+    client.setQueryData(viewsQuery(PAGE.path).queryKey, {
+      views: [
+        {
+          id: "saved",
+          created_at: "2026-01-01T00:00:00Z",
+          page_path: PAGE.path,
+          name: "Campaigns",
+          search_params: { [KEY]: "orders.campaign" },
+        },
+      ],
+    });
+    for (const name of ["read", "table"])
+      client.setQueryDefaults(["pages", name], { enabled: true });
+  });
+  await settle();
+  return opened;
+};
+const splits = () => [
+  ...document.querySelectorAll<HTMLButtonElement>("[data-table-splits] button"),
+];
+const press = async (name: string) => {
+  const found = [...document.querySelectorAll("button")].find(
+    (each) => each.textContent === name,
+  );
+  if (found === undefined) throw new Error(`no button ${name}`);
+  act(() => {
+    found.click();
+  });
+  await settle();
+};
+const headings = () =>
+  [...document.querySelectorAll("thead th")].map((each) => each.textContent);
+/** Each row as its cells read, what only a screen reader hears left out. */
+const rows = () =>
+  [...document.querySelectorAll("tbody tr")].map((row) =>
+    [...row.querySelectorAll("th, td")].map((cell) => {
+      const copy = cell.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll(".sr-only, .data-label").forEach((each) => {
+        each.remove();
+      });
+      return copy.textContent;
+    }),
+  );
+
+it("opens on the first split with each column's change beside it", async () => {
+  await open();
+  expect(splits().map((each) => each.textContent)).toEqual([
+    "Country",
+    "Campaign",
+  ]);
+  expect(splits().map((each) => each.ariaPressed)).toEqual(["true", "false"]);
+  expect(headings()).toEqual([
+    "Country",
+    "Net sales",
+    "Net sales vs prior period",
+    "Return rate",
+    "Return rate vs prior period",
+  ]);
+  expect(rows()).toEqual([
+    // A rate moves in points. Its fall is the better way.
+    ["Denmark", "1,200", "↑ 20.0%", "10.0%", "↓ 2.0 pp"],
+    ["Sweden", "900", "↓ 10.0%", "20.0%", "0.0 pp"],
+    // Under change_min in the comparison period: no percent to show.
+    ["Malta", "30", "-", "10.0%", "0.0 pp"],
+    // Nothing this period, so its sales are 0 and its rate has no value.
+    ["Norway", "0", "↓ 100.0%", "No value", "-"],
+    ["Total", "2,130", "↓ 11.4%", "14.0%", "0.0 pp"],
+  ]);
+  const outcomes = [
+    ...document.querySelectorAll<HTMLElement>("[data-table-change]"),
+  ].map((each) => each.dataset.outcome);
+  expect(outcomes.slice(0, 2)).toEqual(["better", "better"]);
+  expect(served.asked).toHaveLength(1);
+});
+
+it("refuses a single dataset comparison on a masked key before displaying or exporting rows", async () => {
+  served.maskBefore = true;
+  await open(`?${KEY}=orders.campaign`);
+  expect(document.body.textContent).toContain("row key is masked");
+  expect(rows()).toEqual([]);
+  expect(document.querySelector("a[download]")).toBeNull();
+});
+
+it.each(["group", "edge"] as const)(
+  "scrolls a clipped keyboard split in its %s scroller",
+  async (owner) => {
+    await open();
+    const button = splits().find((split) => split.textContent === "Campaign");
+    if (button === undefined || button.parentElement === null)
+      throw new Error("Missing campaign split");
+    const group = button.parentElement;
+    const wrapper = group.parentElement;
+    if (!wrapper?.classList.contains("edge-strip"))
+      throw new Error("Missing split strip");
+    const strip = owner === "edge" ? wrapper : group;
+    if (owner === "edge") wrapper.style.overflowX = "auto";
+    const other = owner === "edge" ? group : wrapper;
+    const wrongScroll = vi.fn();
+    Object.defineProperty(other, "scrollBy", { value: wrongScroll });
+    const scrollBy = vi.fn();
+    Object.defineProperties(strip, {
+      clientLeft: { value: 2 },
+      clientWidth: { value: 124 },
+      scrollWidth: { value: 300 },
+      scrollBy: { value: scrollBy },
+    });
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(40, 0, 128, 32),
+    );
+    const bounds = vi.spyOn(button, "getBoundingClientRect");
+    bounds.mockReturnValue(new DOMRect(160, 0, 66, 28));
+    const matches = vi.spyOn(button, "matches");
+    matches.mockReturnValue(false);
+    act(() => {
+      button.focus();
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
+
+    matches.mockImplementation((selector) => selector === ":focus-visible");
+    bounds.mockReturnValue(new DOMRect(50, 0, 66, 28));
+    act(() => {
+      button.blur();
+      button.focus();
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
+    bounds.mockReturnValue(new DOMRect(160, 0, 66, 28));
+    act(() => {
+      button.blur();
+      button.focus();
+    });
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
+      left: 89,
+      behavior: "instant",
+    });
+    expect(wrongScroll).not.toHaveBeenCalled();
+    expect(button.ariaPressed).toBe("false");
+    expect(served.asked).toHaveLength(1);
+  },
+);
+
+it("reads the split a reader presses alone, and puts it in the address", async () => {
+  const { router } = await open(
+    "?table.0.0.search=den&table.0.0.page=0&table.0.0.sort=net_sales&table.0.0.direction=asc",
+  );
+  await press("Campaign");
+  expect(served.asked.slice(1)).toEqual([
+    expect.objectContaining({
+      filters: { [KEY]: "orders.campaign" },
+      blocks: ["0.0"],
+    }),
+  ]);
+  expect(headings()[0]).toBe("Campaign");
+  expect(rows()[0]?.slice(0, 3)).toEqual(["Spring", "500", "↑ 25.0%"]);
+  expect(document.querySelector("tbody a")).toBeNull();
+  // The sort by a number carries over; the search was of the countries.
+  expect(router.state.location.search).toMatchObject({
+    [KEY]: "orders.campaign",
+    "table.0.0.sort": "net_sales",
+  });
+  expect(router.state.location.search).not.toHaveProperty("table.0.0.search");
+  await press("Country");
+  expect(served.asked).toHaveLength(2);
+  expect(router.state.location.search).not.toHaveProperty(KEY);
+});
+
+it("clears this table's search and row sort on a saved split and restores the bookmark on Back", async () => {
+  const { router } = await open(
+    "?table.0.0.search=den&table.0.0.sort=orders.country&table.0.0.direction=asc",
+  );
+  await press("Campaigns");
+  expect(rows()[0]?.[0]).toBe("Spring");
+  expect(router.state.location.search["table.0.0.search"]).toBeUndefined();
+  expect(router.state.location.search["table.0.0.sort"]).toBeUndefined();
+  act(() => {
+    router.history.back();
+  });
+  await settle();
+  expect(rows()[0]?.[0]).toBe("Denmark");
+  expect(router.state.location.search["table.0.0.search"]).toBe("den");
+});
+
+it("restores a saved grouping on a dashboard without any page filters", async () => {
+  const { router } = await open("", TABLE, []);
+  await press("Campaigns");
+  expect(router.state.location.search[KEY]).toBe("orders.campaign");
+  expect(headings()[0]).toBe("Campaign");
+  await press("Default");
+  expect(router.state.location.search[KEY]).toBeUndefined();
+  expect(headings()[0]).toBe("Country");
+});
+
+it("opens a shared address on its split, and on the first for one it does not offer", async () => {
+  await open(`?${KEY}=orders.campaign`);
+  expect(served.asked).toHaveLength(1);
+  expect(served.asked[0]).toMatchObject({
+    filters: { [KEY]: "orders.campaign" },
+  });
+  expect(splits()[1]?.ariaPressed).toBe("true");
+  close();
+  await open(`?${KEY}=orders.postcode`);
+  expect(headings()[0]).toBe("Country");
+});
+
+it("sorts by a change with the rows that show none last, both ways", async () => {
+  await open("", { ...TABLE, sort: "net_sales.change" });
+  const names = () => rows().map(([name]) => name);
+  expect(names()).toEqual(["Denmark", "Sweden", "Norway", "Malta", "Total"]);
+  await press("Net sales vs prior period");
+  expect(names()).toEqual(["Norway", "Sweden", "Denmark", "Malta", "Total"]);
+});
+
+it("shows no change and no second name where the page compares with nothing", async () => {
+  await open(
+    "?compare=none&table.0.0.sort=net_sales.change&table.0.0.direction=asc",
+    { ...TABLE, sort: "net_sales.change" },
+  );
+  expect(headings()).toEqual(["Country", "Net sales", "Return rate"]);
+  expect(rows()).toHaveLength(4);
+  expect(rows()[0]?.[0]).toBe("Denmark");
+});
+
+it("offers no buttons for one split", async () => {
+  await open("", { ...TABLE, splits: [country] });
+  expect(splits()).toEqual([]);
+  expect(headings()[0]).toBe("Country");
+});

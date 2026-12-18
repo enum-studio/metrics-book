@@ -544,9 +544,35 @@ def test_a_report_declares_only_the_projects_actions_and_entity_pages() -> None:
     assert found[1].suggestion == "stores/[store]"
 
 
+def test_a_report_reads_record_types_on_an_entity_or_a_metric_but_not_targets() -> None:
+    write_files(
+        Path("."),
+        {
+            "records/note.yml": "entity: dim.id\n",
+            "records/budget.yml": "attach: {metrics: any, date: period}\n",
+            "records/annotation.yml": (
+                "attach: {metrics: any, date: range, narrow_by: []}\n"
+            ),
+        },
+    )
+    write_files(APPS, listed(app(extra="    records: [note, annotation]\n")))
+    assert check_apps(SEMANTIC, read_repo(SEMANTIC)) == []
+
+    # A period type holds targets, which a list does not answer.
+    write_files(APPS, listed(app(extra="    records: [budget, notes]\n")))
+    found = check_apps(SEMANTIC, read_repo(SEMANTIC))
+    assert [(problem.code, problem.value) for problem in found] == [
+        ("report.unknown_record_type", "budget"),
+        ("report.unknown_record_type", "notes"),
+    ]
+    assert found[1].suggestion == "note"
+
+
 @pytest.mark.parametrize(
     "extra",
     [
+        "    records: note\n",
+        "    records: []\n",
         "    actions: log_note\n",
         "    actions: []\n",
         '    actions: ["../x"]\n',

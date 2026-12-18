@@ -609,3 +609,168 @@ This stops being right when an app must save on its own, such as an autosave
 or a timer; that needs its own grant and its own decision, not a weaker click
 rule. It also stops being right when a confirmation has to bind the API, for
 example for a write that must never happen without a person seeing it.
+
+## Reading records and knowing what may be run
+
+**A script may read the record types its declaration names, through `mb.records`,
+and sees in `mb.actions` the declared actions its reader may run.** Written
+before the code.
+
+```yaml
+apps:
+  product-desk.html:
+    audience: [viewer]
+    owner: sales@example.com
+    actions: [add_product_note]
+    records: [product_note]
+```
+
+A `custom` block takes the same `records:` list. `mb check` refuses a name that
+is not a record type on an entity of the project (`report.unknown_record_type`,
+`pages.unknown_record_type`). A type attached to a metric has no entity keys to
+read it by and is refused too.
+
+**The read is the screens' read.** `mb.records(type, keys)` takes one key or up
+to 200. The host refuses an undeclared type and calls
+`GET /api/v1/records/{type}` with the person's session, the route a `records`
+block reads. Cerbos decides `read` on the type and `query` on every dataset
+holding its entity, row rules cut the keys, masked values come masked and
+`record_read` is audited. A second route made for apps would have been a second
+place to get each of those right. It needs no click, as a query needs none. It
+answers each record's current version; history stays on the screens.
+
+The declaration bounds what a script can ask for, not what the person may read:
+that is Cerbos, as above. A visitor who is not signed in, a report preview and
+an export read no records.
+
+**`mb.actions` is a list, not a permission.** The definition answer already
+passes through Cerbos, so it now holds only the declared actions that the reader
+may `run` and whose entity's datasets they may all query, which is what the
+screens ask before offering an action. A script uses it to leave out a button.
+The actions route still decides every save, for the record it names, so a save
+in the list can be refused.
+
+**Numbers after a save need no new call.** A saved record reaches the warehouse
+only when a chain run loads it (`publish: true`), so a query right after a save
+answers as before. An app shows what it saved by reading it back with
+`mb.records`; the SDK's own `app.refresh()` reruns its queries.
+
+**What this adds to the risk.** Record fields are text that anyone the writing
+action's roles allow can type, and no review of code covers them. A script that
+writes them into `innerHTML` runs that writer's markup in the frame as the person
+looking: it can read what the script can, send it out through the channels a
+report frame already leaves open, and act on the reader's next click. The frame
+holds no credential and every save keeps its click and confirm rules, and trend
+notes and warehouse text reach scripts already, but `mb.records` makes free text
+an ordinary input. The controls are review of the file and writing record text
+with `textContent`, which the docs and the examples say.
+
+This stops being right when an app must save without a click, or needs a read
+the records routes cannot answer. The next section adds a list by filter.
+
+## Listing records by filter
+
+**A script may list the records of a declared type by filter, through
+`mb.recordList`, when it cannot name them by key.** Written before the code, for
+"every open follow-up" and "every note on a metric in a period".
+
+```js
+const page = await mb.recordList("follow_up", { where: { status: "open" }, pageSize: 50 });
+// page.records, page.next_cursor (null at the end); pass cursor: page.next_cursor for the next
+```
+
+**One route, the same read.** `GET /api/v1/records/{type}/find` and
+`mb records list --where` take the same filters; `mb.recordList` calls the
+route as the person. The type must be on the app's `records:` list, as for
+`mb.records`; the host refuses any other.
+
+**The filters** are the ones a record has:
+- `where.<field>=<option>`: a field declared `type: choice`, equal to one of its
+  declared options, at most four fields. Free text is never a filter: no search
+  oracle over what people typed, and a masked value cannot be probed.
+- `metric`, with `from` and `to` (both or neither, `YYYY-MM-DD`): an attach type's
+  metric, and the records whose date range overlaps the period.
+- `key`: one entity key of an entity type.
+- `metric`, `from` and `to` on an entity type, or `key` on an attach type, is
+  `records.filter_form`. A field that is not a choice is `records.filter_not_choice`;
+  an option the field lacks is `records.filter_value`, naming the options.
+
+**The order and the limits.** Most recently updated first, then by id, so a page
+is stable while nothing changes. `page_size` is 1 to 200, default 50. The cursor
+is the position after the last record of the page, and `next_cursor` is null on
+the last page. Every cursor is sealed (AES-GCM under the masking key) to the
+reader, the type, the filters and the page size it was made for, so it is read
+as it was given and no other way: a cursor made by hand, altered, used by
+another reader or with other filters is `records.cursor_invalid`. A reader
+cannot choose where a scan starts, so cannot bisect where records they may not
+see lie; a hidden record's time and id are never given. A record edited between two pages can move to the front and be read
+again; a script that must see each record once reads until `next_cursor` is
+null and keeps the ids.
+
+**What a reader sees** is what the screens' read shows. Cerbos decides `read` on
+the type and `query` on every dataset of its entity, or of each metric an attach
+type holds; row rules cut entity keys and the stored scope; narrow values come
+masked; hidden records and old versions are left out; one `record_read` audit row
+names the type and the rows returned. Without `metric`, an attach type is listed
+across the metrics the reader may read, so a metric the reader may not read is
+absent, as it is on the screens; a reader who may read none gets an empty page.
+A reader who may not read the type gets what a missing type gets, before any
+refusal that would say what the type is. A list never says how many records it left out.
+When row rules cut an entity type, the api checks at most 1,000 records for one
+page, and a page can hold fewer than `page_size` with `next_cursor` set: keep
+reading until it is null. A cursor set after such a scan says only how many
+thousands of records the reader's filters match, hidden ones included: that
+coarse count is accepted. More than 100 metrics hold the type and no `metric`
+given is `records.find_needs_metric`; the 100 counts metrics the reader may not
+read too, one bit and no name, which is accepted. An entity type whose key
+dimension carries a policy tag masked for the reader is not listed without `key`
+(`masked_field_denied`, field `key`): a list names keys the reader did not bring.
+With `key` the reader holds the key already.
+
+**What it does not do.** A period type, whose records are targets, is not listed
+(`records.find_period_type`): a target follows its metric's value, and budgets
+have their own reads. A page export lists nothing, and a report preview's app has no record calls. A record
+type the app did not declare is refused by the host before any request.
+
+**What this adds to the risk.** Nothing a key read lacks, apart from the keys
+themselves, which a key read takes from the caller and a list gives: a masked
+key is therefore refused. The same text, the same decision, and the same rule to
+write it with `textContent`. The list lets a
+script read more records per call, up to 200 a page, so the audit row counts what
+was returned.
+
+This stops being right when an app needs to search the text of a field, count
+records without reading them, or read history; each is its own route with its
+own limits.
+
+## Query options an app's SDK sends
+
+**`timezone`, `weekStartDay` and `seeds` in a query's input are answered, not
+passed to anfra.** Written before the code. An app that declares a time zone or
+a week start, or replays a query with its seeds, sends them in every query's
+input. The api's admitted input is strict (`queryTransforms`), so it refused the
+whole query as `invalid_input` on `input`, with no word on which option. The
+cause was the shape, not a limit worth keeping: anfra's options exist, but the
+api sets three of them itself, and each is part of what a stored answer is keyed
+by.
+
+| Option | The api's own value | What a caller gets |
+|---|---|---|
+| `timezone` | `Etc/UTC`, always. Kept answers are keyed by the UTC day (the compile-each-query-once spec), so a zone per query would move a period's dates within one key. | `UTC` and its aliases are accepted and change nothing. Any other zone is refused: `invalid_input`, field `input.timezone`. |
+| `weekStartDay` | The project's `week_starts` in `brand.json`, the same day pages and metric values use. | That day is accepted and changes nothing. Another day is refused: field `input.weekStartDay`, the rule names the project's day. |
+| `seeds` | `referenceTime` is the api's own, set only for a compile ahead of a UTC day. | An empty `seeds` is accepted. A `referenceTime` is refused: field `input.seeds.referenceTime`. |
+| `pagination` | The host's: page 1 only, sent as `limit`. | Unchanged: page 1 only, `pageSize` sent as `limit`. |
+
+A refusal carries `field`, `value`, the `rule` and a `suggestion` that passes,
+such as setting `query.default.input.timezone` to `UTC` in the app. The check is
+in `POST /api/v1/query` only (`apps/api/src/rest/query-options.ts`), which knows
+the project's week start. It runs after the shape is read and before the query
+service, and what the service receives holds none of the three keys, so row
+rules, masking, the compile key and the allowlist see exactly the input they saw
+before. MCP, page exports and every other caller keep the strict shape. An
+option is never chosen by a caller: it is either what the api does already or
+refused, so a caller cannot move a number, or a period's boundary, by sending one.
+
+This stops being right when anfra serves every zone from one compile (then the
+UTC key goes and a zone can be an option of its own), or when a project needs a
+reader's week start: that is a project setting first, in `brand.json`.

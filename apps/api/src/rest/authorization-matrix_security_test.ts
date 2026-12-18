@@ -1304,6 +1304,7 @@ it.each(["viewer", "sales_viewer", "admin", "none", "service"])(
 it.each([
   ["GET", "/admin/people"],
   ["GET", "/admin/access/roles"],
+  ["GET", "/admin/people/missing_person/access"],
   ["POST", "/admin/access-test"],
   ["GET", "/admin/service-accounts"],
   ["GET", "/me/connections"],
@@ -1332,7 +1333,10 @@ it.each([
             ? 404
             : 200
           : roles.includes("admin")
-            ? 200
+            ? // Nobody has this id: an admin gets past the decision.
+              path.includes("missing_person")
+              ? 404
+              : 200
             : 403,
       );
     }

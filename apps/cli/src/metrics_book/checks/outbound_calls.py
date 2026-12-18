@@ -10,6 +10,7 @@ runs it in its vitest shard too.
 
 from pathlib import Path
 
+from metrics_book.checks.files import within
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 
@@ -27,11 +28,7 @@ INPUTS = (
 
 
 def is_scanned(path: Path) -> bool:
-    return (
-        not Path("stack.yml").exists()
-        and CONFIG.is_file()
-        and any(path.is_relative_to(each) for each in INPUTS)
-    )
+    return not Path("stack.yml").exists() and CONFIG.is_file() and within(path, INPUTS)
 
 
 register(

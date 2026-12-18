@@ -13,10 +13,13 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { calendarDate } from "../../../shell/dates";
+import { Explained, type Meaning } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
-import { KindLink } from "../../../shell/ui";
+import { readable } from "../../../shell/text";
+import { KindLink, targetOf, useUi } from "../../../shell/ui";
 import type { PageFilters } from "../../filters";
+import { useMeanings, type Meanings } from "../../meanings";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { BlockToolsHint } from "../../hint";
@@ -36,6 +39,7 @@ export default function ProfitAndLoss(props: BlockProps) {
   const { inputs, filters, parameter } = props;
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
+  const meanings = useMeanings(viewer);
   const read = useBlockRead();
   const large = useLargeView();
   // The lines the reader folded, the same in the block and its large view.
@@ -87,6 +91,7 @@ export default function ProfitAndLoss(props: BlockProps) {
           )
         }
         fold={setFolded}
+        meanings={meanings}
         tools={
           whole || !large.offered ? undefined : (
             <>
@@ -167,6 +172,7 @@ export function Statement({
   filters,
   folded,
   fold,
+  meanings,
   tools,
 }: {
   data: StatementData;
@@ -174,6 +180,7 @@ export function Statement({
   filters: Pick<PageFilters, "compare" | "range">;
   folded: ReadonlySet<number>;
   fold: (folded: ReadonlySet<number>) => void;
+  meanings?: Meanings;
   /** What stands at the end of the row of controls. */
   tools?: ReactNode;
 }) {
@@ -282,6 +289,15 @@ export function Statement({
                   key={line.index}
                   id={id}
                   line={line}
+                  meaning={
+                    line.ref === null
+                      ? undefined
+                      : meanings?.metric(
+                          line.ref.dataset,
+                          line.ref.metric,
+                          readable(line.ref.metric),
+                        )
+                  }
                   lines={lines}
                   kind={
                     line.kind !== "line"
@@ -334,6 +350,7 @@ export function Statement({
 function Row({
   id,
   line,
+  meaning,
   lines,
   kind,
   width,
@@ -350,6 +367,8 @@ function Row({
 }: {
   id: string;
   line: LineView;
+  /** What the line's metric is, where it has one this reader may see. */
+  meaning: Meaning | undefined;
   lines: readonly LineView[];
   kind: "line" | "group" | "total" | "bottom" | "ratio" | "section";
   /** How many columns the table has, for a band across all of them. */
@@ -366,6 +385,7 @@ function Row({
   compareName: string;
   brand: NumberBrand;
 }) {
+  const ui = useUi();
   if (kind === "section")
     return (
       <tr id={`${id}-line-${String(line.index)}`} role="row" data-row="section">
@@ -407,13 +427,25 @@ function Row({
               dataset: line.ref?.dataset ?? "",
               metric: line.ref?.metric ?? "",
             }}
+            title={meaning === undefined ? line.about : undefined}
             className="mb-pl-link"
           >
             {content}
           </Link>
         )}
       >
-        {line.name}
+        <Explained
+          meaning={meaning}
+          // Without a page to open, the name is there to be read alone.
+          alone={
+            targetOf(ui, "metric", {
+              dataset: line.ref.dataset,
+              name: line.ref.metric,
+            }).kind === "none"
+          }
+        >
+          {line.name}
+        </Explained>
       </KindLink>
     );
   return (

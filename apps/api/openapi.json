@@ -387,6 +387,12 @@
                   "description": "The name a team's home gives it.",
                   "type": ["string", "null"]
                 },
+                "invited": {
+                  "description": "How many open invitations would give it.",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
                 "ops_actions": {
                   "description": "Read runs and health, queue a run, roll back, discard deliveries.",
                   "items": {
@@ -401,6 +407,12 @@
                   },
                   "type": "array"
                 },
+                "people": {
+                  "description": "How many people hold it now, through any rule. Suspended people and open invitations do not count.",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
                 "policy_tags": {
                   "items": {
                     "type": "string"
@@ -408,7 +420,7 @@
                   "type": "array"
                 },
                 "record_types": {
-                  "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone.",
+                  "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it.",
                   "items": {
                     "type": "string"
                   },
@@ -434,6 +446,39 @@
                 "role": {
                   "type": "string"
                 },
+                "scope": {
+                  "description": "The domain, policy tag or metric folder of a role that is one right with a scope, else null.",
+                  "type": ["string", "null"]
+                },
+                "secrets": {
+                  "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                  "type": "boolean"
+                },
+                "service_accounts": {
+                  "description": "How many service accounts declare it.",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "source": {
+                  "description": "Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).",
+                  "enum": [
+                    "core",
+                    "project",
+                    "restricted_data",
+                    "hidden_values",
+                    "target_folder",
+                    "assignment"
+                  ],
+                  "type": "string"
+                },
+                "target_folders": {
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "team": {
                   "description": "True for a role shell.yml declares as a team.",
                   "type": "boolean"
@@ -443,6 +488,8 @@
                 "role",
                 "team",
                 "heading",
+                "source",
+                "scope",
                 "admin_actions",
                 "ops_actions",
                 "datasets",
@@ -452,7 +499,12 @@
                 "reports",
                 "actions",
                 "record_types",
-                "policy_tags"
+                "target_folders",
+                "secrets",
+                "policy_tags",
+                "people",
+                "invited",
+                "service_accounts"
               ],
               "type": "object"
             },
@@ -1945,6 +1997,17 @@
               }
             ]
           },
+          "gap": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "landing": {
             "anyOf": [
               {
@@ -2141,6 +2204,7 @@
           "target_to_date",
           "full_target",
           "pace",
+          "gap",
           "landing",
           "last_year",
           "status",
@@ -2200,6 +2264,10 @@
               "objective": {
                 "type": "string"
               },
+              "target_gap": {
+                "enum": ["absolute", "percent"],
+                "type": "string"
+              },
               "title": {
                 "type": "string"
               },
@@ -2209,7 +2277,14 @@
                 "type": "integer"
               }
             },
-            "required": ["key", "year", "title", "objective", "file"],
+            "required": [
+              "key",
+              "year",
+              "title",
+              "objective",
+              "file",
+              "target_gap"
+            ],
             "type": "object"
           },
           "plans": {
@@ -2244,6 +2319,9 @@
                 "dimension": {
                   "type": "string"
                 },
+                "field": {
+                  "type": "string"
+                },
                 "metric": {
                   "type": "string"
                 },
@@ -2252,6 +2330,17 @@
                     "additionalProperties": false,
                     "properties": {
                       "full_target": {
+                        "anyOf": [
+                          {
+                            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "gap": {
                         "anyOf": [
                           {
                             "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
@@ -2337,6 +2426,7 @@
                       "target_to_date",
                       "full_target",
                       "pace",
+                      "gap",
                       "landing",
                       "last_year",
                       "status",
@@ -2839,6 +2929,9 @@
                     "share": {
                       "type": ["number", "null"]
                     },
+                    "short_name": {
+                      "type": "string"
+                    },
                     "sign": {
                       "anyOf": [
                         {
@@ -2916,6 +3009,9 @@
             "required": ["from", "to", "comparison_from", "comparison_to"],
             "type": "object"
           },
+          "short_name": {
+            "type": "string"
+          },
           "truncated": {
             "type": "boolean"
           }
@@ -2976,6 +3072,9 @@
                     },
                     "reason": {
                       "type": ["string", "null"]
+                    },
+                    "short_name": {
+                      "type": "string"
                     },
                     "visible": {
                       "const": true,
@@ -3040,6 +3139,9 @@
           "sentence": {
             "type": ["string", "null"]
           },
+          "short_name": {
+            "type": "string"
+          },
           "terms": {
             "items": {
               "anyOf": [
@@ -3063,6 +3165,9 @@
                     },
                     "prior": {
                       "type": ["string", "null"]
+                    },
+                    "short_name": {
+                      "type": "string"
                     },
                     "visible": {
                       "const": true,
@@ -4678,10 +4783,17 @@
               "records.split_value_case",
               "records.period_overlaps",
               "records.period_closed",
+              "records.period_closed_has_target",
               "records.days_incomplete",
               "records.replace_uncovered",
               "records.too_many_keys",
               "records.metric_qualified",
+              "records.filter_form",
+              "records.filter_not_choice",
+              "records.filter_value",
+              "records.find_period_type",
+              "records.find_needs_metric",
+              "records.cursor_invalid",
               "records.split_binding_conflict",
               "actions.batch_size",
               "actions.batch_duplicate",
@@ -4834,6 +4946,7 @@
               "pages.export_not_yet",
               "pages.filter_needed",
               "pages.grain_not_offered",
+              "pages.split_not_offered",
               "policy_tags.lineage_untagged",
               "private_key_refused",
               "query_sql_too_large",
@@ -6431,7 +6544,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.18"
+    "version": "0.5.21"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7118,7 +7231,7 @@
     },
     "/api/v1/actions/{name}": {
       "post": {
-        "description": "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.",
+        "description": "Runs a declared action that writes records: Cerbos decides the action and the entity's dataset, audit_event records the decision, the input is checked against the action's fields, then the record is written in the audit row's transaction. Budget period actions also accept {items: [...]} with 1 to 400 exact-decimal items, applying all or none. Each item has its own record decision and audit. Budget values have at most 38 digits across integer and fraction, and duplicate targets are refused with both indexes. Single budget creates and record-id edits also require exact decimal strings. Setting an existing period versions it; an equal value is unchanged. A month set by day needs every one of its days in the same write. replace: true beside items also hides the budgets at another grain that the items cover whole, so a month becomes its days, or days become a month, in one write. backfill: true beside items also fills periods that have already closed and hold no target, under the backfill action of the record type's policy (budget owners and admin by default) and audited as a backfill; a closed period that already has a target stays refused with records.period_closed_has_target. Batch answers carry changes with old, new and version, the replaced budgets and summary counts. A hidden or unknown action answers like a missing one. dry_run=true runs every decision and check and writes only the audit row marking it. A connection action queues one bound, single-use grant and answers 202 with a send_id. Agents run it against a production project only when a person tells them to.",
         "operationId": "run_action",
         "parameters": [
           {
@@ -7230,6 +7343,9 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "backfill": {
+                        "type": "boolean"
+                      },
                       "items": {
                         "items": {
                           "additionalProperties": false,
@@ -7328,6 +7444,9 @@
                             "format": "date",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                             "type": "string"
+                          },
+                          "backfill": {
+                            "type": "boolean"
                           },
                           "change": {
                             "enum": ["new", "changed", "unchanged"],
@@ -7505,6 +7624,9 @@
                             "format": "date",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                             "type": "string"
+                          },
+                          "backfill": {
+                            "type": "boolean"
                           },
                           "change": {
                             "enum": ["new", "changed", "unchanged"],
@@ -8752,7 +8874,7 @@
     },
     "/api/v1/admin/access/roles": {
       "get": {
-        "description": "Every role the project names or somebody holds, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
+        "description": "Every role the project names or somebody holds, where its name comes from, how many hold it, and what each opens by itself: the policies decide it as for a person who holds that role alone and no attribute. A role only a policy condition names is not listed, and giving it still works.",
         "operationId": "list_access_roles",
         "responses": {
           "200": {
@@ -9973,6 +10095,557 @@
           }
         ],
         "summary": "Set a person's title",
+        "tags": ["Administration"]
+      }
+    },
+    "/api/v1/admin/people/{id}/access": {
+      "get": {
+        "description": "What the person's roles and attributes open together, as the policies decide it now, and what each role opens by itself. It also lists the policy tags whose values stay hidden from them and the rules that give the roles.",
+        "operationId": "get_person_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "assignments": {
+                      "description": "The rules that give the roles, each with its id and revision.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attributes": {
+                            "additionalProperties": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "domain": {
+                            "type": ["string", "null"]
+                          },
+                          "email": {
+                            "type": ["string", "null"]
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "idp_group": {
+                            "type": ["string", "null"]
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "string"
+                          },
+                          "roles": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "roles",
+                          "attributes",
+                          "id",
+                          "revision",
+                          "email",
+                          "domain",
+                          "idp_group",
+                          "provider"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "attributes": {
+                      "additionalProperties": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "description": "The person's attributes, by name. The policies and the row rules may read them; row_limits says where a row rule does.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "datasets": {
+                      "description": "How many datasets the project has.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "hidden_policy_tags": {
+                      "description": "The policy tags whose real values stay hidden from them.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "restricted_datasets": {
+                      "description": "How many of them belong to a restricted domain.",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "roles": {
+                      "description": "Each role the person holds and what it opens alone, so a right is given by the roles that list it.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actions": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "admin_actions": {
+                            "description": "What it may do as an admin.",
+                            "items": {
+                              "enum": [
+                                "manage_access",
+                                "impersonate",
+                                "manage_credentials",
+                                "revoke_connection",
+                                "read_access",
+                                "read_audit",
+                                "test_alerts"
+                              ],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "datasets": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "heading": {
+                            "description": "The name a team's home gives it.",
+                            "type": ["string", "null"]
+                          },
+                          "ops_actions": {
+                            "description": "Read runs and health, queue a run, roll back, discard deliveries.",
+                            "items": {
+                              "enum": ["read", "queue", "rollback", "discard"],
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "pages": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "policy_tags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "record_types": {
+                            "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "reports": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "restricted_datasets": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "restricted_domains": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "The domain, policy tag or metric folder of a role that is one right with a scope, else null.",
+                            "type": ["string", "null"]
+                          },
+                          "secrets": {
+                            "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                            "type": "boolean"
+                          },
+                          "source": {
+                            "description": "Where the name comes from: core (ships with the product), project (a team, or named by a page, report or action), restricted_data (one restricted domain), hidden_values (one policy tag), target_folder (one metric folder), or assignment (only someone's access names it).",
+                            "enum": [
+                              "core",
+                              "project",
+                              "restricted_data",
+                              "hidden_values",
+                              "target_folder",
+                              "assignment"
+                            ],
+                            "type": "string"
+                          },
+                          "target_folders": {
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "team": {
+                            "description": "True for a role shell.yml declares as a team.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "role",
+                          "team",
+                          "heading",
+                          "source",
+                          "scope",
+                          "admin_actions",
+                          "ops_actions",
+                          "datasets",
+                          "restricted_datasets",
+                          "restricted_domains",
+                          "pages",
+                          "reports",
+                          "actions",
+                          "record_types",
+                          "target_folders",
+                          "secrets",
+                          "policy_tags"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "row_limits": {
+                      "description": "Where the project's row rules limit the rows of a dataset they query: the attribute a rule reads, the person's values and the datasets. No value means no row of those datasets.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attribute": {
+                            "type": "string"
+                          },
+                          "datasets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "values": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": ["attribute", "values", "datasets"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "suspended": {
+                      "description": "True for a suspended person, whose rules give no role now.",
+                      "type": "boolean"
+                    },
+                    "title": {
+                      "type": ["string", "null"]
+                    },
+                    "together": {
+                      "additionalProperties": false,
+                      "description": "What the person can do now. A right no single role lists comes from several together.",
+                      "properties": {
+                        "actions": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "admin_actions": {
+                          "description": "What it may do as an admin.",
+                          "items": {
+                            "enum": [
+                              "manage_access",
+                              "impersonate",
+                              "manage_credentials",
+                              "revoke_connection",
+                              "read_access",
+                              "read_audit",
+                              "test_alerts"
+                            ],
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "datasets": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "ops_actions": {
+                          "description": "Read runs and health, queue a run, roll back, discard deliveries.",
+                          "items": {
+                            "enum": ["read", "queue", "rollback", "discard"],
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "pages": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "policy_tags": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "record_types": {
+                          "description": "The record types it writes. One whose writers follow a metric's owner tag is listed for admin alone; target_folders says who else writes it.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "reports": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "restricted_datasets": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "restricted_domains": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "secrets": {
+                          "description": "Opens the Secrets section, which shows no value. The policies decide again which names it lists there.",
+                          "type": "boolean"
+                        },
+                        "target_folders": {
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "admin_actions",
+                        "ops_actions",
+                        "datasets",
+                        "restricted_datasets",
+                        "restricted_domains",
+                        "pages",
+                        "reports",
+                        "actions",
+                        "record_types",
+                        "target_folders",
+                        "secrets",
+                        "policy_tags"
+                      ],
+                      "type": "object"
+                    },
+                    "truncated": {
+                      "description": "True when the person holds more roles than one answer lists.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "email",
+                    "title",
+                    "suspended",
+                    "roles",
+                    "together",
+                    "hidden_policy_tags",
+                    "row_limits",
+                    "datasets",
+                    "restricted_datasets",
+                    "truncated",
+                    "attributes",
+                    "assignments"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Show what one person can do, and which role gives it",
         "tags": ["Administration"]
       }
     },
@@ -20820,6 +21493,9 @@
                                 "name": {
                                   "type": "string"
                                 },
+                                "short_name": {
+                                  "type": "string"
+                                },
                                 "summary": {
                                   "anyOf": [
                                     {
@@ -22705,6 +23381,13 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "period_dimensions": {
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$",
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "relationships": {
                       "items": {
@@ -37509,6 +38192,25 @@
                       },
                       "type": "array"
                     },
+                    "split_by_descriptions": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["label", "text"],
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "summary": {
                       "type": ["string", "null"]
                     },
@@ -43704,6 +44406,54 @@
                       "required": ["transformed_at", "inputs", "complete"],
                       "type": "object"
                     },
+                    "descriptions": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dimensions": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["label", "text"],
+                            "type": "object"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "metrics": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "type": ["string", "null"]
+                              },
+                              "text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["label", "text"],
+                            "type": "object"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "viewer": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["metrics", "dimensions", "viewer"],
+                      "type": "object"
+                    },
                     "exports": {
                       "items": {
                         "enum": ["present", "markdown", "pdf", "pptx"],
@@ -43796,6 +44546,58 @@
                       },
                       "type": "array"
                     },
+                    "header": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dataset": {
+                          "type": "string"
+                        },
+                        "facts": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dimension": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["dimension"],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dataset": {
+                                    "type": "string"
+                                  },
+                                  "follows_period": {
+                                    "type": "boolean"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "metric": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["metric", "dataset"],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["dataset", "facts"],
+                      "type": "object"
+                    },
                     "hint": {
                       "type": "string"
                     },
@@ -43812,6 +44614,19 @@
                     "layout": {
                       "const": "fill",
                       "type": "string"
+                    },
+                    "list": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["path", "title"],
+                      "type": "object"
                     },
                     "metric_descriptors": {
                       "additionalProperties": false,
@@ -44088,6 +44903,31 @@
                     },
                     "title": {
                       "type": "string"
+                    },
+                    "value_names": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "names": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -46569,6 +47409,17 @@
                         "maxItems": 100,
                         "type": "array"
                       },
+                      "seeds": {
+                        "additionalProperties": false,
+                        "description": "The seeds the SDK sends back to replay a query. The api counts relative dates from today in UTC: leave seeds out; a reference time is refused.",
+                        "properties": {
+                          "referenceTime": {
+                            "maxLength": 64,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "sorts": {
                         "items": {
                           "additionalProperties": false,
@@ -46588,6 +47439,24 @@
                         },
                         "maxItems": 100,
                         "type": "array"
+                      },
+                      "timezone": {
+                        "description": "The time zone the SDK sends. Queries run in UTC: send UTC (or Etc/UTC) or leave it out; another zone is refused.",
+                        "maxLength": 64,
+                        "type": "string"
+                      },
+                      "weekStartDay": {
+                        "description": "The week start the SDK sends. Queries use the project's own week start: send that day or leave it out; another day is refused.",
+                        "enum": [
+                          "sunday",
+                          "monday",
+                          "tuesday",
+                          "wednesday",
+                          "thursday",
+                          "friday",
+                          "saturday"
+                        ],
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -50215,6 +51084,343 @@
         "tags": ["Catalog"]
       }
     },
+    "/api/v1/records/{type}/find": {
+      "get": {
+        "description": "One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.",
+        "operationId": "find_records",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "metric",
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "schema": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "pattern": "^[1-9]\\d{0,2}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 200,
+              "pattern": "^s1\\.[A-Za-z0-9_-]{100,200}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "next_cursor": {
+                      "description": "Send as cursor to read the next page; null on the last page. A page can hold fewer than page_size records while it is set.",
+                      "type": ["string", "null"]
+                    },
+                    "records": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attach_grain": {
+                            "type": ["string", "null"]
+                          },
+                          "author": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "fields": {
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/__schema0"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "from": {
+                            "type": ["string", "null"]
+                          },
+                          "hidden": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": ["string", "null"]
+                          },
+                          "masked_fields": {
+                            "description": "Narrow keys this caller sees masked, one entry per masked policy tag, with the mask applied; a deny or null key is left out of narrow. Absent when nothing is masked. A filter on a masked key is refused with masked_field_filter, or masked_field_denied for deny.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "field": {
+                                  "description": "narrow.<key>, the masked narrow key.",
+                                  "type": "string"
+                                },
+                                "mask": {
+                                  "enum": [
+                                    "sha256",
+                                    "sha256_number",
+                                    "round",
+                                    "null",
+                                    "constant",
+                                    "deny",
+                                    "last4",
+                                    "year"
+                                  ],
+                                  "type": "string"
+                                },
+                                "semantic_field": {
+                                  "description": "The dimension behind the key, as model.field.",
+                                  "type": "string"
+                                },
+                                "tag": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["field", "tag", "mask"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "metric": {
+                            "type": ["string", "null"]
+                          },
+                          "narrow": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "description": "The dimension values the record is narrowed to, as the reader may see them: a value a policy tag masks for the reader is masked as a query shows it (a sha256 value reads h_ and 16 hex characters), and one whose mask is deny or null is left out. masked_fields lists each.",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "to": {
+                            "type": ["string", "null"]
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "key",
+                          "fields",
+                          "author",
+                          "version",
+                          "hidden",
+                          "metric",
+                          "from",
+                          "to",
+                          "attach_grain",
+                          "narrow",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["records", "next_cursor"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "oauth2": ["metrics:read"]
+          },
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Find records of a type by filter",
+        "tags": ["Catalog"]
+      }
+    },
     "/api/v1/records/{type}/{id}/history": {
       "get": {
         "operationId": "get_record_history",
@@ -51107,6 +52313,12 @@
                     },
                     "path": {
                       "type": "string"
+                    },
+                    "records": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": ["path", "html", "brand"],
@@ -52524,6 +53736,31 @@
                         }
                       },
                       "required": ["enabled", "sections", "links"],
+                      "type": "object"
+                    },
+                    "value_names": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "const": true,
+                            "type": "boolean"
+                          },
+                          "names": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
                       "type": "object"
                     }
                   },

@@ -1,20 +1,13 @@
-import { Select } from "../../../shell/page";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, ApiError, read } from "../../../api/client";
+import { api, read } from "../../../api/client";
 import { SideSheet } from "../../../shell/side-sheet";
-import { sentence } from "../../../shell/text";
 import { Refused } from "../../../admin/ui";
 import type { Action, RecordEntry } from "./data";
 import { ActionSendStatus } from "../table/action-send";
 import { RecordList } from "./list";
+import { ActionField, fieldValues } from "./action-field";
 
-/** A field's current value for its input: text, a number when numbers count, else empty. */
-function textOf(value: unknown, numbers: boolean): string {
-  if (typeof value === "string") return value;
-  if (numbers && typeof value === "number") return String(value);
-  return "";
-}
 import type { SignedInPageViewer } from "../../viewer";
 
 export function ActionDrawer({
@@ -48,13 +41,7 @@ export function ActionDrawer({
             body: { record_id: record.id, hide: true },
           }),
         );
-      const fields: Record<string, string | number | boolean> = {};
-      for (const field of action.fields) {
-        const value = data.get(field.name);
-        if (field.type === "bool") fields[field.name] = data.has(field.name);
-        else if (typeof value === "string" && value !== "")
-          fields[field.name] = field.type === "number" ? Number(value) : value;
-      }
+      const fields = fieldValues(action.fields, data);
       return read(
         api.POST("/api/v1/actions/{name}", {
           params: { path: { name: action.name } },
@@ -125,63 +112,12 @@ export function ActionDrawer({
           )}
           {!hide &&
             action.fields.map((field) => (
-              <label key={field.name} className="flex flex-col gap-1">
-                <span>{sentence(field.name)}</span>
-                {field.type === "choice" ? (
-                  <Select
-                    name={field.name}
-                    required={field.required}
-                    defaultValue={textOf(record?.fields[field.name], false)}
-                  >
-                    <option value="">Choose</option>
-                    {field.options?.map((option) => (
-                      <option key={option} value={option}>
-                        {sentence(option)}
-                      </option>
-                    ))}
-                  </Select>
-                ) : (
-                  <input
-                    className="field"
-                    name={field.name}
-                    defaultChecked={
-                      field.type === "bool"
-                        ? record?.fields[field.name] === true
-                        : undefined
-                    }
-                    defaultValue={
-                      field.type === "bool"
-                        ? undefined
-                        : textOf(record?.fields[field.name], true)
-                    }
-                    type={
-                      field.type === "bool"
-                        ? "checkbox"
-                        : field.type === "person"
-                          ? "text"
-                          : field.type
-                    }
-                    required={
-                      field.type === "bool" ? undefined : field.required
-                    }
-                    maxLength={field.type === "text" ? field.max : undefined}
-                    min={field.type === "number" ? field.min : undefined}
-                    max={field.type === "number" ? field.max : undefined}
-                    step={field.type === "number" ? "any" : undefined}
-                  />
-                )}
-                {field.type === "person" && (
-                  <small className="text-ink-secondary">
-                    Use the person's sign-in ID.
-                  </small>
-                )}
-                {error instanceof ApiError &&
-                  error.detail?.field === field.name && (
-                    <span role="alert" className="text-worse">
-                      {error.message} {error.detail.suggestion}
-                    </span>
-                  )}
-              </label>
+              <ActionField
+                key={field.name}
+                field={field}
+                current={record?.fields[field.name]}
+                error={error}
+              />
             ))}
           <Refused error={error} />
           <button

@@ -26,12 +26,15 @@ function Preview({
   pasted,
   reading: { rows, total },
   by,
+  named,
   grain,
   onPlace,
 }: {
   pasted: Pasted;
   reading: Reading;
   by: string | null;
+  /** A split's value as a person reads it. */
+  named: (value: string) => string;
   grain: string;
   onPlace: () => void;
 }) {
@@ -44,7 +47,7 @@ function Preview({
       ? LEFT_OUT
       : by === null
         ? "Target"
-        : (values[total === "first" ? at - 1 : at] ?? "");
+        : named(values[total === "first" ? at - 1 : at] ?? "");
   const period = (at: number) => periods[at]?.label ?? "";
   const columns = Array.from({ length: width }, (_, at) => ({
     at,
@@ -127,12 +130,15 @@ function Preview({
 export function PasteSheet({
   pasted,
   by,
+  named,
   grain,
   onPlace,
   onClose,
 }: {
   pasted: Pasted;
   by: string | null;
+  /** A split's value as a person reads it. */
+  named: (value: string) => string;
   grain: string;
   onPlace: (reading: Reading) => void;
   onClose: () => void;
@@ -163,6 +169,7 @@ export function PasteSheet({
             pasted={pasted}
             reading={reading}
             by={by}
+            named={named}
             grain={grain}
             onPlace={() => {
               onPlace(reading);

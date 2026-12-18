@@ -1,5 +1,6 @@
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
+import { brandQuery } from "../shell/brand";
 import { optionsQuery, pageQuery, shellQuery } from "./data";
 import { entityPagePath } from "./filters";
 import { FILTER_COMMAND, type FilterCommand } from "./filter-bar";
@@ -76,6 +77,9 @@ it("reads a link's filters and writes a chosen period and comparison back to the
   expect(chip("period").querySelector(".chip-v")?.textContent).toBe(
     "Last month",
   );
+  expect(chip("compare").getAttribute("aria-description")).toMatch(
+    /1\D+30 Sept? 2026/u,
+  );
   expect(chip("country").textContent).toContain("2 chosen");
   act(() => {
     chip("compare").click();
@@ -94,6 +98,24 @@ it("reads a link's filters and writes a chosen period and comparison back to the
   });
   expect(popover()).toBeNull();
   expect(chip("compare").querySelector(".chip-v")?.textContent).toBe("None");
+  expect(chip("compare").hasAttribute("aria-description")).toBe(false);
+});
+
+it("shows the comparison dates in the project's locale on the chip and in its menu", async () => {
+  await openAt("/pages/sales/overview?period=last_quarter", (client) => {
+    client.setQueryData(brandQuery.queryKey, (brand) =>
+      brand === undefined ? undefined : { ...brand, locale: "fr-FR" },
+    );
+  });
+  const dates = chip("compare").getAttribute("aria-description");
+  expect(dates).toMatch(/1(?:er)? avr.*30 juin 2026/u);
+  expect(chip("compare").querySelector(".filter-dates")?.textContent).toBe(
+    dates,
+  );
+  act(() => {
+    chip("compare").click();
+  });
+  expect(popover()?.querySelector(".pop-note")?.textContent).toBe(dates);
 });
 
 it("adds a filter from + Filter: the unset declared dimensions, then the chosen one's values to search and check", async () => {
@@ -273,6 +295,9 @@ it("opens on a dimension's default, clears it to a link that stays clear, and re
   });
   expect(bar().querySelector("[data-filter='country']")).toBeNull();
   expect(router.state.location.searchStr).toBe("?country=");
+  expect([...bar().querySelectorAll("button")].at(-1)).toBe(
+    button("Reset filters"),
+  );
   await act(async () => {
     button("Reset filters")?.click();
     await router.invalidate();
@@ -287,12 +312,12 @@ it("shows a dimension's values as words, keeping the raw value as the filter val
     seedCountries(["no_tracked_visit", "web"]),
   );
   const open = chip("country").querySelector<HTMLButtonElement>(".dim-open");
-  expect(open?.querySelector(".chip-v")?.textContent).toBe("No tracked visit");
+  expect(open?.querySelector(".chip-v")?.textContent).toBe("No Tracked Visit");
   expect(open?.getAttribute("title")).toBe("no_tracked_visit");
   act(() => {
     open?.click();
   });
-  const option = row("No tracked visit");
+  const option = row("No Tracked Visit");
   expect(option.getAttribute("title")).toBe("no_tracked_visit");
   expect(option.querySelector("input")?.checked).toBe(true);
   await act(async () => {
@@ -304,7 +329,7 @@ it("shows a dimension's values as words, keeping the raw value as the filter val
   });
 });
 
-it("shows an entity page's parameter as a fixed chip", async () => {
+it("leaves the entity to the title: the bar holds the page's own filters", async () => {
   await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -316,10 +341,11 @@ it("shows an entity page's parameter as a fixed chip", async () => {
       },
     });
   });
-  const parameter = document.querySelector("[data-parameter]");
-  expect(parameter?.textContent).toBe("no_tracked_visit");
-  expect(parameter?.getAttribute("title")).toBe("no_tracked_visit");
-  expect(parameter?.closest(".chip")?.querySelector("button")).toBeNull();
+  expect(
+    [...bar().querySelectorAll("[data-filter]")].map((each) =>
+      each.getAttribute("data-filter"),
+    ),
+  ).toEqual(["period"]);
   expect(bar().textContent).not.toContain("Compare");
 });
 

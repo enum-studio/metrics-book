@@ -5,9 +5,7 @@
   border: 0;
   background: none;
   color: inherit;
-  font: inherit;
   font-feature-settings: inherit;
-  letter-spacing: inherit;
   text-align: inherit;
   cursor: pointer;
 }
@@ -51,6 +49,41 @@
 
 [data-kpi-tile]:has(> .rows-button) [data-kpi-label] {
   padding-inline-end: 1.75rem;
+}
+
+/* What a limited figure counts opens from a (?) in the same corner, before the
+   rows control. Paper has no (?), so there the tile says it. */
+@media screen {
+  [data-figure-about][data-behind-hint] {
+    display: none;
+  }
+}
+
+.tile-hint {
+  position: absolute;
+  inset-block-start: calc(var(--mb-density-pad) * 0.75 - 2px);
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5);
+  z-index: 1;
+}
+
+[data-kpi-tile]:has(> .tile-hint) [data-kpi-label] {
+  padding-inline-end: 1.75rem;
+}
+
+[data-kpi-tile]:has(> .rows-button) > .tile-hint {
+  inset-inline-end: calc(var(--mb-density-pad) * 0.5 + 1.75rem);
+}
+
+/* Level with the rows control, which a finger gets as a full target. */
+@media (pointer: coarse) {
+  [data-kpi-tile]:has(> .rows-button) > .tile-hint {
+    inset-block-start: calc((var(--tap) - var(--space-6)) / 2);
+    inset-inline-end: calc((var(--tap) - var(--space-6)) / 2 + 1.75rem);
+  }
+}
+
+[data-kpi-tile]:has(> .rows-button):has(> .tile-hint) [data-kpi-label] {
+  padding-inline-end: 3.5rem;
 }
 
 /* On a card a long column name wraps, so a key or a date beside it, which

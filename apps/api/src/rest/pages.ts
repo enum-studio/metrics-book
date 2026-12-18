@@ -24,10 +24,14 @@ import {
   streamedQueryResponse,
   withQueryResponse,
 } from "../http/query-response.js";
-import { pageMetricDescriptor } from "../services/catalog-shapes.js";
+import {
+  pageDescriptions,
+  pageMetricDescriptor,
+} from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
 import { pageDataFreshness } from "../services/page-freshness.js";
 import { uiSchema } from "../services/ui.js";
+import { valueNamesAnswer } from "../services/value-names.js";
 import { currentTiming, seesTiming, timed, timedSync } from "../http/timing.js";
 import {
   describe,
@@ -50,6 +54,8 @@ callers(
 const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(z.enum(["present", "markdown", "pdf", "pptx"]));
 const shellAnswer = z.object({
+  /** What a person reads for a stored value of a text dimension. Left out when nothing is named. */
+  value_names: valueNamesAnswer.optional(),
   groups: z.array(
     z.object({
       name: z.string(),
@@ -163,6 +169,13 @@ const pageAnswer = z.object({
       items: z.record(z.string(), pageMetricDescriptor),
     })
     .optional(),
+  /**
+   * What the metrics (`dataset.metric`) and dimensions (`model.field`) the
+   * page shows by name mean, a sentence each, as the catalog shows them to
+   * this viewer. One the viewer may not see, or that has no description, is
+   * left out.
+   */
+  descriptions: pageDescriptions.extend({ viewer: z.string() }).optional(),
   actions: z.array(action).optional(),
   record_types: z
     .array(
@@ -215,7 +228,9 @@ const pageAnswer = z.object({
   /** Computed by mb build for a guide. */
   reading_minutes: z.number().optional(),
   /**
-   * The page's filters, each as the page offers it. `show: always` keeps a
+   * The page's filters and the shell's calendar definitions, in shell order.
+   * Only names in `filters` accept reader input. A hidden period or comparison
+   * supplies its default when there is no visible one. `show: always` keeps a
    * dimension on the bar with no value. `needed` is one the page reads nothing
    * without: pass one value, or one or more for `several`; query its
    * `dimension` on `choices.dataset` for the values.
@@ -230,6 +245,8 @@ const pageAnswer = z.object({
     )
     .optional(),
   areas: z.array(catalogArea).optional(),
+  /** As the shell's: names for this page's values. */
+  value_names: valueNamesAnswer.optional(),
   /**
    * What an entity page is read for. `value` is the open entity's key, or
    * `[name]` at the page's own path, such as `products/[product]`, where none
@@ -247,6 +264,29 @@ const pageAnswer = z.object({
         .optional(),
     })
     .nullable(),
+  /**
+   * What an entity page says of the open entity on one line under its name.
+   * `status` and each `dimension` are read on `dataset` for the entity's key
+   * with no period; a `metric` is read for the page's period and filters.
+   * Left out when the page declares none.
+   */
+  header: z
+    .object({
+      dataset: z.string(),
+      status: z.string().optional(),
+      facts: z.array(
+        z.union([
+          z.object({ dimension: z.string(), label: z.string().optional() }),
+          metric.extend({
+            label: z.string().optional(),
+            follows_period: z.boolean().optional(),
+          }),
+        ]),
+      ),
+    })
+    .optional(),
+  /** The page that lists this entity page's entities, where the reader may open it. */
+  list: z.object({ path: z.string(), title: z.string() }).optional(),
   filters: z.array(z.string()),
   exports: exportsAnswer,
   csv: z.boolean(),

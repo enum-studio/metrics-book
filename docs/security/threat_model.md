@@ -369,8 +369,12 @@ Prose may therefore differ with a hidden metric present or absent: "another
 metric" can tell a reader that hidden content was mentioned. This is accepted.
 
 This does not remove a metric's label, a key inside a longer word or encoded
-form, or every dataset name next to a redacted metric. Descriptions are reviewed
-in git; text redaction does not authorize arbitrary prose word by word.
+form, or every dataset name next to a redacted metric. A reader receives an inferred metric short name on a page or
+tree edge only when the catalog can show the entire name. Page-authored labels
+keep their wording. Exact lookup and search match only readable aliases. For a
+node with a withheld alias, search ranks the redacted document by words and
+omits its shared embedding, which was built from the full document.
+Descriptions are reviewed in git.
 The optional, nullable `defined_in` is the containing dataset's AML path, read
 through the catalog visibility filter. An older API may omit it. It names a git
 file and grants no read or write operation.
@@ -419,7 +423,13 @@ file and grants no read or write operation.
   Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
   does not exist; an entity page is reached by value (`customers/C-1042`
   resolves to `customers/[customer]`) and the value is never checked against
-  the warehouse here. The page answer omits `audience`. Every read is written
+  the warehouse here. The page answer omits `audience`. A table's columns from
+  a dataset the person may not read are cut from the answer before the plan,
+  the read, the exports and MCP `get_page` see it, with the sort that names
+  one, and a split whose dataset they may not read is cut from its list
+  (`tableInView`, `apps/api/src/services/table-in-view_security_test.ts`).
+  Nothing says a column is missing. A table whose rows that dataset decides
+  goes as a whole. Every read is written
   to `audit_event` as a `page` view, the same way a report read is; a
   nonexistent path is audited as a digest of the text sent, never the text.
   A path that names no page is still decided by one Cerbos call, so Cerbos
@@ -1153,7 +1163,37 @@ file and grants no read or write operation.
   The click on Confirm does not free a second save. The api does not ask for
   the step, so it guards against a script, not against a caller of the api.
   The host posts to the existing authenticated actions endpoint, which decides
-  and audits as usual. A declared action without `confirm` runs on any click
+  and audits as usual. A script also reads: `mb.records(type, keys)` asks the
+  host for the current records of a type named under `records` in the block's
+  page file or the app's `_meta.yaml` entry, with at most 200 keys. The host
+  refuses any other type and calls `GET /api/v1/records/{type}` with the
+  person's session, so Cerbos decides the type and every dataset of its entity,
+  row rules and masking apply and `record_read` is audited, as for the screens.
+  No click is asked, as a query asks none, and each call writes its audit row.
+  `mb.recordList(type, filter)` lists by filter instead, for records the script
+  cannot name by key: the host refuses an undeclared type, an unknown filter
+  name and a page size over 200, and calls `GET /api/v1/records/{type}/find`.
+  The api filters only on declared choice fields, so no free text is searched,
+  decides the type and each metric's datasets as for a key read, cuts entity
+  keys with row rules, refuses an entity list whose key a policy tag masks for
+  the reader, masks narrow values, leaves a period type (targets), a
+  page export out, seals every cursor (AES-GCM, bound to the reader, type,
+  filters and page size, so no position is chosen by hand), answers a reader who may
+  not read the type like a missing type before any filter refusal, and audits
+  the rows returned in one `record_read`.
+  A reader who is not a signed-in person, a preview and an export are given no
+  types (`reports/record_calls_security_test.ts`). `mb.actions` names the
+  declared actions the reader may run: for an app the api filters them by the
+  `run` decision and by `query` on every dataset of the action's entity before
+  they leave (`services/reports_security_test.ts`), and a block keeps only those
+  the page answer holds. The list hides buttons; the actions route decides each
+  save. Record fields are text that anyone the
+  writing action's roles allow can type, and no review of code covers them. A
+  script that draws them as markup runs that writer's markup in the frame as the
+  reader: it can query and read what the script can, send it out through the
+  channels of the B1 row on report frames, and act on the reader's next click.
+  The controls are the review of the script and writing record text with
+  `textContent`. A declared action without `confirm` runs on any click
   with values the script chose, so the review of the script and of the
   declaration is the control, with the action's roles and Cerbos behind them
   (`reports/app_security_test.ts`).
@@ -1266,15 +1306,17 @@ file and grants no read or write operation.
   than one such key and says to start again from an empty one (`db:test:down`,
   `mb dev reset`); it retires nothing. Key rotation, when added, replaces that
   index (the plan owed in `docs/decisions/auth.md`). Queries are limited per
-  principal in the service layer (`query_rate`). A goals read and a page
-  read pay by batch, not by query: `openPrepaidRead` in `services/query.ts`
-  takes the opening token and returns a receipt that `queryDataset` honours
-  only for the principal it was minted for, kept in a module-private WeakMap,
-  so a forged receipt pays its own token; `payPrepaidBatch` draws one more
-  token for each batch after the first. Two services open them, each under
-  its own cap on queries: `services/goals.ts`, at most 120 queries a read
-  (`MAX_GOAL_QUERIES`), a batch per dataset and date, and
-  `services/page-read.ts`, at most 40 (`MAX_PAGE_QUERIES`), a batch per
+  principal in the service layer (`query_rate`). `openPrepaidRead` in
+  `services/query.ts` takes the opening token and keeps the receipt and
+  principal in a module-private WeakMap. `queryDataset` charges a token for
+  a forged receipt or one issued to another principal.
+  For the rows behind a metric, `app.ts` gives `services/metric-rows.ts`
+  a function that opens a receipt for the reader. One token covers the
+  number and its rows. Both queries still pass through `queryDataset`.
+  For goals and pages, `payPrepaidBatch` draws one more token for each
+  batch after the first. `services/goals.ts` runs at most 120 queries a
+  read (`MAX_GOAL_QUERIES`), a batch per dataset and date.
+  `services/page-read.ts` runs at most 40 (`MAX_PAGE_QUERIES`), a batch per
   dataset, and for a browser session's read it also runs an alerts block's
   value queries on its receipt (`AlertRead.query`). So a caller outside a browser session pays one limiter token for each distinct dataset a page read plans: a page read pays every planned dataset's batch as it starts, and a dataset's queries wait for its payment and are refused with it. A person reading through a browser session
   (`via: "browser"` with a session credential, an impersonated read included,
@@ -1709,7 +1751,22 @@ file and grants no read or write operation.
   names no person. It asks about at most 100 roles, four at a time, answers
   one person at most 20 times a minute, and shares one run between calls that
   overlap, since the answer never depends on who asked. A Cerbos failure
-  refuses the answer.
+  refuses the answer. Beside each role it counts the people, open invitations
+  and service accounts that hold it, and says whether the name comes from the
+  core, the project, a restricted domain, a policy tag or a metric folder.
+- What one person can do. `GET /admin/people/{id}/access` needs the same admin
+  person and `read_access`, and each allowed read of a well-formed id names it
+  in the audit. It takes the roles and attributes `access_person` gives the
+  person's next request, asks Cerbos what they open together and what each role
+  opens alone, and shows the rules that give them. A folder's targets are
+  decided as the write itself is, and a row limit shows only where a row rule
+  reads the person's attribute. It decides nothing and grants nothing; a
+  suspended person holds no role and opens nothing. An id that is nobody's
+  answers 404 before Cerbos is asked about that person, and a Cerbos failure
+  refuses the answer. One admin asks at most 60 times a minute, and each api
+  process answers one at a time with ten waiting, so a burst cannot fill the
+  queue to Cerbos that every reader's request shares. An address never goes in
+  the path: `mb access people explain ADDRESS` finds the id in the people list.
 - People, access tests and own connections. The people and service-account
   reads and address-only access test require an admin person through Cerbos
   `read_audit`; service accounts are refused before lookup. Sign-in events
@@ -5131,7 +5188,7 @@ the route in `apps/api/src/rest/pages.ts`.
 - **An export renderer reads its own page only.** The page export bearer
   reaches this route for its own page alone, with its own filters and entity,
   and its queries keep the bounds of its block queries: its datasets, its
-  filters and its pinned periods ("Page PDF and PowerPoint export render
+  filters and the periods pinned for that dataset, if any ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
@@ -9898,7 +9955,7 @@ every way of naming a hidden object.
 | A signed-in caller can learn from its own request's timing whether a compile, catalog read or result was already cached | a signed-in caller's page read and `/query` answers carry a `Server-Timing` header, a page read's last line and a measured MCP query carry `timing`: per-stage call counts and milliseconds, so a warm cache or a large scan shows more precisely than the total time already shows it                                                                                                                                                                                                                                                                                                                                                                                                                                | only fixed stage names and numbers, never a name, value, path or SQL; only the routes named in `TIMED_ROUTES` carry the header, never a search or a list, whose counts would show a hidden hit; a refusal carries none, so a hidden thing still answers exactly like a missing one; anonymous callers and download-link holders get none; readers of one project are one organisation; `docs/decisions/request_timing.md`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A person can learn whether someone else searched the same text in the last 5 minutes                                    | the query cache is shared by all callers, so a hit is faster than a miss, and `cached` would say so                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `cached` is never returned by a route; the timing signal is accepted: the vector is not secret and the question is not shown                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | A report audience is absent or changed in the api image                                                                 | the report catalog is generated from project metadata and carries each audience as an access input                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | the image carries the root-owned catalog snapshot; a security test checks that all example report audiences survive serialization                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below                                                                                                                                                                                                                                                                                                                                            |
+| B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below. The records a script reads with `mb.records` leave the same way, up to what its reader may read of the declared types, and a script that draws a record field as markup gives that reach to whoever wrote the record. |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
@@ -10715,6 +10772,8 @@ taken from the project's own definitions: the metrics they show through
 every metric tagged `tier:north_star` and `importance:critical`. The
 explanation reads the tree through the catalog service, so the token's catalog
 scope, and with it the stored PNG's download check, covers those datasets.
+For an entity page the renderer may also read its header's datasets and those
+that hold its entity; the download check requires `query` on each.
 The page's own read, `POST /api/v1/pages/<that page>/read`, is admitted with
 its path matched literally and a body of only filters and an entity. Its
 lines do not name their datasets, so the runner first asks the same body
@@ -11140,6 +11199,21 @@ counts only pages Cerbos shows the caller, after the blocks the caller may not
 see are dropped. Tests: `catalog-facts_security_test.ts`,
 `apps/cli/tests/test_dataset_catalog.py`.
 
+`split_by_descriptions` gives a label and one sentence for the fields in
+`split_by`, and for no other. A page's definition carries the same in
+`descriptions`, for at most 64 metrics and 64 dimensions its visible blocks
+name. Both hold the caller's `VISIBLE` rule and the catalog's per-name
+replacement, applied before the sentence is cut, and a dimension a dataset's
+file declares gives its summary alone. A name the caller may not see is left
+out, the same as one that does not exist. `descriptions` names its reader in
+`viewer`, and the web app drops it for anyone else. A service account, an
+impersonated view, a preview and an export render get no `descriptions`;
+`split_by_descriptions` follows the caller's own visibility and masks. AML's
+`hidden` is a display flag: a page that names such a field still explains it.
+Tests:
+`catalog_security_test.ts`, `catalog-facts_security_test.ts`,
+`pages_security_test.ts`.
+
 ## Declared action writes
 
 `POST /api/v1/actions/:name` authenticates its own caller, applies the shared
@@ -11360,8 +11434,11 @@ The CLI and drawer poll this route; neither can create delivery authority.
 Proofs: `rest/actions-connection_security_test.ts` and
 `rest/actions_security_test.ts`, against real Postgres and Cerbos.
 
-The operation digest is SHA-256 over the UTF-8 compact JSON array containing
-origin, method, path and the declared credential name, in that order.
+For a connection with one credential and neither `auth` nor `headers`, the
+operation digest is SHA-256 over the UTF-8 compact JSON array containing origin,
+method, path and the credential name, in that order, and the API computes it.
+For any other, the array holds the sorted names and the `auth` and `headers`
+declarations; `mb build` computes it into the page catalog and the API reads it.
 A changed deployment cannot redirect a previously authorized send: the worker
 consumes the grant using its queued binding, then compares its current descriptor
 with the queued digest before any HTTP request. A changed or missing declaration
@@ -11407,7 +11484,23 @@ and ignores a forged one. Another opt-out needs a security review. SDK-only
 custom datasets derive that date from authorized catalog metadata; truncated
 metadata or conflicting date settings refuse the export. The allowed range
 includes both current and comparison periods, and datasets without a
-configured date remain nontemporal. A trend block with its own `window`, or a
+configured date remain nontemporal, as do those the page reads no metric of,
+such as a header or a table of dimensions alone. A custom block whose
+reviewed page file says `period: false` sets its own days. The export then
+pins no dates for that block's datasets anywhere on the page, even if a
+waterfall or another block uses one of them. The render can read every date
+in those datasets, as the requester can on screen. The dataset list, required filters, row
+rules and masks still apply. No request or script can set this option.
+
+On a dataset with date pins, the waterfall's opening balance can use the
+preceding day. If measures use different date fields, each waterfall query
+can use just its measure's date and range. The export records the eligible
+measure expressions with their figure filters, grouped by block, dataset,
+date and range. The server rebuilds the exact AQL for the visible measures
+from one grant. Only the server's page read can use these grants. Its dataset,
+AQL, page and entity filters must match and every part must come from the
+waterfall. Direct queries and other blocks retain every date pin for their
+dataset. A trend block with its own `window`, or a
 month trend, reads its own range and a comparison (a year earlier for a
 month trend or `prior_year`), both computed by `trendRanges` from the page's
 reviewed definition and filters; a malformed window falls back to the page
@@ -11438,9 +11531,16 @@ it cannot update result metadata or supply the database-owned creation clock.
 The bearer may read only results from that export, owned by its requester, in
 its declared datasets. It cannot read another result belonging to the same
 person or mint CSV credentials. Blocks omitted from the requested format add
-no datasets to the render grant. The per-metric owner read is bound to those
-datasets; profile reads and owner writes remain unavailable to the render
-bearer. Record reads are restricted to the page's types and entity key.
+no datasets to the render grant. For a table with a choice of row dimensions,
+only the selected dimension and the visible columns contribute query datasets.
+An unselected dimension grants no read of its own. Another included block can
+still require that dataset. A dataset pinned solely for record reads contributes
+no groupings, header facts, filter choices or stored value names. The API rejects
+a choice outside the reader's visible list and pins the selection under the key the renderer sees. Matching
+groups across datasets or periods requires unmasked keys or the same stable
+hash in every answer. A constant or partial mask cannot identify a group.
+The per-metric owner read is bound to the granted datasets. The renderer
+cannot read profiles or write owners. Record reads are restricted to the page's types and entity key.
 History routes also require a declared history block and a record of that
 exact entity. Downloads recheck those record-type permissions as well as their
 datasets. The bearer cannot reach normal screens, auth, MCP, writes, downloads
@@ -11466,8 +11566,8 @@ principal and keeps a block query's bounds (`exportScoped` in
 export's format draws, at its pinned reference date; a planned query on a
 dataset outside the grant, or one without the export's dimension and entity
 filters, is refused for its parts and never runs; every other query gets the
-export's pinned periods as conditions, as the query service adds them to
-every query of a page export principal.
+export's pinned periods as conditions, where it pins any for that dataset, as
+the query service adds them to every query of a page export principal.
 Each query is then decided, audited, masked and stored with the export's id
 like any query. `POST /api/v1/query` stays on the allowlist: the plan leaves
 some blocks to their own queries (trend tabs past the first, a table keyed
@@ -11494,8 +11594,9 @@ audit is used to count page views.
 
 B7's sender now accepts a deployed connection operation as well as a reviewed
 sync adapter. It re-reads the exact allow entry at binding; callers cannot
-substitute an origin, method, path or authorization header. Path substitutions
-are scalar and percent-encoded. POST is admitted only for a declared action;
+substitute an origin, method, path or header. Path substitutions are scalar and
+percent-encoded, and `{entity_key}` is always the authorised row's key: no field
+may take that name. POST and DELETE are admitted only for a declared action;
 the sync descriptor remains restricted to idempotent PUT/PATCH. Both use the
 same vetted DNS, checked-address TLS dial, no-redirect policy, five-second
 deadline and 32 KiB request/64 KiB response bounds.
@@ -11503,8 +11604,8 @@ deadline and 32 KiB request/64 KiB response bounds.
 The trusted sync supervisor scans the action queue and listens on `action_send`.
 It serializes action children with sync children under the existing lane lock.
 The child runs core-only imports as non-dumpable uid 1003, receives the grant
-consumer login and just the selected connection credential through the protected
-pipe, and removes them from its environment before work. Sync children, build
+consumer login and just the selected connection's credentials through the
+protected pipe, and removes them from its environment before work. Sync children, build
 steps and the report renderer receive no connection credential. The destination
 sees the exact canonical body whose digest the API granted. Consuming the grant
 commits before the request. A changed operation digest or missing declaration
@@ -11512,6 +11613,22 @@ consumes authority and records failure without network access, so an obsolete
 queue entry cannot starve later actions. Peer text never enters result records.
 A failed or timed-out child is reaped before its consumed send is marked failed;
 no automatic resend occurs after an uncertain destination response.
+
+A connection may hold up to four secrets and say how each is sent (`auth`):
+named headers, Basic, a secret URL or an HMAC of the body. One function,
+`ConnectionOperation.request`, builds them inside the action child from the
+declaration it re-read, and the child receives only that connection's names.
+A secret URL gives only its path and query: scheme, host and port must be the
+declared origin, so a changed secret cannot move the request. Declared header
+names that steer transport (`Host`, `Content-Length`, `Cookie`, `Proxy-*` and
+the rest) and control characters are refused by `mb check` and again at
+binding, as are headers that override the method or path. Public `headers` with
+the name of a credential are refused, though a secret under another name there
+is not detected. `DELETE` sends no body. A connection with `auth` or `headers` is
+bound by a digest of them, the origin, method and path, which `mb build` puts
+in the page catalog and the child recomputes; neither holds a secret value.
+A secret URL is a bearer credential in a request line, so the destination's
+logs hold it.
 
 Local TLS and real-Postgres tests are in `action_lane_security_test.py`.
 Docker and Linux uid-boundary proofs remain required before activation.
@@ -12326,6 +12443,63 @@ undated DK plan on Postgres, and it and
 `apps/api/src/semantic/row-plan-shared_security_test.ts` pin the calendar,
 channel and combined actual-and-plan shapes that stay refused.
 Proving the calendar or channel dimension, or actual and plan in one plan, is a verifier change with its own review.
+
+### Backfill of closed targets, 17 December 2026
+
+Extends "Period records and budget owners". The decision is in
+`docs/decisions/budgets.md`, "Backfill fills closed periods that have no
+target". Migration `0141_record_budget_backfill`.
+
+- **The boundary.** Closed targets stay immutable (rule 15). A backfill only
+  adds records to a closed period in which the metric holds no live record at
+  all; it cannot edit, hide or replace one, and it cannot add a split value
+  beside a closed split target (the period's total would move). Postgres
+  refuses the rest as `records.period_closed_has_target` or
+  `records.period_closed`. Records the same transaction wrote do not count, so
+  one batch fills an empty period with a whole set of split values. The
+  trigger tells them apart by the writer of the row, not by anything a caller
+  can set: a row is ours when `record.written_xact`, a column only its default
+  fills with `pg_current_xact_id()`, names this transaction (migration
+  `0142_record_written_xact`; `api_rw` has no insert or update grant on a record
+  table). A concurrent backfill waits on the metric's advisory lock until the
+  first commits, then finds its record and is refused.
+  Residual: a restore (`pg_restore`) copies `written_xact` values into a
+  cluster whose transaction counter differs, so a restored row could one day
+  equal the id of a running backfill and count as its own. Nobody can steer
+  that: the id is the cluster's own counter, a restore runs before the stack
+  serves, and the row would have to sit in a closed period of the metric being
+  backfilled. It is accepted.
+- **One switch, one owner (rule 3).** The two record triggers skip the closed
+  check only while the transaction-local setting `metrics_book.record_backfill`
+  is `on`. `record_apply_unchecked`, a security definer function `api_rw` can
+  reach only through `record_apply`, sets it from the decision inputs it is
+  given, for a person on an owner-edited period type, and resets it after the
+  record's version. `api_rw` reaches `record_apply_unchecked` through
+  `record_apply`, `record_budget_set` and `alert_follow_up_explain`, and holds
+  no insert grant on a record table, so a value it sets itself reaches no
+  write.
+- **Who (rules 5 and 14).** The api asks Cerbos the `backfill` action of the
+  record type, not `write`, for each item of a closed period, and refuses with
+  the audited denial when the allow names no owner or admin role. The shipped
+  policy lists `backfill` beside `write` on `budget_owner_write` and
+  `admin_write`; a service account is never a budget owner, and an older
+  policy copy without the action denies everyone. Every item's audit row
+  carries `backfill: true`.
+- **Residual.** The api, not Postgres, decides which items are closed when it
+  picks the action. A wrong pick can only choose `write` for a closed period,
+  which Postgres refuses, or `backfill` for an open one, which Postgres writes
+  as it would under `write` to someone allowed to backfill. A project that
+  keeps backfill for admin alone but lets owners write open periods is
+  unaffected by the second.
+- **Another plan source.** The gap check reads `record` rows only. A project
+  that also supplies a plan for closed months through git or a pipeline would
+  see that plan replaced by a backfilled record, which moves a closed period's
+  number (rule 15) without `expected_changes`. Such a project backfills only
+  where no other source covers the period, and a person says so in the pull
+  request. Postgres cannot see another source.
+- **Tests.** `record-backfill_security_test.ts` (Postgres, no api),
+  `budget-backfill_security_test.ts` (the shipped Cerbos policy, the batch and
+  the audit) and the `RecordTypeWriters` Cerbos suite.
 
 ### The cross-dataset row guard reads every join, 6 December 2026
 

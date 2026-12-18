@@ -71,7 +71,11 @@ publish: false
 ```
 
 The web reads a trend's notes only from an attach record type named exactly
-`annotation`.
+`annotation`. On a `trend` block, a reader who may run an action targeting
+`annotation` gets Add note, and Edit and Hide on their own notes. It runs that
+same action through the API, so Cerbos decides and the audit records it as for
+`mb actions run`. A reader without the action sees no button. Nothing writes
+notes outside it, and no script is needed.
 
 Add an action in `actions/<name>.yml`. Its fields must fit the target record
 fields. For example, `actions/log_customer_note.yml` writes that note:
@@ -86,7 +90,10 @@ confirm: false
 ```
 
 `connections/<name>.yml` declares an HTTPS origin, allowed HTTP operations
-and secret names declared in `secrets.yml`, with `used_by: [jobs]`.
+and secret names declared in `secrets.yml`, with `used_by: [jobs]`. `auth`
+says how they are sent: named headers, Basic, a secret webhook URL or a
+body signature. `headers` are public and may hold `{send_id}`. A path may
+hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
@@ -112,7 +119,8 @@ last day; Postgres refuses a period off its grain's boundary, a second live
 record for a metric, period and split (`records.period_taken`), an overlap across
 grains (`records.period_overlaps`) and a period that starts before the
 current month (`records.period_closed`): a year or quarter budget changes in
-git once its first month closes. With `edit: owner` and `owners_from: [budget]`,
+git once its first month closes. A closed period that has no target is filled
+with `--backfill` (below); one that has a target never changes. With `edit: owner` and `owners_from: [budget]`,
 the metric's tag `budget:<team>` names who writes it: a person holding the role
 `<team>_budget_owner`, assigned through People or `mb access` like
 `<domain>_viewer`, and admin. A service account never writes a budget. With
@@ -146,6 +154,23 @@ versioned; setting the same value leaves it unchanged. `--replace` sets another
 grain in place of the targets it covers whole, such as June's 30 days in place
 of June; one covered in part is `records.replace_uncovered`. `--dry-run` validates
 on the API and shows old and new values without changing records.
+`--backfill` sets periods that already closed and hold no target, so a project
+that starts using targets mid-year fills its past months, as totals or splits
+and at any grain, in the same all-or-none batches. It changes nothing that
+exists: a closed period in which the metric holds any target, even a split
+value beside the one you add, refuses the whole batch with
+`records.period_closed_has_target`, naming the record and the item (a quarter
+or year that started before this month is refused when any month in it holds
+a target), and
+`--replace` still refuses closed targets. Without `--backfill` a closed period
+is `records.period_closed`, whose suggestion names the flag. The write is
+decided by Cerbos as the `backfill` action of the record type, which the
+shipped `record_type.yaml` gives the metric's budget owners and admin; remove it
+from `budget_owner_write` to keep backfill for admin alone, and run
+`mb access policies sync --dry-run` for the current policies. Each item's audit
+row carries `backfill: true`, and `--dry-run` marks the periods it would fill.
+Backfill only where no other plan source (a file in git, a pipeline) covers the
+period: the check sees records alone, and the record would replace that plan.
 `mb budgets list <metric> [--year 2027] --json` reads live records and names
 whether each period is a total or split by a dimension. `mb budgets owners`
 names the people and roles that may set the metric's budget.
@@ -179,6 +204,13 @@ Keep restricted figures out of `title` and `objective`: every person sees a
 plan's title and objective, and every team plan's title, whatever they may read.
 Read it with
 `mb goals show --period 2026-Q4 --json` or MCP `get_goals`.
+Each goal and split row carries `gap`, so far minus target to date in the
+metric's own unit (points for a rate), beside `pace`. A small market's miss
+reads best as the gap: 5 sales short is clear where 60% of target is not. The
+Goals page switches between the two with "Absolute gap" and "Percent gap" and
+keeps the choice in the address as `gap=absolute|percent`; the plan's optional
+`target_gap: absolute|percent` (default percent) is where it opens, and
+`mb goals show --gap absolute` prints the gap instead of the pace.
 Open a split with `--split total_net_sales_excl_vat=country` (MCP uses
 `split: ["total_net_sales_excl_vat:country"]`). Both read the same governed
 numbers as the Goals page and omit metrics you cannot read.
@@ -190,8 +222,8 @@ page and `mb goals show` give the owner's email, name and title; MCP
 `goals.not_in_tree`, `goals.unknown_metric`, `goals.no_target`,
 `goals.two_targets`, `goals.level_on_budget`, `goals.not_additive`,
 `goals.target_not_shown`, `goals.no_direction`, `goals.invalid_change`,
-`goals.status_thresholds`, `goals.year_invalid`, `goals.invalid_team`,
-`goals.unknown_team` and `goals.invalid`.
+`goals.status_thresholds`, `goals.target_gap`, `goals.year_invalid`,
+`goals.invalid_team`, `goals.unknown_team` and `goals.invalid`.
 Each refusal names the YAML field and a fix. Unknown keys are refused.
 
 The sidebar shows the Goals page where `shell.yml` lists `{app: goals}` in
@@ -446,10 +478,12 @@ For reports:
   An optional `og:image` meta tag must name an absolute HTTPS URL.
 - A report is an anfra Data App. `mb help reports` covers its file, the
   palette, the checks and how to add an interaction.
-- A report saves or opens an entity page as a `custom` block does, with
-  `mb.action` and `mb.open`, and only what `actions`, `link` and `links` in its
-  `_meta.yaml` entry declare. A script's save asks the person to confirm every
-  hide and every action with `confirm: true`, in a report and in a block.
+- A report saves, reads back and opens an entity page as a `custom` block does,
+  with `mb.action`, `mb.records` and `mb.open`, and only what `actions`,
+  `records`, `link` and `links` in its `_meta.yaml` entry declare. `mb.actions`
+  names the actions the person may run. A script's save asks the person to
+  confirm every hide and every action with `confirm: true`, in a report and in a
+  block. Write record text with `textContent`: people typed it.
 - For what a reader can do (pick dates, filter, drill, compare, save a view),
   start from [anfra's interaction gallery](https://anfra.ai/interaction-patterns/interaction-gallery.html),
   by Holistics. It publishes no licence: link to it, and commit the report
@@ -737,9 +771,10 @@ piping deliberately to a trusted stdin consumer. Agents never inspect it.
 People's assignments belong in the database. Policies and service-account
 declarations stay in git. Read people with `mb access people list --json`,
 assignments with `mb access assignments list --json`, invitations with
-`mb access invitations list --json`, the roles and what each opens with
-`mb access roles --json`, and conditional matches with
-`mb access test --email ADDRESS --json`.
+`mb access invitations list --json`, the roles, what each opens and how many
+hold it with `mb access roles --json`, what one person can do and which role
+gives it with `mb access people explain ADDRESS --json`, and conditional
+matches with `mb access test --email ADDRESS --json`.
 Agents do not run access-changing commands unless a person tells them to.
 Writes require that person's explicit one-hour `access:write` device grant:
 `mb login --scopes access:write --url <origin>`. A read login cannot change
@@ -1111,7 +1146,13 @@ may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
-policy tag (`policy_tags.value_order_tagged`). `title` puts a small
+policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
+everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
+or No; a query, a filter, an
+address and a CSV keep the stored value. Name a value yourself in the same file:
+`value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
+name per value of a text or true/false field without a policy tag. `get_page` shows names and
+ends with "Stored values", the codes to filter by. `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
@@ -1121,7 +1162,11 @@ To show one value of a field, limit the figure, never add a metric for it:
 three breakdowns the metric offers in `semantic/metric_values.yml` (all must
 hold), each with one value or a list of up to 20 (any of them): true or false,
 text or a number, as the field is, never a date. `label` is required with it,
-1 to 60 characters, and may rename a tile or trend line without it. The filter
+1 to 60 characters, and may rename a tile or trend line without it. To shorten
+a metric's name everywhere, do not repeat `label` on each page: add one
+`**Short name:** Visits` line to the metric's description, above `**Also
+called:**`. Tiles, chart labels, table headings and exports then show it, with the
+full name on hover; a page's own `label` still wins. The filter
 covers the figure's comparison, sparkline, breakdown, Total row, CSV and
 exports, shows in words on the page and in `get_page`, and costs no query beside
 the whole metric, except for an unfolded breakdown. A table's `sort` names such a column by its label. `mb check`
@@ -1156,6 +1201,30 @@ the rows, a filter the page shows or the entity parameter
 (`pages.table_dataset`, naming the metric, dataset and field), `totals` with
 `segments` (`pages.table_totals`), a label outside the rows' model
 (`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+A reader who may not open one of the other datasets gets the table without its
+columns and without a word about them, so one table serves both.
+
+Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
+a dimension name or `{dimension: orders.country, button: Country, label:
+orders.country_name, link: "countries/[country]"}`. The table opens on the first
+and the reader switches with buttons; only the chosen one is read. Its columns
+are metrics only, with no `segments` or `actions` (`pages.table_splits`). Pass a
+choice as `--filter table.orders.country.by=orders.campaign`, which names the
+table by its first split, also on `mb pages plan` and in `get_page`'s `filters`.
+Another table opening on the same split is `table.orders.country.2.by`. A split
+the table does not offer gets `pages.split_not_offered` with the ones that work.
+`change: percent` or `change: number` on a metric column, also with one `rows`,
+adds its change on the comparison period, and `sort: net_sales.change` opens on
+the biggest one: the largest group always leads on size alone. `change_min: 1000`
+with `percent` shows no percent for a group whose comparison is below it. A rate
+moves in points. A group with nothing left this period keeps its row.
+
+The rows follow the page's period through the first metric of the main dataset.
+Without one that has a date in `semantic/metric_values.yml`, the table lists rows
+of every date, the page, `get_page` and the exports say so on it (`All dates`),
+and `mb check` warns with `pages.table_period`, naming a metric to add. Write
+`period: false` on a table meant to list every date. A page where nothing follows
+the period offers no period or comparison filter.
 
 A `map` block places one point per value of `points` (a dimension such as
 `stores.location_id`) at its `latitude` and `longitude`, two dimensions of the
@@ -1170,7 +1239,9 @@ the points; `mb check` refuses a map no one dataset answers
 demo shows at most 2,000 points. Without `places` the basemap is Natural Earth's countries at 1:50m,
 with no street-level detail. `places` gives streets: 1 to 30 entries such as
 `{name: Lisbon, bounds: {west: -9.25, south: 38.68, east: -9.08, north: 38.80}}`, each side 0.01 to 5
-degrees (`pages.map_places`). The map opens on the first. The `map_tiles` job fetches the tiles from
+degrees (`pages.map_places`). The map opens on the first, or on every point
+with `opens: everywhere`. `layout: fill` on a page whose one block is a map with
+`places` gives it the whole window; its list has the search, filters and CSV, so no table is needed. The `map_tiles` job fetches the tiles from
 OpenStreetMap data after the deploy and the stack serves them, so a page loads nothing from another site.
 Every signed-in reader can read the bounds and district names of all listed places, so list no secret location.
 `image` names a dimension of the map's dataset holding a small photo of each point as text, such as
@@ -1185,6 +1256,30 @@ hold both dimensions and every metric; set `dataset:` when several do, or
 `mb check` refuses with `pages.pivot_dataset` and names them. `heat` (default
 true) colours numbers, `totals: true` adds row, column and grand totals, each
 its own query. It shows 30 columns and 200 rows, sorted by label when every row was read; past 200 rows the browser reads the first 200 in the warehouse's row order, says so, and counts columns in full only with `totals: true`. The CSV has every cell up to the first 50,000. A pivot sorts by its dimensions, so one whose rows or columns carry a tag masked for the reader never renders for them: the browser shows the refusal and the export leaves the block out.
+A `waterfall` block follows a balance through a period. For example:
+
+```yaml
+- waterfall:
+    count: closing_stock
+    label: Units in stock
+    steps:
+      - units_received
+      - {metric: units_sold, sign: -1, label: Sold}
+      - label: Other shipments
+        sign: -1
+        sum: [{metric: units_shipped, where: {channel: wholesale}}, units_donated]
+    rest: Other
+```
+
+The opening is the count on the preceding day. Set `start` to use a balance
+on the first day instead. Both balances need dated metrics without `rollup:sum`.
+List one to eight signed steps. Each uses a dated metric or a sum of two to four
+terms. A sum or filtered step needs a label. `better` takes `up`, `down` or
+`neither`. Set `compare: false` to omit comparison, or `completed_days: true`
+to exclude unfinished days from both periods. `empty_start: zero` treats an
+observed empty opening as zero. The chart opens zoomed. Set `scale: zero`
+to show the full balances. The table and chart use the page's filters.
+
 A `profit_and_loss` block is a statement: `lines:` lists metrics top to bottom, each a name or
 `{metric, label, sign, total, base, lines}`. `sign: -1` takes a line off, such as a cost, and it
 shows as a negative amount so every column adds down. `total: true` marks a subtotal of the lines
@@ -1262,7 +1357,13 @@ Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
-crosses the host bridge for actions declared on that page. For a `trend`,
+crosses the host bridge for actions declared on that page, and `mb.actions`
+names the ones the person may run. `mb.records(type, keys)` reads the current
+records of a type on an entity that the block lists under `records:`, for up to
+200 keys, as the person looking. `mb.recordList(type, {where, metric, from, to,
+key, pageSize, cursor})` lists a listed type's records by filter, a page at a
+time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
+the name pages show for a stored value; query and filter by the stored one. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
@@ -1279,6 +1380,12 @@ script sets `html, body {height: 100%}` and scrolls inside, with no border aroun
 the whole. `height` then counts only in a PDF, a PowerPoint, a preview, Present
 and a person's space. `mb check` refuses anything beside that block
 (`pages.fill_layout`).
+Say who or what an entity page shows in `header:`, not in a table with one row:
+`header: {status: orders.status, facts: [orders.channel, {metric: net_sales,
+label: Net sales}]}`. The entity's name is the title; the status is a chip and the
+facts, at most six, stand on one line under it. Write it on the page, not on its
+tabs, which show it too. A dimension must be one the dataset can answer for that
+entity (`pages.header`).
 Give a `custom` block `link: stores/[store]` to let it open that entity page:
 from a click, `mb.open(key)` opens the page for the key at its own
 address with the page's filters. The block names only the key. To open
@@ -1286,6 +1393,10 @@ more than one kind of page, list the others in `links:` and call
 `mb.open(key, "people/[member]")` with the page written exactly as
 declared; any other page is refused. `mb check` refuses a link or a link in
 `links` that is not an entity page of the project (`pages.unknown_page`).
+Every query of a `custom` block is narrowed to the page's period and comparison.
+When the script sets its own days, such as the next 30, write `period: false` on
+the block, or rows outside the period are missing without a word. The page's
+other filters still apply. Have the drawing say which days it covers.
 Draw many `custom` blocks with one script instead of a copy per page: give each
 block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
 and read them in the script as `Anfra.block.inputs.settings`. A value is text, a

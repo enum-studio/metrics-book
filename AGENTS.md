@@ -193,7 +193,8 @@ standards win. Skills are installed by `mb skills sync` at the SHAs in
 ## Where things go
 
 - A command: one module in `apps/cli/src/metrics_book/commands/`.
-- A release: `apps/cli/scripts/release.py`; local proof: `release_dry_run.py`.
+- A release: `apps/cli/scripts/release.py`; local proof: `release_dry_run.py`,
+  build only (`--heavy` adds the full suites).
 - Deployment checks: `mb verify-baseline` before merge, `mb verify` after deploy.
 - Host setup: a person runs `mb secrets provision`, `mb host-metrics` and
   `mb sizing apply`.
@@ -310,7 +311,8 @@ a branch: the full suite, tier 3, runs once, alone, at the merge to `main`.
 A full run keeps every `*_security_test` file, lint, types, the scanners,
 the unit suites and the end-to-end groups that hold a security test; the other
 shard files and end-to-end groups, the agent evals and the full numeric
-warning sweep run at release (`MB_TEST_ROTATION=all`), and `--all --dry-run
+warning sweep run under `release.py verify --heavy` (`MB_TEST_ROTATION=all`),
+on request, and `--all --dry-run
 --json` lists them under `left_out_by_design`. Why it is split this way: [D8](docs/specs/2026-11-17-test-architecture.md#d8-prove-each-thing-where-it-can-change-martin-17-november-2026), [D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026)
 and [D11](docs/specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-measure-a-third-as-much-martin-23-november-2026).
 
@@ -347,8 +349,8 @@ Test budget: a branch tests only what it changes, a few minutes. Name the
 test files your change touches. A pull request gets one server run
 (`test-vm.sh proof`, stopped after 10 minutes; `--minutes N` sets up to 60),
 and merging `main` is no reason for another unless it conflicted in your own
-code. Never run `mb check` on a server. The full suite runs once, at the
-release.
+code. Never run `mb check` on a server. A release gets targeted server runs,
+not the full suite (Through Git, rule 6).
 
 Tests run against real Postgres, never a mock. A skipped test is a failed
 test. Nothing is done before its area's check passes.
@@ -405,8 +407,12 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    `.github/workflows/release.yml` runs the release check set, then builds
    and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
    An agent pushes the tag only when a maintainer asks for that release,
-   on a commit whose release dry run passed and where
-   `release.py check-tag v<version>` passes. A maintainer approves the
+   on a commit where `release.py verify <version>`, the release dry run
+   (with its start of the api image, `dry_run.api_image_start`) and
+   `release.py check-tag v<version>` pass, and where the targeted VM runs
+   passed: the security tests of the areas the release changed, plus
+   `incremental_chain_security_test.py`. No full suite runs at a release;
+   `release.py verify --heavy` runs one on request. A maintainer approves the
    `pypi` deployment or delegates it. No one moves or deletes a published
    tag; the release tags ruleset refuses both.
 

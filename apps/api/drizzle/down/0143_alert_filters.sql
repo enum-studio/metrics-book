@@ -1,4 +1,4 @@
--- Reverses 0141: personal and team alerts have no filters or breakdown. A rule that has
+-- Reverses 0143: personal and team alerts have no filters or breakdown. A rule that has
 -- either has no older form, so this stops while one exists, and while a team alert's
 -- history still holds one: delete that rule, do not edit it.
 do $$
@@ -15,7 +15,7 @@ begin
 end $$;
 --> statement-breakpoint
 -- The older API reads every snapshot strictly and refuses unknown keys, in the team list's
--- latest change and in history. Every row since 0141 holds both keys, if only as [] and
+-- latest change and in history. Every row since 0143 holds both keys, if only as [] and
 -- null, so they go from every row, a deleted rule's included.
 -- The older API cannot read these keys, so they go from every snapshot, a deleted
 -- rule's too: after this downgrade its history no longer shows what it filtered.

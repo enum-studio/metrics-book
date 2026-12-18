@@ -693,7 +693,7 @@ it("never returns a hidden page's script, and drops scripts with denied datasets
   ).toContain("Private drawing");
 });
 
-it("drops custom code when a person may describe its dataset but may not query it", async () => {
+it("drops code, closed splits and tables with only describe-only measures", async () => {
   const policy = startCerbosPolicy({
     "dataset.yaml": `
     - actions: [query]
@@ -712,6 +712,25 @@ it("drops custom code when a person may describe its dataset but may not query i
       {
         blocks: [
           { table: { rows: "orders.id", dataset: "orders" } },
+          {
+            table: {
+              rows: "margins.id",
+              dataset: "margins",
+              columns: [metric],
+              sort: "net_sales",
+            },
+          },
+          {
+            table: {
+              rows: "orders.id",
+              dataset: "orders",
+              splits: [
+                { rows: "orders.id", dataset: "orders" },
+                { rows: "orders.day", dataset: "orders" },
+              ],
+            },
+          },
+          { table: { rows: "margins.id", dataset: "margins" } },
           { custom: { script: "drawing", datasets: ["orders"], code } },
           { trend: { metrics: [metric], draw: "drawing", code } },
         ],
@@ -721,12 +740,12 @@ it("drops custom code when a person may describe its dataset but may not query i
       ...catalog,
       pages: [drawing],
     });
-    const viewer = await signIn(built, ["viewer"]);
+    const viewer = await signIn(built, ["viewer", "finance_viewer"]);
     const answer = await body(await get(app, "/pages/drawing", viewer));
-    // The ordinary table proves describe passed; both custom readers also require query.
     expect(answer.sections).toEqual([
-      { blocks: [{ table: { rows: "orders.id", dataset: "orders" } }] },
+      { blocks: [{ table: { rows: "margins.id", dataset: "margins" } }] },
     ]);
+    expect(JSON.stringify(answer.sections)).not.toContain("orders");
     expect(JSON.stringify(answer)).not.toContain(code.text);
   } finally {
     policy.close();
@@ -798,7 +817,7 @@ it("drops a hint that links a metric the reader may not describe, and keeps what
   expect(JSON.stringify(admin)).not.toContain("hint_metrics");
 });
 
-it("drops a table that joins a dataset the reader may not describe, and names none of its metrics", async () => {
+it("keeps the readable columns of a table and names none of its hidden metrics", async () => {
   const built = build([]);
   const joined = page("joined", "Joined", "everyone");
   joined.sections = [
@@ -819,7 +838,21 @@ it("drops a table that joins a dataset the reader may not describe, and names no
   const app = application(built.auth, real, { ...catalog, pages: [joined] });
   const viewer = await signIn(built, ["viewer"]);
   const answer = await body(await get(app, "/pages/joined", viewer));
-  expect(answer.sections).toEqual([{ blocks: [{ prose: { text: "Intro" } }] }]);
+  expect(answer.sections).toEqual([
+    {
+      blocks: [
+        { prose: { text: "Intro" } },
+        {
+          table: {
+            rows: "stores.location_id",
+            dataset: "orders",
+            columns: [metric],
+            totals: true,
+          },
+        },
+      ],
+    },
+  ]);
   expect(JSON.stringify(answer)).not.toContain("margin");
   const admin = await signIn(built, ["admin"]);
   expect(
@@ -1264,6 +1297,7 @@ it.each(
             label,
             JSON.stringify({
               format: "#,##0",
+              summary: `What the ${label} figure counts. And more.`,
               tags: [
                 "direction:higher_is_better",
                 "tier:north_star",
@@ -1362,6 +1396,15 @@ it.each(
       );
       // Only the open, ordinary, fully visible metric has a descriptor.
       expect(Object.keys(projected?.items ?? {})).toEqual([name(refs.net)]);
+      // What a name means goes to the same reader, one sentence each, and the
+      // hidden metric is neither named nor described.
+      const said = answer.descriptions;
+      expect(said?.viewer).toBe(projected?.viewer);
+      expect(said?.metrics[name(refs.net)]).toEqual({
+        label: "Net sales",
+        text: "What the Net sales figure counts.",
+      });
+      expect(JSON.stringify(said)).not.toMatch(/margin|stores\.region/iu);
       const text = JSON.stringify(projected);
       for (const hidden of [refs.revenue, refs.eu, refs.margin])
         expect(text).not.toContain(hidden.metric);

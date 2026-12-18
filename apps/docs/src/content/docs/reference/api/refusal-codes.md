@@ -130,6 +130,7 @@ An ambiguous name lists only visible candidates.
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |
+| `pages.split_not_offered` | 400 | Send one of the dimensions `suggestion` lists for the table in `field`, or leave the key out to read the split the page opens on. |
 | `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
 | `pins.limit` | 409 | Remove a pin with `DELETE /api/v1/me/pins` before adding another; you keep at most 50. |
 | `pins.order_invalid` | 400 | List each of your pins once, as `GET /api/v1/me/pins` shows them. |
@@ -152,6 +153,7 @@ An ambiguous name lists only visible candidates.
 | `recents.rate_limited` | 429 | Wait for `Retry-After`; record a visit only when a resource page settles. |
 | `record_type_not_found` | 404 | Read the page that shows the records, then ask for them. |
 | `records.choice_unknown` | 400 | Send one of the field's options; the suggestion names the nearest. |
+| `records.cursor_invalid` | 400 | Send `next_cursor` unchanged, with the same filters and `page_size`, as the same caller; or start again without a cursor. |
 | `records.days_incomplete` | 409 | Set a target for every day of the month, from the first missing day it names. |
 | `records.edit_none` | 403 | Records of this type never change after they are written. Write a new record. |
 | `records.edit_own` | 403 | Only the record's author changes it. Ask the author. |
@@ -161,9 +163,15 @@ An ambiguous name lists only visible candidates.
 | `records.field_too_long` | 400 | Shorten the text to the field's `max` characters. |
 | `records.field_type` | 400 | Send the value as the field's declared type. |
 | `records.field_unknown` | 400 | Send only the fields the record type declares. |
+| `records.filter_form` | 400 | An entity type is filtered by `key`, an attach type by `metric`, `from` and `to`. Drop the filter of the other kind. |
+| `records.filter_not_choice` | 400 | Filter only by the type's `choice` fields, as `where.<field>=<option>`; the suggestion names them. |
+| `records.filter_value` | 400 | Send one of the choice field's declared options; the suggestion lists them. |
+| `records.find_needs_metric` | 400 | Send `metric`, the bare metric name: too many metrics hold this type to list across them. |
+| `records.find_period_type` | 400 | A type whose records are targets is not listed. Read targets through the budget routes, or by metric and period with `GET /api/v1/records/{type}`. |
 | `records.follow_up_action_required` | 403 | Open the follow-up in Inbox and submit an explanation. |
 | `records.metric_qualified` | 400 | Records attach to a metric's bare name. Send the name in the suggestion, without its dataset. |
-| `records.period_closed` | 409 | Change a closed period's number in a pull request that names the metric in `expected_changes`. |
+| `records.period_closed` | 409 | Fill a closed period that has no target with `backfill: true` (`mb budgets set --backfill`). A closed target that exists changes only in a pull request that names the metric in `expected_changes`. |
+| `records.period_closed_has_target` | 409 | Leave that closed period out: a closed target does not change. Its record id is `value`. |
 | `records.period_overlaps` | 409 | Use the grain of the record that holds the overlapping period (its id is `value`), or hide that record first. |
 | `records.period_taken` | 409 | Edit the record that holds this period (its id is `value`) instead of adding one. |
 | `records.person_unknown` | 400 | Send the id of a person who can sign in. |

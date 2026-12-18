@@ -524,10 +524,11 @@ export interface QueryService {
       /**
        * A page export's alert read, under the alert's pinned source receipt
        * and reference date rather than the page's pinned periods. Honoured
-       * only with `sourceCheck`. Every other read of a page export principal
+       * only with `sourceCheck`. A server-planned waterfall query uses its
+       * own exact scalar and date grant. Every other read of a page export principal
        * carries the export's pinned periods.
        */
-      boundByExport?: "alert_receipt";
+      boundByExport?: "alert_receipt" | { waterfall: readonly string[] };
       /**
        * From visibleEntityKeys only: a row-scope check of which entity keys a
        * principal may see, in any period. Honoured once, for the principal,
@@ -3135,7 +3136,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     ) =>
       guardAudit(async () => {
         // A page export reads only its own datasets, and in them only the
-        // periods its page shows (docs/security/threat_model.md, page exports).
+        // periods it pins there (docs/security/threat_model.md, page exports).
         const scope = principal.page_export;
         if (scope !== undefined && !exportDatasets(scope).has(dataset))
           throw outsideExport(
@@ -3145,7 +3146,15 @@ export function createQueryService(deps: QueryDeps): QueryService {
         const unpinned =
           spendRowScopeCheck(rowScopeCheck, principal, dataset, aql) ||
           (boundByExport === "alert_receipt" && sourceCheck !== undefined);
-        if (!unpinned) input = exportScopedInput(principal, dataset, input);
+        if (!unpinned)
+          input = exportScopedInput(
+            principal,
+            dataset,
+            input,
+            typeof boundByExport === "object"
+              ? { aql, metrics: boundByExport.waterfall }
+              : undefined,
+          );
         const requestId = randomUUID();
         // SQL evidence keys each execution by its own ID. Link aggregate reads
         // without collapsing their queries onto that unique key. The link row

@@ -72,6 +72,9 @@ def connection_names(root: Path) -> tuple[str, ...]:
 
 
 def connection_secret(connection: str, name: str) -> bool:
+    # One connection's secrets, unambiguous because neither part holds "__".
     return bool(
-        re.fullmatch(rf"CONNECTION__{connection.upper()}__(API_KEY|TOKEN)", name)
+        re.fullmatch(
+            rf"CONNECTION__{connection.upper()}__[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*", name
+        )
     )

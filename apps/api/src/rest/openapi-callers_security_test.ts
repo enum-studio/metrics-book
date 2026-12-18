@@ -321,6 +321,7 @@ const UNMOUNTED: string[] = [
   "download_query_link",
   "download_query_result",
   "evaluate_alerts",
+  "find_records",
   "get_action_send",
   "get_book",
   "get_book_area",

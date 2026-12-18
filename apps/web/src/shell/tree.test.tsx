@@ -653,12 +653,9 @@ describe("the catalog tree", () => {
     const { router: reportRouter } = await open(
       "/reports/executive/flash.html",
     );
-    expect(document.querySelector("main h1")?.textContent).toBe(
+    expect(document.querySelector("main .fill-bar h1")?.textContent).toBe(
       "Executive flash",
     );
-    expect(
-      document.querySelector('nav[aria-label="Breadcrumb"]'),
-    ).not.toBeNull();
     expect(routeHasLayout(reportRouter, "tree")).toBe(false);
     expect(routeHasLayout(reportRouter, "notree")).toBe(false);
   });

@@ -1,6 +1,9 @@
 """Declared operations retain the sender's real TLS and one-use grant controls."""
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -174,7 +177,10 @@ def test_connection_credential_only_reaches_its_action(tmp_path: Path) -> None:
         sync_credentials({**action, "DATABASE_URL": "synthetic_jobs"}, action=True)
 
 
-def enqueue(connection: Connection, digest: str) -> str:
+def enqueue(
+    connection: Connection, digest: str, fields: dict[str, str] | None = None
+) -> str:
+    fields = fields or {"note": "hello"}
     row = connection.execute(
         "select public.action_send_enqueue("
         "%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",
@@ -183,7 +189,7 @@ def enqueue(connection: Connection, digest: str) -> str:
             "crm",
             "create_task",
             "entity",
-            json.dumps({"note": "hello"}),
+            json.dumps(fields),
             "person",
             "action_fixture",
             ["admin"],
@@ -192,7 +198,7 @@ def enqueue(connection: Connection, digest: str) -> str:
             None,
             uuid4(),
             "fixture",
-            json.dumps([{"name": "note", "type": "text", "max": 100}]),
+            json.dumps([{"name": n, "type": "text", "max": 100} for n in fields]),
             digest,
             "fixture.entity",
             "fixture.entity_id",
@@ -377,3 +383,178 @@ def test_notification_credentials_are_exclusive_to_notification_child(
     supervisor = lane_environment("sync", project, source)
     assert supervisor["NOTIFY__EMAIL__API_KEY"] == "synthetic_email"
     assert "NOTIFY__SLACK__TOKEN" not in supervisor
+
+
+def redeclare(root: Path, **changes: object) -> None:
+    path = root / "connections/crm.yml"
+    document = yaml.safe_load(path.read_text())
+    document.update(changes)
+    path.write_text(yaml.safe_dump(document))
+    declared = yaml.safe_load((root / "secrets.yml").read_text())
+    known = {entry["name"] for entry in declared}
+    for name in document["secret_names"]:
+        if name not in known:
+            declared.append({**declared[-1], "name": name})
+    (root / "secrets.yml").write_text(yaml.safe_dump(declared))
+
+
+def delivered(database, root: Path, credentials: dict[str, str]) -> tuple[str, str]:
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        send_id = enqueue(connection, descriptor.digest)
+        assert deliver_pending(connection, root, send_id, credentials)
+        row = connection.execute(
+            "select status,reason from action_send where id=%s", (send_id,)
+        ).fetchone()
+    assert row is not None
+    return row
+
+
+def test_secret_url_sends_to_its_path_on_the_declared_origin(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Handler, "do_POST", Handler.do_PUT, raising=False)
+    root = operation_project(tmp_path / "project")
+    name = "CONNECTION__CRM__URL"
+    redeclare(
+        root,
+        secret_names=[name],
+        auth={"url": name},
+        allow=[{"operation": "create_task", "method": "POST"}],
+    )
+    assert delivered(
+        database, root, {name: "https://public.test/hooks/T0/abc?sig=x%2Fy"}
+    ) == ("done", None)
+    method, target, headers, _ = transport.requests[0]
+    assert (method, target) == ("POST", "/hooks/T0/abc?sig=x%2Fy")
+    assert headers["Host"] == "public.test"
+    assert "Authorization" not in headers
+
+
+def test_secret_url_for_another_host_sends_nothing(
+    tmp_path: Path, database, transport: Receiver
+) -> None:
+    root = operation_project(tmp_path / "project")
+    name = "CONNECTION__CRM__URL"
+    redeclare(
+        root,
+        secret_names=[name],
+        auth={"url": name},
+        allow=[{"operation": "create_task", "method": "POST"}],
+    )
+    assert delivered(database, root, {name: "https://other.test/hooks/abc"}) == (
+        "failed",
+        "request_refused",
+    )
+    assert transport.requests == []
+
+
+def test_delete_sends_the_key_in_the_path_and_no_body(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def do_delete(handler: Handler) -> None:
+        handler.server.requests.append(
+            (handler.command, handler.path, dict(handler.headers), b"")
+        )
+        handler.send_response(204)
+        handler.end_headers()
+
+    monkeypatch.setattr(Handler, "do_DELETE", do_delete, raising=False)
+    root = operation_project(tmp_path / "project")
+    redeclare(
+        root,
+        allow=[
+            {
+                "operation": "create_task",
+                "method": "DELETE",
+                "path": "/tasks/{entity_key}",
+            }
+        ],
+    )
+    assert delivered(database, root, {"CONNECTION__CRM__TOKEN": TOKEN}) == (
+        "done",
+        None,
+    )
+    method, target, headers, _ = transport.requests[0]
+    assert (method, target) == ("DELETE", "/tasks/entity")
+    assert headers["Authorization"] == "Bearer " + TOKEN
+    assert "Content-Length" not in headers and "Content-Type" not in headers
+
+
+def test_named_secrets_reach_their_headers_and_only_their_child(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Handler, "do_POST", Handler.do_PUT, raising=False)
+    root = operation_project(tmp_path / "project")
+    redeclare(
+        root,
+        secret_names=["CONNECTION__CRM__TOKEN", "CONNECTION__CRM__APP_KEY"],
+        auth={
+            "headers": [
+                {"name": "X-Token", "secret": "CONNECTION__CRM__TOKEN"},
+                {"name": "X-App-Key", "secret": "CONNECTION__CRM__APP_KEY"},
+            ]
+        },
+    )
+    source = {
+        "CONNECTION__CRM__TOKEN": TOKEN,
+        "CONNECTION__CRM__APP_KEY": "synthetic_app",
+        "CONNECTION__OTHER__TOKEN": "synthetic_other",
+        "SYNC_GRANT_DATABASE_URL": "synthetic_grant",
+    }
+    child = action_environment(load_project(root), "crm", source)
+    assert set(child) == set(source) - {"CONNECTION__OTHER__TOKEN"}
+    assert sync_credentials(child, action=True) == child
+    assert delivered(database, root, child) == ("done", None)
+    headers = transport.requests[0][2]
+    assert (headers["X-Token"], headers["X-App-Key"]) == (TOKEN, "synthetic_app")
+
+
+def test_a_typed_field_never_replaces_the_authorised_row_key(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Handler, "do_POST", Handler.do_PUT, raising=False)
+    root = operation_project(tmp_path / "project")
+    redeclare(
+        root,
+        allow=[
+            {
+                "operation": "create_task",
+                "method": "POST",
+                "path": "/tasks/{entity_key}",
+            }
+        ],
+    )
+    descriptor = load_connection_operation(root, "crm", "create_task")
+    with psycopg.connect(database.url("migrator"), autocommit=True) as connection:
+        # enqueue authorises "entity"; a field of the same name must not win.
+        send_id = enqueue(
+            connection,
+            descriptor.digest,
+            fields={"entity_key": "another-row"},
+        )
+        assert deliver_pending(
+            connection, root, send_id, {"CONNECTION__CRM__TOKEN": TOKEN}
+        )
+    assert transport.requests[0][1] == "/tasks/entity"
+
+
+def test_the_signature_covers_the_bytes_the_destination_receives(
+    tmp_path: Path, database, transport: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Handler, "do_POST", Handler.do_PUT, raising=False)
+    root = operation_project(tmp_path / "project")
+    name = "CONNECTION__CRM__SIGNING_KEY"
+    redeclare(
+        root,
+        secret_names=[name],
+        auth={"sign": {"scheme": "standard_webhooks", "secret": name}},
+    )
+    key = b"k" * 32
+    assert delivered(
+        database, root, {name: "whsec_" + base64.b64encode(key).decode()}
+    ) == ("done", None)
+    _, _, headers, body = transport.requests[0]
+    signed = f"{headers['webhook-id']}.{headers['webhook-timestamp']}.".encode()
+    expected = hmac.new(key, signed + body, hashlib.sha256).digest()
+    assert headers["webhook-signature"] == "v1," + base64.b64encode(expected).decode()

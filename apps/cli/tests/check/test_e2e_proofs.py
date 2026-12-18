@@ -187,23 +187,21 @@ def test_concurrent_proofs_receive_only_their_own_environment(
     assert json.loads(capsys.readouterr().out)["triggered"] == decisions
 
 
-def test_release_scripts_always_invoke_the_heavy_proofs() -> None:
-    for script, entry in (
-        ("release.py", "verify"),
-        ("release_dry_run.py", "dry_run"),
-    ):
-        tree = ast.parse((ROOT / "apps/cli/scripts" / script).read_text())
-        function = next(
-            node
-            for node in tree.body
-            if isinstance(node, ast.FunctionDef) and node.name == entry
-        )
-        assert any(
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "verify_heavy_proofs"
-            for node in ast.walk(function)
-        )
+def test_release_verify_can_invoke_the_heavy_proofs() -> None:
+    # Both run them only under --heavy: test_release_script.py and
+    # test_release_dry_run.py.
+    tree = ast.parse((ROOT / "apps/cli/scripts/release.py").read_text())
+    function = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "verify"
+    )
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "verify_heavy_proofs"
+        for node in ast.walk(function)
+    )
 
 
 @pytest.mark.parametrize("release", [False, True])

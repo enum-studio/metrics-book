@@ -14,6 +14,7 @@ export function DownloadText({
     <button
       type="button"
       className="mb-button"
+      data-screen-only=""
       onClick={() => {
         const url = URL.createObjectURL(
           new Blob([text()], { type: "text/csv;charset=utf-8" }),
@@ -45,7 +46,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
   }, [csv]);
   if (typeof csv === "string")
     return (
-      <a className="mb-button" href={csv} download>
+      <a className="mb-button" href={csv} download data-screen-only="">
         Download CSV
       </a>
     );
@@ -80,6 +81,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
       <button
         type="button"
         className="mb-button"
+        data-screen-only=""
         disabled={busy}
         onClick={() => void download()}
       >

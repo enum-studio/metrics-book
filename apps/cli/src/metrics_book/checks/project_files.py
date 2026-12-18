@@ -16,6 +16,7 @@ from pathlib import Path
 
 import croniter
 
+from metrics_book.checks.changes import unborn
 from metrics_book.checks.files import project_root
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
@@ -143,6 +144,10 @@ def pipeline_settings_findings(home: Path) -> list[dict[str, object]]:
 
 def record_publish_findings(home: Path) -> list[dict[str, object]]:
     if not any((parent / ".git").exists() for parent in (home, *home.parents)):
+        return []
+    if unborn(lambda *arguments: git(home, *arguments).decode(), RefusalError):
+        # No commit yet, as mb init leaves a project when Git has no identity
+        # to commit as: nothing was ever published.
         return []
     prefix = git(home, "rev-parse", "--show-prefix").decode().strip()
     folder = prefix + "records/"

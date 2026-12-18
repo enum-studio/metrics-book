@@ -294,7 +294,12 @@ export function Popover({
  * Under the anchor, or above it when there is no room below, inside the
  * viewport: the element's CSS reads --pop-left and --pop-top.
  */
-export function placeUnder(element: HTMLElement, anchor: HTMLElement | null) {
+export function placeUnder(
+  element: HTMLElement,
+  anchor: HTMLElement | null,
+  /** Over the anchor where there is room, so what stands under it stays in view. */
+  over = false,
+) {
   if (anchor === null) return;
   const box = anchor.getBoundingClientRect();
   const width = element.offsetWidth;
@@ -304,9 +309,10 @@ export function placeUnder(element: HTMLElement, anchor: HTMLElement | null) {
     Math.min(box.left, window.innerWidth - width - EDGE),
   );
   const below = box.bottom + GAP;
+  const above = box.top - height - GAP;
   const top =
-    below + height > window.innerHeight - EDGE && box.top - height - GAP > EDGE
-      ? box.top - height - GAP
+    above > EDGE && (over || below + height > window.innerHeight - EDGE)
+      ? above
       : below;
   element.style.setProperty("--pop-left", `${String(left)}px`);
   element.style.setProperty("--pop-top", `${String(top)}px`);

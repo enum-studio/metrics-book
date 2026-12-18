@@ -702,6 +702,7 @@ function MetricTile({
   value: number | null;
   menu?: boolean;
 }) {
+  const shown = metric?.short_name ?? label;
   return (
     <HrefLink
       href={href}
@@ -710,12 +711,17 @@ function MetricTile({
       <span className="grid size-8 place-items-center rounded-nav-item bg-accent-soft text-accent">
         <ChartLine size={17} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className="font-medium">{label}</span>
+      <span
+        className="font-medium"
+        title={metric?.short_name === undefined ? undefined : label}
+      >
+        {shown}
+      </span>
       {metric !== undefined && (
         <span className="text-meta text-ink-muted">{metric.area}</span>
       )}
       {value !== null && (
-        <PinnedFigure target={target} label={label} place={value} />
+        <PinnedFigure target={target} label={shown} place={value} />
       )}
       {metric?.summary != null && metric.summary !== "" && (
         <span

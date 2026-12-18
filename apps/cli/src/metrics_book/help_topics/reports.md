@@ -47,14 +47,43 @@ decides each one before it reaches anfra.
 - Opening a report never grants data. Every query passes the same dataset
   check as any other query, so a viewer sees only what their roles may query.
 
-## Save and open
+## Query options an app sets
 
-An HTML app, a `custom` block and a `draw:` script have two functions of
-Metrics Book's own. `Anfra` is the SDK's name; `mb` is ours.
+An app may declare a `timezone` or a `weekStartDay`, and the SDK sends them in
+every query. Queries run in UTC and in the project's own week start
+(`week_starts` in `brand.json`), whoever asks. Send those values, or leave the
+options out, and the query runs. Any other zone or day is refused as
+`invalid_input` with the field (`input.timezone`, `input.weekStartDay`), the
+rule and a suggestion. Set `query.default.input.timezone` to `UTC` and
+`query.default.input.weekStartDay` to the project's day in the app's
+declaration. A `seeds.referenceTime` is refused too: relative dates count from
+the day the query runs, in UTC. An app that shows local times converts them
+after reading.
+
+## Save, read back and open
+
+An HTML app, a `custom` block and a `draw:` script have functions of Metrics
+Book's own. `Anfra` is the SDK's name; `mb` is ours.
 
 - `mb.action("add_note", {entity_key, fields})` runs a declared action as the
   person looking, from their click. `{record_id, fields}` edits a record and
   `{record_id, hide: true}` hides one.
+- `mb.actions` names the declared actions the person looking may run. Leave out
+  the button of one that is not in it.
+- `await mb.records("product_note", keys)` answers `{records}`: the current
+  records of a type declared in `records`, for one key or up to 200, newest
+  first. Each has `id`, `key`, `fields`, `author`, `version` and `updated_at`.
+  A `draw:` script has no `records` of its own to declare.
+- `await mb.recordList("follow_up", {where: {status: "open"}, pageSize: 50})`
+  answers `{records, next_cursor}`: one page of a declared type's records by
+  filter, most recently updated first, for records you cannot name by key.
+  Filters: `where` (a choice field's declared option, up to 4 fields), `metric`
+  with `from` and `to` (an attach type; without `metric`, across the metrics
+  the person may read), `key` (one entity key), `pageSize` (1 to 200, default
+  50) and `cursor`. Read on with `cursor: page.next_cursor` until it is null; a
+  page can hold fewer than `pageSize` while it is set. A type attached to a
+  metric period (a target, such as a budget) is not listed. The same read is
+  `mb records list follow_up --where status=open --json`.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
@@ -73,12 +102,20 @@ apps:
     audience: [viewer]
     owner: sales@example.com
     actions: [add_product_note]
+    records: [product_note]
     link: "products/[product]"
 ```
 
 `links:` lists up to eight more entity pages. `mb check` refuses an action the
-project does not declare (`report.unknown_action`) and a page that is not an
-entity page (`report.unknown_page`).
+project does not declare (`report.unknown_action`), a record type that does not
+exist or holds targets (`report.unknown_record_type`) and a page that is not an entity
+page (`report.unknown_page`).
+
+- Someone who may not read the type gets an error from `mb.records` and
+  `mb.recordList`: catch it.
+  Someone who is not signed in reads no records, and neither does a preview.
+- Record text is what people typed. Write it with `textContent`, never with
+  `innerHTML`.
 
 - Before it saves, the app shows the person a confirm dialog for every hide,
   every action that calls a connection and every action with `confirm: true`.
@@ -89,17 +126,24 @@ entity page (`report.unknown_page`).
   brought the person there.
 - A person's roles still decide each save, and each one is audited. Someone who
   is not signed in saves nothing, and neither does a report preview.
-- A save does not refresh the app's numbers. Show what was saved yourself, and
-  catch the error a refused save throws.
+- Read what was saved back with `mb.records`. Numbers change only after a chain
+  run loads the record; `app.refresh()` reruns the queries. Catch the error a
+  refused save throws.
 
-In a block, `Anfra.block.action` and `Anfra.block.open` are the same two
-functions and keep working.
+In a block, `Anfra.block.action`, `Anfra.block.open` and `Anfra.block.actions`
+are the same and keep working.
 
 ## Notes on a trend in a custom draw
 
 A page's `draw:` function reads a trend's notes in
 `Anfra.block.data[i].annotations`: each note's id, date (its first day), to
 (its last, or null for one day), text and narrow.
+
+A plain `trend` block needs no script to take a note: a reader who may run an
+action targeting the `annotation` record type gets Add note on it, and Edit and
+Hide on their own notes. It sends the same request as
+`mb actions run <action> --metric M --from D`. The page's current filters set
+the note's `narrow` values.
 
 ## The build-data-app skill
 

@@ -68,6 +68,18 @@
               "patternErrorMessage": "an action is named by its file in actions/, like log_customer_note"
             }
           },
+          "records": {
+            "description": "The record types the report's script may read, as the person looking: an entity type by keys with mb.records(type, keys), and an entity or attach type by filter with mb.recordList(type, {where, metric, from, to, key, pageSize, cursor}). A period type holds targets and is not listed.",
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "patternErrorMessage": "a record type is named by its file in records/, like customer_note"
+            }
+          },
           "link": {
             "description": "The entity page the report may open with mb.open(key), such as stores/[store].",
             "type": "string",

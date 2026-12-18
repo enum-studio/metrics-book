@@ -84,6 +84,7 @@ const deps = {
     title: unreachable,
     people: unreachable,
     accessRoles: unreachable,
+    personAccess: unreachable,
     accessTest: unreachable,
     serviceAccounts: unreachable,
     policyTagPeople: unreachable,
@@ -119,6 +120,7 @@ const deps = {
   recordService: {
     listByKeys: unreachable,
     listByAttachment: unreachable,
+    find: unreachable,
     metricNotes: unreachable,
     history: unreachable,
   },
@@ -776,6 +778,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/admin/access/invitations",
   "/api/v1/admin/access/password-links",
   "/api/v1/admin/access/roles",
+  "/api/v1/admin/people/:id/access",
   "/api/v1/admin/audit",
   "/api/v1/admin/connections",
   "/api/v1/admin/connections/:id",
@@ -898,6 +901,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/questions/summary",
   "/api/v1/records/:type",
   "/api/v1/records/:type/:id/history",
+  "/api/v1/records/:type/find",
   "/api/v1/reports",
   "/api/v1/reports/:path{.+\\.html}",
   "/api/v1/reports/:path{.+\\.html}/definition",
@@ -978,7 +982,13 @@ describe("every REST endpoint", () => {
     // 148: /api/v1/metrics/:name/rows, the rows behind a number. The walk above
     // proves it refuses without a credential, and
     // services/metric-rows_security_test.ts who may list which rows.
-    expect(paths.size).toBe(148);
+    // 149: /api/v1/admin/people/:id/access, what one person can do and which
+    // role gives it. The walk above proves it refuses without a credential, and
+    // services/admin-people_security_test.ts that only an admin reads it.
+    // 150: /api/v1/records/:type/find, a declared record type listed by
+    // filter. The walk above proves it refuses without a credential, and
+    // rest/records_security_test.ts who may list which records.
+    expect(paths.size).toBe(150);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1017,6 +1027,7 @@ describe("every REST endpoint", () => {
       "/api/v1/me/notifications/read",
       "/api/v1/records/:type",
       "/api/v1/records/:type/:id/history",
+      "/api/v1/records/:type/find",
       "/api/v1/sync",
       "/api/v1/sync/:name",
       "/api/v1/sync/:name/run",

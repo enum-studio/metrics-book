@@ -57,6 +57,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "list_access_roles",
         "access_test",
         "list_people",
+        "get_person_access",
     }
     assert access_operations <= operations
     curation_operations = {
@@ -83,7 +84,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
     assert sync_operations <= operations
     action_operations = {"run_action", "get_action_send"}
     assert action_operations <= operations
-    record_operations = {"list_records", "get_record_history"}
+    record_operations = {"list_records", "find_records", "get_record_history"}
     assert record_operations <= operations
     page_operations = {"get_page", "get_shell", "evaluate_alerts"}
     assert page_operations <= operations

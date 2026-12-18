@@ -2,7 +2,7 @@ import { parseFormat } from "@metrics-book/charts";
 import { KindLink } from "../../shell/ui";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
+import { Fragment, lazy, Suspense, useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   Breadcrumbs,
@@ -12,6 +12,8 @@ import {
   Section,
   TechnicalName,
 } from "../../shell/page";
+import { Explained } from "../../shell/explained";
+import { breakdownMeaning } from "../breakdown-meaning";
 import { ErrorState, Loading } from "../../shell/states";
 import { readable, sentence } from "../../shell/text";
 import { treeQuery, type Tree } from "../../api/catalog";
@@ -271,9 +273,17 @@ const SPLIT_BY_SHOWN = 6;
  * in Values matches an author name; a bare field never matches, so it falls
  * back to the field label.
  */
-function uniqueNames(names: string[], breakdowns: Record<string, string> = {}) {
+function splitNames(
+  names: string[],
+  breakdowns: Record<string, string> = {},
+): { text: string; name: string }[] {
   const seen = new Set<string>();
-  const entries: { label: string; model: string; authored: boolean }[] = [];
+  const entries: {
+    label: string;
+    model: string;
+    authored: boolean;
+    name: string;
+  }[] = [];
   for (const name of names) {
     const full = name.trim();
     const key = full.toLowerCase();
@@ -285,7 +295,7 @@ function uniqueNames(names: string[], breakdowns: Record<string, string> = {}) {
     if (authored !== undefined) {
       const label = sentence(words(authored));
       if (label) {
-        entries.push({ label, model: "", authored: true });
+        entries.push({ label, model: "", authored: true, name });
         continue;
       }
     }
@@ -296,6 +306,7 @@ function uniqueNames(names: string[], breakdowns: Record<string, string> = {}) {
       label,
       model: dot > 0 ? sentence(words(full.slice(0, dot).trim())) : "",
       authored: false,
+      name,
     });
   }
   const count = new Map<string, number>();
@@ -303,16 +314,16 @@ function uniqueNames(names: string[], breakdowns: Record<string, string> = {}) {
     const key = label.toLowerCase();
     count.set(key, (count.get(key) ?? 0) + 1);
   }
-  const out: string[] = [];
+  const out: { text: string; name: string }[] = [];
   const shown = new Set<string>();
-  for (const { label, model, authored } of entries) {
+  for (const { label, model, authored, name } of entries) {
     const text =
       !authored && (count.get(label.toLowerCase()) ?? 0) > 1 && model
         ? `${label} (${model})`
         : label;
     if (shown.has(text.toLowerCase())) continue;
     shown.add(text.toLowerCase());
-    out.push(text);
+    out.push({ text, name });
   }
   return out;
 }
@@ -430,12 +441,22 @@ function MetricContent({
   const importance = tag("importance");
   const format = formatName(metric.format);
   const readBy = metric.documentation?.["Read it by"]?.trim();
+  const shortName = metric.documentation?.["Short name"]?.trim();
   const alsoCalled = metric.documentation?.["Also called"]?.trim();
   const rollup = tag("rollup");
   const owner = tag("owner");
   const datasetLabel =
     tree.datasets.find((entry) => entry.name === dataset)?.label ?? dataset;
-  const splitBy = uniqueNames(metric.split_by ?? [], metric.values?.breakdowns);
+  const splitBy = splitNames(metric.split_by ?? [], metric.values?.breakdowns);
+  const splits = (from: number, to?: number) =>
+    splitBy.slice(from, to).map(({ text, name }, index) => (
+      <Fragment key={name}>
+        {index > 0 && ", "}
+        <Explained alone meaning={breakdownMeaning(metric, name, text)}>
+          {text}
+        </Explained>
+      </Fragment>
+    ));
   const through = dataThrough(metric.data_freshness);
   const unrecorded = metric.data_freshness
     ? hasUnrecordedLoad(metric.data_freshness)
@@ -744,13 +765,13 @@ function MetricContent({
                 )}
                 {splitBy.length > 0 && (
                   <Fact name="Split by" source="git">
-                    {splitBy.slice(0, SPLIT_BY_SHOWN).join(", ")}
+                    {splits(0, SPLIT_BY_SHOWN)}
                     {splitBy.length > SPLIT_BY_SHOWN && (
                       <details className="mt-1">
                         <summary className="cursor-pointer text-meta text-ink-secondary">
                           and {String(splitBy.length - SPLIT_BY_SHOWN)} more
                         </summary>
-                        {splitBy.slice(SPLIT_BY_SHOWN).join(", ")}
+                        {splits(SPLIT_BY_SHOWN)}
                       </details>
                     )}
                   </Fact>
@@ -825,6 +846,11 @@ function MetricContent({
                     </span>
                   </span>
                 </Fact>
+                {shortName && (
+                  <Fact name="Short name" source="git">
+                    {shortName}
+                  </Fact>
+                )}
                 {alsoCalled && (
                   <Fact name="Also called" source="git">
                     {alsoCalled}

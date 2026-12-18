@@ -58,7 +58,7 @@
   "src/services/slots.test.ts",
   "src/services/space-blocks.test.ts",
   "src/services/ui-core.test.ts",
-  "src/services/trend-grains.test.ts",
+  "src/services/block-choices.test.ts",
   "src/services/ui.test.ts",
   "test/unit-project.test.ts",
   "src/auth/credential-hold.test.ts",

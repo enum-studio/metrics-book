@@ -2155,6 +2155,10 @@ export const record = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** The transaction that wrote the row. A backfill reads it to tell its own batch from a closed target. */
+    writtenXact: xid8("written_xact")
+      .notNull()
+      .default(sql`pg_catalog.pg_current_xact_id()`),
   },
   (table) => [
     index("record_type_entity_key_idx").on(table.type, table.entityKey),

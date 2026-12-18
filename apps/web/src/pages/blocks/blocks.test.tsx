@@ -735,6 +735,8 @@ it("draws both signed-in trend lines and removes the note when the viewer become
       to: null,
       narrow: { "partners.market": "AE" },
       text: "Price change",
+      author: "person-1",
+      fields: { text: "Price change" },
     },
   ];
   const requests = fetched(() => Response.json({ records: [] }));
@@ -912,6 +914,7 @@ it("reads annotations from the records route for the metric and period, narrowed
         {
           id: "r1",
           fields: { text: "Launch" },
+          author: "person-1",
           from: "2026-11-02T00:00:00Z",
           to: "2026-11-02",
           narrow: { "partners.country": "DK" },
@@ -939,6 +942,8 @@ it("reads annotations from the records route for the metric and period, narrowed
       to: "2026-11-02",
       narrow: { "partners.country": "DK" },
       text: "Launch",
+      author: "person-1",
+      fields: { text: "Launch" },
     },
   ]);
   expect(urls[0]?.pathname).toBe("/api/v1/records/annotation");
@@ -955,6 +960,7 @@ it("reads each selected annotation scope once and deduplicates global notes", as
         {
           id: "global",
           fields: { text: "Launch" },
+          author: "person-1",
           from: "2026-11-02",
           narrow: {},
           hidden: false,
@@ -975,6 +981,8 @@ it("reads each selected annotation scope once and deduplicates global notes", as
       to: null,
       narrow: {},
       text: "Launch",
+      author: "person-1",
+      fields: { text: "Launch" },
     },
   ]);
   expect(
@@ -1655,14 +1663,14 @@ it("unfolds every tile of a section from one toggle, in one order and the form e
   expect(rows(sales)).toEqual([
     "Hotel600 · 50%",
     "Gym400 · 33%",
-    "Beach club200 · 17%",
+    "Beach Club200 · 17%",
   ]);
   // The rate has gyms only; the other rows stay, so the tiles line up.
   expect(rate?.getAttribute("data-form")).toBe("meter");
   expect(rows(rate)).toEqual([
     "Hotel-No value",
     "Gym50%",
-    "Beach club-No value",
+    "Beach Club-No value",
   ]);
   act(() => {
     toggle.click();
@@ -1775,7 +1783,7 @@ describe("a figure limited by where", () => {
   };
   const FIGURE = metricRef(LIMITED);
   if (FIGURE === undefined) throw new Error("Expected a figure");
-  const ABOUT = "Net sales. Only where Channel is web.";
+  const ABOUT = "Net sales, filtered to Channel: Web.";
 
   it("has its own number, title and filter on a tile beside the whole metric", async () => {
     await show([{ kpi_tiles: { metrics: [SALES, LIMITED] } }], (client) => {
@@ -1786,7 +1794,7 @@ describe("a figure limited by where", () => {
       client.setQueryData(tileQuery(FIGURE, FILTERS, null, false).queryKey, {
         ...TILE,
         label: "Web sales",
-        about: ABOUT,
+        governed: "Net sales",
         value: 7,
         comparison: null,
       });
@@ -1813,19 +1821,18 @@ describe("a figure limited by where", () => {
     );
   });
 
-  it("says its filter in view on the tile, not in the sentence that opens on hover", async () => {
+  it("says its filter behind the (?) of the tile, and on the tile where there is no (?)", async () => {
     const css = document.createElement("style");
-    css.textContent = readFileSync(
-      join(import.meta.dirname, "tiles.css"),
-      "utf8",
-    );
+    css.textContent = ["tiles.css", "../../rows/rows.css"]
+      .map((sheet) => readFileSync(join(import.meta.dirname, sheet), "utf8"))
+      .join("\n");
     document.head.append(css);
     try {
       await show([{ kpi_tiles: { metrics: [LIMITED] } }], (client) => {
         client.setQueryData(tileQuery(FIGURE, FILTERS, null, false).queryKey, {
           ...TILE,
           label: "Web sales",
-          about: ABOUT,
+          governed: "Net sales",
         });
       });
       const tile = block("kpi_tiles").querySelector("[data-kpi-tile]");
@@ -1845,6 +1852,15 @@ describe("a figure limited by where", () => {
       expect(inView(hint)).toBe(false);
       const about = tile?.querySelector("[data-figure-about]");
       expect(about?.textContent).toBe(ABOUT);
+      expect(about?.hasAttribute("data-behind-hint")).toBe(true);
+      const button = tile?.querySelector<HTMLElement>(".tile-hint button");
+      expect(button?.getAttribute("aria-label")).toBe("About Web sales");
+      act(() => {
+        button?.click();
+      });
+      expect(tile?.querySelector("[data-hint-text]")?.textContent).toBe(ABOUT);
+      // An export draws no (?), so the sentence is in view.
+      about?.removeAttribute("data-behind-hint");
       expect(inView(about)).toBe(true);
     } finally {
       css.remove();
@@ -1861,7 +1877,7 @@ describe("a figure limited by where", () => {
         );
         client.setQueryData(
           trendQuery(FIGURE, FILTERS, null, "day", false).queryKey,
-          { ...TREND, label: "Web sales", about: ABOUT, previous: [] },
+          { ...TREND, label: "Web sales", governed: "Net sales", previous: [] },
         );
       },
     );

@@ -1,9 +1,6 @@
-import {
-  type NumberBrand,
-  formatValue,
-  memberLabel,
-} from "@metrics-book/charts";
+import { type NumberBrand, formatValue } from "@metrics-book/charts";
 import { DataRow, DataTable } from "../../shell/data-table";
+import { Explained, type Meaning } from "../../shell/explained";
 import { sentence } from "../../shell/text";
 import { RowsNumber } from "../../rows/number";
 import type { RowsTarget } from "../../rows/open";
@@ -21,22 +18,28 @@ export const percent = (value: number | null, brand: NumberBrand) =>
 export function Breakdown({
   brand,
   breakdown,
+  meaning,
   headline,
   compare,
   format,
   share,
   member,
   select,
+  memberName,
   rowsOf = () => null,
 }: {
   brand: NumberBrand;
   breakdown: NonNullable<Values["breakdown"]>;
+  /** What the field the metric is split by is. */
+  meaning?: Meaning;
   headline: Values["headline"];
   compare: Values["compare"];
   format: string | null;
   share: boolean;
   member: string | undefined;
   select: (member: string | undefined) => void;
+  /** A member as a person reads it. */
+  memberName: (member: string) => string;
   /** A member's value, or the total's, as a number that opens its rows. */
   rowsOf?: (member: string | undefined) => RowsTarget | null;
 }) {
@@ -49,7 +52,14 @@ export function Breakdown({
     <DataTable
       label={`By ${sentence(breakdown.field)}`}
       head={[
-        sentence(breakdown.field),
+        {
+          label: sentence(breakdown.field),
+          heading: (
+            <Explained alone meaning={meaning}>
+              {sentence(breakdown.field)}
+            </Explained>
+          ),
+        },
         number("Value"),
         ...(share ? [number("Share")] : []),
         ...(compare === "none"
@@ -93,7 +103,7 @@ export function Breakdown({
                     className={`values-dot member-${colour >= 0 && colour < 8 ? String(colour + 1) : "other"}`}
                   />
                 )}
-                {memberLabel(row.member)}
+                {all ? row.member : memberName(row.member)}
               </button>,
               row.value === null ? (
                 formatValue(row.value, format, brand)

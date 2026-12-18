@@ -500,6 +500,13 @@ What was missing is that an agent did not see them when it chose a field:
 - `search` and `get_dataset` answer `not_the_same_as` with each metric that has
   the section, and `search` with each term. The catalog job stores it as its own
   attribute, as it already did for terms.
+- The REST dataset detail can include `period_dimensions`, the distinct dates
+  from the values definitions of its visible metrics. A custom drawing uses
+  these dates for the current and comparison periods. An empty list means
+  there is no configured date. Several dates retain the conflicting-dimensions
+  refusal. When the list is missing, the drawing reads each metric detail.
+  The summary requires a complete dataset and visible date fields. Queries
+  retain their own authorization and row rules.
 - `get_dataset` answers `details` with each dimension whose description says
   more than its `summary`: the rest of the text, so nothing is sent twice. In
   the template, 148 of 268 visible dimensions had text that neither

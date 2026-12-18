@@ -4,7 +4,12 @@ import { answer } from "../admin/routes.js";
 import type { Authenticate, Resource } from "../auth/authenticate.js";
 import { readRecordKeys } from "../services/record-keys.js";
 import { recordAnswer } from "../services/record-shapes.js";
-import type { RecordService } from "../services/records.js";
+import {
+  FIND_PAGE_DEFAULT,
+  FIND_PAGE_MAX,
+  FIND_WHERE_MAX,
+  type RecordService,
+} from "../services/records.js";
 import {
   describe,
   invalidInput,
@@ -13,9 +18,18 @@ import {
   callers,
 } from "./validation.js";
 // Who may call these: any credential the resource takes
-callers("any", "get_record_history", "list_records");
+callers("any", "get_record_history", "list_records", "find_records");
 
 const recordsAnswer = z.object({ records: z.array(recordAnswer) });
+const findAnswer = z.object({
+  records: z.array(recordAnswer),
+  next_cursor: z
+    .string()
+    .nullable()
+    .describe(
+      "Send as cursor to read the next page; null on the last page. A page can hold fewer than page_size records while it is set.",
+    ),
+});
 
 const text = (max: number) =>
   z
@@ -59,6 +73,40 @@ const readQuery = z
       ),
     "Use keys, or metric, from, to, include_narrower and narrow.<dimension>.",
   );
+const CURSOR = /^s1\.[A-Za-z0-9_-]{100,200}$/u;
+const FIND_NAMED = ["metric", "from", "to", "key", "page_size", "cursor"];
+/** where.<field>=<option> filters, metric with from and to, key, page_size and cursor. */
+const findQuery = z
+  .object({
+    metric: text(256).optional(),
+    from: date.optional(),
+    to: date.optional(),
+    key: text(1024).optional(),
+    page_size: z
+      .string()
+      .regex(/^[1-9]\d{0,2}$/u, "Use a whole number.")
+      .refine(
+        (value) => Number(value) <= FIND_PAGE_MAX,
+        `Use at most ${String(FIND_PAGE_MAX)}.`,
+      )
+      .optional(),
+    cursor: z
+      .string()
+      .max(200)
+      .regex(CURSOR, "Send the next_cursor of the page before, unchanged.")
+      .optional(),
+  })
+  .catchall(text(256))
+  .refine(
+    (value) =>
+      Object.keys(value).every(
+        (name) =>
+          FIND_NAMED.includes(name) ||
+          (name.startsWith("where.") &&
+            /^[a-z][a-z0-9_]*$/u.test(name.slice(6))),
+      ),
+    "Use where.<field>, metric, from, to, key, page_size and cursor.",
+  );
 const emptyHistoryQuery = z.strictObject({});
 
 export function recordRoutes(
@@ -89,6 +137,79 @@ export function recordRoutes(
             c.get("principal"),
             type,
             id,
+            c.get("requestId"),
+          ),
+        );
+      }),
+  );
+  routes.get(
+    "/records/:type/find",
+    credential,
+    describe(
+      "find_records",
+      {
+        summary: "Find records of a type by filter",
+        description:
+          "One page of the shown records of a type, most recently updated first. Filter with where.<field>=<option> (a choice field's declared option, at most four), and for an attach type metric with from and to, or for an entity type key. Read on with cursor until next_cursor is null. The read of GET /records/{type}: the same decision, row rules and masking. A type whose records are targets is not listed.",
+      },
+      findAnswer,
+    ),
+    validate("param", typeInput),
+    validate("query", findQuery),
+    (c) =>
+      answer(c, async () => {
+        const { type } = c.req.valid("param");
+        const { metric, from, to, key, page_size, cursor, ...rest } =
+          c.req.valid("query");
+        if ((from === undefined) !== (to === undefined))
+          return invalidInput(
+            c,
+            from === undefined ? "from" : "to",
+            undefined,
+            "from and to together, or neither",
+            "Send both dates, or drop the one.",
+          );
+        if (from !== undefined && to !== undefined && from > to)
+          return invalidInput(
+            c,
+            "from",
+            from,
+            "from is not after to",
+            "Send from on or before to.",
+          );
+        if (from !== undefined && metric === undefined)
+          return invalidInput(
+            c,
+            "metric",
+            undefined,
+            "metric with from and to",
+            "Send metric, with the bare metric name.",
+          );
+        const where = Object.fromEntries(
+          Object.entries(rest).map(([name, value]) => [name.slice(6), value]),
+        );
+        if (Object.keys(where).length > FIND_WHERE_MAX)
+          return invalidInput(
+            c,
+            "where",
+            undefined,
+            `at most ${String(FIND_WHERE_MAX)} where filters`,
+            "Filter by fewer fields.",
+          );
+        return c.json(
+          await records.find(
+            c.get("principal"),
+            type,
+            {
+              where,
+              ...(metric !== undefined && { metric }),
+              ...(from !== undefined && { from }),
+              ...(to !== undefined && { to }),
+              ...(key !== undefined && { key }),
+              pageSize:
+                page_size === undefined ? FIND_PAGE_DEFAULT : Number(page_size),
+              ...(cursor !== undefined && { cursor }),
+            },
             c.get("requestId"),
           ),
         );

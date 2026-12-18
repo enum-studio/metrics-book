@@ -21,9 +21,10 @@ import "../../../styles.css";
 
 /*
  * A page with a street map, and the page each place opens,
- * drawn by the app's own router from answers already in the cache. Only
- * phone-browser.test.ts serves it.
+ * drawn by the app's own router from answers already in the cache. With
+ * `?fill` the map is the whole page. Only phone-browser.test.ts serves it.
  */
+const FILL = new URLSearchParams(location.search).has("fill");
 const TODAY = new Date().toISOString().slice(0, 10);
 const VISITS = { metric: "store_visits", dataset: "shop" };
 const SALES = { metric: "net_sales", dataset: "shop" };
@@ -89,11 +90,15 @@ const PAGE: Page = {
   family: null,
   subtitle: "Where members go, and how often.",
   kind: "dashboard",
+  ...(FILL && { layout: "fill" as const }),
   filters: ["period", "compare"],
   parameter: null,
   sections: [
     {
-      blocks: [{ map: MAP }, { prose: { text: "A note below the map." } }],
+      blocks: [
+        { map: MAP },
+        ...(FILL ? [] : [{ prose: { text: "A note below the map." } }]),
+      ],
     },
   ],
   exports: ["pdf", "pptx"],
@@ -177,6 +182,7 @@ function seed(client: QueryClient) {
     const parameter = { dimension: "stores.store_id", value: key };
     client.setQueryData(pageQuery(path).queryKey, {
       ...PAGE,
+      layout: undefined,
       path,
       title: label,
       parameter: { name: "store", ...parameter },

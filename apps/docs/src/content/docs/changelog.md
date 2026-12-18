@@ -9,6 +9,58 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.21 (2026-12-17)
+
+Project format 4. To upgrade: `mb upgrade 0.5.21`.
+
+- Tell a backfill's own batch from a closed target by the row's writer ([#757](https://github.com/enum-studio/metrics-book/pull/757))
+- Show a goal's gap to target as a number as well as a percent ([#755](https://github.com/enum-studio/metrics-book/pull/755))
+- Show split targets on the Targets tab and in mb budgets list ([#754](https://github.com/enum-studio/metrics-book/pull/754))
+- Let a target be set for a closed period that has none ([#753](https://github.com/enum-studio/metrics-book/pull/753))
+- Make the release dry run build-only and stop proofs whole ([#748](https://github.com/enum-studio/metrics-book/pull/748))
+
+## 0.5.20 (2026-12-17)
+
+Project format 4. To upgrade: `mb upgrade 0.5.20`.
+
+- Ship every charts module in the api image ([#751](https://github.com/enum-studio/metrics-book/pull/751))
+- List records of a declared type by filter from a data app ([#750](https://github.com/enum-studio/metrics-book/pull/750))
+- Let a reader add a note to a trend from the page ([#749](https://github.com/enum-studio/metrics-book/pull/749))
+
+## 0.5.19 (2026-12-17)
+
+Project format 4. To upgrade: `mb upgrade 0.5.19`.
+
+- Keep the focused table grouping visible ([#736](https://github.com/enum-studio/metrics-book/pull/736))
+- Keep room for table actions on touch screens ([#738](https://github.com/enum-studio/metrics-book/pull/738))
+- Place dashboard filters above the heading ([#735](https://github.com/enum-studio/metrics-book/pull/735))
+- Let a report ask for a page of rows ([#745](https://github.com/enum-studio/metrics-book/pull/745))
+- Refresh the example's copies of the short name rules ([#744](https://github.com/enum-studio/metrics-book/pull/744))
+- Show short metric names on tiles, charts and table headings ([#743](https://github.com/enum-studio/metrics-book/pull/743))
+- Keep grouped table comparisons and exports within the selected scope ([#742](https://github.com/enum-studio/metrics-book/pull/742))
+- Keep the page’s date defaults in exports ([#741](https://github.com/enum-studio/metrics-book/pull/741))
+- Show how a balance changed with a waterfall chart ([#740](https://github.com/enum-studio/metrics-book/pull/740))
+- Shorten page headers and show entity facts ([#733](https://github.com/enum-studio/metrics-book/pull/733))
+- Bring four tests on main in line with what merged ([#732](https://github.com/enum-studio/metrics-book/pull/732))
+- Keep the keyboard outline inside the focused segment ([#731](https://github.com/enum-studio/metrics-book/pull/731))
+- Keep dashboard tables with their headings in PDFs ([#730](https://github.com/enum-studio/metrics-book/pull/730))
+- Let data apps read records and know which actions they may run ([#729](https://github.com/enum-studio/metrics-book/pull/729))
+- Hold the text of a hand-drawn chart to the kit's sizes and weights ([#728](https://github.com/enum-studio/metrics-book/pull/728))
+- Let the reorder planner fill the screen ([#727](https://github.com/enum-studio/metrics-book/pull/727))
+- Let a drawing set its own days ([#726](https://github.com/enum-studio/metrics-book/pull/726))
+- Let an HTML app fill the window ([#725](https://github.com/enum-studio/metrics-book/pull/725))
+- Let a street map open on every point ([#724](https://github.com/enum-studio/metrics-book/pull/724))
+- Enforce a record action's own field limits in the API ([#722](https://github.com/enum-studio/metrics-book/pull/722))
+- Give the browser tests the sample look's settings too ([#720](https://github.com/enum-studio/metrics-book/pull/720))
+- Let a street map fill the window of a page ([#719](https://github.com/enum-studio/metrics-book/pull/719))
+- Compare an open demo's labels, domains and policy tags too ([#718](https://github.com/enum-studio/metrics-book/pull/718))
+- Let a connection say how its secrets are sent ([#717](https://github.com/enum-studio/metrics-book/pull/717))
+- Show stored codes as names people read ([#715](https://github.com/enum-studio/metrics-book/pull/715))
+- Say what a metric or column means when a reader points at its name ([#713](https://github.com/enum-studio/metrics-book/pull/713))
+- Show what one person can do and what gives it ([#711](https://github.com/enum-studio/metrics-book/pull/711))
+- Compare an open demo's pages and shell with the sample ([#708](https://github.com/enum-studio/metrics-book/pull/708))
+- Say on the website that an HTML app can save and open pages ([#705](https://github.com/enum-studio/metrics-book/pull/705))
+
 ## 0.5.18 (2026-12-16)
 
 Project format 4. To upgrade: `mb upgrade 0.5.18`.

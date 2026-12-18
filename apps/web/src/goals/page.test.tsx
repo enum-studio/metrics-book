@@ -24,7 +24,11 @@ vi.mock("../api/client", async (importOriginal) => {
     ...original,
     api: original.createApi({
       baseUrl: "http://api.test",
-      fetch: (request) => fetch(request),
+      // The goals name metrics; the catalog's list explains them.
+      fetch: (request) =>
+        request.url.endsWith("/api/v1/catalog/tree")
+          ? Promise.resolve(Response.json({ domains: [] }))
+          : fetch(request),
     }),
   };
 });
@@ -153,7 +157,8 @@ it("requests the entered dimension when a split opens and never spreads a budget
   vi.stubGlobal(
     "fetch",
     vi.fn((request: Request) => {
-      urls.push(request.url);
+      // The names of stored values come with the shell.
+      if (!request.url.endsWith("/shell")) urls.push(request.url);
       const dimension = new URL(request.url).searchParams
         .get("split")
         ?.endsWith(":channel")
@@ -166,14 +171,16 @@ it("requests the entered dimension when a split opens and never spreads a budget
             {
               metric: GOAL.metric.key,
               dimension,
+              field: `orders.${dimension}`,
               budgeted: dimension === "country",
               rows: [
                 {
-                  value: dimension === "country" ? "Denmark" : "Paid search",
+                  value: dimension === "country" ? "Denmark" : "paid_search",
                   so_far: "80",
                   target_to_date: "90",
                   full_target: "100",
                   pace: "0.888889",
+                  gap: "-10",
                   landing: "88.88889",
                   last_year: "70",
                   status: "off_track",
@@ -650,3 +657,80 @@ it.each([
     expect(change?.classList.contains(tone)).toBe(true);
   },
 );
+
+it("opens on the plan file's gap and writes it as a signed difference, coloured by direction", async () => {
+  media();
+  await content({}, vi.fn(), {
+    ...ANSWER,
+    plan: { ...ANSWER.plan, target_gap: "absolute" },
+    tree: [
+      GOAL,
+      {
+        ...GOAL,
+        metric: { ...GOAL.metric, key: "sales.returns", name: "returns" },
+        so_far: "95",
+        gap: "5",
+        pace: "1.055556",
+      },
+    ],
+  });
+  const lines = [...host.querySelectorAll(".goal-gap")];
+  expect(lines.map((line) => line.textContent)).toEqual([
+    "-10 vs budget to date",
+    "+5 vs budget to date",
+  ]);
+  expect(lines[0]?.classList.contains("text-worse")).toBe(true);
+  expect(lines[1]?.classList.contains("text-better")).toBe(true);
+  expect(host.textContent).not.toContain("89% of budget to date");
+});
+
+it("reads a lower-is-better gap the other way and gives a rate's gap in points", async () => {
+  media();
+  await content({ gap: "absolute" }, vi.fn(), {
+    ...ANSWER,
+    tree: [
+      {
+        ...GOAL,
+        metric: { ...GOAL.metric, direction: "lower_is_better" },
+        gap: "5",
+      },
+      {
+        ...GOAL,
+        metric: {
+          ...GOAL.metric,
+          key: "sales.conversion_rate",
+          name: "conversion_rate",
+          format: "0.0%",
+        },
+        gap: "-0.0031",
+      },
+    ],
+  });
+  const lines = [...host.querySelectorAll(".goal-gap")];
+  expect(lines[0]?.textContent).toBe("+5 vs budget to date");
+  expect(lines[0]?.classList.contains("text-worse")).toBe(true);
+  expect(lines[1]?.textContent).toBe("-0.3 pp vs budget to date");
+});
+
+it("lets the reader switch the gap and keeps it in the address, not the plan's choice", async () => {
+  media();
+  const change = vi.fn();
+  await content({}, change);
+  expect(host.querySelectorAll(".goal-gap")[0]?.textContent).toBe(
+    "89% of budget to date",
+  );
+  expect(
+    host.querySelector("[aria-label='Show the gap to target as']"),
+  ).not.toBeNull();
+  await click("Absolute gap");
+  expect(change).toHaveBeenCalledWith({ gap: "absolute" });
+});
+
+it("says nothing for a gap it cannot work out", async () => {
+  media();
+  await content({ gap: "absolute" }, vi.fn(), {
+    ...ANSWER,
+    tree: [{ ...GOAL, gap: null, pace: null }],
+  });
+  expect(host.querySelectorAll(".goal-gap")).toHaveLength(0);
+});

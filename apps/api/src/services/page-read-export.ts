@@ -1,8 +1,40 @@
 import type { Principal } from "../access/principal.js";
 import type { RefusedPart } from "./page-asks.js";
-import type { PlannedQuery } from "./page-plan.js";
+import type { Range } from "@metrics-book/charts/page-filters";
+import type { PlannedQuery, ScalarAsk } from "./page-plan.js";
 import type { PageAnswer } from "./pages.js";
-import { outsideExport, withPinnedPeriods } from "./page-export-conditions.js";
+import {
+  outsideExport,
+  waterfallCondition,
+  withPinnedPeriods,
+} from "./page-export-conditions.js";
+
+const waterfallPart =
+  /^waterfall:(?:current|comparison):(?:opening|closing|[0-7]:[0-3])$/u;
+
+/** Unpinned datasets use ordinary queries. A waterfall on a pinned dataset
+ * can need one date instead of all the dataset dates, or a preceding day. */
+export function waterfallExportPlan(
+  scope: NonNullable<Principal["page_export"]>,
+  ranges: readonly (Range | null)[],
+) {
+  return (ask: ScalarAsk) => {
+    if (!waterfallPart.test(ask.part)) return false;
+    const pins = scope.conditions.filter(
+      ({ dataset }) => dataset === ask.dataset,
+    );
+    return (
+      pins.length > 1 ||
+      (pins.length === 1 &&
+        !ranges.some(
+          (range) =>
+            range &&
+            range.start <= ask.range.start &&
+            ask.range.end <= range.end,
+        ))
+    );
+  };
+}
 
 /**
  * An export renderer's read keeps the bounds its block queries have on
@@ -23,7 +55,29 @@ export function exportScoped(
       scope.filters.every((required) =>
         filters.some((actual) => sameFilter(actual, required)),
       );
-    if (!carried) {
+    // The matched grant replaces all dataset date pins. Keep it exclusive
+    // to waterfall parts under exactly the reviewed filters and transforms.
+    const waterfall = query.exportWaterfall && {
+      aql: query.aql,
+      metrics: query.exportWaterfall,
+    };
+    const exactWaterfall =
+      waterfall !== undefined &&
+      query.parts.every(({ part }) => waterfallPart.test(part)) &&
+      query.parts.length > 0 &&
+      query.input !== undefined &&
+      filters.length === scope.filters.length &&
+      filters.every((actual, index) => {
+        const expected = scope.filters[index];
+        return expected !== undefined && sameFilter(actual, expected);
+      }) &&
+      !query.input.conditions.length &&
+      !query.input.dateDrills.length &&
+      !query.input.sorts.length;
+    const granted =
+      exactWaterfall &&
+      waterfallCondition(scope, query.dataset, waterfall) !== undefined;
+    if (!carried || (query.exportWaterfall && !granted)) {
       const error = outsideExport(
         query.dataset,
         "An export's page read runs only the queries its blocks may send on their own.",
@@ -34,7 +88,12 @@ export function exportScoped(
     }
     planned.push({
       ...query,
-      input: withPinnedPeriods(scope, query.dataset, query.input),
+      input: withPinnedPeriods(
+        scope,
+        query.dataset,
+        query.input,
+        granted ? waterfall : undefined,
+      ),
     });
   }
   return { planned, outside };

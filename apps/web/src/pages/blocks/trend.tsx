@@ -27,20 +27,18 @@ import { ReportLine } from "./deferred";
 import type { Marker } from "../../charts/line";
 import { pagesSearch } from "../../url-state";
 import { brandQuery } from "../../shell/brand";
+import { usePageNameOf, type NameOf } from "../value-names";
 import { DataRow, DataTable } from "../../shell/data-table";
 import { calendarDate } from "../../shell/dates";
+import { Explained, type Meaning } from "../../shell/explained";
 import { Select } from "../../shell/page";
 import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
-import {
-  PageReadContext,
-  pageReadQuery,
-  partSource,
-  useBlockRead,
-  type PartSource,
-} from "../page-read";
-import { useStepRead, useTrendStep } from "../trend-steps";
+import { partSource, useBlockRead, type PartSource } from "../page-read";
+import { useMeanings } from "../meanings";
+import { useChosenRead, useTrendStep } from "../block-choices";
+import { ChosenRead } from "./chosen-read";
 import {
   pointDays,
   trendComparisonName,
@@ -71,7 +69,14 @@ import {
 } from "./data";
 import { BlockToolsHint } from "../hint";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
+import { MetricSelect } from "./metric-select";
 import { BlockEmpty, BlockFailure } from "./state";
+import {
+  NoteSheet,
+  useNoteWriter,
+  type NoteSheetState,
+  type NoteWriter,
+} from "./trend-note-sheet";
 import { RowsNumber } from "../../rows/number";
 import { pageTarget, useRowsOpener, type RowsTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -132,6 +137,7 @@ const TREND_GIVE = [2, 3];
 /** The trend's points as rows: the value, the comparison period's and the change. */
 export function TrendTable({
   label,
+  meaning,
   grain,
   current,
   previous,
@@ -145,6 +151,8 @@ export function TrendTable({
   rowsOf = () => null,
 }: {
   label: string;
+  /** What the metric the label names is. */
+  meaning?: Meaning;
   grain: TrendGrain;
   current: readonly Point[];
   previous: readonly Point[];
@@ -170,7 +178,22 @@ export function TrendTable({
       keep={keep}
       head={[
         "Date",
-        { label, className: "mb-table-num" },
+        {
+          label,
+          className: "mb-table-num",
+          ...(meaning && {
+            heading: (
+              <Explained alone meaning={meaning}>
+                {label}
+              </Explained>
+            ),
+            card: (
+              <Explained alone meaning={meaning}>
+                {label}
+              </Explained>
+            ),
+          }),
+        },
         ...(compared
           ? [
               { label: comparisonLabel, className: "mb-table-num" },
@@ -218,10 +241,17 @@ export function TrendTable({
   );
 }
 
+/** What a note says and where it applies; who wrote it does not draw it. */
+type NoteBody = Pick<Annotation, "id" | "date" | "to" | "narrow" | "text">;
+
 /** A note's text with the dimensions it is limited to, such as "Price change (market: AE)". */
-export function noteText(annotation: Annotation): string {
+export function noteText(
+  annotation: NoteBody,
+  valueName: NameOf = (value) => value,
+): string {
   const narrowed = Object.entries(annotation.narrow).map(
-    ([field, value]) => `${field.split(".").at(-1) ?? field}: ${value}`,
+    ([field, value]) =>
+      `${field.split(".").at(-1) ?? field}: ${valueName(value, field)}`,
   );
   return narrowed.length === 0
     ? annotation.text
@@ -235,7 +265,8 @@ export function noteText(annotation: Annotation): string {
  */
 export function markersOn(
   categories: readonly string[],
-  annotations: readonly Annotation[],
+  annotations: readonly NoteBody[],
+  valueName?: NameOf,
 ): Marker[] {
   const first = categories[0];
   return annotations.flatMap((annotation) => {
@@ -247,26 +278,77 @@ export function markersOn(
         : categories.findLast((each) => each <= annotation.date);
     return category === undefined
       ? []
-      : [{ category, text: noteText(annotation) }];
+      : [{ category, text: noteText(annotation, valueName) }];
   });
 }
 
-const noteDate = (annotation: Annotation) =>
+const noteDate = (annotation: NoteBody) =>
   annotation.to === null || annotation.to === annotation.date
     ? calendarDate(annotation.date, "day")
     : `${calendarDate(annotation.date, "day")} to ${calendarDate(annotation.to, "day")}`;
 
+/** What the reader may do to the notes of this trend; the sheet that does it is the trend's. */
+export type NoteTools = {
+  writer: NoteWriter;
+  open: (state: NoteSheetState) => void;
+};
+
 /** The notes as a short visible list, so a reader, a screen reader and a page find reach their text. */
-export function TrendNotes({ notes }: { notes: readonly Annotation[] }) {
-  if (notes.length === 0) return null;
+export function TrendNotes({
+  notes,
+  tools,
+}: {
+  notes: readonly Annotation[];
+  /** Only a reader who may run the project's annotation action has these. */
+  tools?: NoteTools;
+}) {
+  const valueName = usePageNameOf();
+  if (notes.length === 0 && tools === undefined) return null;
+  const first = tools?.writer.actions[0];
   return (
     <section data-trend-notes aria-label="Notes" className="min-w-0">
-      <h4 className="text-meta font-medium text-ink-secondary">Notes</h4>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <h4 className="text-meta font-medium text-ink-secondary">Notes</h4>
+        {tools?.writer.actions.map((action) => (
+          <button
+            key={action.name}
+            type="button"
+            data-add-note
+            className="mb-button"
+            onClick={() => {
+              tools.open({ kind: "add", action });
+            }}
+          >
+            {tools.writer.actions.length > 1
+              ? `Add note · ${action.label}`
+              : "Add note"}
+          </button>
+        ))}
+      </div>
       <ul className="mt-1 flex min-w-0 flex-col gap-1 text-meta text-ink">
         {notes.map((note) => (
           <li key={note.id} className="min-w-0 break-words">
             <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
-            {noteText(note)}
+            {noteText(note, valueName)}
+            {tools !== undefined &&
+              first !== undefined &&
+              note.author === tools.writer.me && (
+                <span className="mt-1 flex gap-2 sm:ml-2 sm:mt-0 sm:inline-flex">
+                  {(["edit", "hide"] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="mb-button"
+                      data-note-action={kind}
+                      onClick={() => {
+                        tools.open({ kind, action: first, note });
+                      }}
+                    >
+                      {kind === "edit" ? "Edit" : "Hide"}
+                    </button>
+                  ))}
+                </span>
+              )}
           </li>
         ))}
       </ul>
@@ -297,10 +379,16 @@ function TrendLine({
   /** Hears whether there is a chart or a table to show large. */
   onFigure: (drawn: boolean) => void;
 }) {
+  const valueName = usePageNameOf();
   const { filters, parameter } = props;
   const { data: brand, error: brandError } = useQuery(brandQuery);
   const scope = usePageViewer(true);
   const viewerFailure = usePageViewerFailure();
+  const meaning = useMeanings(scope).metric(
+    metric.dataset,
+    metric.metric,
+    readable(metric.metric),
+  );
   const descriptor = usePageMetricRead(scope, metric);
   const read = useBlockRead();
   // The page read answers the tab the trend opens on. Another tab reads on
@@ -331,6 +419,17 @@ function TrendLine({
     enabled: viewer != null,
   });
   const visibleNotes = viewer == null ? undefined : notes.data;
+  const writer = useNoteWriter(metric, annotate ? (viewer ?? null) : null);
+  const [sheet, setSheet] = useState<NoteSheetState | null>(null);
+  const noteTools =
+    writer === null
+      ? undefined
+      : {
+          writer,
+          open: (state: NoteSheetState) => {
+            setSheet(state);
+          },
+        };
   const { start, end } = ranges.range;
   const seriesScope = useMemo<SeriesScope>(
     () => ({ grain, range: { start, end } }),
@@ -346,8 +445,8 @@ function TrendLine({
     [trend.data, grain, period, range],
   );
   const markers = useMemo(
-    () => markersOn(categories, visibleNotes ?? []),
-    [categories, visibleNotes],
+    () => markersOn(categories, visibleNotes ?? [], valueName),
+    [categories, visibleNotes, valueName],
   );
   const comparisonLabel = trendComparisonName(
     grain,
@@ -409,12 +508,18 @@ function TrendLine({
         {/* A limited line says so: its label alone could read as the metric. */}
         {metric.where !== undefined && (
           <p data-figure-about className="text-meta text-ink-secondary">
-            {data.label}: {data.about}
+            <Explained alone meaning={meaning}>
+              {data.label}
+            </Explained>
+            :{" "}
+            {data.governed !== undefined &&
+              figureAbout(data.governed, metric, valueName)}
           </p>
         )}
         {view === "table" ? (
           <TrendTable
             label={data.label}
+            meaning={meaning}
             grain={grain}
             current={data.current}
             previous={data.previous}
@@ -452,7 +557,7 @@ function TrendLine({
             }
           />
         )}
-        <TrendNotes notes={shownNotes} />
+        <TrendNotes notes={shownNotes} tools={noteTools} />
         {viewer != null && notes.error !== null && (
           <p role="status" className="text-meta text-ink-secondary">
             Annotations could not be loaded.
@@ -462,13 +567,31 @@ function TrendLine({
     );
   };
   return (
-    <LargeBlock
-      large={large}
-      title={data?.label ?? readable(metric.metric)}
-      tools={tools}
-    >
-      {figure}
-    </LargeBlock>
+    <>
+      <LargeBlock
+        large={large}
+        title={data?.label ?? readable(metric.metric)}
+        tools={tools}
+      >
+        {figure}
+      </LargeBlock>
+      {sheet !== null && writer !== null && (
+        <NoteSheet
+          // A sheet belongs to the notes it was opened on.
+          key={`${sheet.kind}:${"note" in sheet ? sheet.note.id : sheet.action.name}`}
+          state={sheet}
+          writer={writer}
+          metric={metric}
+          label={data?.label ?? readable(metric.metric)}
+          range={ranges.range}
+          filters={filters}
+          parameter={parameter}
+          close={() => {
+            setSheet(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -549,24 +672,6 @@ function StepSwitch({
   );
 }
 
-const NO_READ = pageReadQuery("", {}, null, null);
-
-/** Draws a trend from `read`, which it starts itself where the read is its `own`. */
-function StepRead({
-  read,
-  own,
-  children,
-}: ReturnType<typeof useStepRead> & { children: ReactNode }) {
-  useQuery({
-    ...(read ?? NO_READ),
-    notifyOnChangeProps: [],
-    ...(!own && { enabled: false }),
-  });
-  return (
-    <PageReadContext.Provider value={read}>{children}</PageReadContext.Provider>
-  );
-}
-
 /** How many metrics show as buttons; a longer list is a menu. */
 const CHOICES = 6;
 
@@ -576,7 +681,14 @@ function MetricChoice({
   chosen,
   choose,
 }: {
-  choices: readonly { id: string; name: string; about: string }[];
+  choices: readonly {
+    id: string;
+    name: string;
+    about: string;
+    meaning: Meaning | undefined;
+    /** What the figure is limited to. */
+    note?: string;
+  }[];
   chosen: number;
   choose: (index: number) => void;
 }) {
@@ -603,22 +715,22 @@ function MetricChoice({
   return (
     <div ref={box} className="flex min-w-0">
       {menu ? (
-        <label className="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary">
-          Metric
-          <Select
-            className="min-w-0 max-w-full"
-            value={chosen}
-            onChange={(event) => {
-              choose(Number(event.target.value));
-            }}
-          >
-            {choices.map(({ id, name }, index) => (
-              <option key={id} value={index}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <MetricSelect
+          label="Metric"
+          meaning={choices[chosen]?.meaning}
+          labelClass="flex min-w-0 max-w-full items-center gap-2 text-meta text-ink-secondary"
+          className="min-w-0 max-w-full"
+          value={chosen}
+          onChange={(event) => {
+            choose(Number(event.target.value));
+          }}
+        >
+          {choices.map(({ id, name }, index) => (
+            <option key={id} value={index}>
+              {name}
+            </option>
+          ))}
+        </MetricSelect>
       ) : (
         <div
           ref={buttons}
@@ -626,18 +738,20 @@ function MetricChoice({
           aria-label="Metric"
           className="mb-segmented max-w-full flex-nowrap"
         >
-          {choices.map(({ id, name, about }, index) => (
+          {choices.map(({ id, name, about, meaning, note }, index) => (
             <button
               key={id}
               type="button"
               role="tab"
-              title={about}
+              title={meaning === undefined ? about : undefined}
               aria-selected={index === chosen}
               onClick={() => {
                 choose(index);
               }}
             >
-              {name}
+              <Explained meaning={meaning} note={note}>
+                {name}
+              </Explained>
             </button>
           ))}
         </div>
@@ -668,18 +782,21 @@ export default function Trend(given: BlockProps) {
       resetScroll: false,
     });
   };
-  const descriptors = usePageMetricDescriptors(usePageViewer(true));
+  const viewer = usePageViewer(true);
+  const descriptors = usePageMetricDescriptors(viewer);
+  const meanings = useMeanings(viewer);
   // The governed name; a restricted metric has no descriptor to read it from.
   const governedName = (ref: MetricRef) =>
     descriptors?.[`${ref.dataset}.${ref.metric}`]?.label ??
     readable(ref.metric);
+  const valueName = usePageNameOf();
   const nameOf = (ref: MetricRef) => ref.heading ?? governedName(ref);
   const index = metrics[chosen] === undefined ? 0 : chosen;
   const metric = metrics[index];
   const { inputs } = props;
   const ranges = trendRanges(inputs, props.filters);
   const own = trendGrain(inputs.grain, props.filters.range);
-  const stepRead = useStepRead(
+  const stepRead = useChosenRead(
     step.at,
     // Another tab reads on its own, at any step.
     trendTabPlanned(inputs, index) ? ranges.grain : own,
@@ -724,11 +841,20 @@ export default function Trend(given: BlockProps) {
             about:
               each.heading === undefined
                 ? each.metric
-                : figureAbout(governedName(each), each),
+                : figureAbout(governedName(each), each, valueName),
+            meaning: meanings.metric(
+              each.dataset,
+              each.metric,
+              governedName(each),
+            ),
+            note:
+              each.where === undefined
+                ? undefined
+                : figureAbout(governedName(each), each, valueName),
           }))}
         />
       )}
-      <StepRead {...stepRead}>
+      <ChosenRead {...stepRead}>
         <TrendLine
           key={`${metric.dataset}.${figureAql(metric)}`}
           metric={metric}
@@ -741,7 +867,7 @@ export default function Trend(given: BlockProps) {
           tools={tools}
           onFigure={setDrawn}
         />
-      </StepRead>
+      </ChosenRead>
     </div>
   );
 }

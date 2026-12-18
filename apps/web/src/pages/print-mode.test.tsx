@@ -223,15 +223,43 @@ it("leaves out a printed section whose blocks read nothing, and keeps one that r
   expect(sections[2]?.hasAttribute("data-print-empty")).toBe(true);
 });
 
-it("draws the same page on screen and in a PDF without a statement as before", async () => {
-  await openAt(
-    "/pages/sales/overview?export=pdf",
-    seed(page({ title: "Days", blocks: [{ table: DAYS }] })),
-  );
+it("prints ordinary PDFs without controls, keeping the table's order, page size and links", async () => {
+  const paged = { ...DAYS, page_size: 2, link: "example/[day]" };
+  const document_ = page({ title: "Days", blocks: [{ table: paged }] });
+  const seedPaged = (client: QueryClient) => {
+    seed(document_)(client);
+    client.setQueryData(
+      tableQuery(paged, FILTERS, null, undefined, "person:viewer").queryKey,
+      result(DAY_ROWS, "shop.day"),
+    );
+  };
+  await openAt("/pages/sales/overview?export=pdf", seedPaged);
+  expect(document.querySelector("[data-pdf]")).not.toBeNull();
   expect(document.querySelector("[data-print]")).toBeNull();
-  expect(document.querySelector(".print-table")).toBeNull();
-  expect(text()).toContain("Visits");
-  expect(document.querySelector("a[download]")).not.toBeNull();
+  expect(
+    [...document.querySelectorAll(".print-table th")].map(
+      (cell) => cell.textContent,
+    ),
+  ).toEqual(["Day", "Visits", "Refunds", "Gifts", "Credits"]);
+  expect(
+    [...document.querySelectorAll(".print-table tbody tr")].map(
+      (row) => row.firstElementChild?.textContent,
+    ),
+  ).toEqual(["2026-11-02", "2026-11-01"]);
+  expect(
+    document.querySelector(".print-table tbody a")?.getAttribute("href"),
+  ).toContain("/pages/example/2026-11-02");
+  expect(document.querySelector(".print-table + p")?.textContent).toBe(
+    "Rows 1–2 of 3",
+  );
+  expect(text()).not.toMatch(/Download CSV|Search rows|All \(3\)/);
+  expect(document.querySelector(".print-table thead button")).toBeNull();
+  close();
+  await openAt("/pages/sales/overview?export=pdf&table.0.0.page=1", seedPaged);
+  expect(document.querySelectorAll(".print-table tbody tr")).toHaveLength(1);
+  expect(document.querySelector(".print-table + p")?.textContent).toBe(
+    "Rows 3–3 of 3",
+  );
   close();
   await openAt(
     "/pages/sales/overview",
@@ -242,8 +270,20 @@ it("draws the same page on screen and in a PDF without a statement as before", a
       ),
     ),
   );
+  expect(document.querySelector("[data-pdf]")).toBeNull();
   expect(document.querySelector("[data-print]")).toBeNull();
   expect(document.querySelector("a[download]")).not.toBeNull();
+});
+
+it("keeps the row count when an ordinary PDF table fits on one page", async () => {
+  await openAt(
+    "/pages/sales/overview?export=pdf",
+    seed(page({ title: "Days", blocks: [{ table: DAYS }] })),
+  );
+  expect(document.querySelectorAll(".print-table tbody tr")).toHaveLength(3);
+  expect(document.querySelector(".print-table + p")?.textContent).toBe(
+    "3 rows",
+  );
 });
 
 it("puts the brand's footer in the page margin, written as one CSS string", async () => {

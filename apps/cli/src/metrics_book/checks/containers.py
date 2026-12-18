@@ -12,6 +12,8 @@ from typing import NamedTuple
 
 import yaml
 
+from metrics_book.checks.planning import remembered
+
 # A limit with a default, such as jobs' `${MB_JOBS_CPUS:-${MB_HOST_JOBS_CPUS:-2}}`.
 DEFAULTED = re.compile(r"^\$\{\w+:-(.*)\}$")
 
@@ -25,6 +27,15 @@ def cpus_value(value: object) -> float:
     while match := DEFAULTED.match(text):
         text = match[1]
     return float(text)
+
+
+@remembered
+def _services(path: Path) -> dict[str, dict[str, object]]:
+    """The services of a compose file. The caller reads them, never changes them."""
+    services: dict[str, dict[str, object]] = (
+        yaml.safe_load(path.read_text())["services"] or {}
+    )
+    return services
 
 
 def compose_cpus(
@@ -43,9 +54,7 @@ def compose_cpus(
     profiled_only counts just the services a turned-on profile adds. Without
     require_limits, a service with no CPU limit counts nothing.
     """
-    services: dict[str, dict[str, object]] = (
-        yaml.safe_load(path.read_text())["services"] or {}
-    )
+    services = _services(path)
     active = set(profiles)
     one_shot = {
         name

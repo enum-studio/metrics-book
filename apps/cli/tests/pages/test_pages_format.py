@@ -41,6 +41,7 @@ BLOCKS = {
     "map",
     "pivot",
     "profit_and_loss",
+    "waterfall",
     "custom",
 }
 
@@ -79,6 +80,17 @@ def test_partner_dashboard_and_catalog_examples_pass(pivot_project: Path) -> Non
     (pivot_project / "blocks").mkdir(exist_ok=True)
     (pivot_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Chart';"
+    )
+    (pivot_project / "semantic/models/stock.aml").write_text(
+        "Model inventory { dimension day { type: 'date' } }\n"
+        "Dataset stock { models: [inventory] "
+        "metric closing_stock { type: 'number' } "
+        "metric units_received { type: 'number' } "
+        "metric units_sold { type: 'number' } }"
+    )
+    (pivot_project / "semantic/metric_values.yml").write_text(
+        "datasets:\n  sales:\n    date: partners.joined_date\n"
+        "  stock:\n    date: inventory.day\n"
     )
     catalog = block_catalog()
     assert set(catalog) == BLOCKS
@@ -201,6 +213,25 @@ def test_page_references_use_only_selected_write_definitions(
     assert any(problem.code == code for problem in findings(page_project))
     (nested / source.name).rename(source)
     assert findings(page_project) == []
+
+
+def test_a_custom_block_reads_only_record_types_on_an_entity(
+    page_project: Path,
+) -> None:
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/step_chart.js").write_text(
+        "document.body.textContent = 'Chart';"
+    )
+    (page_project / "records/budget.yml").write_text(
+        "attach: {metrics: any, date: period}\n"
+    )
+    block = {"script": "step_chart", "datasets": ["sales"]}
+    write_page(page_project, [{"custom": {**block, "records": ["partner_note"]}}])
+    assert findings(page_project) == []
+    write_page(page_project, [{"custom": {**block, "records": ["budget"]}}])
+    assert [(problem.code, problem.value) for problem in findings(page_project)] == [
+        ("pages.unknown_record_type", "budget")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -922,13 +953,13 @@ def test_draw_requires_a_builtin_data_function(page_project: Path) -> None:
     assert problem.field.endswith(".custom.draw")
     assert problem.value == "custom" and problem.rule
     assert problem.suggestion == "Use draw on: " + ", ".join(
-        sorted(BLOCKS - {"custom"})
+        sorted(BLOCKS - {"custom", "waterfall"})
     )
     assert {
         name
         for name, definition in block_catalog().items()
         if "draw" in definition["properties"]
-    } == BLOCKS - {"custom"}
+    } == BLOCKS - {"custom", "waterfall"}
 
 
 def test_block_script_refuses_invalid_utf8(page_project: Path) -> None:
@@ -1022,8 +1053,10 @@ def test_table_can_change_only_its_drawing(page_project: Path) -> None:
     assert "draw" in block_catalog()["table"]["properties"]
 
 
-@pytest.mark.parametrize("name", sorted(BLOCKS - {"custom"}))
-def test_every_builtin_can_change_its_drawing(pivot_project: Path, name: str) -> None:
+@pytest.mark.parametrize("name", sorted(BLOCKS - {"custom", "waterfall"}))
+def test_each_block_with_a_drawing_function_can_change_its_drawing(
+    pivot_project: Path, name: str
+) -> None:
     (pivot_project / "blocks").mkdir(exist_ok=True)
     (pivot_project / "blocks/step_chart.js").write_text(
         "document.body.textContent = 'Drawing';"

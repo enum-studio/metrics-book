@@ -9,9 +9,18 @@ export type MapPoint = {
   latitude: number;
   longitude: number;
   category: string | null;
+  /** The category as a person reads it; as it is stored when not given. */
+  categoryName?: string;
   /** A number for a numeric metric, text for a text or date metric, null for no value. */
   value: number | string | null;
 };
+
+/** A category as a person reads it, from the points that hold it. */
+export const shownCategory = (
+  category: string,
+  points: readonly MapPoint[],
+): string =>
+  points.find((point) => point.category === category)?.categoryName ?? category;
 
 /** West, south, east and north edges in degrees. */
 export type Bounds = {
