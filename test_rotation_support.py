@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from _pytest.mark.structures import ParameterSet
 
-from metrics_book.checks.changes import change_base
+from metrics_book.checks.changes import ChangesError, change_base
 from metrics_book.dbt_packages import package_git_environment
 
 ROOT = Path(__file__).resolve().parent
@@ -14,9 +14,13 @@ ROOT = Path(__file__).resolve().parent
 
 def full_test(input_paths: Sequence[str], *, root: Path = ROOT) -> bool:
     def git(*arguments: str) -> str:
-        return subprocess.check_output(
-            ["git", *arguments], cwd=root, env=package_git_environment(), text=True
-        )
+        try:
+            return subprocess.check_output(
+                ["git", *arguments], cwd=root, env=package_git_environment(), text=True
+            )
+        except subprocess.CalledProcessError as error:
+            # What change_base expects of a failed command, as on a detached HEAD.
+            raise ChangesError(f"git {arguments[0]}: {error}") from error
 
     base = os.environ.get("MB_TEST_ROTATION_BASE")
     if base is None:

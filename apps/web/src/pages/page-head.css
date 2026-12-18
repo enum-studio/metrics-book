@@ -102,8 +102,8 @@
 }
 
 /* A page with sub pages: the tabs take the line under the title, or share it
-   where the layout puts them in the title's row (data-tabs-beside). A rule under
-   the row carries the open tab's mark, so the header is one row, not two. */
+   from 1024 where the layout puts them in the title's row
+   (data-tabs-beside). A rule under the row carries the open tab's mark, so the header is one row, not two. */
 .page-head:has(> .tabs) {
   align-items: end;
   row-gap: 0;
@@ -119,25 +119,29 @@
   background: none;
 }
 
-.page-head[data-tabs-beside] {
-  column-gap: var(--space-6);
-}
+/* The script reads the window's width; this reads what is drawn on. Paper, and
+   a window it has not yet caught up with, give the tabs their own line. */
+@media (width >= 1024px) {
+  .page-head[data-tabs-beside] {
+    column-gap: var(--space-6);
+  }
 
-.page-head[data-tabs-beside] > .page-head-title {
-  flex: 0 1 auto;
-  max-inline-size: 100%;
-  padding-block-end: var(--space-1);
-}
+  .page-head[data-tabs-beside] > .page-head-title {
+    flex: 0 1 auto;
+    max-inline-size: 100%;
+    padding-block-end: var(--space-1);
+  }
 
-.page-head[data-tabs-beside] > .tabs {
-  flex: 1 1 0;
-  min-inline-size: min(100%, 16rem);
-}
+  .page-head[data-tabs-beside] > .tabs {
+    flex: 1 1 0;
+    min-inline-size: min(100%, 16rem);
+  }
 
-/* Buttons the layout puts in the title's row end it, after the tabs. */
-.page-head[data-tabs-beside] > .page-actions {
-  order: 1;
-  padding-block-end: var(--space-1);
+  /* Buttons the layout puts in the title's row end it, after the tabs. */
+  .page-head[data-tabs-beside] > .page-actions {
+    order: 1;
+    padding-block-end: var(--space-1);
+  }
 }
 
 .page-title-line > .hinted {
