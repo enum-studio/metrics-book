@@ -25,6 +25,7 @@ type Source = Sources["sources"][number];
 type Schedule = NonNullable<Source["refresh_schedules"]>[number];
 
 const REFRESH_MS = 300_000;
+const FAILED_MS = 60_000;
 
 export default function DataSources() {
   const state = route.useSearch();
@@ -32,7 +33,8 @@ export default function DataSources() {
   // A page left open must not go on saying that all is well.
   const sources = useQuery({
     ...sourcesFor(state),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: ({ state: { status } }) =>
+      status === "error" ? FAILED_MS : REFRESH_MS,
   });
   return (
     <>

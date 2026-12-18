@@ -73,7 +73,9 @@ export function RunNow({ now, loading }: { now: number; loading: boolean }) {
     // Sent now or not at all, never when a lost connection comes back.
     networkMode: "always",
     retry: false,
-    onSuccess: ({ request_id }) => {
+    onSuccess: async ({ request_id }) => {
+      // An answer still on its way knows nothing of this run.
+      await client.cancelQueries({ queryKey: chainQuery.queryKey });
       client.setQueryData(
         chainQuery.queryKey,
         (last): Chain | undefined =>
@@ -89,12 +91,12 @@ export function RunNow({ now, loading }: { now: number; loading: boolean }) {
           },
       );
       setAsked(null);
-      void client.invalidateQueries({ queryKey: chainQuery.queryKey });
     },
     onError: async (error) => {
       const { data, isSuccess } = await chain.refetch();
-      if (isSuccess && kindOf(error) === "confirmation_required")
-        setAsked((open) => open && data.start);
+      // Without the new facts there is nothing to ask again about.
+      if (kindOf(error) === "confirmation_required")
+        setAsked((open) => open && (isSuccess ? data.start : null));
     },
   });
 
@@ -112,6 +114,12 @@ export function RunNow({ now, loading }: { now: number; loading: boolean }) {
       void client.invalidateQueries({ queryKey: sourcesQuery.queryKey });
     seen.current = mark;
   }, [chain.dataUpdatedAt, client, isOpen, id, state]);
+  const { reset } = run;
+  const closed = asked === null;
+  // The run that goes is the news now, and stays it when it ends.
+  useEffect(() => {
+    if (isOpen && closed) reset();
+  }, [closed, isOpen, reset]);
   useEffect(() => {
     if (loading)
       void client.invalidateQueries(

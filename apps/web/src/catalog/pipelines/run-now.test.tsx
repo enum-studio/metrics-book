@@ -329,6 +329,32 @@ it("says on the page how a start went whose dialog was closed", async () => {
   } as never);
   await settled();
   expect(words()).toBe("Today's runs by hand are used up");
+
+  // A run that comes and goes leaves nothing of it.
+  for (const [state, said] of [
+    ["running", "A run is in progress"],
+    ["passed", ""],
+  ] as const) {
+    await act(async () => {
+      client.setQueryData(chainQuery.queryKey, chain(state));
+      await Promise.resolve();
+    });
+    await settled();
+    expect(words()).toBe(said);
+  }
+  expect(off()).toBe(false);
+});
+
+it("asks nothing again when it cannot read what changed", async () => {
+  const post = answers(409, refusal("confirmation_required"));
+  await show(chain("passed"));
+  await press("Start a run now");
+  held = null;
+  await press("Start the run");
+  expect(dialog()).toBeNull();
+  expect(words()).toBe("No run was started");
+  expect(off()).toBe(true);
+  expect(post).toHaveBeenCalledOnce();
 });
 
 it("says at once that a run was requested, and keeps the focus", async () => {
