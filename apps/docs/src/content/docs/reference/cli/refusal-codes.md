@@ -1137,6 +1137,15 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-18: `pages.table_dataset` accepts three more forms in a table with
+  several `rows` or a `change`: a value under `with_relationships` inside a
+  wrapper such as `coalesce`, a balance on a calendar's last day kept with
+  `keep_grains`, and a row field whose `@sql` is a `case` over its own columns.
+  Its `value` is now the function, token or join that stopped the proof, where it
+  was the metric's name. The `rule` still starts with `<metric> must split by
+  <field> in <dataset>` and adds the reason after a colon, and the `suggestion`
+  names a form that passes. `pages.table_change` also refuses a `change` on a
+  calendar balance whose metric's date is not a date of that calendar.
 - 2026-12-16: `pages.table_splits` added. `mb check` refuses a table whose
   `rows` are a list when it names a dimension or a button twice, when it has a
   `label`, `link`, `segments`, `actions` or `draw` of its own, or when a column
