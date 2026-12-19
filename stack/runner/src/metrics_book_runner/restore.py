@@ -211,6 +211,7 @@ FUNCTIONS = frozenset(
         "alert_channel_take",
         "alert_channel_release",
         "alert_channel_finish",
+        "alert_rule_reset",
         "notification_settings_reschedule",
         "personal_alert_rule_enqueue",
         "personal_alert_rule_guard",

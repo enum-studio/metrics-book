@@ -223,6 +223,10 @@ TEAM_ALERT = {
     "last_fired_at": None,
     "recipient_count": 12,
     "withheld": False,
+    "last_checked_at": "2026-12-19T08:12:00.000Z",
+    "checking": False,
+    "check_failed": False,
+    "check_retries": False,
     "filters": [],
     "by": None,
 }
@@ -231,6 +235,12 @@ TEAM_ALERT = {
 UPDATE_OPTIONS = ["--team", "finance", "--id", ALERT_ID, "--expect-revision", REVISION]
 TEAM_PATH = f"/api/v1/teams/finance/alerts/{ALERT_ID}"
 TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
+RESET_RESULT: dict[str, object] = {
+    "applied": True,
+    "reset": True,
+    "id": ALERT_ID,
+    "period": "2026-12-18",
+}
 
 
 @pytest.mark.parametrize(
@@ -285,6 +295,35 @@ TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
             f"{TEAM_PATH}?revision={REVISION}",
             None,
             {"applied": True, "removed": True, "id": ALERT_ID},
+        ),
+        (
+            ["reset", ALERT_ID],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset",
+            None,
+            RESET_RESULT,
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance"],
+            "POST",
+            TEAM_PATH + "/reset",
+            None,
+            RESET_RESULT,
+        ),
+        # The API decides a dry run too, so it says what a reset would say.
+        (
+            ["reset", ALERT_ID, "--dry-run"],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance", "--dry-run"],
+            "POST",
+            TEAM_PATH + "/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
         ),
         (
             ["mute", ALERT_ID],
@@ -412,6 +451,10 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "enabled",
             "filters",
             "by",
+            "last_checked_at",
+            "checking",
+            "check_failed",
+            "check_retries",
         )
     }
     personal["channels"] = None
@@ -559,6 +602,20 @@ def test_team_alert_codes_are_declared_where_they_can_be_returned() -> None:
 
     for words in (["alerts", "set"], ["alerts", "list"], ["alerts", "mute"]):
         assert "alerts.not_team_editor" in codes_of(*words)
+    reset_only = {
+        f"alerts.{code}"
+        for code in (
+            "project_alert",
+            "paused",
+            "being_checked",
+            "being_sent",
+            "reset_recently",
+        )
+    }
+    assert reset_only <= set(codes_of("alerts", "reset"))
+    for command, refusals in listed.items():
+        if command != "alerts reset":
+            assert not reset_only & set(refusals), command
     editors = codes_of("curation", "alert-editors", "set")
     assert "alert_editors.not_member" in editors
     assert "alert_editors.unknown_team" in editors

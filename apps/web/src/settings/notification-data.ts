@@ -57,6 +57,10 @@ export const DEMO_PERSONAL_ALERT: PersonalAlert = {
   by: null,
   enabled: true,
   channels: ["inbox"],
+  last_checked_at: null,
+  checking: false,
+  check_failed: false,
+  check_retries: false,
 };
 
 type SettingsRule = NotificationSettings["rules"][number];

@@ -11,6 +11,20 @@ import { PERSONAL_ALERTS_WRITE_SCOPE } from "../auth/requested-scope.js";
 import { authorizedAlertSource } from "./alert-source.js";
 import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
+import {
+  CHECK_FAILED,
+  CHECK_RETRIES,
+  CHECKING,
+  LAST_CHECKED,
+  lastCheckShape,
+  RUN_CHECKS,
+} from "./alert-last-check.js";
+import {
+  isAlertId,
+  projectAlertRefusal,
+  resetAlert,
+  resetRefusal,
+} from "./alert-reset.js";
 import type { EvaluatedAlertRule } from "./alert-rule.js";
 import type { CatalogService } from "./catalog.js";
 import {
@@ -101,7 +115,7 @@ export const personalAlertShape = z.object({
   by: alertField.nullable(),
 });
 export const personalAlertsShape = z.object({
-  alerts: z.array(personalAlertShape),
+  alerts: z.array(personalAlertShape.extend(lastCheckShape)),
 });
 export const removedPersonalAlertShape = z.object({ removed: z.literal(true) });
 
@@ -156,16 +170,28 @@ export function createPersonalAlerts(deps: {
   datasets: DatasetCatalog;
   authorizer: Authorizer;
   available: readonly string[];
+  /** The project's first day of the week, which a weekly alert's period follows. */
+  weekStarts: string;
 }) {
-  const { pool, audit, catalog, gitSha, datasets, authorizer, available } =
-    deps;
-  type Action = "list" | "create" | "remove" | "list_alert_recipients";
+  const {
+    pool,
+    audit,
+    catalog,
+    gitSha,
+    datasets,
+    authorizer,
+    available,
+    weekStarts,
+  } = deps;
+  type Action =
+    "list" | "create" | "remove" | "reset" | "list_alert_recipients";
   async function record(
     principal: Principal,
     requestId: string,
     action: Action,
     id: string,
     error?: ServiceError,
+    reason?: string,
   ) {
     try {
       await audit.record({
@@ -175,6 +201,7 @@ export function createPersonalAlerts(deps: {
         resource: { kind: "personal_alert", id },
         decision: error ? "deny" : "allow",
         status: error?.code ?? "ok",
+        ...(reason !== undefined && { reason }),
       });
     } catch (cause) {
       throw unavailable(cause);
@@ -206,14 +233,17 @@ export function createPersonalAlerts(deps: {
       throw error;
     }
   }
-  async function transaction<T>(work: (client: pg.PoolClient) => Promise<T>) {
+  async function transaction<T>(
+    work: (client: pg.PoolClient) => Promise<T>,
+    dryRun = false,
+  ) {
     const client = await pool.connect().catch((cause: unknown) => {
       throw unavailable(cause);
     });
     try {
       await client.query("begin");
       const result = await work(client);
-      await client.query("commit");
+      await client.query(dryRun ? "rollback" : "commit");
       client.release();
       return result;
     } catch (cause) {
@@ -225,6 +255,8 @@ export function createPersonalAlerts(deps: {
         throw unavailable(rollbackError);
       }
       if (cause instanceof ServiceError) throw cause;
+      const refused = resetRefusal(cause);
+      if (refused) throw refused;
       if (
         typeof cause === "object" &&
         cause !== null &&
@@ -340,7 +372,7 @@ export function createPersonalAlerts(deps: {
         "list",
         principal.id,
         async (allow) => {
-          const [rules, settings] = await Promise.all([
+          const [rules, settings, checks] = await Promise.all([
             personalAlertRows(pool, { owner: principal.id }),
             pool.query<{
               rule_channels: Record<string, z.infer<typeof channel>[]>;
@@ -348,7 +380,21 @@ export function createPersonalAlerts(deps: {
               "select rule_channels from notification_setting where user_id=$1",
               [principal.id],
             ),
+            pool.query<{
+              id: string;
+              at: Date | null;
+              checking: boolean;
+              failed: boolean;
+              retries: boolean;
+            }>(
+              `with k as materialized (${RUN_CHECKS})
+               select r.id,${LAST_CHECKED} as at,${CHECKING} as checking,${CHECK_FAILED} as failed,${CHECK_RETRIES} as retries
+               from personal_alert_rule r left join alert_check o on o.personal_rule_id=r.id
+               left join k on k.dataset=split_part(r.metric,'.',1) where r.user_id=$1`,
+              [principal.id],
+            ),
           ]);
+          const checked = new Map(checks.rows.map((row) => [row.id, row]));
           const overrides = settings.rows[0]?.rule_channels ?? {};
           const alerts = rules
             .sort(
@@ -356,8 +402,8 @@ export function createPersonalAlerts(deps: {
                 b.created_at.getTime() - a.created_at.getTime() ||
                 a.id.localeCompare(b.id),
             )
-            .map(({ id, label, enabled, rule }): PersonalAlert =>
-              personalAlertShape.parse({
+            .map(({ id, label, enabled, rule }) => ({
+              ...personalAlertShape.parse({
                 id,
                 name: rule.name,
                 label,
@@ -374,7 +420,11 @@ export function createPersonalAlerts(deps: {
                     )
                   : null,
               }),
-            );
+              last_checked_at: checked.get(id)?.at?.toISOString() ?? null,
+              checking: checked.get(id)?.checking ?? false,
+              check_failed: checked.get(id)?.failed ?? false,
+              check_retries: checked.get(id)?.retries ?? false,
+            }));
           await allow();
           return { alerts };
         },
@@ -498,6 +548,39 @@ export function createPersonalAlerts(deps: {
           return { removed: true as const };
         }),
       );
+    },
+    /**
+     * Starts the caller's own alert over. The database writes the allow decision
+     * with it. A dry run asks the database the same and takes it back, so its
+     * decision is written here.
+     */
+    async reset(
+      principal: Principal,
+      requestId: string,
+      id: string,
+      dryRun = false,
+    ) {
+      return decide(principal, requestId, "reset", id, async () => {
+        if (!isAlertId(id)) throw projectAlertRefusal();
+        const result = await transaction(async (client) => {
+          const stored = await client.query<{
+            revision: string;
+            grain: z.infer<typeof grain>;
+          }>(
+            "select revision,grain from personal_alert_rule where user_id=$1 and id=$2",
+            [principal.id, id],
+          );
+          if (!stored.rows[0]) throw notFound("not_found");
+          return resetAlert(client, principal, requestId, weekStarts, {
+            id,
+            team: null,
+            ...stored.rows[0],
+          });
+        }, dryRun);
+        if (dryRun)
+          await record(principal, requestId, "reset", id, undefined, "dry_run");
+        return { applied: !dryRun, reset: !dryRun, ...result };
+      });
     },
   };
 }

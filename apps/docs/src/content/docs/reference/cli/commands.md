@@ -1116,6 +1116,33 @@ mb alerts remove ALERT_ID --json
 
 `usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
+### `mb alerts reset`
+
+Start an alert over for its current period and check it again now.
+
+**Usage**
+
+```text
+mb alerts reset [OPTIONS] ALERT_ID
+```
+
+**Options**
+
+- `--team VALUE`: Team role; omit for personal.
+- `--dry-run`: Ask the API whether the reset works; change nothing. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+
+**Example**
+
+```bash
+mb alerts reset ALERT_ID --json
+```
+
+**Refusal codes**
+
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alerts.reset_recently`, `usage`.
+
 ### `mb alerts set`
 
 Create or change a team alert as an appointed editor. Dry-run is local.

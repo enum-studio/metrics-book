@@ -127,6 +127,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "team_alert_history",
         "mute_team_alert",
         "remove_personal_alert",
+        "reset_personal_alert",
+        "reset_team_alert",
     }
     inbox_operations = {
         "get_notification_settings",

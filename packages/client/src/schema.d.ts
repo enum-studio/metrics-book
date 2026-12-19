@@ -1183,6 +1183,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/alerts/{id}/reset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a personal alert over for its current period */
+    post: operations["reset_personal_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/connections": {
     parameters: {
       query?: never;
@@ -2710,6 +2727,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/teams/{role}/alerts/{id}/reset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a team alert over for its current period */
+    post: operations["reset_team_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/terms/{name}": {
     parameters: {
       query?: never;
@@ -4030,6 +4064,11 @@ export interface components {
         | "alert_editors.not_member"
         | "alert_editors.unknown_team"
         | "alerts.no_change"
+        | "alerts.project_alert"
+        | "alerts.paused"
+        | "alerts.being_checked"
+        | "alerts.being_sent"
+        | "alerts.reset_recently"
         | "goals.direction_without_sort"
         | "goals.invalid_period"
         | "alerts.invalid_period"
@@ -14828,6 +14867,9 @@ export interface operations {
             alerts: {
               by: string | null;
               channels: ("inbox" | "email" | "slack")[] | null;
+              check_failed: boolean;
+              check_retries: boolean;
+              checking: boolean;
               enabled: boolean;
               filters: {
                 field: string;
@@ -14838,6 +14880,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string;
+              last_checked_at: string | null;
               metric: string;
               name: string;
               /** @enum {string} */
@@ -14860,6 +14903,9 @@ export interface operations {
             team_alerts: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
+              checking: boolean;
               created_by: {
                 id: string;
                 name: string | null;
@@ -14876,6 +14922,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string | null;
+              last_checked_at: string | null;
               last_fired_at: string | null;
               latest_change: {
                 /** @enum {string} */
@@ -15292,6 +15339,136 @@ export interface operations {
           "application/json": {
             /** @constant */
             removed: true;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  reset_personal_alert: {
+    parameters: {
+      query?: {
+        dry_run?: "true" | "false";
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            period: string;
+            reset: boolean;
           };
         };
       };
@@ -29745,6 +29922,9 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
+              checking: boolean;
               created_by: {
                 id: string;
                 name: string | null;
@@ -29761,6 +29941,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string | null;
+              last_checked_at: string | null;
               last_fired_at: string | null;
               latest_change: {
                 /** @enum {string} */
@@ -30189,6 +30370,9 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
+              checking: boolean;
               created_by: {
                 id: string;
                 name: string | null;
@@ -30205,6 +30389,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string | null;
+              last_checked_at: string | null;
               last_fired_at: string | null;
               latest_change: {
                 /** @enum {string} */
@@ -30587,6 +30772,137 @@ export interface operations {
       };
       /** @description Missing or unavailable to this caller. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  reset_team_alert: {
+    parameters: {
+      query?: {
+        dry_run?: "true" | "false";
+      };
+      header?: never;
+      path: {
+        role: string;
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            period: string;
+            reset: boolean;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
         headers: {
           [name: string]: unknown;
         };

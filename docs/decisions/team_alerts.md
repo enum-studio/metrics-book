@@ -19,6 +19,15 @@ rolls back the change. Assignment and identity changes remove departed or banned
 record a system actor for that removal. Regaining membership never restores
 editorship. A stale editor row never grants authority.
 
+A reset makes a team's alert start over for its current period, for everyone
+who gets it. Cerbos decides it as `update`: whoever may change when an alert
+tells the team may make it tell them again, so a role of its own would add
+nothing. The audit's reason says `reset`. The editor needs the metric and every
+field of the alert in the clear, as for an edit. The history has no entry for
+it, because it lists changes of the definition. `alert_rule_reset` checks the
+live session, membership and editor set again, under the locks and in the order
+`team_alert_apply` uses. A project alert has no reset: it changes in git.
+
 Notification creation and release recheck enabled state, revision, current
 membership and the recipient's mute. Pausing, changing or deleting a rule,
 muting it or leaving its team stops pending delivery. Each recipient's query

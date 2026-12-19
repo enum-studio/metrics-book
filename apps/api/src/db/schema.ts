@@ -2460,6 +2460,8 @@ export const personalAlertRule = pgTable(
     breakdown: text("breakdown"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
+    // When it last started over. Only alert_rule_reset of 0149 sets it.
+    resetAt: timestamp("reset_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2552,6 +2554,8 @@ export const teamAlertRule = pgTable(
     breakdown: text("breakdown"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
+    // When it last started over. Only alert_rule_reset of 0149 sets it.
+    resetAt: timestamp("reset_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

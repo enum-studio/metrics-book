@@ -835,6 +835,7 @@ const answerWarmUp = createAnswerWarmUp({
 warmUpRef.current = answerWarmUp;
 const teamAlerts = createTeamAlerts({
   teams,
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
@@ -843,6 +844,7 @@ const teamAlerts = createTeamAlerts({
   authorizer,
 });
 const personalAlerts = createPersonalAlerts({
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
