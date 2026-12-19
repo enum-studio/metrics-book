@@ -71,17 +71,30 @@ it.each([1920, 1280, 768, 375])(
       const before = await chosen(page);
       expect(before).toHaveLength(8);
 
+      // Long names are in the fixture: nothing may pass the panel's edge or
+      // scroll sideways, and a name offered to add is read in full.
       const over = await page
         .locator("dialog[data-side-sheet]")
-        .evaluate((dialog) =>
-          Math.max(
-            0,
-            ...[...dialog.querySelectorAll("*")].map(
-              (each) => each.scrollWidth - dialog.clientWidth,
+        .evaluate((dialog) => {
+          const all = [...dialog.querySelectorAll("*")];
+          const right = dialog.getBoundingClientRect().right;
+          return {
+            past: Math.max(
+              0,
+              ...all.map((each) => each.getBoundingClientRect().right - right),
             ),
-          ),
-        );
-      expect(over).toBe(0);
+            sideways: Math.max(
+              0,
+              ...all
+                .filter((each) => getComputedStyle(each).overflowY === "auto")
+                .map((each) => each.scrollWidth - each.clientWidth),
+            ),
+            cut: [...dialog.querySelectorAll("[role=option] .command-label")]
+              .filter((each) => each.scrollWidth > each.clientWidth)
+              .map((each) => each.textContent),
+          };
+        });
+      expect(over).toEqual({ past: 0, sideways: 0, cut: [] });
 
       const handles = page.locator("[data-handle]");
       const first = await handles.nth(0).boundingBox();
