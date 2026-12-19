@@ -25,7 +25,13 @@ def manifest(
         tags=[],
         contract={"enforced": True},
         meta={"metrics_book": meta},
-        columns={"status": {"name": "status", "meta": {"metrics_book": column or {}}}},
+        columns={
+            "status": {
+                "name": "status",
+                "data_type": "text",
+                "meta": {"metrics_book": column or {}},
+            }
+        },
         raw_code="select 1 as status order by status",
         config={"materialized": "table"},
     )
