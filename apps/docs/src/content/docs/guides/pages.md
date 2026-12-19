@@ -248,6 +248,22 @@ A dimension filter can open on one value: `{name: country, dimension: customers.
 
 One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
+### Filters narrow each other's lists
+
+Once a reader chooses a category, the subcategory filter lists that category's subcategories. A list is narrowed by the chosen filters whose fields describe the same rows: a field on its own model, or on a model reached by many-to-one joins. A choice never travels from the many side to the one side, and the period narrows nothing. It is worked out from the dataset's relationships, with nothing to set.
+
+The list says "Narrowed by Category" and offers "Show all". A chosen value that no longer fits is kept and marked "no match"; after a reader's change its chip offers "Remove". A link, a saved view or a default never drops or changes a value. A list is not narrowed by a field that is masked for the reader, or one they may not filter on.
+
+Where category and subcategory are on one model, each narrows the other: with a subcategory chosen, the category list would hold only its category. Say which filter is under which in `shell.yml`, and the lower one never narrows the one it is under, nor anything above that:
+
+```yaml
+filters:
+  - { name: category, dimension: dim_products_base__products.product_category }
+  - { name: subcategory, dimension: dim_products_base__products.product_subcategory, under: category }
+```
+
+`mb check` refuses a name that is no dimension filter (`pages.unknown_filter`), a loop, and a parent that cannot narrow the filter under it (`pages.filter_conflict`). To list every value of one filter whatever else is chosen, set `narrowed: false` on it.
+
 ## Print a statement as a document
 
 A Page with a `statement` block prints as a document when exported to PDF; any other Page keeps its screen layout. Run `mb page export partners/[partner] --pdf --parameter P-1 --out statement.pdf`. The PDF follows these rules:

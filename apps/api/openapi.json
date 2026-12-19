@@ -45169,12 +45169,18 @@
                           "name": {
                             "type": "string"
                           },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
                           "needed": {
                             "enum": ["one", "several"],
                             "type": "string"
                           },
                           "show": {
                             "const": "always",
+                            "type": "string"
+                          },
+                          "under": {
                             "type": "string"
                           }
                         },
@@ -54821,6 +54827,12 @@
                             "type": "string"
                           },
                           "name": {
+                            "type": "string"
+                          },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
+                          "under": {
                             "type": "string"
                           }
                         },

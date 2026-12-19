@@ -23953,10 +23953,12 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
               /** @constant */
               show?: "always";
+              under?: string;
             }[];
             filters: string[];
             header?: {
@@ -28890,6 +28892,8 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
+              under?: string;
             }[];
             groups: {
               /** @constant */

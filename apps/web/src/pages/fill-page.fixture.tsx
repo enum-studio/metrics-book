@@ -226,6 +226,7 @@ client.setQueryData(entityQuery(PRODUCT, PRODUCT.value).queryKey, {
   entities: [{ key: PRODUCT.value, name: "Fjord coat, sand" }],
   cut: false,
   masked: false,
+  by: [],
 });
 client.setQueryData(
   entitiesQuery({ ...PRODUCT, name: "country", dimension: "shop.country" })
@@ -237,6 +238,7 @@ client.setQueryData(
     })),
     cut: false,
     masked: false,
+    by: [],
   },
 );
 client.setQueryData(viewsQuery(PATH).queryKey, {
