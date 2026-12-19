@@ -3495,6 +3495,16 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Caller AQL calling a SQL passthrough function while a tag is
               // masked is refused before anfra sees a compile request.
               await masking?.passthrough(aql, callerInput);
+              // A masked dimension the catalog places on no column takes the
+              // columns anfra compiles it to, before this query's own plan.
+              await masking?.place({ aql, input }, async (probe) => {
+                const run = () =>
+                  engine
+                    .compile({ dataset, aql: probe, signal: deadline })
+                    .catch(withhold);
+                const compiled = anfraGate ? anfraGate(run, deadline) : run();
+                return (await compiled).sql;
+              });
               // So is one of a metric's targets where the metric's own value
               // is withheld, whatever the plan's columns carry.
               await masking?.targets(aql, callerInput, (held, metric) =>

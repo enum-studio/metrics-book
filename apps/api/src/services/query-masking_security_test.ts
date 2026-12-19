@@ -1942,15 +1942,17 @@ describe("a metric limited by dates inside the query", () => {
     // Its own tag sits on no column the catalog links, or does not fit.
     for (const attrs of [own, { ...own, policy_tags_unfit: ["fix_day"] }])
       await withNodes([metricNode(), dimensionNode(attrs)], [], async () => {
-        const { queries } = services(sha256, [day]);
-        await expect(ask(alone, viewer(), queries)).resolves.toBeDefined();
-        expect(
-          await refusal(ask(explore(one), viewer(), queries)),
-        ).toMatchObject({
-          status: 403,
-          code: "masked_field_use",
-          value: "pii",
-        });
+        const { queries, asked } = services(sha256, [day]);
+        for (const aql of [alone, explore(one)])
+          expect(await refusal(ask(aql, viewer(), queries)), aql).toMatchObject(
+            {
+              status: 403,
+              code: "masked_field_filter",
+              field: date,
+              value: "fix_day",
+            },
+          );
+        expect(asked.rows).toBe(0);
       });
     // A date dimension the catalog does not list.
     const unlisted = "dim_ecommerce_high_level__dates.calendar_date";
@@ -2263,15 +2265,25 @@ describe("a metric limited to values of a field", () => {
       aggregates: "allowed",
     });
     const own = node(`dimension:${channel}`, { policy_tags: ["fix_channel"] });
-    for (const nodes of [[metricNode()], [metricNode(), own]])
-      await withNodes(nodes, [], async () => {
-        const { queries } = services(sha256, [tag]);
-        expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
-          status: 403,
-          code: "masked_field_use",
-          value: "pii",
-        });
+    await withNodes([metricNode()], [], async () => {
+      const { queries, asked } = services(sha256, [tag]);
+      expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
+        status: 403,
+        code: "masked_field_use",
+        value: "pii",
       });
+      expect(asked.rows).toBe(0);
+    });
+    await withNodes([metricNode(), own], [], async () => {
+      const { queries, asked } = services(sha256, [tag]);
+      expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
+        status: 403,
+        code: "masked_field_filter",
+        field: channel,
+        value: "fix_channel",
+      });
+      expect(asked.rows).toBe(0);
+    });
     await withNodes(
       [metricNode(), node(`dimension:${channel}`)],
       [],
