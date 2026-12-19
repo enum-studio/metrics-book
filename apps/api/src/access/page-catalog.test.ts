@@ -34,6 +34,25 @@ it("accepts the layouts mb build resolves, both of them, with no field it does n
     expect(layoutDefinition.parse(layout)).toEqual(layout);
 });
 
+it("reads the columns chosen for a model's rows, and refuses an empty choice", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_rows_catalog_"));
+  const load = (rows: unknown) => {
+    mkdirSync(join(root, "catalog"), { recursive: true });
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({ ...empty, rows }),
+    );
+    return loadPageCatalog(root);
+  };
+  try {
+    const rows = { order_lines: ["orders.order_number", "products.title"] };
+    expect(load(rows).rows).toEqual(rows);
+    expect(() => load({ order_lines: [] })).toThrow();
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 it("accepts optional typed goal plans and refuses unknown plan fields", () => {
   const root = mkdtempSync(join(tmpdir(), "mb_goals_catalog_"));
   const node = {

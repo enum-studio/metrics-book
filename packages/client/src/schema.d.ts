@@ -1775,7 +1775,7 @@ export interface paths {
     put?: never;
     /**
      * List the rows behind a number
-     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.
+     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.
      */
     post: operations["list_metric_rows"];
     delete?: never;
@@ -21488,6 +21488,10 @@ export interface operations {
               columns: {
                 field: string | null;
                 label: string;
+                link: {
+                  key: string;
+                  page: string;
+                } | null;
                 mask:
                   | (
                       | "sha256"
@@ -21503,12 +21507,15 @@ export interface operations {
                 name: string;
                 /** @enum {string} */
                 role: "key" | "date" | "value" | "other";
+                shown: boolean;
                 type: string | null;
               }[];
               /** Format: date-time */
               csv_expires_at: string;
               csv_url: string;
+              dropped_columns: string[];
               hidden_columns: string[];
+              left_out: number;
               listed: number;
               next_cursor: string | null;
               records: (string | boolean | null)[][];
@@ -21516,6 +21523,7 @@ export interface operations {
               share: number | null;
               sum: string | null;
               total: number | null;
+              unchecked_columns: string[];
             } | null;
             /** @enum {string} */
             status: "adds_up" | "summary" | "capped" | "differs" | "none";
@@ -24016,10 +24024,12 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
               /** @constant */
               show?: "always";
+              under?: string;
             }[];
             filters: string[];
             header?: {
@@ -24341,6 +24351,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };
@@ -28953,6 +28964,8 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
+              under?: string;
             }[];
             groups: {
               /** @constant */
@@ -29040,6 +29053,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };

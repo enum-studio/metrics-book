@@ -592,7 +592,9 @@ private detail in either.
   `lower`, `upper`, `trim`, `cast` or `coalesce` cannot declassify it
   (`policy_tags.declassify_unchanged`). An AML
   dimension or measure adds a tag with `@tag('policy:<tag>')` and never drops
-  one. `mb tags candidates <tag> --json` gives hints to review, never tags to
+  one. Declare the tag on the column a dimension shows too: a tag on the
+  dimension alone leaves the column clear under its own name
+  (`policy_tags.unplaced_dimension`). `mb tags candidates <tag> --json` gives hints to review, never tags to
   apply unread.
 - A tag's `mask` is `sha256`, `sha256_number`, `null`, `constant`, `deny`,
   `last4`, `year` or `{round: {step: 10000}}`. `sha256_number` and `round`
@@ -790,9 +792,32 @@ behind one number of a metric; `get_metric_rows` does the same over MCP. Add
 the number's filters with `--filter`. `status` says whether the rows add up to
 it: never show the rows of `differs` or `none` as the number's, and give the
 reader `reason` instead. `--part` picks one side of a ratio and `--csv FILE`
-saves up to 50,000 rows. Pages open the same list on a click. Its columns come
-from the model: the key, the date, the value, then the visible dimensions in
-the order the model file lists them, so write the useful ones first.
+saves up to 50,000 rows. Rows that add nothing are left out of the list and the
+CSV: `rows.left_out` says how many, out of `rows.total`. Pages open the same
+list on a click. Choose its columns in `semantic/metric_values.yml`, by the
+model one row stands for:
+`rows: {fct_order_lines: [fct_orders.order_number, dim_products.product_title]}`,
+one to seven in the order they are shown. The same `rows:` under
+`metrics: {<dataset>.<metric>: ...}` is for that metric alone and goes first.
+What the row adds follows on its own, and the ids stay in the CSV. A column may
+come from a model each row finds one of; `mb metric columns MODEL --json` shows
+which, over which joins, and what a reader without a policy tag gets.
+`mb check` refuses a column that would repeat rows
+(`metric_values.rows_repeat`) or whose model is reached more than one way
+(`metric_values.unreachable_field`); a join written with `=` or another operator
+than `>` and `-` counts as a way even where it is inactive. An interval join
+(`many_to_many`) counts only beside a join of the same two models, since anfra may
+take it instead: make it inactive, or leave the column out. It notes one over a two-way join
+(`metric_values.rows_two_way`), and what to check first: that join drops a row
+that finds nothing, and the list is then made again without the column, named in
+`dropped_columns`. It also notes a choice that some list never shows
+(`metric_values.rows_unused`), such as that of a metric that joins the model itself
+with `with_relationships`: its list names no one over that join.
+Give every name of a person its policy tag before you choose columns.
+Without a choice the list shows the key, the date, the value, then the model's
+visible dimensions, with an entity page's label in the place of an id over a
+`one_way` join, unless the label or the id has a policy tag. An untagged name of a
+person is shown there like any other name.
 
 `mb query` reads the first page with `--page-size` and `--sort`.
 For every row, use `mb query --csv result.csv` with the query's dataset and
@@ -1171,6 +1196,12 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+In the web app a dimension filter's list holds only values that fit the other
+chosen filters on the same rows (its model, or one reached many to one);
+`narrowed: false` on the `shell.yml` filter lists every value. Where two filters
+would narrow each other, set `under: category` on the subcategory filter: it then
+never narrows the category's list, nor any above it, and `mb check` refuses a
+parent that cannot narrow it. Queries and `get_page` are not changed by either.
 A page's `filters` entry may be a name or `{name: market, show: always}`, which
 keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
 (or `several`), which the page reads nothing without. Show the one to three
@@ -1213,7 +1244,8 @@ may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
-policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
+policy tag (`policy_tags.value_order_tagged`). It orders a tile's breakdown, a
+pivot's rows and columns, and a table sorted by that field in its first column. A stored code reads as a name
 everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
 or No; a query, a filter, an
 address and a CSV keep the stored value. Name a value yourself in the same file:
@@ -1295,7 +1327,8 @@ many more there are. An export and `get_page` show the rows the reader has open
 and say how many are closed. Open one by its key with
 `--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
 section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
-one again. A place with no such table gets `pages.open_not_offered`.
+one again. A place with no such table gets `pages.open_not_offered`. A PDF or
+PowerPoint with too many filters or open rows gets `pages.filters_too_long`.
 `mb check` works out whether each row has one value of it, so the parts of a
 `rollup:sum` metric add up, or several through one many-to-one join, so parts
 overlap. The table says where parts overlap, where they do not add up, and which

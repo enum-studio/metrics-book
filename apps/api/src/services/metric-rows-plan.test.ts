@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ShowDataset } from "../semantic/types.js";
-import { type Part, planRows, type RowPlan } from "./metric-rows-plan.js";
+import {
+  countOf,
+  type Part,
+  planRows,
+  type RowPlan,
+} from "./metric-rows-plan.js";
 
 // Rows behind a number, R1: one definition per row of the spec's table, as
 // anfra shows them.
@@ -46,6 +51,21 @@ const METRICS: Record<string, string> = {
   big_days: "net_sales | where(orders > 10)",
   since_latest: "net_sales | where(stock.day >= max(stock.day))",
   row_flag: "net_sales | where(case(when: lines.units > 1, then: true))",
+  net_and_web:
+    "net_sales + (sum(lines.refunds) | where(orders.channel == 'web'))",
+  web_and_large:
+    "web_sales + (sum(lines.refunds) | where(lines.units > 3, lines.units < 9))",
+  recipient_sales:
+    "net_sales | with_relationships(relationship(orders.buyer > customers.id, false), orders.recipient > customers.id)",
+  recipients_and_web: "recipient_sales + web_sales",
+  named_join: "net_sales | with_relationships('order_recipient')",
+  joined_inside:
+    "sum(orders, orders.shipping * (customers.rate | with_relationships(orders.recipient > customers.id)))",
+  joined_in_a_field: "avg(orders.recipient_rate)",
+  joined_in_a_condition:
+    "net_sales | where((customers.rate | with_relationships(orders.recipient > customers.id)) > 1)",
+  two_joins:
+    "web_sales + (sum(lines.refunds) | with_relationships(relationship(lines.day > dates.day, true)))",
 };
 const models = "orders lines products stock dates a b c d e f g h i".split(" ");
 const DEFINITION = {
@@ -60,6 +80,12 @@ const DEFINITION = {
               role: "measure",
               definition:
                 "count(orders.order_id) | where(orders.channel == 'web')",
+            },
+            {
+              name: "recipient_rate",
+              role: "dimension",
+              definition:
+                "customers.rate | with_relationships(orders.recipient > customers.id)",
             },
           ]
         : [],
@@ -150,6 +176,20 @@ describe("which rows make up a metric", () => {
     });
   });
 
+  it("says which models it joins in its own way, and when it cannot tell", () => {
+    const switches = (metric: string) => {
+      const part = whole(metric);
+      return part.kind === "list" ? part.switches : undefined;
+    };
+    const pair = ["orders", "customers"];
+    expect(switches("web_sales")).toEqual([]);
+    expect(switches("recipient_sales")).toEqual([pair, pair]);
+    expect(switches("recipients_and_web")).toEqual([pair, pair]);
+    expect(switches("named_join")).toBeNull();
+    for (const inside of ["inside", "in_a_field", "in_a_condition"])
+      expect(switches(`joined_${inside}`), inside).toEqual([pair]);
+  });
+
   it("names each governed metric it read on the way", () => {
     expect(plan("average_order_value").metrics).toEqual([
       "average_order_value",
@@ -227,5 +267,41 @@ describe("which rows make up a metric", () => {
     ["missing", "not_modelled"],
   ])("has no list for %s: %s", (metric, why) => {
     expect(whole(metric)).toMatchObject({ kind: "none", why });
+  });
+});
+
+describe("how many rows a list has", () => {
+  const counted = (metric: string) => {
+    const part = whole(metric);
+    return part.kind === "list" ? countOf(part, "orders.order_id") : "no list";
+  };
+  it.each([
+    ["net_sales", "count(orders.order_id)"],
+    ["web_sales", "count(orders.order_id) | where(orders.channel == 'web')"],
+    // An average lists no row without a value.
+    [
+      "shipping_average",
+      "count(orders.order_id) | where(orders.shipping is not null)",
+    ],
+    // A count says it itself.
+    ["orders", "orders"],
+    ["customers", "customers"],
+    // The filters of_all leaves out still pick the rows.
+    [
+      "web_sales_of_all",
+      "count(orders.order_id) | where(orders.channel == 'web')",
+    ],
+    // One of the two sums adds every row.
+    ["net_and_web", "count(orders.order_id)"],
+    [
+      "web_and_large",
+      "count(orders.order_id) | where(((orders.channel == 'web')) or ((lines.units > 3) and (lines.units < 9)))",
+    ],
+  ])("is counted beside %s", (metric, aql) => {
+    expect(counted(metric)).toBe(aql);
+  });
+
+  it("is not known where no one condition picks them", () => {
+    expect(counted("two_joins")).toBeNull();
   });
 });

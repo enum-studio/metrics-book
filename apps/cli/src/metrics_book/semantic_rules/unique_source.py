@@ -740,6 +740,34 @@ def _pins(dataset: AmlBlock, source: str) -> tuple[set[int], set[int]]:
     return off, on
 
 
+def switched_joins(definition: str) -> list[tuple[str, str, str, str]] | None:
+    """The joins a definition's with_relationships(...) sets, on or off, or None
+    where one is not written as a.x > b.y, such as a relationship's name."""
+    found = []
+    for inside in _calls(_source(definition), "with_relationships"):
+        for argument in _split(inside):
+            entry = argument
+            if argument.startswith("relationship ("):
+                entry = _split(argument[len("relationship (") : -1])[0]
+            if (join := JOIN.fullmatch(entry)) is None:
+                return None
+            found.append((join[1], join[2], join[3], join[4]))
+    return found
+
+
+def rows_read(definition: str) -> str:
+    """A definition without what only filters, regroups or joins its rows."""
+    source = _source(definition)
+    for wrapper in NOT_READ:
+        # Cut each outermost call where it stands: its text may also be part of a
+        # name elsewhere.
+        spans = _spans(source, wrapper)
+        for start, end in reversed(spans):
+            if not any(s < start and end <= e for s, e in spans):
+                source = source[:start] + source[end:]
+    return source
+
+
 def _reads(
     field: AmlField,
     dataset: AmlBlock,
@@ -753,15 +781,7 @@ def _reads(
     pending = [field]
     while pending:
         current = pending.pop()
-        source = _source(current.definition or "")
-        for wrapper in NOT_READ:
-            # Cut each outermost call where it stands: its text may also be part
-            # of a name elsewhere.
-            spans = _spans(source, wrapper)
-            for start, end in reversed(spans):
-                if not any(s < start and end <= e for s, e in spans):
-                    source = source[:start] + source[end:]
-        for word in _words(source):
+        for word in _words(rows_read(current.definition or "")):
             model = word.split(".")[0]
             if "." in word and model in dataset.models:
                 reads.add(model)

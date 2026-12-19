@@ -787,6 +787,36 @@ def test_a_narrow_by_dimension_with_its_own_policy_tag_warns(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
+    "definition",
+    ["@aql lower(fct_notes.channel)", "@sql lower(channel)"],
+)
+def test_a_dimensions_own_tag_that_sits_on_no_column_warns(
+    tmp_path: Path, definition: str
+) -> None:
+    root = notes_project(tmp_path, meta="{}")
+    aml = root / "semantic/models/fct_notes.model.aml"
+    aml.write_text(
+        aml.read_text().rstrip().removesuffix("}")
+        + "  @tag('policy:pii')\n  dimension channel_key {\n"
+        + f"    type: 'text'\n    definition: {definition} ;;\n  }}\n}}\n"
+    )
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_UNPLACED_DIMENSION]
+
+    assert warning["severity"] == "warning"
+    assert warning["value"] == "fct_notes.channel_key"
+    assert "pii" in str(warning["what"])
+    assert "on fct_notes.channel." in str(warning["suggestion"])
+
+
+def test_a_dimensions_tag_on_its_column_does_not_warn(tmp_path: Path) -> None:
+    # customer_email reads a column that declares pii itself.
+    root = notes_project(tmp_path, own="  @tag('policy:pii')")
+
+    assert codes.POLICY_TAGS_UNPLACED_DIMENSION not in by_code(root)
+
+
+@pytest.mark.parametrize(
     "meta",
     [
         # Untagged: nothing to mask.

@@ -1,0 +1,218 @@
+"""The way the pinned anfra takes from a row to a column of another model, where
+an interval join (a many_to_many Relationship) leads there too.
+
+It ranks a way through an interval join below every way without one, however
+short and wherever it is written. The one exception is an interval join between
+the two models of a plain join on the way: there the one written first is taken.
+Needs docker and the pinned image; the test fails, never skips, without them.
+"""
+
+from pathlib import Path
+
+from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
+
+from .semantic_rules_support import (
+    DATA_SOURCES,
+    anfra_answer,
+    anfra_client,
+    compile_answer,
+    compiled_sql,
+    write_files,
+)
+from .unique_source_support import dataset, join, model
+
+ORDERS = "fct_x__orders"
+CUSTOMERS = "dim_x__customers"
+REGIONS = "dim_x__regions"
+DATES = "dim_x__dates"
+MEMBERSHIPS = "fct_x__memberships"
+COLUMNS = {
+    ORDERS: (
+        ("order_id", "text"),
+        ("customer_id", "text"),
+        ("order_date", "date"),
+        ("amount", "number"),
+    ),
+    CUSTOMERS: (("customer_id", "text"), ("name", "text"), ("region_id", "text")),
+    REGIONS: (("region_id", "text"), ("region", "text"), ("opened_on", "date")),
+    DATES: (("day", "date"), ("month", "date")),
+    MEMBERSHIPS: (
+        ("membership_id", "text"),
+        ("customer_id", "text"),
+        ("in_force_from", "date"),
+    ),
+}
+
+
+def interval(name: str, source: str, target: str, match: str) -> str:
+    return (
+        f"Relationship {name} {{\n  type: 'many_to_many'\n  from: r({source})\n"
+        f"  to: r({target})\n  match: @aql {match} ;;\n}}\n"
+    )
+
+
+# Each compares with <=, which no other join here does.
+INTERVALS = (
+    interval(
+        "membership_on",
+        f"{MEMBERSHIPS}.membership_id",
+        f"{DATES}.day",
+        f"{MEMBERSHIPS}.in_force_from <= {DATES}.day",
+    )
+    + interval(
+        "region_open",
+        f"{ORDERS}.order_id",
+        f"{REGIONS}.region_id",
+        f"{REGIONS}.opened_on <= {ORDERS}.order_date",
+    )
+    + interval(
+        "customer_in_order",
+        f"{ORDERS}.order_id",
+        f"{CUSTOMERS}.customer_id",
+        f"{CUSTOMERS}.name <= {ORDERS}.customer_id",
+    )
+    + interval(
+        "region_of_name",
+        f"{CUSTOMERS}.customer_id",
+        f"{REGIONS}.region_id",
+        f"{REGIONS}.region <= {CUSTOMERS}.name",
+    )
+)
+ORDER_CUSTOMER = f"{ORDERS}.customer_id > {CUSTOMERS}.customer_id"
+ORDER_DATE = f"{ORDERS}.order_date > {DATES}.day"
+MEMBER = f"{MEMBERSHIPS}.customer_id > {CUSTOMERS}.customer_id"
+CUSTOMER_REGION = f"{CUSTOMERS}.region_id > {REGIONS}.region_id"
+METRICS = {
+    "revenue": f"sum({ORDERS}.amount)",
+    "orders": f"count({ORDERS}.order_id)",
+    "buyers": f"count_distinct({ORDERS}.customer_id)",
+}
+# Each metric's list: the key of its rows first, as the api asks for it.
+KEYS = {"revenue": "order_id", "orders": "order_id", "buyers": "customer_id"}
+PERIOD = f"filters {{ {DATES}.day >= @2026-08-01 and {DATES}.day < @2026-09-01 }}"
+
+
+def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
+    """Models, joins and the column wanted: with a way of > joins to it, or with
+    the interval join alone."""
+    found: dict[str, tuple[list[str], list[str], str]] = {}
+    for way, one_way in (("", True), ("_two_way", False)):
+        to_buyer = join(ORDER_CUSTOMER, one_way=one_way)
+        region = join(CUSTOMER_REGION, one_way=one_way)
+        buyer, regions = ([to_buyer], [region]) if plain else ([], [])
+        day = join(ORDER_DATE, one_way=one_way)
+        member = join(MEMBER, one_way=one_way)
+        found |= {
+            # Orders lead to the customers, and to the dates, where memberships
+            # in force then lead to the customers too.
+            f"through_memberships{way}": (
+                [ORDERS, CUSTOMERS, DATES, MEMBERSHIPS],
+                [*buyer, day, member, "relationship(membership_on, true)"],
+                f"{CUSTOMERS}.name",
+            ),
+            f"memberships_first{way}": (
+                [MEMBERSHIPS, DATES, CUSTOMERS, ORDERS],
+                ["relationship(membership_on, true)", member, day, *buyer],
+                f"{CUSTOMERS}.name",
+            ),
+            # The interval join takes one step where the others take two.
+            f"interval_shorter{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                ["relationship(region_open, true)", *buyer, region, day],
+                f"{REGIONS}.region",
+            ),
+            # Both join the same two models, the interval join written first.
+            f"beside_first{way}": (
+                [CUSTOMERS, ORDERS, DATES],
+                ["relationship(customer_in_order, true)", *buyer, day],
+                f"{CUSTOMERS}.name",
+            ),
+            f"beside_last{way}": (
+                [CUSTOMERS, ORDERS, DATES],
+                [*buyer, day, "relationship(customer_in_order, true)"],
+                f"{CUSTOMERS}.name",
+            ),
+            # Switched off, it is taken nowhere.
+            f"beside_inactive{way}": (
+                [CUSTOMERS, ORDERS, DATES],
+                ["relationship(customer_in_order, false)", *buyer, day],
+                f"{CUSTOMERS}.name",
+            ),
+            # The same on the second step of the way.
+            f"beside_next_first{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                ["relationship(region_of_name, true)", to_buyer, *regions, day],
+                f"{REGIONS}.region",
+            ),
+            f"beside_next_last{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                [to_buyer, *regions, day, "relationship(region_of_name, true)"],
+                f"{REGIONS}.region",
+            ),
+        }
+    return found
+
+
+def lists(column: str) -> dict[str, str]:
+    """The queries of a list of rows: alone, in a period and with a date's month."""
+    return {
+        f"{metric}{at}": f"explore {{ dimensions {{ {ORDERS}.{key}, {column}{more} }} "
+        f"measures {{ {metric} }} {where} }}"
+        for metric, key in KEYS.items()
+        for at, more, where in (
+            ("", "", ""),
+            ("_in_august", "", PERIOD),
+            ("_with_month", f", {DATES}.month", PERIOD),
+        )
+    }
+
+
+def repository(root: Path, *, plain: bool) -> Path:
+    return write_files(
+        root,
+        {
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "relationships.aml": INTERVALS,
+            **{f"{n}.model.aml": model(n, *c) for n, c in COLUMNS.items()},
+            **{
+                f"{name}.dataset.aml": dataset(name, models, joins, METRICS)
+                for name, (models, joins, _) in shapes(plain=plain).items()
+            },
+        },
+    )
+
+
+def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    repo = repository(tmp_path / "plain", plain=True)
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    with anfra_client(repo) as client:
+        compiled = {
+            (name, asked): compiled_sql(client, name, query)
+            for name, (_, _, column) in shapes(plain=True).items()
+            for asked, query in lists(column).items()
+        }
+    taken: dict[str, set[str]] = {}
+    for (name, _), sql in compiled.items():
+        interval_join = "<=" in sql or MEMBERSHIPS in sql
+        taken.setdefault(name, set()).add("interval" if interval_join else "plain")
+    # Beside a plain join of the same two models, the one written first is taken.
+    # Any other way through an interval join ranks below every way without one.
+    assert {name for name, ways in taken.items() if ways != {"plain"}} == {
+        f"{name}{way}"
+        for name in ("beside_first", "beside_next_first")
+        for way in ("", "_two_way")
+    }, "; ".join(f"{name} {sorted(ways)}" for name, ways in taken.items())
+
+    # Without the plain join it stands beside, or goes round, each is taken.
+    repo = repository(tmp_path / "interval", plain=False)
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    with anfra_client(repo) as client:
+        alone = {
+            name: compile_answer(client, name, lists(column)["revenue"]).text
+            for name, (_, _, column) in shapes(plain=False).items()
+            if "inactive" not in name
+        }
+    assert {name for name, text in alone.items() if "<=" not in text} == set(), alone
