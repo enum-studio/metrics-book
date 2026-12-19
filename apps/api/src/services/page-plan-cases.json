@@ -1500,7 +1500,7 @@
       "queries": 4
     },
     {
-      "name": "four rows of tiles, a trend and four tables fit one page",
+      "name": "five rows of tiles, a trend and four tables fit one page",
       "compare": true,
       "entity": false,
       "sections": [
@@ -1705,6 +1705,46 @@
               }
             },
             {
+              "kpi_tiles": {
+                "sparkline": true,
+                "breakdown": "channel",
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales",
+                    "label": "Web net sales",
+                    "where": [
+                      {
+                        "field": "orders.channel",
+                        "label": "Channel",
+                        "values": ["web"]
+                      }
+                    ]
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales",
+                    "label": "Web orders",
+                    "where": [
+                      {
+                        "field": "orders.channel",
+                        "label": "Channel",
+                        "values": ["web"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
               "table": {
                 "rows": "orders.channel",
                 "dataset": "sales",
@@ -1795,7 +1835,7 @@
           ]
         }
       ],
-      "queries": 24
+      "queries": 29
     },
     {
       "name": "the same page over row rules reads every comparison apart and passes the bound",
@@ -2004,6 +2044,46 @@
               }
             },
             {
+              "kpi_tiles": {
+                "sparkline": true,
+                "breakdown": "channel",
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales"
+                  },
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales",
+                    "label": "Web net sales",
+                    "where": [
+                      {
+                        "field": "orders.channel",
+                        "label": "Channel",
+                        "values": ["web"]
+                      }
+                    ]
+                  },
+                  {
+                    "metric": "orders",
+                    "dataset": "sales",
+                    "label": "Web orders",
+                    "where": [
+                      {
+                        "field": "orders.channel",
+                        "label": "Channel",
+                        "values": ["web"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
               "table": {
                 "rows": "orders.channel",
                 "dataset": "sales",
@@ -2094,8 +2174,8 @@
           ]
         }
       ],
-      "queries": 42,
-      "move": ["0.7", "0.8"]
+      "queries": 52,
+      "move": ["0.5", "0.6", "0.7", "0.8", "0.9"]
     },
     {
       "name": "row rules without a comparison change nothing",

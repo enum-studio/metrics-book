@@ -5299,7 +5299,10 @@ the route in `apps/api/src/rest/pages.ts`.
   heat metric, refuses that part alone while the points still read. Tests:
   `page-export-masking_security_test.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
-  more with `page.too_many_queries` before any query runs. It pays rate-limit
+  more with `page.too_many_queries` before any query runs. The count is of the
+  whole page, the same for every caller: a browser's read that leaves the
+  tiles' comparison series for later counts them as a whole read merges them.
+  Each one it asks for later is a query request of its own. The read pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does. A
   browser session's read pays one `browser_read` token for the whole read,

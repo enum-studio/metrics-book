@@ -111,7 +111,9 @@ The planner turns blocks into asks and merges asks that one explore answers:
   the first values. Inspection submits that query through the governed query API,
   with the dates, dataset field, limits and filters of the original page read.
   The initial page read still includes the current line and both headline
-  totals. All series count towards the 40-query limit. Anonymous readers,
+  totals. The 40-query limit holds the page read whole, where a comparison
+  series merges into its current line, so a page is refused for this reader
+  only where it is for every other. Anonymous readers,
   exports, custom drawings and clients that omit the option read every series
   eagerly.
 - **Tables, statements and custom blocks do not merge.** A table runs its own

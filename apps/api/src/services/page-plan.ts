@@ -123,29 +123,49 @@ const scalarAql = (ask: ScalarAsk) =>
  * only a plain filtered select, so scalars merge there only within one
  * period. Asks of the first screen never merge with later ones. Every other
  * ask is its own query. Queries come out top of the page first.
+ *
+ * The bound holds the page read whole, whoever reads it. A read that leaves
+ * the tiles' comparison series until a reader inspects one plans without them,
+ * and is refused only where `mb check`, `mb pages plan` and an export are.
  */
 export function planPage(
   asks: readonly PageAsk[],
-  options: {
-    ruled: (dataset: string) => boolean;
+  options: PlanOptions & {
     maxQueries?: number;
-    firstScreen?: number;
     deferKpiComparisons?: boolean;
-    /** A waterfall sharing a dataset can need a different date pin from other blocks. */
-    waterfall?: (ask: ScalarAsk) => boolean;
   },
+): PlannedQuery[] {
+  const whole = mergedQueries(asks, options);
+  const max = options.maxQueries ?? MAX_PAGE_QUERIES;
+  if (whole.length > max) throw tooManyQueries(whole, max);
+  return options.deferKpiComparisons === true
+    ? mergedQueries(
+        asks.filter((ask) => ask.kind !== "own" || !ask.onKpiInspection),
+        options,
+      )
+    : whole;
+}
+
+type PlanOptions = {
+  ruled: (dataset: string) => boolean;
+  firstScreen?: number;
+  /** A waterfall sharing a dataset can need a different date pin from other blocks. */
+  waterfall?: (ask: ScalarAsk) => boolean;
+};
+
+/** The queries that answer every ask, merged where one answers several exactly. */
+function mergedQueries(
+  asks: readonly PageAsk[],
+  options: PlanOptions,
 ): PlannedQuery[] {
   const firstScreen = options.firstScreen ?? FIRST_SCREEN_BLOCKS;
   const groups = new Map<string, ScalarAsk[]>();
   const planned: PlannedQuery[] = [];
-  const deferred = new Set<PlannedQuery>();
   const seriesGroups = new Map<string, SeriesAsk[]>();
   for (const ask of asks) {
     if (ask.kind === "own") {
-      const deferredAsk = options.deferKpiComparisons && ask.onKpiInspection;
       if (
         ask.series !== undefined &&
-        !deferredAsk &&
         !ask.requiresStoredResult &&
         ask.tableLayout === undefined &&
         !options.ruled(ask.dataset)
@@ -165,7 +185,7 @@ export function planPage(
         seriesGroups.set(key, group);
         continue;
       }
-      const query: PlannedQuery = {
+      planned.push({
         dataset: ask.dataset,
         aql: ask.aql,
         input: ask.input,
@@ -180,10 +200,7 @@ export function planPage(
             ...(ask.tableLayout && { tableLayout: ask.tableLayout }),
           },
         ],
-      };
-      if (options.deferKpiComparisons && ask.onKpiInspection)
-        deferred.add(query);
-      planned.push(query);
+      });
       continue;
     }
     const key = JSON.stringify([
@@ -215,11 +232,7 @@ export function planPage(
   }
   for (const group of seriesGroups.values())
     planned.push(...seriesQueries(group));
-  planned.sort((a, b) => a.priority - b.priority);
-  const max = options.maxQueries ?? MAX_PAGE_QUERIES;
-  if (planned.length > max) throw tooManyQueries(planned, max);
-  // The full page still has to fit the budget, even when some answers are read later.
-  return planned.filter((query) => !deferred.has(query));
+  return planned.sort((a, b) => a.priority - b.priority);
 }
 
 function origin({ block, part, priority }: AskOrigin): AskOrigin {

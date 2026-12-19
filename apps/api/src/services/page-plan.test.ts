@@ -3,6 +3,7 @@ import CASES from "./page-plan-cases.json" with { type: "json" };
 import { pageAsks, type PageReadContext } from "./page-asks.js";
 import { ServiceError } from "./service-error.js";
 import {
+  MAX_PAGE_QUERIES,
   type OwnAsk,
   partAnswer,
   planPage,
@@ -554,6 +555,15 @@ describe("the cases mb check counts alike", () => {
       const ruled = (dataset: string) => page.ruled?.includes(dataset) ?? false;
       const planned = planPage(asks, { ruled, maxQueries: Infinity });
       expect(planned).toHaveLength(page.queries);
+      // The browser's read leaves the tiles' comparison series for later. It is
+      // refused where the whole page is, and never for waiting with them.
+      const browser = () =>
+        planPage(asks, { ruled, deferKpiComparisons: true });
+      if (page.queries > MAX_PAGE_QUERIES)
+        expect(browser).toThrow(
+          expect.objectContaining({ value: page.queries }) as Error,
+        );
+      else expect(browser().length).toBeLessThanOrEqual(page.queries);
       if (page.move === undefined) return;
       let refusal: unknown;
       try {
