@@ -38063,7 +38063,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -38153,7 +38153,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -40865,7 +40864,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -40955,7 +40954,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52453,7 +52451,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -52543,7 +52541,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52796,7 +52793,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -52886,7 +52883,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -53093,7 +53089,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -53183,7 +53179,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",

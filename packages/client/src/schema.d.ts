@@ -20518,8 +20518,8 @@ export interface operations {
               attach_grain: string | null;
               /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
-              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
-              author_name: string | null;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -21701,8 +21701,8 @@ export interface operations {
               attach_grain: string | null;
               /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
-              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
-              author_name: string | null;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27519,8 +27519,8 @@ export interface operations {
               attach_grain: string | null;
               /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
-              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
-              author_name: string | null;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27682,8 +27682,8 @@ export interface operations {
               attach_grain: string | null;
               /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
-              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
-              author_name: string | null;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27837,8 +27837,8 @@ export interface operations {
               attach_grain: string | null;
               /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
-              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
-              author_name: string | null;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];

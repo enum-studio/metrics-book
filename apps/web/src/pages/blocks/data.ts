@@ -620,7 +620,7 @@ export const annotationsQuery = (
                 {
                   id: record.id,
                   author: record.author,
-                  author_name: record.author_name,
+                  author_name: record.author_name ?? null,
                   fields: { ...record.fields },
                   text,
                   date: record.from.slice(0, 10),
