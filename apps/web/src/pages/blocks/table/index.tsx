@@ -64,7 +64,7 @@ import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
-import { sentence, readable } from "../../../shell/text";
+import { sentence, readable, shownName } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
 import {
   pageTarget,
@@ -106,7 +106,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
-import { usePageNameOf } from "../../value-names";
+import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
@@ -219,6 +219,7 @@ function SplitTable({
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
   const nameOf = usePageNameOf();
+  const valueNames = usePageValueNames();
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
@@ -226,12 +227,22 @@ function SplitTable({
     index === 0 && shownLabel !== undefined
       ? shownLabel
       : tableSortName(column);
-  // A column's heading: the page's own words when it gives them, else the
-  // name in words. Display only: sorting, CSV and the catalog keep the name.
-  const heading = (column: (typeof declared)[number], index: number): string =>
-    column.change !== undefined
-      ? `${heading(column.change.of, index)} ${against(filters.compare)}`
-      : (column.label ?? label(sortName(column, index)));
+  // A column's heading: the page's own words when it gives them (the page's
+  // answer puts a metric's short name there too), else a metric's label as a
+  // tile reads it, else the name in words. Display only: sorting, CSV and the
+  // catalog keep the name.
+  const heading = (
+    column: (typeof declared)[number],
+    index: number,
+  ): string => {
+    if (column.change !== undefined)
+      return `${heading(column.change.of, index)} ${against(filters.compare)}`;
+    if (column.label !== undefined) return column.label;
+    if (column.kind !== "metric") return label(sortName(column, index));
+    const metric = figureMetric(column.name);
+    const governed = descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label;
+    return shownName({ label: governed ?? null }, metric);
+  };
   // Explain the change threshold or the metric behind a display label.
   const about = (column: TableColumn) => {
     if (column.change?.min !== undefined)
@@ -498,11 +509,18 @@ function SplitTable({
     (row) =>
       choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
   );
+  // Sorted by its first column's field, a table follows the project's order of
+  // that field's values.
+  const order =
+    sort === inputs.rows || sort === shownLabel
+      ? valueNames[fieldOf(sort)]?.order
+      : undefined;
   const ordered = (list: TableRow[], value: (row: TableRow) => unknown) =>
     orderTableRows(list, value, {
       key,
       descending,
       emptyLast: sortColumn?.kind === "change",
+      order,
     });
   const sorted = ordered(selected, (row) => row[sortColumn?.name ?? sort]);
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;

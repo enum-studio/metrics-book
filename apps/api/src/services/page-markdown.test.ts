@@ -1873,6 +1873,19 @@ describe("a table of several datasets", () => {
     ]);
   });
 
+  it("orders joined rows by the project's order of the first column, unless a metric sorts", async () => {
+    const { markdown } = joinedReader(answers);
+    const ordered = (inputs: object) =>
+      markdown(principal, {
+        ...joinedPage({ page_size: 10, ...inputs }),
+        value_names: { [ID]: { order: ["d3", "d1"] } },
+      });
+    expect(await ordered({})).toMatch(/\| D3 \|.*\n\| D1 \|.*\n\| D2 \|/);
+    expect(await ordered({ sort: "net_sales" })).toMatch(
+      /\| D1 \|.*\n\| D2 \|.*\n\| D3 \|/,
+    );
+  });
+
   it("says the total covers every row when the table shows a part", async () => {
     const { markdown } = joinedReader(answers);
     const text = await markdown(
@@ -2421,6 +2434,73 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
   expect(text).toContain(
     "2 of 2 rows and 2 of 2 columns from the first 3 of 3 cells.",
   );
+});
+
+it("orders a pivot's rows and columns by the project's value order", async () => {
+  const { markdown, dependencies } = reader();
+  const ask = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, input) => ({
+    ...(await ask(as, input)),
+    result: {
+      fields: ["country", "category", "net_sales"],
+      records: [
+        ["Denmark", "Brand", "2"],
+        ["Denmark", "Retail", "3"],
+        ["Sweden", "Retail", "4"],
+      ],
+    },
+  });
+  const text = await markdown(principal, {
+    ...page,
+    value_names: {
+      "countries.country": { order: ["Sweden"] },
+      "products.category": { order: ["Retail"] },
+    },
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "countries.country",
+              columns: "products.category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text.indexOf("| Retail | Brand |")).toBeGreaterThan(-1);
+  expect(text.indexOf("| Sweden |")).toBeGreaterThan(-1);
+  expect(text.indexOf("| Sweden |")).toBeLessThan(text.indexOf("| Denmark |"));
+});
+
+it("reads every row of a table sorted by a field with a declared order, then cuts it", async () => {
+  const { dependencies, table } = labelledTable("partners.name");
+  const ask = dependencies.queries.queryDataset;
+  const asked: (number | undefined)[] = [];
+  dependencies.queries.queryDataset = async (as, input) => {
+    asked.push(input.page_size);
+    return {
+      ...(await ask(as, input)),
+      result: {
+        fields: ["column_0", "row_label"],
+        records: [
+          ["1", "Aspen"],
+          ["2", "Birch"],
+          ["3", "Cedar"],
+        ],
+      },
+    };
+  };
+  const text = await createPageMarkdown(dependencies)(principal, {
+    ...table,
+    value_names: { "partners.name": { order: ["Cedar", "Birch"] } },
+  });
+  expect(asked).toEqual([1000]);
+  expect(text.indexOf("Cedar")).toBeGreaterThan(-1);
+  expect(text.indexOf("Cedar")).toBeLessThan(text.indexOf("Birch"));
+  expect(text.indexOf("Birch")).toBeLessThan(text.indexOf("Aspen"));
 });
 
 it("writes a pivot's labels with one escape, and no value as its own label", async () => {

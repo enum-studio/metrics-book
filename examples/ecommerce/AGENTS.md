@@ -1228,7 +1228,8 @@ may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
-policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
+policy tag (`policy_tags.value_order_tagged`). It orders a tile's breakdown, a
+pivot's rows and columns, and a table sorted by that field in its first column. A stored code reads as a name
 everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
 or No; a query, a filter, an
 address and a CSV keep the stored value. Name a value yourself in the same file:
