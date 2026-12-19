@@ -3323,7 +3323,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
   ],
   [
     "alert_personal_limit",
-    ["text", "uuid", "jsonb", "text"],
+    ["text", "text", "text", "text", "uuid", "uuid", "jsonb", "text"],
     true,
     "pg_catalog, pg_temp",
     ["api_rw"],

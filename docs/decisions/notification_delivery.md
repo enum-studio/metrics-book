@@ -238,7 +238,7 @@ and it lists the values. Spec:
   in the person's timezone, as quiet hours do, and in UTC for a Slack channel.
   The week starts on the project's `week_starts`. The database does not know
   that day, so the api puts it in the event's state with the limit. For a
-  personal or team alert the queue refuses a limit that is not the rule's own.
+  personal or team alert the queue takes the rule's own limit instead.
   Where clocks go back at midnight, as in Havana, that day starts at the second
   midnight, so for one repeated hour a year the limit holds nothing back.
 - **The last message says that it is the last.** The claim tells the lane which
@@ -275,7 +275,8 @@ and it lists the values. Spec:
   the new one. It makes no new revision and asks for no check, so limiting a
   noisy alert does not send it once more. A check at work may have read the old
   limit, so the queue takes the rule's own, under the rule's lock, and not what
-  the check says. The change is in the audit with the new limit. For any other change the screen makes
+  the check says. The change is in the audit with the new limit, and needs the
+  person's own live session, as a reset does. For any other change the screen makes
   a new alert in its place, and that one starts at zero.
 - **Only a message that may have arrived counts.** `invalid` means that nothing
   was posted, such as without a token, so a week in which the sender was set up
@@ -307,7 +308,10 @@ api does not send it again. A lane from before the limit on messages does not
 know the claim of a last message, also during a deploy that starts the api first,
 so it sends every message but that one, and the next check queues it again. Roll
 back the jobs image with the api, or expect the alerts waiting at that moment in
-the inbox only.
+the inbox only. A lane from before migration 0151 also reports `invalid` for a
+message that left, when the provider's answer did not fit. With the newer
+database that message does not count against a limit, so a person can get
+more than it allows.
 
 Run `down/0148` when the api goes back to a version without Slack channels. That
 api reads an admin's notice about a channel as a question, and the inbox of every

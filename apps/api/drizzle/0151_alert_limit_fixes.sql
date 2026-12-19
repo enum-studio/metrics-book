@@ -2,12 +2,18 @@ drop function public.alert_personal_limit(text,uuid,jsonb,text);
 --> statement-breakpoint
 -- The owner changes nothing but the limit of their alert. Its revision stays, so what it told
 -- stays told and no check is asked for. A message that still waits follows the new limit. The
--- decision commits with it, so a failed audit rolls it back. False when the alert is not theirs.
+-- decision commits with it, so a failed audit rolls it back. The audit names the session, so it
+-- must be the owner's own and live, as for a reset. False when the alert is not theirs.
 create function public.alert_personal_limit(person_id text,session_id text,channel text,client text,request uuid,
   target uuid,new_limit jsonb,week_starts text) returns boolean
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare waiting jsonb;
 begin
+  perform from public.access_state a where a.id for share;
+  if channel is null or channel not in ('browser','api','cli') or not exists(select from public.session s join public."user" u on u.id=s.user_id
+    where s.id=session_id and u.id=person_id and s.expires_at>clock_timestamp() and not u.banned and s.impersonated_by is null)
+    or exists(select from public.access_impersonation i where i.target_session_id=session_id) then
+    raise exception 'Original live session required' using errcode='42501',constraint='alert_limit_person'; end if;
   update public.personal_alert_rule r set max_messages=new_limit where r.id=target and r.user_id=person_id;
   if not found then return false; end if;
   waiting=coalesce(new_limit||jsonb_build_object('week_starts',week_starts),'null'::jsonb);

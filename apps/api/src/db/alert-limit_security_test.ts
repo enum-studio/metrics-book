@@ -78,11 +78,25 @@ async function personalRule(limit: Limit): Promise<Rule> {
   const name = `personal_${rows[0].id.replaceAll("-", "")}`;
   return { ...rows[0], name, limit, personal: true };
 }
-const setPersonalLimit = async (rule: Rule, limit: unknown, who = "member") =>
+const setPersonalLimit = async (
+  rule: Rule,
+  limit: unknown,
+  who = "member",
+  {
+    session = `${who}-session`,
+    via = "cli",
+  }: { session?: string | null; via?: string | null } = {},
+) =>
   (
     await api.query<{ changed: boolean }>(
-      "select alert_personal_limit($1,$1||'-session','cli',null,gen_random_uuid(),$2,$3::jsonb,'monday') as changed",
-      [who, rule.id, limit === null ? null : JSON.stringify(limit)],
+      "select alert_personal_limit($1,$4,$5,null,gen_random_uuid(),$2,$3::jsonb,'monday') as changed",
+      [
+        who,
+        rule.id,
+        limit === null ? null : JSON.stringify(limit),
+        session,
+        via,
+      ],
     )
   ).rows[0]?.changed;
 
@@ -708,6 +722,52 @@ it("changes the limit of a person's own alert in place, with the messages that w
     });
   expect((await stored())?.limit).toEqual({ count: 1, per: "month" });
   expect(await audited()).toHaveLength(changes);
+});
+
+it("changes a person's limit for their own live session only", async () => {
+  const rule = await personalRule(null);
+  await owner.query(`insert into session(id,user_id,token,expires_at,updated_at,impersonated_by) values
+    ('limit-seen','member','synthetic-limit-seen',now()+interval '10 minutes',now(),'admin'),
+    ('limit-over','member','synthetic-limit-over',now()-interval '1 minute',now(),null)`);
+  const limit: Limit = { count: 1, per: "day" };
+  const refused = { code: "42501", constraint: "alert_limit_person" };
+  const unchanged = async () => {
+    expect(
+      (
+        await owner.query(
+          `select r.max_messages,(select count(*)::int from audit_event where resource_id=$1::text) as audited
+            from personal_alert_rule r where r.id=$1::uuid`,
+          [rule.id],
+        )
+      ).rows,
+    ).toEqual([{ max_messages: null, audited: 0 }]);
+  };
+  for (const as of [
+    { session: "limit-seen" },
+    { session: "limit-over" },
+    { session: "editor-session" },
+    { session: "unknown" },
+    { session: null },
+    { via: "mcp" },
+    { via: null },
+  ])
+    await expect(
+      setPersonalLimit(rule, limit, "member", as),
+      JSON.stringify(as),
+    ).rejects.toMatchObject(refused);
+  await owner.query(
+    `update "user" set banned=true,ban_reason='test' where id='member'`,
+  );
+  try {
+    await expect(setPersonalLimit(rule, limit)).rejects.toMatchObject(refused);
+  } finally {
+    await owner.query(
+      `update "user" set banned=false,ban_reason=null where id='member'`,
+    );
+  }
+  await unchanged();
+  // Control: the same change with the owner's own session.
+  expect(await setPersonalLimit(rule, limit)).toBe(true);
 });
 
 it("tells in a new window what the limit held back, and keeps one held event", async () => {

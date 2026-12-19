@@ -582,19 +582,33 @@ export function createPersonalAlerts(deps: {
       // The database writes the allow decision with the change.
       return decide(principal, requestId, "update", id, () =>
         transaction(async (client) => {
-          const { rows } = await client.query<{ changed: boolean }>(
-            "select alert_personal_limit($1,$2,$3,$4,$5,$6,$7::jsonb,$8) as changed",
-            [
-              principal.id,
-              session(principal),
-              principal.via,
-              principal.client_id,
-              requestId,
-              id,
-              max_messages && JSON.stringify(max_messages),
-              weekStarts,
-            ],
-          );
+          const { rows } = await client
+            .query<{ changed: boolean }>(
+              "select alert_personal_limit($1,$2,$3,$4,$5,$6,$7::jsonb,$8) as changed",
+              [
+                principal.id,
+                session(principal),
+                principal.via,
+                principal.client_id,
+                requestId,
+                id,
+                max_messages && JSON.stringify(max_messages),
+                weekStarts,
+              ],
+            )
+            .catch((cause: unknown) => {
+              if (
+                z
+                  .object({ constraint: z.literal("alert_limit_person") })
+                  .safeParse(cause).success
+              )
+                throw new ServiceError(
+                  403,
+                  "forbidden",
+                  "Use your own live sign-in to change an alert's limit.",
+                );
+              throw cause;
+            });
           if (rows[0]?.changed !== true) throw notFound("not_found");
           return { id, max_messages };
         }),

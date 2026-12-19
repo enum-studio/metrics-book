@@ -8102,7 +8102,8 @@ Daily digests and question events stay on the queue above.
   one did not say so or was not confirmed, and never two in a row. Within a
   window only a changed limit can cause another. A person changes the limit of their own alert through
   `alert_personal_limit`, which finds it by its owner and writes that field,
-  their waiting messages and the audit row with the new limit only. The claim gives the lane the word `day`, `week` or `month` beside the handle, and
+  their waiting messages and the audit row with the new limit only. Like a reset,
+  it asks for the person's own live session, so the audit cannot name another. The claim gives the lane the word `day`, `week` or `month` beside the handle, and
   the lane adds its own fixed line, so no text from the database reaches a
   message this way.
 - A project alert may name a Slack channel listed in `stack.yml`. It gets what
