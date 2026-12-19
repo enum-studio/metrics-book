@@ -160,6 +160,8 @@ def test_mb_check_only_warns_of_a_long_text(
     root = package(tmp_path, document)
     write(root, "stack.yml", STACK)
     write(root, "secrets.yml", "[]")
+    owned = ("/secrets/", "/secrets.yml", "/.github/CODEOWNERS")
+    write(root, ".github/CODEOWNERS", "".join(f"{path} @acme/data\n" for path in owned))
 
     found = main([str(root / "pipelines/shop/catalog.json")])
 
