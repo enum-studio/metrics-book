@@ -1163,9 +1163,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
-- 2026-12-19: `metric_values.unreachable_field` also refuses a chosen column that is
-  worked out from a model no one way leads to, or from a metric or another
-  model's measure.
+- 2026-12-19: `metric_values.rows_unused` also notes a chosen column that a
+  dataset's lists leave out, as what it is worked out from is not certain there:
+  a model no one way leads to or the dataset lacks, a metric, another model's
+  measure, or anything else the definition holds that is not known. It fails
+  nothing.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
 - 2026-12-18: `metric_values.rows_unknown_model`, `metric_values.rows_no_key`,

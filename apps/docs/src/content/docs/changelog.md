@@ -10,12 +10,19 @@ Each release gets an entry here, newest first, with what it adds, what it change
 The rows behind a number no longer show a column that is worked out from another
 model where more than one way may lead there from its own, such as a dimension of the
 customers that is the name of their country. An interval join (`many_to_many`) beside the join to
-that model counts as a second way. `mb check` now refuses such a column in `rows:`
-with `metric_values.unreachable_field`, names the joins and says what to change. The
-same goes for a column whose definition names a metric or another model's measure.
-`mb metric columns` no longer offers either, or names the datasets that refuse it. The
+that model counts as a second way. The same goes for a column whose definition holds
+anything a list cannot be certain of: a metric, another model's measure, a model named
+whole, `with_relationships` or an unknown word. `mb check` fails nothing for it. It
+notes the column as `metric_values.rows_unused` with the reason and what would show
+it. `mb metric columns` no longer offers such a column, or names the datasets that
+leave it out in `left_out_in`. The
 list also leaves out the period's date where an interval join stands beside a join to
 the calendar. There a row could be listed once per day.
+
+To upgrade, run `mb check` and read its `metric_values.rows_unused` notes. Change the
+definition or the joins as a note says, choose another column, or leave it. Columns
+worked out from others are missing from these lists until the first catalog sync after
+the upgrade.
 
 ## 0.5.24 (2026-12-19)
 

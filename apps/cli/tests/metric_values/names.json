@@ -1,32 +1,192 @@
 [
-  { "definition": "{{ #SOURCE.country }}", "names": [] },
-  { "definition": "{{ #SOURCE.\"country\" }}", "names": [] },
   {
-    "definition": "{{ #SOURCE.a }} || 'orders.b' -- of orders.c",
+    "definition": "{{ #SOURCE.country }}",
+    "aql": false,
     "names": []
   },
-  { "definition": "{{ #SOURCE.a }} // {{ named }}", "names": ["named"] },
-  { "definition": "main.upper({{ name }})", "names": ["name"] },
   {
-    "definition": "case when {{ size }} > net_sales then 1 end",
-    "names": ["size"]
+    "definition": "{{ #SOURCE.\"country\" }}",
+    "aql": false,
+    "names": []
   },
-  { "definition": "'orders.b'", "names": [] },
-  { "definition": "cities.name", "names": ["cities.name"] },
-  { "definition": "cities.name | month()", "names": ["cities.name"] },
-  { "definition": "\"cities\".\"name\"", "names": ["cities.name"] },
-  { "definition": "cities.name // not orders.name", "names": ["cities.name"] },
   {
-    "definition": "cities.name /* was\n orders.name */ ",
+    "definition": "",
+    "aql": false,
+    "names": []
+  },
+  {
+    "definition": "{{ #SOURCE.a }} || 'orders.b' -- of orders.c",
+    "aql": false,
+    "names": []
+  },
+  {
+    "definition": "{{ #SOURCE.a }} // {{ named }}",
+    "aql": false,
+    "names": ["shop.named"]
+  },
+  {
+    "definition": "main.upper({{ name }})",
+    "aql": false,
+    "names": ["shop.name"]
+  },
+  {
+    "definition": "case when {{ size }} > 1.5 then net_sales end",
+    "aql": false,
+    "names": ["shop.size"]
+  },
+  {
+    "definition": "{{ cities.\"name\" }} || {{ cities.size }}",
+    "aql": false,
+    "names": ["cities.name", "cities.size"]
+  },
+  {
+    "definition": "(select max(size) from cities)",
+    "aql": false,
+    "names": []
+  },
+  {
+    "definition": "cities.name",
+    "aql": false,
+    "names": null
+  },
+  {
+    "definition": "{{ name }} || cities . name",
+    "aql": false,
+    "names": null
+  },
+  {
+    "definition": "{{ upper(name) }}",
+    "aql": false,
+    "names": null
+  },
+  {
+    "definition": "$$ {{ name }} $$",
+    "aql": false,
+    "names": null
+  },
+  {
+    "definition": "{{ #SOURCE.a }} || 'orders\\' || {{ name }}",
+    "aql": false,
+    "names": null
+  },
+  {
+    "definition": "{{ #SOURCE.country }}",
+    "aql": true,
+    "names": []
+  },
+  {
+    "definition": "'orders.b'",
+    "aql": true,
+    "names": []
+  },
+  {
+    "definition": "cities.name",
+    "aql": true,
     "names": ["cities.name"]
   },
-  { "definition": "'// ' | concat(cities.name)", "names": ["cities.name"] },
+  {
+    "definition": "cities.name | month()",
+    "aql": true,
+    "names": ["cities.name"]
+  },
+  {
+    "definition": "\"cities\".\"name\"",
+    "aql": true,
+    "names": ["cities.name"]
+  },
+  {
+    "definition": "\"cities.name\"",
+    "aql": true,
+    "names": ["cities.name"]
+  },
+  {
+    "definition": "cities.name // not orders.name",
+    "aql": true,
+    "names": ["cities.name"]
+  },
+  {
+    "definition": "cities.name /* was\n orders.name */ ",
+    "aql": true,
+    "names": ["cities.name"]
+  },
+  {
+    "definition": "'// ' | concat(cities.name)",
+    "aql": true,
+    "names": ["cities.name"]
+  },
   {
     "definition": "case(when: cities.size > 1.5, then: regions.name, else: named)",
+    "aql": true,
     "names": ["cities.size", "regions.name", "named"]
   },
   {
     "definition": "net_sales | where(dates.day > @2026-08-01) | dimensionalize(customers.customer_id)",
-    "names": ["dates.day", "customers.customer_id", "net_sales"]
+    "aql": true,
+    "names": ["net_sales", "dates.day", "customers.customer_id"]
+  },
+  {
+    "definition": "count(orders)",
+    "aql": true,
+    "names": ["orders"]
+  },
+  {
+    "definition": "orders | count()",
+    "aql": true,
+    "names": ["orders"]
+  },
+  {
+    "definition": "cities.name like 'A%' and not cities.closed",
+    "aql": true,
+    "names": ["cities.name", "cities.closed"]
+  },
+  {
+    "definition": "cities.name + something",
+    "aql": true,
+    "names": ["cities.name", "something"]
+  },
+  {
+    "definition": "cities.name | with_relationships(orders.city_id > cities.city_id)",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "cities . name",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "cities. name",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "cities /* a */ . name",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "unheard_of(cities.name)",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "{{ name }}",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "cities.name ? 1",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "cities.name | @last_year",
+    "aql": true,
+    "names": null
+  },
+  {
+    "definition": "'orders\\' + cities.name",
+    "aql": true,
+    "names": null
   }
 ]

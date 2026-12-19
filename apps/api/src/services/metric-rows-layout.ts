@@ -4,13 +4,7 @@ import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import type { RowsChoice } from "./metric-rows-choice.js";
 import { type Joins, joinsOf, type Step } from "./metric-rows-joins.js";
-import {
-  type How,
-  type ModelPair,
-  namesRead,
-  type Part,
-  type RowList,
-} from "./metric-rows-plan.js";
+import type { How, ModelPair, Part, RowList } from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
 /**
@@ -316,34 +310,22 @@ export function layOut(
       ? way.steps
       : null;
   };
-  const measures = new Map<string, string | undefined>(
-    (definition.models ?? []).flatMap((model) =>
-      model.fields.flatMap((field) =>
-        field.role === "measure"
-          ? [[`${model.name}.${field.name}`, field.definition] as const]
-          : [],
+  const measures = new Map<string, readonly string[] | null>(
+    schema.models.flatMap((model) =>
+      Object.entries(model.measures).map(
+        ([name, reads]) => [`${model.name}.${name}`, reads] as const,
       ),
     ),
   );
-  /** Each field and measure by its name in lower case, as the catalog matches one. */
-  const known = new Map(
-    [...measures.keys(), ...fields.keys()].map((at) => [at.toLowerCase(), at]),
-  );
-  /** What the definition of a field or a measure names, or null if not told. */
+  /** What the definition of a field or a measure names, or null if not certain. */
   const namedBy = (at: string): readonly string[] | null => {
     const field = fields.get(at);
-    if (field !== undefined) return field.reads;
-    const text = measures.get(at);
-    if (text === undefined) return null;
-    return namesRead(text).flatMap((name) => {
-      if (name.includes(".")) return [known.get(name.toLowerCase()) ?? name];
-      return known.get(`${modelOf(at)}.${name}`.toLowerCase()) ?? [];
-    });
+    return field === undefined ? (measures.get(at) ?? null) : field.reads;
   };
   /**
    * Each step from a model to another that a field's definition takes, through
    * the fields it names and the measures of their own model, or null where it
-   * names a metric, another model's measure or what the catalog does not hold.
+   * names another model's measure or anything that is not certain.
    */
   const readsOver = (at: string): ModelPair[] | null => {
     // A set yields what is added to it while it is walked.
@@ -370,12 +352,13 @@ export function layOut(
    * the rows of a model that leads to its own, which loses no row.
    */
   const waysTo = (at: string): Way[] | null => {
+    // What a cut catalog does not hold may be what a name stands for.
+    if (!catalogued && namedBy(at)?.length !== 0) return null;
     const own = wayTo(at);
     const read = readsOver(at);
     if (own === null || read === null) return null;
     const ways: Way[] = [{ model: modelOf(at), steps: own }];
     for (const [from, model] of read) {
-      if (!catalogued) return null;
       const on = declared.way(from, model);
       const back = declared.way(model, from);
       if (on?.only) ways.push({ model, steps: on.steps });
@@ -459,7 +442,11 @@ export function layOut(
     const field = fields.get(at);
     if (field === undefined || listed.has(at) || columns.length >= MAX_COLUMNS)
       return undefined;
-    const found = role === "other" ? standing(at) : "taken";
+    // A date is the row's own by the period. One worked out from others is held
+    // to the rule of any column.
+    const held =
+      role === "other" || (role === "date" && namedBy(at)?.length !== 0);
+    const found = held ? standing(at) : "taken";
     if (found === "absent") return undefined;
     listed.add(at);
     if (found !== "taken") {
@@ -478,10 +465,8 @@ export function layOut(
       shown,
       link: null,
       aql: at,
-      loses: role === "other" && losesOn(at),
-      joined:
-        role === "other" &&
-        (waysTo(at) ?? []).some(({ steps }) => steps.length > 0),
+      loses: held && losesOn(at),
+      joined: held && (waysTo(at) ?? []).some(({ steps }) => steps.length > 0),
     };
     columns.push(column);
     return column;

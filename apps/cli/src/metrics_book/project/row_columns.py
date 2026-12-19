@@ -17,13 +17,39 @@ from metrics_book.semantic_rules.unique_source import rows_read, switched_joins
 MOST = 7
 # The masks that keep equal values equal, so a list can show them (masking.ts).
 HASHES = ("sha256", "sha256_number")
-# What a definition holds that names nothing, in @aql and in @sql.
-AQL_SKIPPED = re.compile(r"'''.*?'''|'(?:[^'\\]|\\.)*'|/\*.*?\*/|//[^\n]*", re.DOTALL)
-SQL_SKIPPED = re.compile(r"'(?:[^'\\]|\\.)*'|/\*.*?\*/|--[^\n]*", re.DOTALL)
-# A name, and no function, label of an argument, date or column of #SOURCE.
-NAME = re.compile(
-    r"(?<![\w.#@])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?![\w.]|\s*(?:\(|:(?!:)))"
+# What a definition holds that names nothing, in @aql and in @sql: a column of the
+# model's own table, a text, a comment and a date.
+SOURCE = r'\{\{\s*#SOURCE\.(?:"[^"]*"|\w+)\s*\}\}'
+AQL_SKIPPED = re.compile(
+    rf"{SOURCE}|'''.*?'''|'[^']*'|/\*.*?\*/|//[^\n]*"
+    r"|@\d{4}(?:-\d{2}(?:-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?)?)?\b",
+    re.DOTALL,
 )
+SQL_SKIPPED = re.compile(r"'[^']*'|/\*.*?\*/|--[^\n]*", re.DOTALL)
+QUOTED = re.compile(r'"(\w+(?:\.\w+)*)"')
+TEMPLATE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
+NAME = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# The words and the functions of AQL that a definition may hold and still be read.
+# with_relationships is none of them: it sets the joins for itself.
+WORDS = frozenset(
+    {
+        "and", "between", "false", "ilike", "in", "is", "like", "not", "null", "or",
+        "true",
+    }
+)  # fmt: skip
+FUNCTIONS = frozenset(
+    {
+        "abs", "average", "avg", "case", "ceil", "coalesce", "concat", "count",
+        "count_distinct", "date_diff", "date_part", "date_trunc", "day",
+        "dimensionalize", "exp", "floor", "greatest", "group", "hour", "keep_grains",
+        "least", "length", "ln", "log", "lower", "max", "median", "min", "minute",
+        "mod", "month", "nullif", "of_all", "percent_of_total", "percentile_cont",
+        "percentile_disc", "power", "quarter", "replace", "round", "safe_divide",
+        "sign", "sqrt", "stddev", "substring", "sum", "trim", "trunc", "unique",
+        "upper", "variance", "week", "where", "year",
+    }
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -175,35 +201,60 @@ def way_from_counted(
     return way if way and way.only and counted in way.joins else None
 
 
-def names_read(definition: str) -> list[str]:
-    """Every name a dimension's definition reads, outside texts and comments, as
-    `model.field` or bare. A bare word of SQL outside {{ }} is a column of the
-    table. The api reads the same names (metric-rows-plan.ts), and both are held to
-    tests/metric_values/names.json."""
-    sql = "{{" in definition
-    text = (SQL_SKIPPED if sql else AQL_SKIPPED).sub(" ", definition)
-    text = re.sub(r'"(\w+(?:\.\w+)*)"', r"\1", text)
-    inside = re.findall(r"\{\{(.*?)\}\}", text, re.DOTALL)
-    within = " ".join(inside) if sql else text
-    return list(
-        dict.fromkeys(
-            [
-                *(name for name in NAME.findall(text) if "." in name),
-                *NAME.findall(within),
-            ]
-        )
-    )
+def names_read(field: AmlField) -> list[str] | None:
+    """Every name the definition of a dimension or a measure reads, as `model.field`
+    or bare, or None where it holds anything this does not know for certain. A word
+    of @sql outside {{ }} is a column of the model's table, or of one that its
+    author reads there. The catalog sync keeps the answer for the api, so both
+    decide on the same names."""
+    text = field.definition or ""
+    # Whether a backslash keeps a text open is for the engine to say.
+    if re.search(r"""\\['"]""", text):
+        return None
+    found: dict[str, None] = {}
+    if not field.aql:
+        text = re.sub(SOURCE, " ", text)
+        for inner in TEMPLATE.findall(text):
+            name = QUOTED.sub(r"\1", inner).strip()
+            if not NAME.fullmatch(name):
+                return None
+            found[name if "." in name else f"{field.model or field.owner}.{name}"] = (
+                None
+            )
+        text = QUOTED.sub(r"\1", SQL_SKIPPED.sub(" ", TEMPLATE.sub(" ", text)))
+        # A function of a schema, and a number.
+        text = re.sub(r"\w+(?:\.\w+)+(?=\s*\()|(?<![\w.])\d+\.\d+", " ", text)
+        return None if re.search(r"""[.{}'"$]""", text) else list(found)
+    text = QUOTED.sub(r"\1", AQL_SKIPPED.sub(" ", text))
+    if re.search(r"""[^\w\s.()\[\],:;|+\-*/%<>=!]""", text):
+        return None
+    for word in re.finditer(r"[\w.]+", text):
+        after = text[word.end() :].lstrip()
+        if after.startswith("("):
+            if word[0].lower() not in FUNCTIONS:
+                return None
+        elif re.match(r":(?!:)", after) and "." not in word[0]:
+            continue
+        elif NAME.fullmatch(word[0]):
+            if word[0].lower() not in WORDS:
+                found[word[0]] = None
+        elif not NUMBER.fullmatch(word[0]):
+            return None
+    return list(found)
 
 
 @dataclass(frozen=True)
 class Unsure:
-    """What keeps a dimension worked out from elsewhere out of a list: a model it
-    reads, with the ways there from `start`, or a metric or another model's
-    measure, without."""
+    """What keeps a dimension worked out from elsewhere out of a list."""
 
-    read: str
+    # What its definition reads: a model, or a name no list can be sure of. Empty
+    # where the definition itself cannot be read for certain.
+    read: str = ""
+    # For a model the dataset holds, the one that names it and the ways there.
     start: str = ""
     way: Way | None = None
+    # The model of that name, where the dataset does not hold it.
+    absent: str = ""
 
 
 @dataclass(frozen=True)
@@ -218,46 +269,47 @@ def reads_of(blocks: Sequence[AmlBlock], dataset: AmlBlock, column: AmlField) ->
     """The joins to the other models a dimension is worked out from, and what is
     not sure of them. One way alone may lead from the model of a definition to one
     it names. The way from the rows does not count, as anfra does not take it. Rows
-    that are added up may lead to the definition's model instead. No way tells the
-    rows of a metric or of another model's measure. The api decides the same
+    that are added up may lead to the definition's model instead. A name is sure
+    where it is a field, or a measure of the definition's own model: not a metric, a
+    model named whole or a word nothing here has. The api decides the same
     (metric-rows-layout.ts)."""
     models = {model.lower(): model for model in dataset.models}
-    written = {
-        (field.kind == "measure", f"{owner}.{field.name}".lower()): field
+    everywhere = {
+        (field.kind == "measure", f"{owner}.{field.name}".lower()): (owner, field)
         for block in blocks
-        if block.name in dataset.models or block is dataset
+        if block.kind == "model" or block is dataset
         for field in block.fields
         if field.kind != "metric"
-        and (owner := field.model or block.name) in dataset.models
+        for owner in (field.model or block.name,)
     }
-    metrics = {f.name.lower() for f in dataset.fields if f.kind == "metric"}
+    taken = {f.name.lower() for f in dataset.fields if f.kind == "metric"} | set(models)
     read, seen = set[tuple[str, str]](), set[tuple[bool, str]]()
     unsure: list[Unsure] = []
-    waiting = [column]
+    waiting = [(column.model or column.owner, column)]
     while waiting:
-        field = waiting.pop()
-        home = (field.model or field.owner).lower()
-        definition = field.definition or ""
-        for name in names_read(definition):
-            own = f"{home}.{name}".lower()
-            wanted = [
-                (measure, each)
-                for measure in (False, True)
-                for each in (name.lower(), own)
-                # A measure of another model is as a metric is.
-                if not measure or each.partition(".")[0] == home
-            ]
-            at = next((each for each in wanted if each in written), None)
-            if name.lower() in metrics and not ("{{" in definition and at):
+        home, field = waiting.pop()
+        names = names_read(field)
+        if names is None:
+            unsure.append(Unsure())
+            continue
+        for name in names:
+            full = (name if "." in name else f"{home}.{name}").lower()
+            own = full.partition(".")[0] == home.lower()
+            at = next(
+                (each for each in ((False, full), (True, full)) if each in everywhere),
+                None,
+            )
+            if at is None or name.lower() in taken or (at[0] and not own):
                 unsure.append(Unsure(name))
-            elif at is None:
-                if "." in name:
-                    unsure.append(Unsure(name))
-            else:
-                read.add((models[home], models[at[1].partition(".")[0]]))
-                if at not in seen:
-                    seen.add(at)
-                    waiting.append(written[at])
+                continue
+            owner = everywhere[at][0]
+            if owner not in dataset.models:
+                unsure.append(Unsure(name, absent=owner))
+                continue
+            read.add((home, owner))
+            if at not in seen:
+                seen.add(at)
+                waiting.append(everywhere[at])
     joins: list[Join] = []
     for start, model in sorted(read):
         if start == model:
@@ -553,12 +605,12 @@ def choices(
             if field.kind != "dimension":
                 continue
             at = f"{owner}.{field.name}"
-            refusing = [
+            missing = [
                 dataset.name
                 for dataset, way in ways
                 if way.only and reads_of(blocks, dataset, field).unsure
             ]
-            if len(refusing) == sum(way.only for _, way in ways):
+            if len(missing) == sum(way.only for _, way in ways):
                 refused.append(
                     {"model": owner, "column": at, "reason": "worked_out_unsure"}
                 )
@@ -575,9 +627,9 @@ def choices(
                     "without_the_tag": (
                         "shown" if not tags else "hash" if hashed else "left_out"
                     ),
-                    # The datasets where mb check refuses it, as what it is worked
-                    # out from is reached over no one way.
-                    "refused_in": refusing,
+                    # The datasets whose lists leave it out, as what it is worked
+                    # out from is not sure there.
+                    "left_out_in": missing,
                 }
             )
         possible.append(

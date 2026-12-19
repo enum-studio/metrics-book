@@ -10,33 +10,6 @@ import type { ShowDataset } from "../semantic/types.js";
  * never guesses one.
  */
 
-const AQL_SKIPPED = /'''.*?'''|'(?:[^'\\]|\\.)*'|\/\*.*?\*\/|\/\/[^\n]*/gsu;
-const SQL_SKIPPED = /'(?:[^'\\]|\\.)*'|\/\*.*?\*\/|--[^\n]*/gsu;
-/** A name, and no function, label of an argument, date or column of #SOURCE. */
-const NAME =
-  /(?<![\w.#@])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?![\w.]|\s*(?:\(|:(?!:)))/gu;
-/**
- * Every name a dimension's definition reads, outside texts and comments, as
- * `model.field` or bare. A bare word of SQL outside {{ }} is a column of the
- * table. `mb check` reads the same names (row_columns.py), and both are held to
- * apps/cli/tests/metric_values/names.json.
- */
-export const namesRead = (definition: string): string[] => {
-  const sql = definition.includes("{{");
-  const text = definition
-    .replaceAll(sql ? SQL_SKIPPED : AQL_SKIPPED, " ")
-    .replaceAll(/"(\w+(?:\.\w+)*)"/gu, "$1");
-  const within = sql
-    ? [...text.matchAll(/\{\{(.*?)\}\}/gsu)].map(([, each]) => each).join(" ")
-    : text;
-  return [
-    ...new Set([
-      ...(text.match(NAME) ?? []).filter((name) => name.includes(".")),
-      ...(within.match(NAME) ?? []),
-    ]),
-  ];
-};
-
 /** Why a number has no list of rows. The words for each are in metric-rows.ts. */
 export type NoRows =
   | "many_parts"

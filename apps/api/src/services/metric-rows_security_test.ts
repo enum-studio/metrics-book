@@ -843,6 +843,7 @@ describe("a masked value is never told", () => {
     it("gives no list where its definition does not say it is worked out", async () => {
       await patch(`dimension:${field}`, {
         aql: `{{ #SOURCE.${COHORT_TOTAL} }}`,
+        reads: [],
       });
       expect(await open().read(viewer(), METRIC, {})).toMatchObject({
         status: "none",

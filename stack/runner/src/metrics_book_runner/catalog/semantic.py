@@ -8,6 +8,7 @@ from pathlib import Path
 from metrics_book.conventions.load import load_conventions
 from metrics_book.project.domains import term_domain
 from metrics_book.project.labels import access_tags, tag_labels
+from metrics_book.project.row_columns import names_read
 from metrics_book.semantic_rules.aml import (
     TOKEN,
     AmlBlock,
@@ -221,7 +222,13 @@ def read_semantic(
                     **_uncatalogued_joins(block),
                 }
                 if block.kind == "dataset"
-                else {}
+                else {
+                    "measure_reads": {
+                        field.name: names_read(field)
+                        for field in block.fields
+                        if field.kind == "measure"
+                    }
+                }
             ),
             "path": block.path.relative_to(project_root).as_posix(),
         }
@@ -459,7 +466,12 @@ def _field_attrs(field: AmlField, custom_labels: tuple[str, ...]) -> dict[str, o
         "labels": tag_labels(field.tags),
         "aql": field.definition,
         **(
-            {"defined_in_dataset": field.model is not None}
+            {
+                "defined_in_dataset": field.model is not None,
+                # What its definition names, or null where that is not certain
+                # (row_columns.py). The api plans a list of rows by it.
+                "reads": names_read(field),
+            }
             if field.kind == "dimension"
             else {}
         ),

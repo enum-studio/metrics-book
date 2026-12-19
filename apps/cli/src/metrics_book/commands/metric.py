@@ -542,9 +542,9 @@ def columns(
     whose lists of this model leave the columns out, as they cannot be told to be
     those of the thing counted. left_out_of_metrics names the metrics whose lists
     leave them out, as with_relationships sets a join that may lead to another
-    row there. A column worked out from another model has refused_in, the datasets
-    where mb check refuses it. Models and columns a list cannot take come last, with
-    the reason.
+    row there. left_out_in of a column names the datasets whose lists leave it out,
+    as what it is worked out from is not certain there. Models and columns a list
+    cannot take come last, with the reason.
 
     Example: mb metric columns fct_orders_base__order_lines --json
 
@@ -636,8 +636,7 @@ REASONS = {
     "rows_repeat": "a row may find several of its rows",
     "rows_unreachable": "no active join leads there",
     "unreachable_field": "more than one way leads there",
-    "worked_out_unsure": "it is worked out from a metric, another model's measure "
-    "or a model that no one way leads to",
+    "worked_out_unsure": "what it is worked out from is not certain",
 }
 
 
@@ -683,8 +682,8 @@ def _columns_lines(found: list[dict[str, Any]]) -> list[str]:
                 names = ", ".join(tag["tag"] for tag in column["tags"])
                 gets = column["without_the_tag"].replace("_", " ")
                 told.append(f"{gets} without {names}")
-            if column["refused_in"]:
-                told.append(f"refused by mb check in {', '.join(column['refused_in'])}")
+            if column["left_out_in"]:
+                told.append(f"left out in {', '.join(column['left_out_in'])}")
             lines.append(f"  {column['column']}: {'; '.join(filter(None, told))}")
     return lines
 

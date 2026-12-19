@@ -342,6 +342,39 @@ def test_catalog_identifies_dataset_dimensions_without_interpreting_sql(
     assert "declared_in" not in graph.nodes["dimension:orders.day"].attrs
 
 
+def test_names_what_a_definition_reads_or_says_it_is_not_certain(
+    tmp_path: Path,
+) -> None:
+    """The api plans the rows behind a number by these (metric-rows-layout.ts)."""
+    folder = tmp_path / "semantic"
+    folder.mkdir()
+    (folder / "orders.model.aml").write_text("""Model orders {
+      dimension day { definition: @sql {{ #SOURCE.day }} ;; }
+      dimension bare { type: 'text' }
+      dimension late { definition: @sql {{ day }} > now() ;; }
+      dimension home { definition: @aql buyers.city ;; }
+      dimension other { definition: @aql buyers.city
+        | with_relationships(orders.id > buyers.id) ;; }
+      measure spent { definition: @aql sum(orders.amount) ;; }
+      measure unread { definition: @aql unheard_of(orders.amount) ;; }
+    }""")
+    nodes = read_semantic(tmp_path).nodes
+    assert {
+        name: nodes[f"dimension:orders.{name}"].attrs["reads"]
+        for name in ("day", "bare", "late", "home", "other")
+    } == {
+        "day": [],
+        "bare": [],
+        "late": ["orders.day"],
+        "home": ["buyers.city"],
+        "other": None,
+    }
+    assert nodes["model:orders"].attrs["measure_reads"] == {
+        "spent": ["orders.amount"],
+        "unread": None,
+    }
+
+
 def test_all_model_dimensions_get_membership_without_metric_references(
     tmp_path: Path,
 ) -> None:

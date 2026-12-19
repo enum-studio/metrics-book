@@ -87,24 +87,16 @@ const joins = joinsFrom([
   ["orders.created", "days.day"],
   ["days.month", "cohorts.month"],
 ]);
-// Each model's measures, which anfra shows where they are hidden too.
-const measure = (name: string, definition: string) => ({
-  name,
-  definition,
-  role: "measure",
-  hidden: true,
-});
-const MEASURES: Record<string, object[]> = {
-  orders: [
-    measure("total", "sum(orders.order_id)"),
-    measure("doubled", "total * 2"),
-    measure(
-      "abroad",
-      "sum(orders.order_id) | where(customers.country != 'DK')",
-    ),
-    measure("of_lines", "lines.count"),
-  ],
-  lines: [measure("count", "count(lines.line_id)")],
+// What each model's measures read.
+const MEASURES: Record<string, Record<string, string[] | null>> = {
+  orders: {
+    total: ["orders.order_id"],
+    doubled: ["orders.total"],
+    abroad: ["orders.order_id", "customers.country"],
+    of_lines: ["lines.count"],
+    unread: null,
+  },
+  lines: { count: ["lines.line_id"] },
 };
 function lay(
   part: Partial<RowList> & { model: string },
@@ -124,6 +116,7 @@ function lay(
     models: Object.entries(models).map(([name, fields]) => ({
       name,
       label: null,
+      measures: MEASURES[name] ?? {},
       fields,
     })),
     relationships,
@@ -136,8 +129,7 @@ function lay(
       // anfra's own answer leaves hidden fields out.
       fields: fields
         .filter((each) => !each.hidden)
-        .map((each): object => ({ ...each, role: "dimension" }))
-        .concat(MEASURES[name] ?? []),
+        .map((each) => ({ ...each, role: "dimension" })),
     })),
   } as unknown as ShowDataset;
   const fields = new Map(
@@ -809,9 +801,44 @@ describe("the columns a project chooses", () => {
           ).toEqual(expected);
     });
 
-    it("is left out where it names a metric, another's measure or nothing known", () => {
+    it("is left out of a cut catalog, also one of its own model alone", () => {
+      const own = reading("orders", ["orders.email"]);
+      expect(shownOf(own)).toBe(true);
+      for (const told of [{ truncated: true }, { unsure_joins: null }]) {
+        expect(shownOf(own, "orders", told)).toBe(false);
+        expect(shownOf(own, "orders", told, {}, "orders.customer_id")).toBe(
+          true,
+        );
+      }
+    });
+
+    it("dates a row only where it may be a column", () => {
+      const roleOf = (reads: string[] | null, chosen: object) => {
+        const month = field("worked_out", { type: "date", reads });
+        return lay(
+          { model: "orders" },
+          { ...PEOPLE, orders: [...(MODELS.orders ?? []), month] },
+          "orders.worked_out",
+          false,
+          chosen,
+        )?.columns.find((each) => each.field === "orders.worked_out")?.role;
+      };
+      for (const chosen of [{}, choosing("orders.worked_out")]) {
+        expect(roleOf([], chosen)).toBe("date");
+        expect(roleOf(["days.month"], chosen)).toBe("date");
+        for (const unsure of [null, ["lines.count"], ["cohorts.unknown"]])
+          expect(roleOf(unsure, chosen)).toBeUndefined();
+      }
+    });
+
+    it("is left out where it names another's measure or what is not certain", () => {
       expect(shownOf(reading("orders", null))).toBe(false);
-      for (const name of ["lines.count", "orders.of_lines", "orders.unknown"])
+      for (const name of [
+        "lines.count",
+        "orders.of_lines",
+        "orders.unread",
+        "orders.unknown",
+      ])
         expect(shownOf(reading("orders", [name])), name).toBe(false);
       const through = reading(
         "orders",

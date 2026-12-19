@@ -845,28 +845,42 @@ describe("getDataset", () => {
         [node, JSON.stringify(attrs)],
       );
     const model = `${prefix}_sales_m`;
-    await patch(id.salesModel, { measure_policy_tags: { total: [] } });
-    for (const [aql, reads] of [
-      [`${model}.${other.name}`, [`${model}.${other.name}`]],
-      [`upper({{ ${other.name} }})`, [`${model}.${other.name}`]],
-      ["elsewhere.name", ["elsewhere.name"]],
-      [`${metric?.name ?? ""} | dimensionalize(${model}.${other.name})`, null],
-      [`sum(${model}.total)`, [`${model}.total`]],
+    const total = { total: [other.name] };
+    await patch(id.salesModel, { measure_reads: total });
+    const plain = "{{ #SOURCE.amount }}";
+    for (const [attrs, reads] of [
+      [{ reads: [`${model}.${other.name}`] }, [`${model}.${other.name}`]],
+      [{ reads: [other.name.toUpperCase()] }, [`${model}.${other.name}`]],
       [
-        "total | dimensionalize(customer_key)",
+        { reads: ["total", "customer_key"] },
         [`${model}.total`, `${model}.customer_key`],
       ],
+      [{ reads: [`${model}.total`] }, [`${model}.total`]],
+      [{ reads: [] }, []],
+      // A metric, a model named whole, a word nothing has, and not certain.
+      [{ reads: [metric?.name ?? "", other.name] }, null],
+      [{ reads: [model] }, null],
+      [{ reads: ["elsewhere.name"] }, null],
+      [{ reads: ["unheard_of"] }, null],
+      [{ reads: null, aql: plain }, null],
+      // An older runner's catalog says what a plain column is and no more.
+      [{ aql: plain }, []],
+      [{ aql: `upper({{ ${other.name} }})` }, null],
     ] as const) {
-      await patch(field.id, { aql });
+      await db.query(
+        "update catalog_node set attrs = attrs - 'reads' where id = $1",
+        [field.id],
+      );
+      await patch(field.id, attrs);
       const { models } = await serviceFor(sales).rowSchema(caller(), {
         name: sales,
       });
+      const found = models.find(({ name }) => name === model);
       expect(
-        models
-          .find(({ name }) => name === model)
-          ?.fields.find(({ name }) => name === field.name)?.reads,
-        aql,
+        found?.fields.find(({ name }) => name === field.name)?.reads,
+        JSON.stringify(attrs),
       ).toEqual(reads);
+      expect(found?.measures).toEqual({ total: [`${model}.${other.name}`] });
     }
   });
 

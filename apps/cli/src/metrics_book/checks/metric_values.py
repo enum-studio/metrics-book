@@ -33,6 +33,7 @@ from metrics_book.project.metric_values import (
 from metrics_book.project.row_columns import (
     Chosen,
     Join,
+    Reads,
     Unsure,
     chosen_by_metric,
     counted_joins,
@@ -432,17 +433,8 @@ def _row_findings(
                         f"{name} can keep it for a metric of another dataset",
                     )
                     continue
-                unsure = reads_of(blocks, dataset, described[column]).unsure
-                for each in unsure:
-                    rule, steps = _worked_out(column, each, dataset.name)
-                    refuse(
-                        "unreachable_field",
-                        setting,
-                        column,
-                        rule,
-                        f"{steps}, or remove {column}" if steps else f"Remove {column}",
-                    )
-                if unsure:
+                # No list takes it there, which row_notes says.
+                if reads_of(blocks, dataset, described[column]).unsure:
                     continue
                 if owner != name:
                     joined.setdefault((dataset.name, rows), []).append(column)
@@ -479,21 +471,64 @@ def _row_findings(
 
 
 def _worked_out(column: str, unsure: Unsure, dataset: str) -> tuple[str, str]:
-    """What keeps a column that is worked out from elsewhere out of a list, and
-    what would leave one way to it."""
+    """What keeps a column that is worked out from elsewhere out of a dataset's
+    lists, and what would let them take it."""
+    if unsure.absent:
+        return (
+            f"it is worked out from {unsure.read}, and {dataset} does not hold "
+            f"{unsure.absent}",
+            f"To show it there, add {unsure.absent} to {dataset} with a relationship. "
+            "To choose it only where it can be shown, move it to "
+            "metrics.<dataset>.<metric>.rows",
+        )
     if unsure.way is None:
         return (
-            f"{column} is worked out from {unsure.read}. A list cannot tell which "
-            "rows a metric or another model's measure adds up for it",
-            "Define it over dimensions, or over measures of its own model",
+            f"it is worked out from {unsure.read}, and a list is sure only of a "
+            "dimension and of a measure of the definition's own model"
+            if unsure.read
+            else "its definition holds something that a list cannot read for certain",
+            "To show it, define it over dimensions as model.field, or over measures of "
+            "its own model, without with_relationships",
         )
     joins = unsure.way.joins
     return (
-        f"{column} is worked out from {unsure.read}, so one way alone may lead "
-        f"there from {unsure.start}. In {dataset} "
+        f"it is worked out from {unsure.read}, so one way alone may lead there from "
+        f"{unsure.start}, and "
         + (f"several do, over {', '.join(map(str, joins))}" if joins else "none does"),
-        _one_way(joins, dataset, several=unsure.way.several),
+        "To show it there: "
+        + (
+            _one_way(joins, dataset, several=unsure.way.several)
+            if joins
+            else f"join {unsure.start} to {unsure.read} in {dataset} with an active "
+            "relationship"
+        ),
     )
+
+
+def _unsure_notes(
+    choice: Chosen,
+    described: Mapping[str, AmlField],
+    blocks: Sequence[AmlBlock],
+    path: Path,
+) -> Iterator[Finding]:
+    """A chosen column that the lists of a dataset leave out, as what it is worked
+    out from is not certain there."""
+    for column in choice.columns:
+        for dataset in choice.datasets(blocks):
+            way = way_to(dataset, choice.model, column.partition(".")[0])
+            if column not in described or way is None or not way.only:
+                continue
+            for each in reads_of(blocks, dataset, described[column]).unsure:
+                why, steps = _worked_out(column, each, dataset.name)
+                yield Finding(
+                    codes.METRIC_VALUES_ROWS_UNUSED,
+                    choice.setting,
+                    column,
+                    f"The lists of {dataset.name} leave {column} out: {why}. A note: "
+                    "it does not fail the check",
+                    f"Nothing has to change. {steps}",
+                    str(path),
+                )
 
 
 def _one_way(joins: Sequence[Join], dataset: str, *, several: bool) -> str:
@@ -605,6 +640,7 @@ def row_notes(root: Path) -> list[Finding]:
         name = choice.model
         own = chosen_by_metric(document, name)
         found += _unused_notes(choice, own, blocks, path)
+        found += _unsure_notes(choice, described, blocks, path)
         for column in choice.columns:
             owner = column.partition(".")[0]
             field = described.get(column)
@@ -613,8 +649,10 @@ def row_notes(root: Path) -> list[Finding]:
                 way = way_to(dataset, name, owner)
                 if way is None:
                     continue
-                read = reads_of(blocks, dataset, field).joins if field else ()
-                taken = dict.fromkeys((*way.joins, *read))
+                read = reads_of(blocks, dataset, field) if field else Reads()
+                if read.unsure:
+                    continue
+                taken = dict.fromkeys((*way.joins, *read.joins))
                 if lossy := [str(join) for join in taken if not join.keeps_rows]:
                     losing[dataset.name] = lossy
             if not losing:

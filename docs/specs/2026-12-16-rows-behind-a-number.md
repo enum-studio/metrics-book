@@ -348,7 +348,7 @@ and a suggestion that passes:
 | `metric_values.unknown_field` | a column that is no dimension of a model |
 | `metric_values.rows_repeat` | a column whose join finds several rows, such as an order's lines |
 | `metric_values.rows_unreachable` | a column that no dataset with the model can join |
-| `metric_values.unreachable_field` | a column whose model is reached more than one way in a dataset, one worked out from such a model, a metric or another model's measure, or a list anfra does not compile |
+| `metric_values.unreachable_field` | a column whose model is reached more than one way in a dataset, or a list anfra does not compile |
 | `metric_values.schema` | no column, more than seven, or one named twice |
 
 **One way alone may lead to a column's model.** With two, such as an order's own
@@ -398,12 +398,28 @@ join or one with another operator beside the plain one, the column is left out.
 
 A definition is followed through the fields it names and the measures of their own
 model, each from its own model on. It may also add up the rows of a model that leads
-to its own. One that names a metric or another model's measure is left out, as no way
-tells which rows that adds up. A join the metric sets does not count here, as anfra
-works a dimension out over the dataset's own joins. Masks, row rules and joins that
-lose a row decide it as they decide a column of that model. `mb check` refuses it with
-`unreachable_field`. `mb metric columns` lists it under `not_possible`, or names the
-datasets that refuse it in `refused_in`.
+to its own. A join the metric sets does not count here, as anfra works a dimension
+out over the dataset's own joins. Masks, row rules and joins that lose a row decide it
+as they decide a column of that model. The period's date follows the same rule where
+it is worked out itself.
+
+**A definition that holds anything not known for certain leaves the column out.**
+That is a metric, another model's measure, a model named whole (`count(orders)`), a
+name nothing has, a function outside the known ones, `with_relationships`, a dot with
+spaces around it, or a backslash before a quote. In `@sql`, names are read inside
+`{{ }}` only. What else the SQL reads is its author's, so SQL that reads other rows
+itself is shown as it is. A catalog that is cut short leaves out every column that is
+worked out from others.
+
+One reader decides what a definition names: `names_read` in `row_columns.py`. `mb
+check` uses it, and the catalog sync keeps its answer on the field as `reads` and on
+the model as `measure_reads`, which the API plans by. A catalog synced by an older
+runner has neither, so its worked-out columns are left out until the next sync.
+
+`mb check` notes such a column as `metric_values.rows_unused` with the dataset, the
+reason and what would show it, and fails nothing, since 0.5.24 took it. `mb metric
+columns` lists it under `not_possible`, or names the datasets that leave it out in
+`left_out_in`.
 
 **A distinct count's columns are those of the thing counted.** Its list is read
 from the rows that name the thing: a count of ordering customers joins from the
