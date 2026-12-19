@@ -55,7 +55,7 @@ def test_records_text_marks_hidden_versions_and_escapes_values() -> None:
     note = records_text(
         {"records": [{**NOTE, "author_name": None, "author": "account-1"}]}
     )
-    assert note.endswith("Black week\nAuthor: account-1")
+    assert note.endswith('Black week\nAuthor: "account-1"')
     assert "called | twice" in text
     assert records_text({"records": []}) == "No records."
 
@@ -140,7 +140,7 @@ def test_records_list_reads_an_attach_type_by_metric_and_range(
     }
     assert (
         f"Id: {NOTE['id']}\n2026-11-01 to 2026-11-03 [channel=web]: Black week\n"
-        "Author: Sam Reyes (a)" in out
+        'Author: "Sam Reyes" ("a")' in out
     )
 
 

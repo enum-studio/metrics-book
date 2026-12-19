@@ -820,6 +820,7 @@ it.each(["viewer", "finance_viewer"])(
     reports.set(path, {
       ...report,
       description,
+      owner: "sam@example.com",
       audience: ["viewer", "finance_viewer"],
       datasets: [fixture.sales, fixture.finance],
       metrics: [fixture.ask.netSales, fixture.ask.margin],
@@ -834,6 +835,7 @@ it.each(["viewer", "finance_viewer"])(
       description: z.string(),
       answers: z.string(),
       metrics: z.array(z.string()),
+      owner: z.string().optional(),
     });
     const detail = await send(
       `/api/v1/reports/${path}`,
@@ -861,6 +863,13 @@ it.each(["viewer", "finance_viewer"])(
         .parse((await call(role, "list_reports")).structuredContent.reports)
         .find((item) => item.path === path),
     ];
+    // The reader's own session is told the owner's address, a connector not.
+    expect(answers.map((answer) => answer?.owner)).toEqual([
+      "sam@example.com",
+      "sam@example.com",
+      undefined,
+      undefined,
+    ]);
     for (const answer of answers) {
       expect(answer).toBeDefined();
       expect(answer?.description).toBe(

@@ -3365,7 +3365,7 @@
                     "type": ["string", "null"]
                   }
                 },
-                "required": ["email", "name", "title"],
+                "required": ["name", "title"],
                 "type": "object"
               },
               {
@@ -27503,9 +27503,12 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
                           }
                         },
-                        "required": ["id", "email"],
+                        "required": ["id"],
                         "type": "object"
                       },
                       "type": "array"
@@ -30385,6 +30388,12 @@
                                     "label": {
                                       "type": "string"
                                     },
+                                    "max": {
+                                      "type": "number"
+                                    },
+                                    "min": {
+                                      "type": "number"
+                                    },
                                     "name": {
                                       "type": "string"
                                     }
@@ -31567,6 +31576,12 @@
                                 "properties": {
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "max": {
+                                    "type": "number"
+                                  },
+                                  "min": {
+                                    "type": "number"
                                   },
                                   "name": {
                                     "type": "string"
@@ -37199,7 +37214,7 @@
                                     "type": ["string", "null"]
                                   }
                                 },
-                                "required": ["email", "name", "title"],
+                                "required": ["name", "title"],
                                 "type": "object"
                               },
                               {
@@ -53172,7 +53187,6 @@
                       "datasets",
                       "metrics",
                       "audience",
-                      "owner",
                       "endorsed",
                       "og_image",
                       "folder"
@@ -53434,7 +53448,6 @@
                     "datasets",
                     "metrics",
                     "audience",
-                    "owner",
                     "endorsed",
                     "og_image",
                     "folder"

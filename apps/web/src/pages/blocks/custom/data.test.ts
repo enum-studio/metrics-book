@@ -286,6 +286,66 @@ it("shares the metric and tree readers for an equation", async () => {
   client.clear();
 });
 
+it.each(["equation", "metric_card"])(
+  "hands a %s script no address, wherever the metric names one",
+  async (block) => {
+    const client = clientWithCatalog();
+    const note = (id: string, author_name: string) => ({
+      id,
+      version: 1,
+      key: null,
+      metric: "sales",
+      from: "2026-11-01",
+      to: null,
+      narrow: {},
+      fields: { text: "Campaign." },
+      author: id,
+      author_name,
+      attach_grain: null,
+      hidden: false,
+      created_at: "2026-11-01T00:00:00.000Z",
+      updated_at: "2026-11-01T00:00:00.000Z",
+    });
+    client.setQueryData(metricQuery("shop", "sales").queryKey, {
+      ...metric,
+      technical_owner: "alex@example.test",
+      annotations: [note("a", "alex@example.test"), note("b", "Sam Reyes")],
+    });
+    client.setQueryData(ownersQuery("shop.sales").queryKey, {
+      owner_team: "commercial",
+      owner: {
+        email: "alex@example.test",
+        name: "alex@example.test",
+        title: "Sales lead",
+      },
+      follower_count: 0,
+      following: false,
+      can_assign: false,
+    });
+    const answer = await client.query(
+      customDataQuery(
+        {
+          ...props,
+          inputs: { block, metric: { dataset: "shop", metric: "sales" } },
+        },
+        "person",
+      ),
+    );
+    expect(JSON.stringify(answer)).not.toContain("@example.test");
+    expect(answer).toMatchObject({
+      data: {
+        metric: {
+          annotations: [{ author_name: null }, { author_name: "Sam Reyes" }],
+        },
+        ...(block === "metric_card" && {
+          owners: { owner: { name: null, title: "Sales lead" } },
+        }),
+      },
+    });
+    client.clear();
+  },
+);
+
 it.each([
   ["person", "shop", "shop.sales"],
   ["service_account", "shop", "shop.sales"],
@@ -326,7 +386,14 @@ it.each([
         ),
       ).toEqual({
         datasets: {},
-        data: { metric, tree, owners: hasProjectOwner ? owners : null },
+        data: {
+          metric,
+          tree,
+          // The script is told who by name and title, never by address.
+          owners: hasProjectOwner
+            ? { ...owners, owner: { name: "Alex", title: "Sales lead" } }
+            : null,
+        },
       });
       expect(client.getQueryState(meQuery.queryKey)).toBeUndefined();
       if (!hasProjectOwner)

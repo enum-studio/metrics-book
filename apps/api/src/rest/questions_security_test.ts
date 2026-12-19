@@ -1491,6 +1491,10 @@ it("tells a person's name by the one naming rule, on every answer that names som
     ...asker.principal,
     via,
     client_id: via === "browser" ? null : "test-client",
+    // A browser session is what may carry an address.
+    ...(via === "browser" && {
+      connection: { kind: "session" as const, id: "naming" },
+    }),
   });
   const told = async (principal: Principal) => {
     const one = await questions.get(principal, randomUUID(), {

@@ -113,8 +113,14 @@ export const notificationShape = z.object({
   link_target: linkTarget,
   follow_up: z.string().nullable(),
   follow_up_type: z.string().nullable(),
+  /** The action that explains the follow-up, with the limits of its text. */
   follow_up_action: z
-    .object({ name: z.string(), label: z.string() })
+    .object({
+      name: z.string(),
+      label: z.string(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+    })
     .optional(),
   created_at: z.string(),
   read_at: z.string().nullable(),
@@ -173,6 +179,16 @@ function person(principal: Principal, writing = false) {
   )
     throw new ServiceError(403, "forbidden", "Use your own person sign-in.");
 }
+function explaining({ name, label, fields }: CatalogAction) {
+  const text = fields.find((field) => field.name === "text");
+  return {
+    name,
+    label,
+    ...(text?.min !== undefined && { min: text.min }),
+    ...(text?.max !== undefined && { max: text.max }),
+  };
+}
+
 export function createNotifications(
   pool: Pick<pg.Pool, "query">,
   deps: {
@@ -416,12 +432,7 @@ export function createNotifications(
                   ...stored,
                   ...resolveStored(ui, stored.link),
                   ...(label !== null && describable && { label }),
-                  ...(action && {
-                    follow_up_action: {
-                      name: action.name,
-                      label: action.label,
-                    },
-                  }),
+                  ...(action && { follow_up_action: explaining(action) }),
                   created_at: stored.created_at.toISOString(),
                   read_at: stored.read_at?.toISOString() ?? null,
                 };

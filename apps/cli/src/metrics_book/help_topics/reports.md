@@ -12,7 +12,8 @@ the project's rules.
   Every `.html` file must be listed in the nearest `_meta.yaml` above it.
 - An entry gives the report a `name` and an `order`, plus three keys of ours:
   `audience`, the roles that may open it (the Cerbos action is `view`);
-  `owner`, an email address; and `template`, set on a report copied from a
+  `owner`, an email address that `list_reports` and `get_report` answer only to
+  a person's own browser session and `mb`; and `template`, set on a report copied from a
   template, which marks it as that template's: the template and its major
   version, like `ecommerce@1`.
 - `icon` is a lowercase Lucide name, like `chart-line`; `tags` is a list of

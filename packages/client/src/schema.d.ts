@@ -3642,7 +3642,7 @@ export interface components {
       follower_count: number;
       following: boolean;
       owner: {
-        email: string;
+        email?: string;
         name: string | null;
         title: string | null;
       } | null;
@@ -14667,8 +14667,9 @@ export interface operations {
           "application/json": {
             next_cursor: string | null;
             people: {
-              email: string;
+              email?: string;
               id: string;
+              name?: string | null;
             }[];
             roles: string[];
           };
@@ -16145,6 +16146,8 @@ export interface operations {
                 follow_up: string | null;
                 follow_up_action?: {
                   label: string;
+                  max?: number;
+                  min?: number;
                   name: string;
                 };
                 follow_up_type: string | null;
@@ -16665,6 +16668,8 @@ export interface operations {
                   follow_up: string | null;
                   follow_up_action?: {
                     label: string;
+                    max?: number;
+                    min?: number;
                     name: string;
                   };
                   follow_up_type: string | null;
@@ -20059,7 +20064,7 @@ export interface operations {
               following: boolean;
               metric: string;
               owner: {
-                email: string;
+                email?: string;
                 name: string | null;
                 title: string | null;
               } | null;
@@ -27907,7 +27912,7 @@ export interface operations {
             metrics: string[];
             og_image: string | null;
             order?: number | null;
-            owner: string;
+            owner?: string;
             path: string;
           }[];
         };
@@ -28035,7 +28040,7 @@ export interface operations {
             metrics: string[];
             og_image: string | null;
             order?: number | null;
-            owner: string;
+            owner?: string;
             path: string;
           };
         };

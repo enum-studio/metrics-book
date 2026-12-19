@@ -14,7 +14,13 @@ import { readable, valueText } from "../shell/text";
 import { Loading } from "../shell/states";
 import { meQuery } from "../shell/theme";
 
-type FollowUpAction = { name: string; label: string };
+type FollowUpAction = {
+  name: string;
+  label: string;
+  /** The limits of the explanation the action takes. */
+  min?: number;
+  max?: number;
+};
 export const followUpQuery = (type: string, id: string) =>
   queryOptions({
     queryKey: ["follow-up", type, id],
@@ -98,7 +104,13 @@ export function FollowUp({
               }}
             >
               <LongText
-                field={{ name: "explanation", type: "text", required: true }}
+                field={{
+                  name: "explanation",
+                  type: "text",
+                  required: true,
+                  ...(action.min !== undefined && { min: action.min }),
+                  ...(action.max !== undefined && { max: action.max }),
+                }}
                 defaultValue=""
                 onChange={setExplanation}
               />

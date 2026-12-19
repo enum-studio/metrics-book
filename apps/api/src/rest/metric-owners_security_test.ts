@@ -740,6 +740,59 @@ it("refuses owner, follow and title writes during impersonation", async () => {
   }
 });
 
+it("tells an impersonating admin who owns a metric by name, never by address", async () => {
+  const admin = await identity(["admin"]);
+  const person = await identity(["finance_viewer"]);
+  const owner = await identity(["finance_viewer"]);
+  await migrator.query(`update "user" set name='Sam Reyes' where id=$1`, [
+    owner.id,
+  ]);
+  expect(
+    (
+      await send(`/metrics/${metric}/owner`, "PUT", admin.cookie, {
+        email: owner.email,
+      })
+    ).status,
+  ).toBe(200);
+  async function readOwner(cookie: string) {
+    const response = await send(`/metrics/${metric}/owners`, "GET", cookie);
+    expect(response.status).toBe(200);
+    return z
+      .object({
+        owner: z.strictObject({
+          email: z.string().optional(),
+          name: z.string().nullable(),
+          title: z.string().nullable(),
+        }),
+      })
+      .parse(await response.json()).owner;
+  }
+  async function impersonate(as: { id: string }) {
+    const by = await identity(["admin"]);
+    const started = await from(app, "/api/auth/impersonation/start", {
+      method: "POST",
+      headers: {
+        cookie: by.cookie,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ person_id: as.id }),
+    });
+    expect(started.status).toBe(200);
+    return started.headers
+      .getSetCookie()
+      .map((each) => each.split(";")[0])
+      .join("; ");
+  }
+  expect(await readOwner(admin.cookie)).toMatchObject({ email: owner.email });
+  const seen = await readOwner(await impersonate(person));
+  expect(seen).toEqual({ name: "Sam Reyes", title: null });
+  // Reading as the owner, the address is the reader's own.
+  expect(await readOwner(await impersonate(owner))).toMatchObject({
+    email: owner.email,
+  });
+});
+
 it("refuses owner, follow and title writes by an admin service account", async () => {
   const account = await enrolled({ roles: ["admin"] });
   const issued = await account.token();

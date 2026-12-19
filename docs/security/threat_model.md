@@ -897,7 +897,9 @@ file and grants no read or write operation.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can
-  read active user IDs and email addresses to select recipients. This paginated,
+  read active user IDs to select recipients, each with an email address for a
+  person's own browser session and `mb`, and otherwise, MCP included, with the
+  name the naming rule tells, or none. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
   sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.
@@ -10331,8 +10333,10 @@ hidden key looks like a missing one. A read takes 1 to 200 keys, refused as
   name holding `@` is told only to the channels that may carry an address (a
   browser session and `mb`, never MCP, another OAuth client, a service account
   or an impersonating admin), and a question notification stores none. A
-  block's or data app's script is never handed such a name: the page drops it
-  before the frame gets the record. A person who has since lost access stays
+  block's or data app's script is never handed such a name, nor an address a
+  metric carries: the page drops it from a record, and from a card's technical
+  owner, annotation authors and business owner, before the frame gets them. A
+  person who has since lost access stays
   named on what they wrote, since the record is kept and the name says who
   wrote it, not who may read now.
 - **Orphans.** `orphans(type, currentKeys)` lists records whose key left the
@@ -11295,6 +11299,9 @@ projects may delegate to their team's lead in git. Titles require `admin/manage_
 Only the narrow `access_owner` definer writes these tables and reserved audit events.
 An audit failure rolls back the change. Runtime roles have no direct table writes.
 Following is a personal setting bound to the authenticated person, without a target person override.
+An owner read carries the owner's address for a person's own browser session, for
+`mb` and for the owner themself. Everyone else, an impersonating admin included,
+gets the title and the name the naming rule tells.
 Dataset query permission filters owner reads, follower counts and follow lists;
 hidden metrics answer exactly like missing ones. Impersonation cannot write.
 Recipients resolve signed-in person IDs by folded email; invited owners have no ID yet.
@@ -11326,7 +11333,9 @@ metric detail and MCP `get_metric`), for a metric the caller may see:
   person's own browser session and `mb`, the first-party CLI, whose token is
   issued to the fixed `mb-cli` client. MCP, any other OAuth client, an API
   key, a service account, the public demo, an export renderer and an
-  impersonating admin get the field left out. `technicalOwnerFor` in
+  impersonating admin get the field left out. A report's `owner`, an email
+  address, follows the same rule in `list_reports` and `get_report`.
+  `technicalOwnerFor` in
   `apps/api/src/services/metric-facts.ts` decides it, and
   `catalog-facts_security_test.ts` proves each channel against the real
   catalog service.

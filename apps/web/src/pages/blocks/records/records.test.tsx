@@ -196,7 +196,8 @@ it("counts Unicode characters near the limit and keeps overlong input until it i
 it.each([
   // A mark is spoken only inside the part of the limit where the count shows.
   { max: 10, typed: 0, spoken: "" },
-  { max: 10, typed: 8, spoken: "" },
+  { max: 10, typed: 8, spoken: "2 characters left or fewer" },
+  { max: 5, typed: 4, spoken: "1 character left or fewer" },
   { max: 10, typed: 10, spoken: "No characters left" },
   { max: 50, typed: 30, spoken: "" },
   { max: 50, typed: 40, spoken: "10 characters left or fewer" },

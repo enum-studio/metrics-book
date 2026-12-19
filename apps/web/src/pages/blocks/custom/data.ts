@@ -23,14 +23,15 @@ import {
   historyQuery,
   recordsQuery,
   recordText,
+  scriptName,
 } from "../records/data";
 import { treeQuery } from "../../../api/catalog";
-import { metricQuery } from "../../../catalog/metric/queries";
+import { metricQuery, type Metric } from "../../../catalog/metric/queries";
 import {
   isTemplateLibraryId,
   qualifiedMetricName,
 } from "../../../catalog/metric/identity";
-import { ownersQuery } from "../../../catalog/metric/ownership";
+import { ownersQuery, type Owners } from "../../../catalog/metric/ownership";
 import { accountQueryReference } from "../../../api/account-reference";
 import { statementQuery } from "../statement/data";
 import { pivotPartQuery } from "../pivot/data";
@@ -65,6 +66,35 @@ const scriptWithheld = () =>
     "masked_field_use",
     "This drawing needs a number you may not see.",
   );
+
+/**
+ * A metric as a script in a frame is given it: the reader's page may show an
+ * address where a person has one for a name, and a script is handed none.
+ */
+function scriptMetric(metric: Metric) {
+  const { technical_owner: owner, annotations, ...rest } = metric;
+  return {
+    ...rest,
+    ...(!owner?.includes("@") && owner !== undefined
+      ? { technical_owner: owner }
+      : {}),
+    ...(annotations && {
+      annotations: annotations.map((each) => ({
+        ...each,
+        author_name: scriptName(each.author_name),
+      })),
+    }),
+  };
+}
+
+/** The metric's owner for a script: a name and a title, never the address. */
+function scriptOwners(owners: Owners) {
+  const { owner } = owners;
+  return {
+    ...owners,
+    owner: owner && { name: scriptName(owner.name), title: owner.title },
+  };
+}
 
 function requireViewer(viewer: PageViewer | null) {
   if (viewer === null) throw new Error("Custom metric data needs a viewer");
@@ -217,7 +247,10 @@ export const customDataQuery = (
             client.query(treeQuery),
           ]);
           if (inputs.block === "equation")
-            return { datasets: {}, data: { metric, tree } };
+            return {
+              datasets: {},
+              data: { metric: scriptMetric(metric), tree },
+            };
           const kind = isTemplateLibraryId(ref.dataset)
             ? null
             : (previewIdentity ??
@@ -228,7 +261,14 @@ export const customDataQuery = (
                   ownersQuery(qualifiedMetricName(ref.dataset, ref.metric)),
                 )
               : null;
-          return { datasets: {}, data: { metric, tree, owners } };
+          return {
+            datasets: {},
+            data: {
+              metric: scriptMetric(metric),
+              tree,
+              owners: owners && scriptOwners(owners),
+            },
+          };
         }
         case "records": {
           if (typeof inputs.type !== "string")

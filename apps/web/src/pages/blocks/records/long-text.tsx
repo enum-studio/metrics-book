@@ -70,9 +70,7 @@ function announced(left: number, near: number) {
   // Only marks inside the part of the limit where the count shows.
   const mark = [0, 20, near].find((limit) => limit <= near && left <= limit);
   if (mark === undefined) return "";
-  return mark === 0
-    ? "No characters left"
-    : `${String(mark)} characters left or fewer`;
+  return mark === 0 ? "No characters left" : `${remaining(mark)} or fewer`;
 }
 
 /** Where CSS cannot size a box to its text, grow it by hand. */
