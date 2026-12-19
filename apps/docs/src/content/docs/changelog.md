@@ -60,6 +60,22 @@ that is `pii` or not a category. A run now publishes all of it:
 A project these rules refuse already fails its chain, so there is nothing to
 migrate.
 
+**A page that fits 40 queries opens in the browser too.** A page could pass
+`mb check`, show at most 40 queries in `mb pages plan` and then be empty in the
+browser, refused with `page.too_many_queries`. The browser leaves the comparison
+line of a tile's sparkline until a reader points at it, and the API counted each
+of those lines as one more query. It now counts the page as it reads it whole.
+There is nothing to do.
+
+**`mb check` counts a page's queries over row rules.** On a dataset with row
+rules the API reads each number, sparkline and trend once for the period and once
+for its comparison, and `mb check` counted them once. It now counts both. It also
+counts a pivot's queries, and a weekly trend's comparison with the period before.
+The limit stays 40. From 32 queries up `mb check` warns with `page.many_queries`, gives the count
+and asks you to run `mb pages plan`. A page it newly refuses is one the API
+already refuses, at the latest on the days its comparison shares a week with its
+period. Move the blocks the suggestion names to a sub page.
+
 ## 0.5.24 (2026-12-19)
 
 Project format 4. To upgrade: `mb upgrade 0.5.24`.
