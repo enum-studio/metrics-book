@@ -90,12 +90,13 @@ function worker(
   rule: CatalogAlertRule,
   channels: readonly ("email" | "slack")[] = ["slack"],
   failing?: Alerts["evaluate"],
+  db: typeof pool = pool,
 ) {
   const { service } = fixture.withAuthorizer(authorizer, [rule]);
   return createAlertChecks({
     ui: DEFAULT_UI,
     gitSha: "test",
-    pool,
+    pool: db,
     listener: () => pool.connect(),
     rules: [rule],
     notificationChannels: channels,
@@ -417,6 +418,23 @@ it("tells the admins when no try could read a channel's alert, and forgets it on
   ]);
   await check(open);
   expect(await kept()).toEqual([]);
+});
+
+it("still reads a channel's alert when the people of a check cannot be read", async () => {
+  const id = await enqueue(open);
+  const broken = new Proxy(pool, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]): unknown =>
+        key === "query" && String(args[0]).startsWith("select id,email from")
+          ? Promise.reject(new Error("The people could not be read"))
+          : Reflect.apply(value, target, args);
+    },
+  });
+  await worker(open, ["slack"], undefined, broken).drain();
+  expect(await state(id)).toMatchObject({ status: "pending", attempts: 1 });
+  expect(await claim()).toBeDefined();
 });
 
 it("tells the admins at once when an alert has too many groups", async () => {
