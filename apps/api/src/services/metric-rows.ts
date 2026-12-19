@@ -231,7 +231,12 @@ export function createMetricRows(deps: {
       const counts = part.how === "count" || part.how === "distinct";
       const laid = (taken: Taken) =>
         layOut(
-          { name: chosen.name, label: chosen.label, part },
+          {
+            name: chosen.name,
+            label: chosen.label,
+            format: chosen.format,
+            part,
+          },
           filters,
           definition,
           schema,
@@ -563,6 +568,7 @@ export function createMetricRows(deps: {
               stored.get(column.name)?.semantic_type ??
               column.type ??
               (column.role === "value" ? "number" : null),
+            format: column.format,
             mask:
               listed.masked_fields?.find(({ field }) => field === column.name)
                 ?.mask ?? null,

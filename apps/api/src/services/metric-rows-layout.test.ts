@@ -30,6 +30,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   name,
   label: null,
   type: "text",
+  format: null,
   hidden: false,
   primary_key: false,
   calculated: false,
@@ -143,7 +144,12 @@ function lay(
     values: ["2026-08-01", "2026-08-31"],
   };
   return layOut(
-    { name: "sales", label: "Sales", part: { ...SUM, ...part } },
+    {
+      name: "sales",
+      label: "Sales",
+      format: "#,##0.00",
+      part: { ...SUM, ...part },
+    },
     [period],
     definition,
     schema,
@@ -181,6 +187,20 @@ describe("the columns of a list", () => {
       "lines.order_id",
       "lines.color",
     ]);
+  });
+
+  it("carries the number format of each field and of the value", () => {
+    const size = field("size", { type: "number", format: "0.0" });
+    const laid = lay(
+      { model: "lines" },
+      { ...MODELS, lines: [...(MODELS.lines ?? []), size] },
+    );
+    const formats = new Map(
+      laid?.columns.map(({ name, format }) => [name, format]),
+    );
+    expect(formats.get("size")).toBe("0.0");
+    expect(formats.get("color")).toBeNull();
+    expect(formats.get("sales")).toBe("#,##0.00");
   });
 
   it("dates a row by its own field when that is what the period joins", () => {

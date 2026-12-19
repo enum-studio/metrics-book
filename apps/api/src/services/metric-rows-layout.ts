@@ -232,7 +232,12 @@ export const labelOf = ({ label, name }: Pick<Field, "label" | "name">) =>
  * the counted field points at.
  */
 export function layOut(
-  { name, label, part }: { name: string; label: string; part: RowList },
+  {
+    name,
+    label,
+    format,
+    part,
+  }: { name: string; label: string; format: string | null; part: RowList },
   filters: readonly RowsFilter[],
   definition: ShowDataset,
   schema: RowSchema,
@@ -460,6 +465,7 @@ export function layOut(
       label: labelOf(field),
       field: at,
       type: field.type,
+      format: field.format,
       role,
       mask: null,
       shown,
@@ -477,6 +483,7 @@ export function layOut(
       label,
       field: null,
       type: null,
+      format,
       role: "value",
       mask: null,
       // Each row of a count adds 1, which says nothing.

@@ -45,6 +45,7 @@ from metrics_book.remote.query_results import csv_destination, download_csv
 from metrics_book.remote.results import remote_refusal, remote_result
 from metrics_book.semantic_roots import SEMANTIC_FOLDER
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.semantic_rules.number_format import number_text
 
 VALUES = "get_metric_values"
 ROWS = "list_metric_rows"
@@ -348,6 +349,20 @@ def _row_filters(chosen: list[str] | None) -> list[JsonValue]:
     return filters
 
 
+def _row_value(value: JsonValue, column: dict[str, JsonValue]) -> JsonValue:
+    """A number of a field as its format writes it. What a row adds keeps every
+    digit, so the rows can be added up."""
+    if column["type"] != "number" or column["role"] == "value" or column["mask"]:
+        return value
+    # An api older than the field sends no format.
+    written = column.get("format")
+    return (
+        number_text(value, written if isinstance(written, str) else None)
+        if isinstance(value, str)
+        else value
+    )
+
+
 def _rows_text(data: JsonValue) -> str:
     assert isinstance(data, dict)
     metric, part, rows, why = (
@@ -390,7 +405,10 @@ def _rows_text(data: JsonValue) -> str:
     for record in records:
         assert isinstance(record, list)
         lines.append(
-            " | ".join(cell(literal(record[at]), table=True) for at, _ in shown)
+            " | ".join(
+                cell(literal(_row_value(record[at], column)), table=True)
+                for at, column in shown
+            )
         )
     lines += [f"{key}: {literal(rows[key])}" for key in ("result_id", "next_cursor")]
     return "\n".join(lines)
@@ -445,10 +463,12 @@ def rows(
     those without the field it averages, are in neither. Read later pages with
     mb query-results show.
 
-    Text prints the columns a person sees. --json and the CSV hold the ids and the
-    others too. A project chooses the columns under rows: in
-    semantic/metric_values.yml, or under metrics.<dataset>.<metric>.rows for one
-    metric; mb metric columns shows what it can take.
+    Text prints the columns a person sees, a number in its field's format, or
+    without one without its trailing zeros. What each row adds keeps every digit.
+    --json and the CSV hold the stored values, the ids and the others too. A project
+    chooses the columns under rows: in semantic/metric_values.yml, or under
+    metrics.<dataset>.<metric>.rows for one metric; mb metric columns shows what it
+    can take.
     dropped_columns were left out because joining them lost rows, and
     unchecked_columns may have lost some.
 

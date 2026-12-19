@@ -2,12 +2,14 @@
 
 The twin of packages/charts/src/number-format.ts: Excel's sections, conditions
 and quoted text, plus a status tag naming a kit colour
-(docs/specs/2026-12-09-conditional-formats.md). This side only parses, for
-mb check; packages/charts/src/number-format-cases.json keeps the two in step.
+(docs/specs/2026-12-09-conditional-formats.md). This side parses, for mb check,
+and writes the plain numbers of a list of rows in a terminal;
+packages/charts/src/number-format-cases.json keeps the two in step.
 """
 
 import re
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Final
 
 STATUSES: Final = ("better", "warning", "worse")
@@ -262,3 +264,26 @@ def parse_format(text: str) -> list[Section] | FormatProblem:
         if at is not None:
             return FormatProblem("unreachable_section", at)
     return sections
+
+
+# A currency, the digits and a percent sign: what nearly every field declares.
+PLAIN = re.compile(r"(?:\[\$([^\]\s-]+)\])?(?:#,##)?0(?:\.(0+))?(%?)")
+DECIMAL = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
+
+
+def number_text(value: str, text: str | None) -> str:
+    """A stored number for a person to read, as the web writes it. Without a format,
+    or with one that holds more than PLAIN, its digits without the zeros a decimal
+    type adds."""
+    if not DECIMAL.fullmatch(value):
+        return value
+    plain = PLAIN.fullmatch(text) if text is not None else None
+    if plain is None:
+        return re.sub(r"\.?0+$", "", value) if "." in value else value
+    currency, decimals, percent = plain[1] or "", len(plain[2] or ""), plain[3]
+    # More digits than any warehouse's decimal holds, so none is lost.
+    with localcontext(prec=100):
+        number = Decimal(value) * (100 if percent else 1)
+        shown = f"{abs(number).quantize(Decimal(1).scaleb(-decimals), ROUND_HALF_UP):,}"
+    space = " " if currency.isalpha() else ""
+    return f"{'-' if number < 0 else ''}{currency}{space}{shown}{percent}"

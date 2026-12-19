@@ -21996,6 +21996,7 @@ export interface operations {
               aql: string;
               columns: {
                 field: string | null;
+                format?: string | null;
                 label: string;
                 link: {
                   key: string;

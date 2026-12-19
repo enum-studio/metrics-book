@@ -15,6 +15,11 @@ To upgrade:
 - Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
 - Migration 0151 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` before you upgrade.
 
+The rows behind a number show each number in the `format` of its field, such as 40
+for a quantity and €12.50 for a price. A number without a format loses only its
+trailing zeros. The same holds for the text of `mb metric rows`, and `rows.columns` in
+the API has the new `format`. The CSV and `--json` keep the stored value.
+
 The rows behind a number no longer show a column that is worked out from another
 model where more than one way may lead there from its own, such as a dimension of the
 customers that is the name of their country. An interval join (`many_to_many`) beside the join to
