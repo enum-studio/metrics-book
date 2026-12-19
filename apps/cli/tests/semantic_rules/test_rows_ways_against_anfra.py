@@ -71,6 +71,12 @@ INTERVALS = (
         f"{CUSTOMERS}.customer_id",
         f"{CUSTOMERS}.name <= {ORDERS}.customer_id",
     )
+    + interval(
+        "region_of_name",
+        f"{CUSTOMERS}.customer_id",
+        f"{REGIONS}.region_id",
+        f"{REGIONS}.region <= {CUSTOMERS}.name",
+    )
 )
 ORDER_CUSTOMER = f"{ORDERS}.customer_id > {CUSTOMERS}.customer_id"
 ORDER_DATE = f"{ORDERS}.order_date > {DATES}.day"
@@ -114,11 +120,27 @@ def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
                 ["relationship(region_open, true)", *buyer, region, day],
                 f"{REGIONS}.region",
             ),
-            # Both lead straight there.
-            f"interval_beside{way}": (
+            # Both join the same two models, the interval join written first.
+            f"beside_first{way}": (
                 [CUSTOMERS, ORDERS, DATES],
                 ["relationship(customer_in_order, true)", *buyer, day],
                 f"{CUSTOMERS}.name",
+            ),
+            f"beside_last{way}": (
+                [CUSTOMERS, ORDERS, DATES],
+                [*buyer, day, "relationship(customer_in_order, true)"],
+                f"{CUSTOMERS}.name",
+            ),
+            # The same on the second step of the way.
+            f"beside_next_first{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                ["relationship(region_of_name, true)", *buyer, region, day],
+                f"{REGIONS}.region",
+            ),
+            f"beside_next_last{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                [*buyer, region, day, "relationship(region_of_name, true)"],
+                f"{REGIONS}.region",
             ),
         }
     return found
@@ -165,10 +187,11 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
             for name, (_, _, column) in shapes(plain=True).items()
             for asked, query in lists(column).items()
         }
-    over = {
-        key: sql for key, sql in compiled.items() if "<=" in sql or MEMBERSHIPS in sql
-    }
-    assert over == {}
+    taken: dict[str, set[str]] = {}
+    for (name, _), sql in compiled.items():
+        interval_join = "<=" in sql or MEMBERSHIPS in sql
+        taken.setdefault(name, set()).add("interval" if interval_join else "plain")
+    assert {name for name, ways in taken.items() if ways != {"plain"}} == set(), taken
 
     # Without the orders' own join to the customers the same lists take it.
     repo = repository(tmp_path / "interval", plain=False)
