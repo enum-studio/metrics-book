@@ -5,6 +5,7 @@ import { runQuery, type Page } from "./data";
 import {
   asQueryFilters,
   cellText,
+  columnKind,
   MOST,
   readNarrowed,
   type Chosen,
@@ -107,13 +108,14 @@ const entities = (
         masked: masked("entity_key"),
         by: narrowed,
         ...(dropped && { dropped }),
+        ...columnKind(answer.columns, "entity_key"),
       };
     },
   });
 
 /**
  * An entity list as the narrowing judges it: by its keys, and whole unless it is
- * cut, its keys are masked or one of them is no filter's value.
+ * cut, its keys are masked or dates, or one of them is no filter's value.
  */
 export const keyList = (
   list:
@@ -123,13 +125,16 @@ export const keyList = (
         masked: boolean;
         by: readonly string[];
         dropped?: boolean;
+        numeric?: boolean;
+        dated?: boolean;
       }
     | undefined,
 ) =>
   list && {
     values: list.entities.map(({ key }) => key),
     by: list.by,
-    whole: !list.cut && !list.masked && !list.dropped,
+    ...(list.numeric && { numeric: list.numeric }),
+    whole: !list.cut && !list.masked && !list.dropped && !list.dated,
   };
 
 /** A needed filter's values as the entity lists read them: keys, with no name of their own. */

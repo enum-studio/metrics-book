@@ -717,16 +717,24 @@ it("offers the values of a model field the dataset does not list as a dimension"
 });
 
 it.each([
-  ["true/false", [true, false, null], ["true", "false"], true],
-  ["number", [5, 7.5], ["5", "7.5"], true],
-  ["no filter can hold", ["Gym", { odd: 1 }], ["Gym"], false],
+  ["true/false", "truefalse", [true, false, null], ["true", "false"], true],
+  ["number", "number", ["4.50", "7"], ["4.50", "7"], true],
+  // A filter may hold the day alone: nothing is proved.
+  [
+    "date",
+    "datetime",
+    ["2026-09-01T00:00:00Z"],
+    ["2026-09-01T00:00:00Z"],
+    false,
+  ],
+  ["no filter can hold", "text", ["Gym", { odd: 1 }], ["Gym"], false],
 ])(
   "lists %s cells as a filter holds them",
-  async (_, cells: readonly unknown[], values, whole) => {
+  async (_, type, cells: readonly unknown[], values, whole) => {
     served.answer = () =>
       Promise.resolve(
         Response.json({
-          columns: [],
+          columns: [{ name: "value", semantic_type: type }],
           result: { fields: ["value"], records: cells.map((cell) => [cell]) },
         }),
       );

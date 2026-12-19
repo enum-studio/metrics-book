@@ -18,6 +18,7 @@ import type { PageFilters, Range } from "./filters";
 import {
   asQueryFilters,
   cellText,
+  columnKind,
   MOST,
   offers,
   readNarrowed,
@@ -388,10 +389,13 @@ export const optionsQuery = (
       );
       const rows: readonly (readonly unknown[])[] = answer.result.records;
       const cells = rows.map((row) => row[0]);
+      const { numeric, dated } = columnKind(answer.columns, "value");
       return {
         values: cells.map(cellText).filter((value) => value !== null),
         by: narrowed,
+        ...(numeric && { numeric }),
         whole:
+          !dated &&
           rows.length < MOST &&
           !answer.masked_fields?.length &&
           cells.every((cell) => cell === null || cellText(cell) !== null),

@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { RouterHistory } from "@tanstack/react-router";
+import { isDecimal } from "@metrics-book/charts";
 import { ApiError } from "../api/client";
 import type { ShellFilter } from "./filters";
 
@@ -165,18 +166,56 @@ export const cellText = (value: unknown): string | null =>
 const NO_NAMES: readonly string[] = [];
 
 /**
- * What a list's line says narrows it. A narrowed read that failed still says so,
- * so "Show all" stays.
+ * What a list's line says narrows it. It says so while the read is on its way
+ * or has failed, so "Show all" is there then too.
  */
 export const narrowedBy = (
-  read: {
-    data?: { by: readonly string[] } | undefined;
-    error: Error | null;
-  },
+  read: { data?: { by: readonly string[] } | undefined },
   asked: readonly Chosen[],
-): readonly string[] =>
-  read.data?.by ??
-  (read.error === null ? NO_NAMES : asked.map((each) => each.name));
+): readonly string[] => read.data?.by ?? asked.map((each) => each.name);
+
+/** What a list's column type says of how its values compare with a filter's. */
+export const columnKind = (
+  columns: readonly { name: string; semantic_type?: string }[],
+  name: string,
+): { numeric?: true; dated?: true } => {
+  const type = columns.find((column) => column.name === name)?.semantic_type;
+  if (type === "number") return { numeric: true };
+  // A list writes a time where a filter may hold the day alone.
+  return type === "date" || type === "datetime" ? { dated: true } : {};
+};
+
+const significant = (text: string) =>
+  text
+    .replace(/[eE].*$/, "")
+    .replace(/\D/g, "")
+    .replace(/^0+|0+$/g, "").length;
+const trimmed = (text: string) =>
+  text.includes(".") ? text.replace(/\.?0+$/, "") : text;
+
+/**
+ * One number written two ways: the api writes all of a decimal's digits, "4.50",
+ * where the filter holds "4.5". Exact, so two long ids are never one, which a
+ * tolerance would make them.
+ */
+const sameDecimal = (left: string, right: string) =>
+  isDecimal(left) &&
+  isDecimal(right) &&
+  (trimmed(left) === trimmed(right) ||
+    // Up to 15 digits every decimal is its own floating point number.
+    (significant(left) <= 15 &&
+      significant(right) <= 15 &&
+      Number(left) === Number(right)));
+
+/** A listed value as the filter already holds it, so its row is the ticked one. */
+export const asHeld = (
+  listed: string,
+  chosen: readonly string[],
+  numeric: boolean | undefined,
+) =>
+  !numeric || chosen.includes(listed)
+    ? listed
+    : (chosen.find((each) => sameDecimal(each, listed)) ?? listed);
 
 /**
  * The chosen values a narrowed list does not hold, and those of them it can
@@ -189,12 +228,14 @@ export function outsideOf(
         values: readonly string[];
         by: readonly string[];
         whole: boolean;
+        numeric?: boolean;
       }
     | undefined,
 ) {
+  const held = list?.values.map((each) => asHeld(each, chosen, list.numeric));
   const outside =
-    list !== undefined && list.by.length > 0
-      ? chosen.filter((value) => !list.values.includes(value))
+    held !== undefined && list !== undefined && list.by.length > 0
+      ? chosen.filter((value) => !held.includes(value))
       : NO_NAMES;
   return { outside, marked: list?.whole ? outside : NO_NAMES };
 }

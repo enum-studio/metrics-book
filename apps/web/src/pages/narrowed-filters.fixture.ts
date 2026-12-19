@@ -33,14 +33,17 @@ export const asked = {
 
 /**
  * Answers the list queries from ROWS. A filter on the `refuse` field is refused
- * with `code`, `fails` breaks every narrowed read, and `many` fills a narrowed
- * list to its limit.
+ * with `code`, `fails` breaks every narrowed read, `many` fills a narrowed
+ * list to its limit, `decimals` makes every list a decimal column, and a
+ * narrowed read waits for `held`.
  */
 export const server = {
   refuse: "",
   code: "masked_field_filter",
   fails: false,
   many: false,
+  decimals: false,
+  held: undefined as Promise<undefined> | undefined,
 };
 
 export function forgetAsked() {
@@ -51,6 +54,8 @@ export function forgetAsked() {
     code: "masked_field_filter",
     fails: false,
     many: false,
+    decimals: false,
+    held: undefined,
   });
 }
 
@@ -84,6 +89,12 @@ export async function answer(request: Request): Promise<Response> {
       { code: "warehouse.unavailable", message: "The warehouse is away." },
       { status: 503 },
     );
+  if (filters.length > 0) await server.held;
+  if (server.decimals)
+    return Response.json({
+      columns: [{ name: alias, semantic_type: "number" }],
+      result: { fields: [alias], records: [["4.50"], ["5.00"]] },
+    });
   const kept = ROWS.filter((row) =>
     filters.every((each) => each.values.includes(row[column(each.field)])),
   );

@@ -28,7 +28,7 @@ import {
   shownField,
 } from "./entity";
 import { NarrowedLine } from "./narrowed-line";
-import { narrowedBy, outsideOf, type Chosen } from "./narrowing";
+import { asHeld, narrowedBy, outsideOf, type Chosen } from "./narrowing";
 import { useNameOf, useValueNames } from "./value-names";
 import type { FilterSearch } from "./filters";
 import { whenIdle } from "./last-view";
@@ -130,7 +130,12 @@ export function ChoiceList({
         ...(asks
           ? [...(rest.data?.entities ?? []), ...(exact.data?.entities ?? [])]
           : []),
-      ].map((each) => [each.key, each]),
+      ]
+        .map((each) => ({
+          ...each,
+          key: asHeld(each.key, chosen, all.data?.numeric),
+        }))
+        .map((each) => [each.key, each]),
     ).values(),
   ]
     .filter(

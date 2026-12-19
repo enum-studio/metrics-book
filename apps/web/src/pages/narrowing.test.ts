@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import {
   changedSince,
+  asHeld,
   chosenFilters,
   namesText,
   narrowersOf,
+  outsideOf,
   parentModels,
   type Chosen,
 } from "./narrowing";
@@ -137,6 +139,27 @@ it("never narrows the filter another is under, nor anything above that", () => {
   expect(narrowersOf(DATASET, category, by)).toEqual([]);
   // Any other filter is still narrowed by it.
   expect(narrowersOf(DATASET, filter("lines.size"), by)).toEqual(by);
+});
+
+it("compares a number filter by value, and keeps long ids apart", () => {
+  const list = { values: ["4.50", "7.00"], by: ["category"], whole: true };
+  expect(asHeld("4.50", ["4.5"], true)).toBe("4.5");
+  expect(outsideOf(["4.5", "7"], { ...list, numeric: true }).marked).toEqual(
+    [],
+  );
+  expect(outsideOf(["4.6"], { ...list, numeric: true }).marked).toEqual([
+    "4.6",
+  ]);
+  // Text is compared as written.
+  expect(outsideOf(["4.5"], list).marked).toEqual(["4.5"]);
+  for (const [a, b] of [
+    ["100000000000", "100000000001"],
+    ["12345678901234567", "12345678901234568"],
+  ] as const)
+    expect(asHeld(a, [b], true)).toBe(a);
+  expect(asHeld("12345678901234567.50", ["12345678901234567.5"], true)).toBe(
+    "12345678901234567.5",
+  );
 });
 
 it("takes only the filters the reader changed after this one, still at that value", () => {

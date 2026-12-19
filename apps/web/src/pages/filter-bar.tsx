@@ -38,6 +38,7 @@ import {
 } from "./filters";
 import { NarrowedLine } from "./narrowed-line";
 import {
+  asHeld,
   chosenFilters,
   narrowedBy,
   narrowersOf,
@@ -252,7 +253,9 @@ function ValueList({
   const { outside, marked } = outsideOf(chosen, narrow.data);
   const listed = options.data && [
     ...outside,
-    ...options.data.values.filter((each) => !outside.includes(each)),
+    ...options.data.values
+      .map((each) => asHeld(each, chosen, options.data.numeric))
+      .filter((each) => !outside.includes(each)),
   ];
   const shown = (listed ?? []).filter((each) =>
     valueMatches(search, each, nameOf(each, field)),
