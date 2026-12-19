@@ -909,8 +909,9 @@ that follow a publish, and its answer counts both. It refuses with
 `ops.confirmation_required` when it takes the place of a planned run or publishes
 over a rollback, and prints the command that confirms it; let the person decide.
 `--wait N` follows it, `--dry-run` starts nothing, and
-`mb ops refresh-status --json` reads the newest run. `manual_runs_per_day` in
-`stack.yml` (10, from 0 to 100) limits the runs started by hand in one UTC day;
+`mb ops refresh-status --json` reads the newest run. Both say in `start.blocked`
+why a start would be refused. `manual_runs_per_day` in `stack.yml` (10, from 0 to
+100, 0 for none) limits the runs started by hand in one UTC day;
 `max_chain_runs_per_day` can allow fewer. The schedule stays in git.
 
 Request `ops:write` explicitly with `mb login --scopes ops:write --url <origin>`

@@ -14,7 +14,7 @@ const reader = new pg.Pool({ connectionString: roleUrl("api_rw") });
 const audit = createAuditLog(writer, reader);
 afterAll(() => Promise.all([migrator.end(), writer.end(), reader.end()]));
 
-it("tells each caller alone whether they may start a run, and who started one only with read_access", async () => {
+it("tells each caller alone whether they may start a run, and no one who started one", async () => {
   const fixture = await seedCatalog(migrator);
   const cerbos = createAuthorizer(cerbosUrl());
   const serviceWith = (authorizer: Authorizer) =>
@@ -95,17 +95,17 @@ it("tells each caller alone whether they may start a run, and who started one on
       return [audited, forged].map((id) => {
         const run = runs.find(({ run_id }) => run_id === id);
         expect(run).toBeDefined();
-        return run?.started_by;
+        return JSON.stringify(run).includes(name);
       });
     };
-    expect(await names(admin)).toEqual([name, undefined]);
-    expect(await names(admin, withoutAccess)).toEqual([undefined, undefined]);
-    // The admin's own roles, in an app or under a key, give no one's name.
+    // Not even with read_access: the audit and a busy refusal name the person.
+    expect(await names(admin)).toEqual([false, false]);
+    expect(await names(admin, withoutAccess)).toEqual([false, false]);
     for (const other of [
       { ...admin, kind: "service_account" as const, via: "api" as const },
       { ...admin, via: "api" as const, client_id: "app:planner" },
     ])
-      expect(await names(other)).toEqual([undefined, undefined]);
+      expect(await names(other)).toEqual([false, false]);
 
     const offered = async (principal: Principal) =>
       (await service.catalogSources(principal, {})).can_start_run;
@@ -141,7 +141,19 @@ it("tells each caller alone whether they may start a run, and who started one on
       await Promise.all(callers.map(([principal]) => offered(principal))),
     ).toEqual(callers.map(([, expected]) => expected));
     expect(await offered(admin)).toBe(true);
+    // A project that turned runs by hand off offers them to no one.
+    const limit = (runs: number) =>
+      fixture.db.query(
+        `insert into chain_limit(manual_runs,setting) values($1,'manual_runs_per_day')
+         on conflict (singleton) do update set manual_runs=excluded.manual_runs`,
+        [runs],
+      );
+    await limit(0);
+    expect(await offered(admin)).toBe(false);
+    await limit(10);
+    expect(await offered(admin)).toBe(true);
   } finally {
+    await fixture.db.query("delete from chain_limit");
     await fixture.remove();
     await migrator.query('delete from "user" where id=$1', [admin.id]);
   }

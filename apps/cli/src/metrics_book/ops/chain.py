@@ -149,6 +149,14 @@ def _going(request: JsonObject) -> str:
     )
 
 
+def _blocked(start: JsonObject) -> str | None:
+    """Why the api would refuse any start now; an older api does not say."""
+    blocked = start.get("blocked")
+    if not isinstance(blocked, dict):
+        return None
+    return f"{cell(blocked['message'])} {cell(blocked['suggestion'])}"
+
+
 def _sets_off(answer: JsonObject) -> str:
     return (
         f"Checks {cell(answer['alert_rules'])} alert rules, which can send alerts, and "
@@ -325,10 +333,15 @@ def refresh(
         start = _part(status, "start")
         needed = _confirmations(start)
         if dry_run:
-            blocked = _busy(status, origin) is not None
-            if given and not blocked and (error := _unconfirmed(given, needed, origin)):
+            going = _busy(status, origin) is not None
+            reason = _going(_part(status, "request")) if going else _blocked(start)
+            if (
+                given
+                and reason is None
+                and (error := _unconfirmed(given, needed, origin))
+            ):
                 raise error
-            command = None if blocked else _command(needed, origin)
+            command = _command(needed, origin) if reason is None else None
             body = {"confirm": needed} if needed else {}
             emit(
                 "ops refresh",
@@ -352,12 +365,7 @@ def refresh(
                             f"Confirms {name}: {value}"
                             for name, value in _confirmations(start).items()
                         ),
-                        "Sends nothing now. "
-                        + (
-                            _going(_part(status, "request"))
-                            if command is None
-                            else f"To start it: {command}"
-                        ),
+                        f"Sends nothing now. {reason or f'To start it: {command}'}",
                     ]
                 ),
             )
@@ -405,6 +413,8 @@ def refresh_status(
 ) -> None:
     """Read the newest run of the whole chain, and what a start would need now.
 
+    Where a start would be refused, `start.blocked` says why and what to do.
+
     The state is requested, running, stopped (its runner died, and a new run can
     start shortly), passed, failed or skipped. Requires ops/read; starts nothing.
 
@@ -424,8 +434,9 @@ def refresh_status(
         else ["No run of the whole chain was asked for yet."]
     )
     if request.get("state") not in OPEN:
+        command = _command(_confirmations(start), client.origin)
         lines += [
-            f"To start one: {_command(_confirmations(start), client.origin)}",
+            _blocked(start) or f"To start one: {command}",
             _sets_off(start),
         ]
     emit(

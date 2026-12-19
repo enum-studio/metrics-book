@@ -149,7 +149,7 @@ const read = async (query = "", cookie = admin.cookie) =>
 const queued = async () =>
   (
     await pool.query<{ id: string; args: unknown; requested_by: string }>(
-      "select id,args,requested_by from job_request where job='chain'",
+      "select id,args,requested_by from job_request where job='chain' and requested_by<>'measured'",
     )
   ).rows;
 const events = async (response: Response) =>
@@ -190,6 +190,13 @@ async function run(
     );
   return id;
 }
+/** Gives the chains that passed the whole-chain request they ran for. */
+const asked = () =>
+  jobs.query(
+    `insert into job_request(job,requested_by,trigger,run_id,requested_at,taken_at,completed_at)
+     select 'chain','measured','schedule',id,started_at,started_at,finished_at from run
+      where job='chain' and status='passed'`,
+  );
 async function rollbackServed(restored: string | null = randomUUID()) {
   await jobs.query(
     "insert into run_step(run_id,name,kind,started_at,wall_ms,status,detail) values($1,'rollback','rollback',now(),1,'passed',$2)",
@@ -233,6 +240,7 @@ beforeEach(async () => {
   // Ten minutes is the usual here, so the run of 02:00 is out of its way at
   // 01:30. The mean would reach it.
   for (const minutes of [5, 10, 90]) await run("chain", "passed", { minutes });
+  await asked();
 });
 afterEach(async () => {
   await migrator.query("delete from personal_alert_rule");
@@ -441,6 +449,10 @@ it("refuses a second run while one is pending, running or dead, and names its st
   expect(await statuses(again)).toEqual(["allow decided", "allow ops_busy"]);
   const refused = await body(again);
   expect(refused).toMatchObject({ error: "ops_busy", value: open.id });
+  // The status read says the same beforehand, and never a name.
+  const { blocked } = (await read()).start;
+  expect(blocked).toMatchObject({ error: "ops_busy" });
+  expect(JSON.stringify(blocked)).not.toContain(admin.name);
   expect(refused.message).toContain(`by ${admin.name}`);
   // A project may let others start runs: without read_access they get no name.
   const starter: Authorizer = {
@@ -561,12 +573,21 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
      select 'chain','schedule','test','passed',at,at+case when n<=7 then interval '10 minutes' else interval '90 minutes' end
        from generate_series(1,20) n, lateral (select now()-interval '1 day'-n*interval '1 hour' as at) t`,
   );
+  await migrator.query("delete from job_request");
+  await asked();
+  // One started on the host may have built a part: it says nothing.
+  for (let part = 0; part < 10; part += 1)
+    await jobs.query(
+      `insert into run(job,trigger,git_sha,status,started_at,finished_at)
+       values('chain','manual','test','passed',now()-interval '1 hour',now()-interval '59 minutes')`,
+    );
   // 01:30 plus half an hour or more reaches the run of 02:00.
   expect((await read()).start).toMatchObject({
     replaces: null,
     usual_seconds: 600,
   });
   // With no three to measure, an hour is assumed and not claimed.
+  await migrator.query("delete from job_request");
   await migrator.query("delete from run");
   const planned = "2026-12-18T02:00:00.000Z";
   expect((await read()).start).toMatchObject({
@@ -600,6 +621,7 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
       `insert into run(job,trigger,git_sha,status,started_at,finished_at)
        select 'chain','schedule','test','passed',now(),now()+interval '100 years' from generate_series(1,3)`,
     );
+    await asked();
     expect((await read()).start).toMatchObject({
       replaces: null,
       usual_seconds: 2_147_483_647,
@@ -607,6 +629,7 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
   } finally {
     await schedules(daily);
   }
+  await migrator.query("delete from job_request");
   await migrator.query("delete from run");
   const other = randomUUID();
   for (const [payload, after] of [
@@ -730,7 +753,9 @@ it("says which setting holds the day's limit, and refuses before the worker has 
     field: "warehouse.settings.max_chain_runs_per_day",
     value: 0,
   });
+  expect((await read()).start.blocked).toMatchObject({ error: "chain_limit" });
   await migrator.query("delete from chain_limit");
+  expect((await read()).start.blocked?.error).toBe("chain_limit_unset");
   expect((await body(await post())).error).toBe("chain_limit_unset");
   expect(await queued()).toEqual([]);
 });

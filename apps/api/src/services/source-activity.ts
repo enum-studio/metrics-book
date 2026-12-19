@@ -5,7 +5,6 @@ import {
   readStages,
   RUN_STATUS,
 } from "./models-state.js";
-import { startedBy } from "./ops-chain.js";
 import type { SourceCatalog } from "./pipeline-catalog.js";
 import {
   dayCounts,
@@ -318,20 +317,6 @@ export async function addSourceActivity(
     );
   }
   return countsSince;
-}
-
-/** Names who started each listed run from Metrics Book (startedBy in ops-chain.ts). */
-export async function addStartedBy(db: Queryable, answer: SourceCatalog) {
-  const manual = answer.sources
-    .flatMap((source) => source.activity?.runs ?? [])
-    .filter((run) => run.job === "chain" && run.trigger === "manual");
-  const names = await startedBy(db, [
-    ...new Set(manual.map((run) => run.run_id)),
-  ]);
-  for (const run of manual) {
-    const name = names.get(run.run_id);
-    if (name !== undefined) run.started_by = name;
-  }
 }
 
 /**

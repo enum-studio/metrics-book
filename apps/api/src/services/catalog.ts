@@ -62,12 +62,8 @@ import {
   type SourceCatalog,
   type SourceRow,
 } from "./pipeline-catalog.js";
-import { canStartRun, mayReadNames } from "./ops-chain.js";
-import {
-  addSourceActivity,
-  addStartedBy,
-  describeSchedules,
-} from "./source-activity.js";
+import { canStartRun } from "./ops-chain.js";
+import { addSourceActivity, describeSchedules } from "./source-activity.js";
 import { resolvePeriod, type SourcesPeriodQuery } from "./source-period.js";
 import { catalogSync, type Queryable, servedRun } from "./freshness.js";
 import {
@@ -2617,9 +2613,11 @@ function catalogService(
                 )
               : null;
             if (!demo)
-              answer.can_start_run = await canStartRun(authorizer, principal);
-            if (canReadHistory && (await mayReadNames(authorizer, principal)))
-              await addStartedBy(db, answer);
+              answer.can_start_run = await canStartRun(
+                authorizer,
+                principal,
+                db,
+              );
             if (answer.sources.length)
               answer.period = {
                 since: new Date(period.since).toISOString(),

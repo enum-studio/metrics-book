@@ -192,9 +192,22 @@ export const chainStatus = z
     start: z.strictObject({
       replaces: z.string().nullable(),
       rollback_run: z.uuid().nullable(),
-      /** The median of the last ten chains that passed, null with fewer than three. */
+      /** The median of the last ten whole chains that passed, null with fewer than three. */
       usual_seconds: z.number().int().nonnegative().nullable(),
       ...effects,
+      /** Why a start would be refused now, whatever it confirms; null when nothing is in its way. */
+      blocked: z
+        .strictObject({
+          error: z.enum([
+            "ops_busy",
+            "rollback_pending",
+            "chain_limit",
+            "chain_limit_unset",
+          ]),
+          message: z.string(),
+          suggestion: z.string(),
+        })
+        .nullable(),
     }),
   })
   .meta({ id: "ChainStatus" });
