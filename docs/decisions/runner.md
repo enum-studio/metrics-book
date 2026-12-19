@@ -352,6 +352,23 @@ fixture at scale 0.2 and end date 2026-06-30 measured these results.
 All three runs loaded the same row counts. The last passed the existing
 720 MiB limit.
 
+### An emptied table on DuckDB
+
+**The DuckDB load skips a JSON lines file that holds nothing**
+(`warehouses/duckdb_pipeline.py`). For a replaced table that had rows and now
+has none, dlt truncates the table and loads a JSON lines file without a line.
+DuckDB's `read_json` gives such a file one column named `json`, so dlt's insert
+by name failed, and with it the load, on every run until a row came back. The
+same happened to a new table whose source materializes its columns before its
+first row. The skip reads the file itself: a file with a byte in it, or a
+compressed file cut short, is still DuckDB's to read or refuse. A source that
+raises stops the load in extract, before any table is truncated.
+
+Parquet for a table without rows works too, but it takes a step on every
+resource of every source that notices no row came and yields a format hint. `insert_values` for every table costs the memory
+measured above. Found 2026-12-19 with dlt 1.31.0 and DuckDB 1.5.6. Remove the
+module when dlt loads an empty JSON lines file into DuckDB itself.
+
 ## dlt in production
 
 **dlt keeps its working files on the build volume's disk, one folder per
