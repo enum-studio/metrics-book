@@ -304,7 +304,7 @@ it("says when a check of an alert last passed, its own or a data run's of its da
   });
   const own = new Date(Date.now() - 60_000).toISOString();
   await migrator.query(
-    "update alert_check set status='passed',finished_at=$2 where team_rule_id=$1",
+    "update alert_check set status='passed',finished_at=$2,evaluated=1 where team_rule_id=$1",
     [id, own],
   );
   expect(await listed()).toMatchObject({
@@ -317,6 +317,7 @@ it("says when a check of an alert last passed, its own or a data run's of its da
     dataset: string,
     at: string,
     status = "passed",
+    { asked = at, evaluated = 1 } = {},
   ) => {
     const run = randomUUID();
     runs.push(run);
@@ -325,8 +326,8 @@ it("says when a check of an alert last passed, its own or a data run's of its da
       [run],
     );
     await migrator.query(
-      "insert into alert_check(run_id,datasets,status,finished_at) values($1,array[$2],$4,$3)",
-      [run, dataset, at, status],
+      "insert into alert_check(run_id,datasets,status,finished_at,requested_at,evaluated) values($1,array[$2],$4,$3,$5,$6)",
+      [run, dataset, at, status, asked, evaluated],
     );
   };
   try {
@@ -342,6 +343,13 @@ it("says when a check of an alert last passed, its own or a data run's of its da
       last_checked_at: null,
       checking: true,
     });
+    // One that was asked for before the last save may have read the older alert.
+    await checkedByRun("team_sales", later, "passed", {
+      asked: "2026-01-01T00:00:00.000Z",
+    });
+    // One that evaluated nobody looked at no number.
+    await checkedByRun("team_sales", later, "passed", { evaluated: 0 });
+    expect(await listed()).toMatchObject({ last_checked_at: null });
     // A run whose checks failed may have told no one.
     await checkedByRun("team_sales", later, "failed");
     expect(await listed()).toMatchObject({ last_checked_at: null });
@@ -383,6 +391,16 @@ it("says when a check of an alert last passed, its own or a data run's of its da
     await checkedByRun("team_sales", later);
     expect(await listed()).toMatchObject({
       last_checked_at: later,
+      check_failed: false,
+    });
+    // Its own check found nobody to evaluate it for: no run says otherwise.
+    await migrator.query(
+      "update alert_check set status='passed',evaluated=0 where team_rule_id=$1",
+      [id],
+    );
+    expect(await listed()).toMatchObject({
+      last_checked_at: null,
+      checking: false,
       check_failed: false,
     });
     // As it was: the next test starts while its own check waits.
@@ -1591,7 +1609,7 @@ it("says nothing about the checks of an alert it withholds", async () => {
       ["failed", { last_checked_at: null, check_failed: true }],
     ] as const) {
       await migrator.query(
-        "update alert_check set status=$2,finished_at=$3 where team_rule_id=$1",
+        "update alert_check set status=$2,finished_at=$3,evaluated=1 where team_rule_id=$1",
         [made.id, status, at],
       );
       const read = async (who: Principal, from: typeof service) =>
