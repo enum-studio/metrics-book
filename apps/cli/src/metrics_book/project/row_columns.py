@@ -32,8 +32,13 @@ class Join:
     # How it is written, where that is not with > or -. The catalog does not say
     # whether such a join is active, so it may always be one more way.
     other: str = ""
+    # The name of an interval join (many_to_many) that joins the two models of a
+    # join on the way.
+    interval: str = ""
 
     def __str__(self) -> str:
+        if self.interval:
+            return f"{self.interval} (many_to_many)"
         if self.other:
             return self.other
         return (
@@ -46,6 +51,8 @@ class Join:
 class Way:
     joins: tuple[Join, ...]
     only: bool  # whether no other way leads there
+    # Whether two ways lead there without the interval joins beside them.
+    several: bool = False
 
     @property
     def keeps_rows(self) -> bool:
@@ -94,6 +101,22 @@ def switches(
     return found
 
 
+def _intervals_beside(dataset: AmlBlock, steps: Sequence[Join]) -> list[Join]:
+    """The active interval joins (many_to_many) between the two models of a step.
+    anfra ranks a way over an interval join below every way without one, but of one
+    and a join of the same two models it takes the first written
+    (test_rows_ways_against_anfra.py)."""
+    names = {detail.index: detail.name for detail in dataset.join_details}
+    pairs = {frozenset((step.source, step.target)) for step in steps}
+    return [
+        Join(one, one_field, two, two_field, keeps_rows=True, interval=names[index])
+        for index, (one, one_field, two, two_field, active, _, operator) in enumerate(
+            dataset.relationships
+        )
+        if active and operator == "many_to_many" and frozenset((one, two)) in pairs
+    ]
+
+
 def way_to(
     dataset: AmlBlock, source: str, target: str, switched: Sequence[Join] = ()
 ) -> Way | None:
@@ -120,13 +143,16 @@ def way_to(
         *(
             each
             for join in dataset.relationships
-            if join[6] not in (">", "-")
+            if join[6] not in (">", "-", "many_to_many")
             for each in _unsure(join[:4], join[6])
         ),
         *switched,
     ]
     ways = list(walk(every, source))
-    return Way(tuple(dict.fromkeys(j for way in ways for j in way)), len(ways) == 1)
+    steps = tuple(dict.fromkeys(join for way in ways for join in way))
+    beside = _intervals_beside(dataset, steps)
+    several = len(ways) > 1
+    return Way((*steps, *beside), not several and not beside, several)
 
 
 def way_from_counted(

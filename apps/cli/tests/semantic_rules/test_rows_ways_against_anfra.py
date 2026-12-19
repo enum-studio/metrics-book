@@ -132,6 +132,12 @@ def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
                 [*buyer, day, "relationship(customer_in_order, true)"],
                 f"{CUSTOMERS}.name",
             ),
+            # Switched off, it is taken nowhere.
+            f"beside_inactive{way}": (
+                [CUSTOMERS, ORDERS, DATES],
+                ["relationship(customer_in_order, false)", *buyer, day],
+                f"{CUSTOMERS}.name",
+            ),
             # The same on the second step of the way.
             f"beside_next_first{way}": (
                 [REGIONS, ORDERS, CUSTOMERS, DATES],
@@ -207,5 +213,6 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
         alone = {
             name: compile_answer(client, name, lists(column)["revenue"]).text
             for name, (_, _, column) in shapes(plain=False).items()
+            if "inactive" not in name
         }
     assert {name for name, text in alone.items() if "<=" not in text} == set(), alone

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from subprocess import CompletedProcess
+from typing import Any
 
 import pytest
 import yaml
@@ -14,6 +15,8 @@ from typer.testing import CliRunner
 from metrics_book.checks import metric_values
 from metrics_book.checks.metric_values import Finding, check_root, row_notes
 from metrics_book.cli import app
+from metrics_book.project.row_columns import way_to
+from metrics_book.semantic_rules.aml import read_repo
 
 FIELD = "  dimension {name} {{ label: '{label}' type: '{type}' {key} }}\n"
 
@@ -428,6 +431,75 @@ def test_counts_a_join_with_another_operator_as_a_way(
         {"model": "buyers", "reason": "unreachable_field"},
         {"model": "countries", "reason": "rows_unreachable"},
     ]
+
+
+WAYS = json.loads(Path(__file__).with_name("ways.json").read_text())
+
+
+@pytest.mark.parametrize("case", WAYS, ids=[case["name"] for case in WAYS])
+def test_finds_the_one_way_the_api_finds(tmp_path: Path, case: dict[str, Any]) -> None:
+    """The cases metric-rows-joins.test.ts holds the api to."""
+    models = sorted({each for a, _, b, _ in case["joins"] for each in (a, b)})
+    blocks, joins = "", []
+    for a, operator, b, active in case["joins"]:
+        on = str(active).lower()
+        if operator == "interval":
+            blocks += (
+                f"Relationship {a}_in_{b} {{ type: 'many_to_many' from: r({a}.{a}_id) "
+                f"to: r({b}.{b}_id) match: @aql {a}.{a}_id <= {b}.{b}_id ;; }}\n"
+            )
+            joins.append(f"relationship({a}_in_{b}, {on})")
+        else:
+            joins.append(f"relationship({a}.{b}_id {operator} {b}.{b}_id, {on})")
+    (tmp_path / "all.aml").write_text(
+        "".join(
+            model(name, f"{name}_id", *(f"{m}_id" for m in models if m != name))
+            for name in models
+        )
+        + blocks
+        + f"Dataset shop {{ data_source_name: 'serve' models: [{', '.join(models)}] "
+        f"relationships: [{', '.join(joins)}] }}\n"
+    )
+    (dataset,) = [each for each in read_repo(tmp_path) if each.kind == "dataset"]
+    way = way_to(dataset, case["from"], case["to"])
+    found = "none" if way is None else "only" if way.only else "unsure"
+    assert found == case["way"]
+
+
+OPEN = (
+    "Relationship order_open { type: 'many_to_many' from: r(buys.buy_id) "
+    "to: r(buyers.buyer_id) match: @aql buys.status <= buyers.name ;; }\n"
+)
+
+
+def test_names_an_interval_join_beside_the_join_of_a_column(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = project / "semantic/shop.aml"
+    answering(monkeypatch)
+
+    def found(*joins: str) -> list[Finding]:
+        shaped(project, *joins)
+        path.write_text(path.read_text() + OPEN)
+        return check_root(choose(project, buys=["buyers.name"]))
+
+    [finding] = found(BUYER, "relationship(order_open, true)")
+    assert (finding.code, finding.value) == (
+        "metric_values.unreachable_field",
+        "buyers.name",
+    )
+    assert "buys.buyer_id > buyers.buyer_id" in finding.rule
+    assert "order_open (many_to_many)" in finding.rule
+    assert finding.suggestion.startswith("Make order_open inactive in shop, as ")
+    assert "with > or -" not in finding.suggestion
+    assert "all but one" not in finding.suggestion
+    # What it suggests passes.
+    assert found(BUYER, "relationship(order_open, false)") == []
+    [both] = found(BUYER, PAYER, "relationship(order_open, true)")
+    assert "Make all but one of the others inactive in shop" in both.suggestion
+    # An interval join alone leads nowhere a row finds one of.
+    [alone] = found("relationship(order_open, true)")
+    assert alone.code == "metric_values.rows_repeat"
 
 
 @pytest.mark.parametrize("counts", [TO_PAYER, "| with_relationships('buys_to_payer')"])

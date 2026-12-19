@@ -32,6 +32,7 @@ from metrics_book.project.metric_values import (
 )
 from metrics_book.project.row_columns import (
     Chosen,
+    Join,
     chosen_by_metric,
     counted_joins,
     every_choice,
@@ -417,7 +418,6 @@ def _row_findings(
                 way = way_to(dataset, name, owner)
                 if way is None or not way.only:
                     joins = way.joins if way else ()
-                    others = list(dict.fromkeys(j.other for j in joins if j.other))
                     refuse(
                         "unreachable_field",
                         setting,
@@ -425,16 +425,9 @@ def _row_findings(
                         f"One way alone may lead from {name} to {owner}. In "
                         f"{dataset.name} several do, over "
                         + ", ".join(map(str, joins)),
-                        (
-                            f"Write {' and '.join(others)} with > or -, as it counts "
-                            "even where it is inactive. "
-                            if others
-                            else ""
-                        )
-                        + f"Make all but one of these relationships inactive in "
-                        f"{dataset.name}, or remove {column}; metrics.<dataset>."
-                        f"<metric>.rows.{name} can keep it for a metric of another "
-                        "dataset",
+                        _one_way(joins, dataset.name, several=bool(way and way.several))
+                        + f", or remove {column}; metrics.<dataset>.<metric>.rows."
+                        f"{name} can keep it for a metric of another dataset",
                     )
                     continue
                 if owner != name:
@@ -469,6 +462,27 @@ def _row_findings(
                 )
         for (dataset_name, named_by), taken in joined.items():
             yield setting, dataset_name, named_by, taken
+
+
+def _one_way(joins: Sequence[Join], dataset: str, *, several: bool) -> str:
+    """What leaves one of these joins' ways to a model."""
+    others = dict.fromkeys(join.other for join in joins if join.other)
+    beside = dict.fromkeys(join.interval for join in joins if join.interval)
+    steps = []
+    if others:
+        steps.append(
+            f"Write {' and '.join(others)} with > or -, as it counts even where it is "
+            "inactive"
+        )
+    if beside:
+        steps.append(
+            f"Make {' and '.join(beside)} inactive in {dataset}, as anfra may take an "
+            "interval join in place of the join between the same two models"
+        )
+    if several:
+        rest = "the others" if beside else "these relationships"
+        steps.append(f"Make all but one of {rest} inactive in {dataset}")
+    return ". ".join(steps)
 
 
 def _unused_notes(

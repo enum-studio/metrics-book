@@ -94,9 +94,10 @@ function lay(
   choice: Partial<Parameters<typeof layOut>[5]> = {},
   taken: Taken = "all",
   relationships = joins,
-  told: Pick<RowSchema, "truncated" | "unsure_joins"> = {
+  told: Pick<RowSchema, "truncated" | "unsure_joins" | "interval_joins"> = {
     truncated: false,
     unsure_joins: [],
+    interval_joins: [],
   },
 ) {
   const schema = {
@@ -584,7 +585,7 @@ describe("the columns a project chooses", () => {
         joins,
         told,
       );
-    const sure = { truncated: false, unsure_joins: [] };
+    const sure = { truncated: false, unsure_joins: [], interval_joins: [] };
     const BUYERS = { how: "distinct", counted: "orders.customer_id" } as const;
     const over = (a: string, b: string): [string, string][] => [[a, b]];
     it.each<
@@ -620,6 +621,24 @@ describe("the columns a project chooses", () => {
             ["days", "customers"],
           ],
         },
+        false,
+      ],
+      [
+        "an interval join leads on from another model",
+        {},
+        {
+          ...sure,
+          interval_joins: [
+            ["orders", "days"],
+            ["days", "customers"],
+          ],
+        },
+        true,
+      ],
+      [
+        "an interval join stands beside the one taken",
+        {},
+        { ...sure, interval_joins: over("customers", "orders") },
         false,
       ],
       ["the catalog does not say", {}, { ...sure, unsure_joins: null }, false],

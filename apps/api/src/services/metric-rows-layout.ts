@@ -245,10 +245,11 @@ export function layOut(
   // What is not told of every join leaves no way that is surely the only one.
   const told =
     !schema.truncated && schema.unsure_joins !== null && part.switches !== null;
-  const joins = joinsOf(schema.relationships, [
-    ...(schema.unsure_joins ?? []),
-    ...(part.switches ?? []),
-  ]);
+  const joins = joinsOf(
+    schema.relationships,
+    [...(schema.unsure_joins ?? []), ...(part.switches ?? [])],
+    schema.interval_joins,
+  );
   const keyOf = (model: string) =>
     schema.models
       .find((each) => each.name === model)

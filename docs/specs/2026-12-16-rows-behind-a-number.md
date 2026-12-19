@@ -363,6 +363,14 @@ than none, so what is not known counts against a column:
 - A join written with `<`, `=`, `==`, `>=`, `<=` or `!=`. anfra takes it as a
   one-to-one join, and the catalog names only its two models. It counts from both
   sides, also where it is inactive. Write it with `-` to have it read as it is.
+- An interval join, a `many_to_many` Relationship such as a membership in force on
+  a day, only where it joins the same two models as a join on the way. There anfra
+  takes the one written first, and the catalog does not hold that order, so the way
+  is never sure. Everywhere else anfra ranks a way over an interval join below every
+  way without one. So orders keep their customer's name where memberships join the
+  customers too, and the orders' dates through an interval. An inactive interval
+  join does not count. No column is taken over an interval join itself, as it finds
+  several rows.
 - A join that a metric sets for itself with `with_relationships`, on or off. An
   order's amount may be joined to its recipient where the dataset joins orders to
   their buyer, and its list then takes the recipient too. So a list of that metric
@@ -583,6 +591,12 @@ count that join that city never show its name beside the one an order ships to, 
 a product's title goes where an `==` join also leads to the product. A list whose
 column the proof refuses under a row rule leaves two audit rows, one `forbidden` and
 one `ok`, and only the reader's rows.
+
+A list names the city an order ships to past memberships that reach the cities over
+an interval, and takes no country where an interval join stands beside the order's
+own. `test_rows_ways_against_anfra.py` compiles each way to write the two, so an
+anfra that ranks them otherwise fails it. `mb check` and the API decide by one table
+of cases, `apps/cli/tests/metric_values/ways.json`.
 
 ## Not in this change
 

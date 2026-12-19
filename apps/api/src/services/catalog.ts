@@ -483,6 +483,11 @@ export type RowSchema = {
    * Null where the catalog does not say. It plans a list and is in no answer.
    */
   unsure_joins: [string, string][] | null;
+  /**
+   * The two models of each active interval join (many_to_many). anfra takes one
+   * over no other way, but may in place of a join of the same two models.
+   */
+  interval_joins: [string, string][];
   /** Whether row rules narrow the dataset: only a declared false says they do not. */
   row_scoped: boolean;
   truncated: boolean;
@@ -1417,7 +1422,11 @@ function catalogService(
                   ends.every((end) => located.has(end)) ? [id] : [],
                 ),
             );
-            const uncatalogued = uncataloguedJoins.parse(row.attrs);
+            const { uncatalogued_joins: uncatalogued, interval_joins } =
+              uncataloguedJoins.parse(row.attrs);
+            const intervals = new Set(
+              interval_joins.map(([a, b]) => JSON.stringify([a, b])),
+            );
             const answer: RowSchema = {
               models: shown.map((model) => ({
                 name: model.name,
@@ -1445,14 +1454,19 @@ function catalogService(
               })),
               relationships,
               unsure_joins:
-                uncatalogued.uncatalogued_joins === null
+                uncatalogued === null
                   ? null
                   : [
-                      ...uncatalogued.uncatalogued_joins,
+                      ...uncatalogued.filter(
+                        (pair) => !intervals.has(JSON.stringify(pair)),
+                      ),
                       ...inForce.rows
                         .filter(({ id }) => !told.has(id))
                         .map(({ pair }) => modelPair.parse(pair)),
                     ],
+              interval_joins: interval_joins.flatMap(([a, b, active]) =>
+                active ? [[a, b]] : [],
+              ),
               row_scoped: !(
                 typeof row.attrs === "object" &&
                 row.attrs !== null &&

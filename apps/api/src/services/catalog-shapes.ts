@@ -482,6 +482,13 @@ export const modelPair = z.tuple([z.string(), z.string()]);
 /** What the catalog job says of a dataset's joins it keeps no relationship for. */
 export const uncataloguedJoins = z.object({
   uncatalogued_joins: z.array(modelPair).nullable().default(null),
+  /**
+   * The pairs among them that interval joins (many_to_many) alone join, and
+   * whether one is active. An older runner's catalog names none.
+   */
+  interval_joins: z
+    .array(z.tuple([z.string(), z.string(), z.boolean()]))
+    .default([]),
 });
 
 /**

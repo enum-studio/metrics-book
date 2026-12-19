@@ -224,6 +224,7 @@ function rowsOf(
           row_scoped: false,
           truncated: false,
           unsure_joins: [],
+          interval_joins: [],
         }),
       definitionHidden: (_principal, { metrics }) =>
         Promise.resolve(metrics.some((name) => hidden.includes(name))),

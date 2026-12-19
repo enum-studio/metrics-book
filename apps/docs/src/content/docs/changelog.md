@@ -54,8 +54,11 @@ to change anything.
 
 A list no longer shows another model's columns where more than one join may lead to
 it. That holds for a distinct count whose dataset has two ways to the thing it
-counts, and for a metric that joins the model itself with `with_relationships`. The
-list shows the id.
+counts, for a metric that joins the model itself with `with_relationships`, and where
+an interval join (`many_to_many`) joins the same two models as the join to the
+column. The list shows the id. In a dataset with an interval join anywhere, columns
+of other models may be missing until the catalog job has run once on this version:
+an older catalog does not say which joins are interval joins.
 
 **Upgrade the deployment before you use this version's `mb metric rows`.** Against an
 older API it stops with `remote.protocol` and asks you to check the versions.

@@ -795,6 +795,23 @@ describe("getDataset", () => {
     expect(await read(sales)).toEqual([1, null]);
     await patch(id.salesDataset, { uncatalogued_joins: [] });
     expect(await read(sales)).toEqual([1, []]);
+    // An older runner's catalog does not say which of them are interval joins.
+    const [a, b] = [...pair].sort();
+    await patch(id.salesDataset, { uncatalogued_joins: [[a, b]] });
+    expect(await read(sales)).toEqual([1, [[a, b]]]);
+    for (const [active, intervals] of [
+      [true, [[a, b]]],
+      [false, []],
+    ] as const) {
+      await patch(id.salesDataset, { interval_joins: [[a, b, active]] });
+      expect(
+        await serviceFor(sales).rowSchema(caller(), { name: sales }),
+      ).toMatchObject({ unsure_joins: [], interval_joins: intervals });
+    }
+    await patch(id.salesDataset, {
+      uncatalogued_joins: [],
+      interval_joins: [],
+    });
     await patch(id.relRestricted, { active: true });
     expect(await read(sales)).toEqual([1, [pair]]);
     expect(await read(sales, finance)).toEqual([2, []]);

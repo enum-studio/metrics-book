@@ -19,7 +19,8 @@ export type Joins = {
   /**
    * Every step on any way from one model to another, or null when there is no
    * way. anfra picks the way, so what holds for a list has to hold for all.
-   * `only` is false too where a join of `unsure` may lead there.
+   * `only` is false too where a join of `unsure` may lead there, and where one
+   * of `intervals` joins the two models of a step.
    */
   way: (from: string, to: string) => { steps: Step[]; only: boolean } | null;
   /** The one join each field of a model is the key of. */
@@ -29,10 +30,15 @@ export type Joins = {
 /**
  * `unsure` are the models of joins anfra may take that the relationships do not
  * tell of, or not as this number takes them. Each may lead both ways.
+ * `intervals` are those of interval joins (many_to_many). anfra ranks a way over
+ * one below every way without, but takes the first written of one and a join of
+ * the same two models. `mb check` decides by the same rule (row_columns.py), and
+ * both are held to apps/cli/tests/metric_values/ways.json.
  */
 export function joinsOf(
   relationships: RowSchema["relationships"],
   unsure: readonly ModelPair[] = [],
+  intervals: readonly ModelPair[] = [],
 ): Joins {
   const steps = relationships.flatMap(
     ({ from, to, active, cardinality, direction }): Step[] => {
@@ -72,6 +78,10 @@ export function joinsOf(
     };
     return walk(from, false, new Set([from]));
   };
+  const besideInterval = ({ from, to }: Step) =>
+    intervals.some(
+      (pair) => pair.includes(from.model) && pair.includes(to.model),
+    );
   return {
     from: (field) =>
       steps.filter(({ from }) => `${from.model}.${from.field}` === field),
@@ -99,7 +109,13 @@ export function joinsOf(
       walk(from, [], new Set([from]));
       return ways === 0
         ? null
-        : { steps: [...found], only: ways === 1 && !strays(from, to) };
+        : {
+            steps: [...found],
+            only:
+              ways === 1 &&
+              ![...found].some(besideInterval) &&
+              !strays(from, to),
+          };
     },
   };
 }

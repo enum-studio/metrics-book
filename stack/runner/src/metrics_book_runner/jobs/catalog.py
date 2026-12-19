@@ -177,6 +177,9 @@ def hash_inputs(
         # [] for none, so an unchanged project gets the marker the API's
         # filter reach needs rewritten.
         "uncatalogued_joins": b"1",
+        # The same for the interval_joins among them, which the plan of a list of
+        # rows needs.
+        "interval_joins": b"1",
         # Bumped on each change of what a description gives its node's attributes
         # (semantic.py description_attrs) or its search text (search_text.py), so
         # an unchanged project gets both, and its embeddings, rewritten.

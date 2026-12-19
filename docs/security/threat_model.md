@@ -759,7 +759,9 @@ file and grants no read or write operation.
     past the counted field, as it might not be the thing's own. What anfra may
     take and the catalog does not tell of counts as one more way: a join with an
     operator the catalog leaves out, one the caller's catalog does not show, and
-    one the metric sets with `with_relationships`. Where the catalog is cut short
+    one the metric sets with `with_relationships`. An interval join
+    (`many_to_many`) counts only beside a join of the same two models, as anfra
+    takes it over no other way. Where the catalog is cut short
     or cannot say, no joined column is taken but the date the period filters on,
     which the list's own filter reads over the same way.
     An entity page's label is never filled in by default where it, its key or the

@@ -1448,6 +1448,8 @@ describe("a join the dataset's own ways do not tell of", () => {
   const SHIPPED = `${ORDERS}.shipping_city_id`;
   const BILLED = "DK-Aarhus";
   const SHIP_CITY = `${ORDERS}.ship_city_name`;
+  const COUNTRIES = "dim_ecommerce_high_level__countries";
+  const MEMBERSHIPS = "fct_orders_base__memberships";
   const operations = "ecommerce_operations";
   const page = {
     path: "cities/[city]",
@@ -1501,6 +1503,79 @@ describe("a join the dataset's own ways do not tell of", () => {
         `datasets/${operations}.dataset.aml`,
         `relationship(${SHIPPED} > ${CITIES}.shipping_city_id, true)`,
         `relationship(${SHIPPED} > ${CITIES}.shipping_city_id, true, 'one_way')`,
+      );
+      // Memberships, each of the same one city, are in force on the dates, so
+      // the orders lead to the cities past them too. And an interval join stands
+      // beside the one to the countries, written first.
+      const interval = (
+        name: string,
+        from: string,
+        to: string,
+        match: string,
+      ) => `Relationship ${name} {
+  type: 'many_to_many'
+  from: r(${from})
+  to: r(${to})
+  match: @aql ${match} ;;
+}
+`;
+      const dimension = (
+        name: string,
+        type: string,
+        sql: string,
+      ) => `  dimension ${name} {
+    label: '${name}'
+    type: '${type}'
+    ${name === "membership_id" ? "primary_key: true" : ""}
+    definition: @sql ${sql};;
+  }
+`;
+      writeFileSync(
+        join(root, `models/orders_base/${MEMBERSHIPS}.model.aml`),
+        `Model ${MEMBERSHIPS} {
+  type: 'table'
+  label: 'Memberships'
+  data_source_name: 'serve'
+  table_name: 'marts.${ORDERS}'
+
+${dimension("membership_id", "text", "{{ #SOURCE.order_id }}")}
+${dimension("city_id", "text", `'${BILLED}'`)}
+${dimension("in_force_from", "date", "{{ #SOURCE.order_created_date }}")}}
+`,
+      );
+      writeFileSync(
+        join(root, "datasets/intervals.aml"),
+        interval(
+          "membership_on",
+          `${MEMBERSHIPS}.membership_id`,
+          DAY,
+          `${MEMBERSHIPS}.in_force_from <= ${DAY}`,
+        ) +
+          interval(
+            "country_before",
+            `${ORDERS}.order_id`,
+            `${COUNTRIES}.shipping_country_code`,
+            `${COUNTRIES}.shipping_country_code <= ${ORDERS}.shipping_country_code`,
+          ),
+      );
+      edit(
+        `datasets/${operations}.dataset.aml`,
+        "relationships: [",
+        `relationships: [
+    relationship(membership_on, true),
+    relationship(${MEMBERSHIPS}.city_id > ${CITIES}.shipping_city_id, true, 'one_way'),`,
+      );
+      edit(
+        `datasets/${operations}.dataset.aml`,
+        "models: [",
+        `models: [
+    ${MEMBERSHIPS},`,
+      );
+      edit(
+        "datasets/ecommerce_sales.dataset.aml",
+        "relationships: [",
+        `relationships: [
+    relationship(country_before, true),`,
       );
       // A dimension the dataset declares on the orders, of the other model.
       const named = `  dimension ship_city_name {
@@ -1562,14 +1637,62 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
     rows?.columns.map(({ field }) => field) ?? [];
   const everyCity = { [ORDERS]: [CITY], [CITIES]: [CITY] };
 
-  it("names the city an order ships to where the metric takes the dataset's joins", async () => {
+  /** Each city's name by its id, read from the cities alone. */
+  const cityNames = async () => {
+    const cities = await reading().queries.queryDataset(viewer(), {
+      dataset: operations,
+      aql: `explore { dimensions { ${CITIES}.shipping_city_id, ${CITY} } }`,
+      limit: 1000,
+      page_size: 1000,
+    });
+    return new Map(cities.result.records.map(([id, city]) => [id, city]));
+  };
+  /** The two values of each row of a list, its city's id and a name. */
+  const pairsOf = (
+    { rows }: Awaited<ReturnType<ReturnType<typeof service>["read"]>>,
+    named: string,
+  ) => {
+    const [id = -1, name = -1] = [SHIPPED, named].map((field) =>
+      rows?.columns.findIndex((each) => each.field === field),
+    );
+    expect([id, name]).not.toContain(-1);
+    const pairs = rows?.records.map((row) => [row[id], row[name]] as const);
+    expect(new Set(pairs?.map(([each]) => each)).size).toBeGreaterThan(1);
+    return pairs ?? [];
+  };
+
+  it("names the city an order ships to where the metric takes the dataset's joins, past an interval join", async () => {
+    const names = await cityNames();
     for (const chosen of [everyCity, undefined]) {
       const answer = await reading(chosen).read(
         viewer(),
         `${operations}.median_time_to_ship_in_hours`,
       );
-      expect(fieldsOf(answer)).toContain(CITY);
+      for (const [id, city] of pairsOf(answer, CITY))
+        expect(city).toBe(names.get(id ?? null));
     }
+  });
+
+  it("takes no column over a join that an interval join stands beside", async () => {
+    const country = `${COUNTRIES}.shipping_country_code`;
+    const { read, asked, queries } = reading({
+      [ORDERS]: [country, `${ORDERS}.order_number`],
+    });
+    // The same query with it lists an order under every country before its own.
+    const wrong = await queries.queryDataset(viewer(), {
+      dataset,
+      aql: `explore { dimensions { ${ORDERS}.shipping_country_code, ${country} } measures { m: count(${ORDERS}.order_id) } }`,
+      limit: 1000,
+      page_size: 1000,
+    });
+    expect(
+      wrong.result.records.filter(([own, other]) => own !== other),
+    ).not.toEqual([]);
+    const answer = await read(viewer(), ORDER_COUNT);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(fieldsOf(answer)).toContain(`${ORDERS}.order_number`);
+    expect(fieldsOf(answer)).not.toContain(country);
+    expect(asked.join("\n")).not.toContain(COUNTRIES);
   });
 
   it.each(["billed_value", "billed_cities"])(
@@ -1601,25 +1724,12 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
   it.each(["billed_value", "median_time_to_ship_in_hours"])(
     "names the city an order ships to in a dimension of the dataset's own: %s",
     async (name) => {
-      const { read, queries } = reading({ [ORDERS]: [SHIPPED, SHIP_CITY] });
-      const cities = await queries.queryDataset(viewer(), {
-        dataset: operations,
-        aql: `explore { dimensions { ${CITIES}.shipping_city_id, ${CITY} } }`,
-        limit: 1000,
-        page_size: 1000,
-      });
-      const names = new Map(
-        cities.result.records.map(([id, city]) => [id, city]),
-      );
-      const { rows, status } = await read(viewer(), `${operations}.${name}`);
-      expect(status).toBe(name === "billed_value" ? "adds_up" : "summary");
-      const at = (field: string) =>
-        rows?.columns.findIndex((each) => each.field === field) ?? -1;
-      const [id, city] = [at(SHIPPED), at(SHIP_CITY)];
-      expect([id, city]).not.toContain(-1);
-      expect(rows?.records.length).toBeGreaterThan(0);
-      for (const record of rows?.records ?? [])
-        expect(record[city]).toBe(names.get(record[id] ?? null));
+      const { read } = reading({ [ORDERS]: [SHIPPED, SHIP_CITY] });
+      const names = await cityNames();
+      const answer = await read(viewer(), `${operations}.${name}`);
+      expect(answer.reason).toBeNull();
+      for (const [id, city] of pairsOf(answer, SHIP_CITY))
+        expect(city).toBe(names.get(id ?? null));
     },
   );
 
