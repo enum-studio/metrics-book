@@ -94,6 +94,42 @@ describe("the pivot grid", () => {
     expect(grid.heat("2026-01-01")).toBeNull();
   });
 
+  it("orders rows and columns by the project's value order, the rest after by label", () => {
+    const grid = pivotGrid(cells, {
+      rowOrder: ["Sweden", "Denmark"],
+      columnOrder: ["Retail"],
+    });
+    expect(grid.rows).toEqual(["Sweden", "Denmark", "Norway"]);
+    expect(grid.columns).toEqual(["Retail", "Brand"]);
+    const html = renderToStaticMarkup(
+      <PageDefinition.Provider
+        value={
+          {
+            value_names: {
+              [pivot.rows]: { order: ["Sweden"] },
+              [pivot.columns]: { order: ["Retail"] },
+            },
+          } as unknown as Page
+        }
+      >
+        <PivotGrid
+          pivot={pivot}
+          metric="number_of_orders"
+          cells={cells}
+          partial={false}
+          truncated={false}
+          totals={null}
+          format={plain}
+        />
+      </PageDefinition.Provider>,
+    );
+    expect(
+      [...html.matchAll(/<th scope="(?:col|row)">([^<]*)<\/th>/g)].map(
+        ([, text]) => text,
+      ),
+    ).toEqual(["Retail", "Brand", "Sweden", "Denmark", "Norway"]);
+  });
+
   it("shows names for the stored values, in the stored values' order", () => {
     const grid = (names?: Page["value_names"]) =>
       renderToStaticMarkup(

@@ -99,6 +99,15 @@ hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
+`notify` may also name a Slack channel, `channel:<name>`, listed as
+`slack_channels: {<name>: <Slack channel id>}` under `notifications` in
+`stack.yml`. Nobody knows who reads a channel, so it gets only what role
+`viewer` may see, otherwise nothing at all. `mb check` refuses a channel on a
+restricted domain (`alerts.channel_closed`), a dataset with row rules
+(`alerts.channel_row_rule`) or a number or breakdown that a policy tag hides
+(`alerts.channel_policy_tag`), and
+one that is not listed (`alerts.channel_unlisted`). Metrics Book does not send
+to a channel yet: `mb alerts test RULE --dry-run` says what one would get.
 Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
 
@@ -576,7 +585,9 @@ private detail in either.
   `lower`, `upper`, `trim`, `cast` or `coalesce` cannot declassify it
   (`policy_tags.declassify_unchanged`). An AML
   dimension or measure adds a tag with `@tag('policy:<tag>')` and never drops
-  one. `mb tags candidates <tag> --json` gives hints to review, never tags to
+  one. Declare the tag on the column a dimension shows too: a tag on the
+  dimension alone leaves the column clear under its own name
+  (`policy_tags.unplaced_dimension`). `mb tags candidates <tag> --json` gives hints to review, never tags to
   apply unread.
 - A tag's `mask` is `sha256`, `sha256_number`, `null`, `constant`, `deny`,
   `last4`, `year` or `{round: {step: 10000}}`. `sha256_number` and `round`
@@ -1178,6 +1189,12 @@ A dimension filter in `shell.yml` may set `default: DK`, one value: each page th
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
 value, clear it: `--filter country=`, or `filters: {"country": []}` in a call.
+In the web app a dimension filter's list holds only values that fit the other
+chosen filters on the same rows (its model, or one reached many to one);
+`narrowed: false` on the `shell.yml` filter lists every value. Where two filters
+would narrow each other, set `under: category` on the subcategory filter: it then
+never narrows the category's list, nor any above it, and `mb check` refuses a
+parent that cannot narrow it. Queries and `get_page` are not changed by either.
 A page's `filters` entry may be a name or `{name: market, show: always}`, which
 keeps that dimension on the bar without a value, or `{name: customer, needed: one}`
 (or `several`), which the page reads nothing without. Show the one to three
@@ -1220,7 +1237,8 @@ may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
 to stay as it is. Set the
 order and colours of a field's values once, for every page, in the same file:
 `value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
-policy tag (`policy_tags.value_order_tagged`). A stored code reads as a name
+policy tag (`policy_tags.value_order_tagged`). It orders a tile's breakdown, a
+pivot's rows and columns, and a table sorted by that field in its first column. A stored code reads as a name
 everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
 or No; a query, a filter, an
 address and a CSV keep the stored value. Name a value yourself in the same file:
@@ -1302,7 +1320,8 @@ many more there are. An export and `get_page` show the rows the reader has open
 and say how many are closed. Open one by its key with
 `--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
 section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
-one again. A place with no such table gets `pages.open_not_offered`.
+one again. A place with no such table gets `pages.open_not_offered`. A PDF or
+PowerPoint with too many filters or open rows gets `pages.filters_too_long`.
 `mb check` works out whether each row has one value of it, so the parts of a
 `rollup:sum` metric add up, or several through one many-to-one join, so parts
 overlap. The table says where parts overlap, where they do not add up, and which

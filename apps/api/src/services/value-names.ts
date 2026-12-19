@@ -11,12 +11,14 @@ export const valueNamesAnswer = z.record(
     key: z.literal(true).optional(),
     /** The project's own names, by stored value. */
     names: z.record(z.string(), z.string()).optional(),
+    /** The order the project lists the field's values in. */
+    order: z.array(z.string()).optional(),
   }),
 );
 
 /**
- * The fields this reader gets names for. The names hold values from git, so a
- * field's are sent only to a reader who may query a dataset that holds it
+ * The fields this reader gets names and an order for. Both hold values from git,
+ * so a field's are sent only to a reader who may query a dataset that holds it
  * without row rules: there, each value with rows can be read already. One named
  * ahead of its first row is sent too, as the pages guide says.
  */
@@ -26,13 +28,17 @@ export function readableValueNames(
   queryable: ReadonlySet<string>,
 ): ValueNames {
   return Object.fromEntries(
-    (pages.value_names ?? []).flatMap(({ field, datasets, key, names }) => {
+    (pages.value_names ?? []).flatMap(({ field, datasets, key, ...own }) => {
       const held = datasets.filter((dataset) => queryable.has(dataset));
       if (held.length === 0) return [];
       const open = held.some(
         (dataset) => (catalog.rowRules?.(dataset) ?? []).length === 0,
       );
-      const about = { ...(key && { key }), ...(open && names && { names }) };
+      const about = {
+        ...(key && { key }),
+        ...(open && own.names && { names: own.names }),
+        ...(open && own.order && { order: own.order }),
+      };
       return Object.keys(about).length > 0 ? [[field, about] as const] : [];
     }),
   );

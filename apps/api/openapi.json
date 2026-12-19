@@ -722,7 +722,7 @@
                   "type": "string"
                 },
                 "principal_kind": {
-                  "enum": ["person", "service_account"],
+                  "enum": ["person", "service_account", "channel"],
                   "type": "string"
                 },
                 "principal_label": {
@@ -6615,7 +6615,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.23"
+    "version": "0.5.24"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -13366,6 +13366,38 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "channel": {
+                            "type": "string"
+                          },
+                          "refused": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "unavailable"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "would_send": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["channel", "would_send", "refused"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "failures": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -13467,7 +13499,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["failures", "notifications"],
+                  "required": ["failures", "channels", "notifications"],
                   "type": "object"
                 }
               }
@@ -45169,12 +45201,18 @@
                           "name": {
                             "type": "string"
                           },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
                           "needed": {
                             "enum": ["one", "several"],
                             "type": "string"
                           },
                           "show": {
                             "const": "always",
+                            "type": "string"
+                          },
+                          "under": {
                             "type": "string"
                           }
                         },
@@ -46253,6 +46291,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"
@@ -54822,6 +54866,12 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
+                          "under": {
+                            "type": "string"
                           }
                         },
                         "required": ["name", "kind"],
@@ -55126,6 +55176,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"

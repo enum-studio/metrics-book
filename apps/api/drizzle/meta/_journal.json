@@ -1030,6 +1030,13 @@
       "when": 1797618418357,
       "tag": "0146_alert_message_slack_user",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1797621951596,
+      "tag": "0147_alert_channel_reader",
+      "breakpoints": true
     }
   ]
 }

@@ -338,6 +338,8 @@ def test_catalog_identifies_dataset_dimensions_without_interpreting_sql(
     graph = read_semantic(tmp_path)
     assert graph.nodes["dimension:orders.day"].attrs["defined_in_dataset"] is False
     assert graph.nodes["dimension:orders.month"].attrs["defined_in_dataset"] is True
+    assert graph.nodes["dimension:orders.month"].attrs["declared_in"] == ["sales"]
+    assert "declared_in" not in graph.nodes["dimension:orders.day"].attrs
 
 
 def test_all_model_dimensions_get_membership_without_metric_references(

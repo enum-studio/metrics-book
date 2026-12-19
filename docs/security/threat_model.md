@@ -5573,6 +5573,49 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `measure_policy_tags_own`, as a metric does in `policy_tags_own`. Every
   tag of a metric marked `policy_tags_fallback` counts as its own. Without
   them every tag of the field counts as its own.
+- **A dimension whose tag sits on no column.** The catalog sync writes no
+  `reads` edge for a dimension a dataset declares, or for one a model writes
+  without `#SOURCE.`, so its tags are on no column. When the AQL or input of a
+  query, row rules joined, names such a dimension that the dataset can name
+  (one its file declares, `declared_in` on the node, or one of its models')
+  and one of its tags is masked, the api compiles `explore { dimensions { value:
+  <model>.<field> } }`, reads from that plan which columns reach the output,
+  and proves every plan of the query with the dimension's tags on them,
+  before anfra runs it. A filter on it is refused with `masked_field_filter`,
+  a dimension that is the plain column shows the mask and is counted as the
+  tag's `aggregates` allow, and an expression over the column is refused with
+  `masked_field_use`, as over any tagged column. A tag whose
+  mask does not fit the dimension denies it. A plan that reads no column, or
+  that the api cannot prove, refuses the query, and so does a probe anfra
+  refuses, once the query's own compile has answered. The SQL of a
+  probe that placed its tags is kept in memory under the dataset's compile
+  digest and the runs in force, and dropped when the health check sees another
+  anfra process. The same holds for a tag the sync gave the dimension as a fallback for a definition it
+  could not read. An output label with the dimension's name is not the dimension;
+  every other occurrence of the name counts as it, another model's field of that
+  name included, because a function a query declares can give a model any name.
+  So a dimension that is denied, or whose columns cannot be told, refuses those
+  queries too.
+  Only the end of a longer listed field's name does not count.
+  A row rule on such a dimension refuses every query of a caller masked for
+  its tag, as a row rule on a masked column does.
+  A dimension defined through another takes its tags in the catalog sync, so it
+  is held the same way. Residual: the columns are those whose values reach the
+  output, so one a dimension only filters on inside its own aggregate is not
+  tagged; a metric or measure whose definition filters on the dimension carries
+  its tag as its own and is held as its `aggregates` say, with the value it
+  filters on fixed in git; a function a dataset's AML declares is not looked
+  into, so declare none that reads such a dimension (no template declares one);
+  a tag a dimension or a dataset takes on holds from
+  the next catalog sync; after a deploy that points the dimension at another
+  column, its kept columns are the old ones until the health check sees the new
+  anfra process; and a column stays clear to a query that does not name
+  the dimension.
+  `mb check` warns with `policy_tags.unplaced_dimension` about a dimension's own
+  tag, and not about one it got only as a fallback; the fix is to declare the
+  tag on the column. Tests:
+  `services/query-masking-dimension_security_test.ts` and
+  `stack/runner/tests/catalog/policy_tags_inheritance_security_test.py`.
 - **Semantic tags.** At the stream header the api places each masked tag of
   a dimension, measure or metric on the physical columns whose values reach
   its output and proves the streamed plan again, so a filter on a masked
@@ -8036,6 +8079,18 @@ Daily digests and question events stay on the queue above.
   its numbers, has told nobody a value, so a later check may queue it.
   `alert_message_finish` refuses a success for an event that was not released.
   After a restore, a pending or sending event counts as released.
+- A project alert may name a Slack channel listed in `stack.yml`. Its readers
+  are not known, guests and other companies included, so it is read as a
+  principal of kind `channel` with the role `viewer` and no attribute. Cerbos
+  decides every dataset of the metric, a row rule refuses before any query runs,
+  and it unmasks no policy tag, whatever the project's policies say, so a
+  number or breakdown that a tag hides from anyone refuses the whole answer. A
+  total or count the tag's `aggregates` shows to every reader is not hidden. A
+  policy that keeps some people out by an attribute does not match a channel,
+  which has none: it can refuse `principal_kind` `channel` instead. A refusal gives the channel nothing, since a line without the
+  number still tells that a limit was crossed. Every decision and query is
+  audited under `channel:<name>`. Nothing is sent to a channel yet: only the
+  admin dry run reads as one, and it returns no number and no group.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with
@@ -11526,6 +11581,12 @@ no placeholder or hidden count. Filters and entity parameters use the same
 calendar and dimension filter logic as browser pages. Table exports contain
 only the first result page and name the authenticated stored-result CSV
 route when CSV is enabled. Markdown and MCP responses are not cached.
+Every value of the data in the file is escaped, in tables, headings, notes and
+filters, or stands in a code span it cannot close. So no value can write an
+image, HTML, a heading, a table column or a link with a text of its own
+(`page-markdown.test.ts`, `page-open-rows_security_test.ts`). A viewer may still
+make a bare address clickable, and a value stays text an agent reads: data is
+never an instruction.
 
 `get_page("book")` and `get_page("book/areas/<area>")` are answered by the
 book service instead of the export service: the overview lists only the guide

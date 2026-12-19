@@ -42,7 +42,7 @@ export const auditPage = z
       z.strictObject({
         id: z.string(),
         at: z.string(),
-        principal_kind: z.enum(["person", "service_account"]),
+        principal_kind: z.enum(["person", "service_account", "channel"]),
         principal_id: z.string(),
         principal_label: z.string(),
         via: z.enum([

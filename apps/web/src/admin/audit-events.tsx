@@ -68,7 +68,9 @@ export function AuditEvents({ events }: { events: Event[] }) {
                   {event.principal_label}
                 </bdi>
                 <span className="block truncate text-meta text-ink-muted">
-                  {event.principal_kind !== "person" && "Service account, "}
+                  {event.principal_kind === "service_account" &&
+                    "Service account, "}
+                  {event.principal_kind === "channel" && "Slack channel, "}
                   {via(event)}
                 </span>
               </span>,

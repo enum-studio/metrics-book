@@ -25,6 +25,7 @@ import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ChooseNeeded, FilterBar } from "./filter-bar";
+import { chosenFilters } from "./narrowing";
 import {
   filtersOf,
   offeredBlockChoices,
@@ -510,7 +511,19 @@ export default function PageScreen() {
               blocks={BLOCKS}
               exportFormat={format}
               controls={format === undefined ? controls : undefined}
-              waiting={open && <ChooseNeeded key={open.name} filter={open} />}
+              waiting={
+                open && (
+                  <ChooseNeeded
+                    key={open.name}
+                    filter={open}
+                    chosen={chosenFilters(
+                      declared,
+                      values.dimensions,
+                      shell.data.filters,
+                    )}
+                  />
+                )
+              }
               tabs={
                 format === undefined && page.data.family !== null ? (
                   // The opened address: an entity page's tab paths carry its key.
