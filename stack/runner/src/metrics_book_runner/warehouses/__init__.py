@@ -67,6 +67,8 @@ SUPPORT_MODULES = frozenset(
         "cloud_sql",
         "native",
         "native_child",
+        "raw_lake",
+        "raw_lake_step",
         "lake",
         "lake_catalog",
         "lake_catalog_child",
@@ -174,7 +176,7 @@ class QueryPlan:
 
 @dataclass(frozen=True)
 class StoragePart:
-    kind: Literal["build", "lake", "run", "serve", "schema", "staging"]
+    kind: Literal["build", "lake", "raw_lake", "run", "serve", "schema", "staging"]
     name: str
     bytes: int
 
@@ -233,6 +235,16 @@ class Warehouse(Protocol):
         """dlt's destination. A load passes held_bytes, the peak memory its
         process reached before the load step opens the warehouse, which a
         warehouse running inside that process leaves outside its own budget."""
+        ...
+
+    def dlt_lake_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
+        """dlt's destination for a pipeline with `store: lake`. A warehouse
+        without a raw lake refuses."""
+        ...
+
+    def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
+        """Refuses a load whose tables are already in the warehouse's other
+        store, so one raw schema is never in two places."""
         ...
 
     def dlt_read_destination(self) -> "Destination[Any, Any] | None": ...

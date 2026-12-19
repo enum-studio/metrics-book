@@ -99,9 +99,10 @@ def main(configuration: list[str]) -> None:
         marts=Path(configuration[1]),
         anfra_config=Path(configuration[2]),
     )
-    from metrics_book_runner.warehouses import diagnostics
+    from metrics_book_runner.warehouses import diagnostics, lake
 
     diagnostics.TIMEOUT_MS = int(configuration[3])
+    os.environ[lake.EXTENSION_DIRECTORY] = configuration[4]
     # DuckDB's C progress output bypasses redirect_stdout and must not enter JSON.
     with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as replies, ExitStack() as stack:
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
@@ -153,13 +154,28 @@ def main(configuration: list[str]) -> None:
                                 for path in args[0]
                             ]
                     elif operation == "sources":
-                        from metrics_book_runner.catalog.sources import (
-                            destination_tables,
-                        )
-
-                        result = destination_tables(
-                            warehouse._dlt_read_destination(), args[0]
-                        )
+                        result = warehouse._source_tables(args[0])
+                    elif operation == "raw_lake_schemas":
+                        warehouse._refuse_unsafe_build_paths()
+                        result = sorted(warehouse.raw_lake.schemas())
+                    elif operation == "raw_lake_unlisted":
+                        warehouse._refuse_unsafe_build_paths()
+                        with warehouse.raw_lake.connect() as reader:
+                            listed = warehouse.stored_dlt_tables(reader, args[0])
+                            result = [
+                                table
+                                for (table,) in reader.execute(
+                                    "select table_name from duckdb_tables() where "
+                                    "database_name = current_database() "
+                                    "and schema_name = ? order by 1",
+                                    args,
+                                ).fetchall()
+                                if table not in listed
+                            ]
+                    elif operation == "raw_lake_drop":
+                        warehouse._refuse_unsafe_build_paths()
+                        warehouse.raw_lake.drop(args[0])
+                        result = None
                     elif operation == "orphans":
                         answer = warehouse._orphaned_keys(*args)
                         result = [answer.count, answer.keys]

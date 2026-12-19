@@ -364,12 +364,14 @@ row. The skip reads the file itself, and only a compressed one, dlt's default,
 because only its end shows that it is whole. A file with a byte in it, one cut
 short, or one written with compression off is still DuckDB's to read or refuse.
 A source that raises stops the load in extract, before any table is truncated.
+dlt's DuckLake destination copies files the same way, so the raw lake's loads
+skip such a file too.
 
 Parquet for a table without rows works too, but it takes a step on every
 resource of every source that notices no row came and yields a format hint.
 `insert_values` for every table costs the memory measured above. Found
 2026-12-19 with dlt 1.31.0 and DuckDB 1.5.6. Remove the module when dlt loads an
-empty JSON lines file into DuckDB itself.
+empty JSON lines file into DuckDB and DuckLake itself.
 
 ## dlt in production
 
@@ -429,8 +431,8 @@ it, and the scratch folder is empty between loads.
 What a package sets in `pipelines/<name>/pipeline.yml`
 (docs/standards/pipelines.md): `timeout_minutes` (default 360, so a hung
 source no longer blocks every later run), `buffer_max_items`,
-`file_max_bytes`, `extract_workers`, and the columns to drop or pseudonymize
-before the load. These depend on the source: how wide its records are, how
+`file_max_bytes`, `extract_workers`, `store` (the build file or the raw lake),
+and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
 long its first load takes, whether its resources run in parallel. Everything
 else refuses with `pipelines.settings_invalid`, because a project that tunes
 normalize workers or load workers can push the container past its memory.
@@ -458,7 +460,9 @@ This stops being right when jobs moves to its own machine or raw moves into
 DuckLake: then the working folder belongs on that machine's disk or in object
 storage, through `LOAD_SCRATCH_URI`. Marts moving to DuckLake does not end it,
 because dlt still loads raw into `build.duckdb`
-(`docs/specs/2026-12-09-ducklake-marts.md`, D1). The floor that guards a load
+(`docs/specs/2026-12-09-ducklake-marts.md`, D1). A package with `store: lake`
+loads into a raw lake on the same volume, in the same child and under the same
+limits (`docs/specs/2026-12-18-raw-lake.md`). The floor that guards a load
 now guards every build step on the build volume and on `LAKE_URI`'s disk, as
 `BUILD_DISK_FLOOR_BYTES` (same spec, D14).
 

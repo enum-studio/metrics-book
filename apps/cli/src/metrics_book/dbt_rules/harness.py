@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import duckdb
 from sqlglot import exp
@@ -49,6 +50,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, refuse
 from metrics_book.output.result import sentence
 from metrics_book.project import STACK_FILE
+from metrics_book.project.pipelines import RAW_LAKE_DATABASE
 from metrics_book.project.syncs import safe_input
 
 SAMPLE_DATA_SCRIPT = "load_sample_data.py"
@@ -119,6 +121,10 @@ def installed_pipelines(dbt_project: Path) -> Path | None:
     return None
 
 
+def raw_lake_beside(database: Path) -> Path:
+    return database.parent / RAW_LAKE_DATABASE / f"{RAW_LAKE_DATABASE}.duckdb"
+
+
 @dataclass(frozen=True)
 class Harness:
     project: Path
@@ -137,6 +143,13 @@ class Harness:
     def lake(self) -> Path:
         """The lake beside the build file, which the marts are built in."""
         return lake.folder_of(self.database)
+
+    @property
+    def raw_lake(self) -> Path:
+        """A plain DuckDB file in place of the raw lake. Nothing loads into it
+        here: it holds the empty tables of the sources that name the lake. A
+        folder of its own, which a sealed DuckDB may open."""
+        return raw_lake_beside(self.database)
 
     @property
     def target(self) -> Path:
@@ -243,8 +256,18 @@ class Harness:
         )
 
     def create_empty_sources(self, manifest: Document) -> None:
-        with duckdb.connect(str(self.database)) as connection:
-            for source in manifest["sources"].values():
+        in_lake: list[Any] = []
+        in_build: list[Any] = []
+        for source in manifest["sources"].values():
+            named = source.get("database") == RAW_LAKE_DATABASE
+            (in_lake if named else in_build).append(source)
+        self._create_empty_tables(self.database, in_build)
+        if in_lake:
+            self._create_empty_tables(self.raw_lake, in_lake)
+
+    def _create_empty_tables(self, database: Path, sources: list[Any]) -> None:
+        with duckdb.connect(str(database)) as connection:
+            for source in sources:
                 schema, table = source["schema"], source["identifier"]
                 if connection.execute(
                     "select 1 from information_schema.tables "
@@ -421,8 +444,23 @@ def dev_harness(
             if lake.catalog_of(built).is_file():
                 lake.copy(built, harness.lake)
                 moved = True
+            raw = raw_lake_beside(catalog)
+            if raw.is_file():
+                harness.raw_lake.parent.mkdir(parents=True)
+                shutil.copyfile(raw, harness.raw_lake)
         if target is None:
+            harness.raw_lake.parent.mkdir(parents=True, exist_ok=True)
+            duckdb.connect(str(harness.raw_lake)).close()
             target = duckdb_target(harness.database, moved=moved)
+            attached = target["attach"]
+            assert isinstance(attached, list)
+            attached.append(
+                {
+                    "path": str(harness.raw_lake),
+                    "alias": RAW_LAKE_DATABASE,
+                    "read_only": True,
+                }
+            )
             lake.prepare(harness.lake, moved=moved)
             if sealed:
                 # Untrusted Jinja stays in this file and the lake. The plugin
@@ -440,7 +478,12 @@ def dev_harness(
                     "plugins": [
                         {
                             "module": sealed_plugin.MODULE,
-                            "config": {"allowed_directories": [f"{harness.lake}/"]},
+                            "config": {
+                                "allowed_directories": [
+                                    f"{harness.lake}/",
+                                    f"{harness.raw_lake.parent}/",
+                                ]
+                            },
                         }
                     ],
                 }

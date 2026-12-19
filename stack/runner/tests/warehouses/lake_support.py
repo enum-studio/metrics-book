@@ -10,12 +10,14 @@ A test builds a lake with `built_lake(warehouse, {...})`, which runs
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import duckdb
 from testkit import ducklake
 
+from metrics_book_runner.context import StepFailed
 from metrics_book_runner.warehouses import lake
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -27,8 +29,22 @@ class Step:
     """A job context's `run_watched_step`, for a step that runs here as a child of
     this process. The channel's descriptor stays open in the child."""
 
-    def __init__(self) -> None:
+    def __init__(self, last_copy: datetime | None = None) -> None:
         self.steps: list[str] = []
+        self.last_copy = last_copy
+
+    @property
+    def connection(self) -> "Step":
+        """The app database, for the one question a build asks it: when the raw
+        lake was last copied. tests/jobs asks a real one."""
+        return self
+
+    def execute(self, sql: str, parameters: Sequence[object]) -> "Step":
+        assert parameters == ("lake_raw_copy",)
+        return self
+
+    def fetchone(self) -> tuple[datetime | None]:
+        return (self.last_copy,)
 
     def run_watched_step(
         self,
@@ -70,8 +86,9 @@ class Step:
     run_step = run_watched_step
 
 
-class StepFailedError(Exception):
-    pass
+class StepFailedError(StepFailed):
+    def __init__(self, message: str) -> None:
+        Exception.__init__(self, message)
 
 
 def attach(warehouse: DuckdbWarehouse, *, read_only: bool = False) -> Any:
@@ -93,8 +110,8 @@ def attach(warehouse: DuckdbWarehouse, *, read_only: bool = False) -> Any:
     return connection
 
 
-def prepare(warehouse: DuckdbWarehouse) -> Step:
-    context = Step()
+def prepare(warehouse: DuckdbWarehouse, context: Step | None = None) -> Step:
+    context = context or Step()
     warehouse.prepare_lake(context)  # type: ignore[arg-type]
     return context
 

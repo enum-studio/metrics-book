@@ -147,8 +147,8 @@ def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
 
 def destination_tables(
     destination: Destination[Any, Any] | None, packages: list[str]
-) -> object:
-    records = []
+) -> list[object]:
+    records: list[object] = []
     with tempfile.TemporaryDirectory(prefix="mb_catalog_dlt_") as directory:
         for package in packages:
             tables = []

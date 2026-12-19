@@ -6793,6 +6793,53 @@ sealed copies of its files. The boundary moved in five places
   so rows that take ten to twenty times their size in Python stay well under the
   jobs container's memory.
 
+#### Raw tables in a lake of their own, 18 December 2026
+
+A pipeline with `store: lake` loads into `raw_lake/` beside the build file
+(`docs/specs/2026-12-18-raw-lake.md`). It holds what the build file's raw schemas
+hold, on the same volume, written by the same identity.
+
+- **Its catalog is step input.** uid 1000 writes it, and no uid 1001 process opens
+  it with DuckDB. The worker reads only whether it is there and its files' sizes.
+  Publish reads nothing from it.
+- **Readers may open one folder more.** A preview, profile or plan of a model that
+  is not a mart attaches the raw lake read only, and its DuckDB may open the marts'
+  folder and the raw lake's, then locks. A catalog edited to name a file elsewhere,
+  or a view that reads one, gives no rows. A reader of a mart gets no second
+  folder. Each path is a folder or a regular file before anything opens it.
+- **The weekly copy runs no project code.** `lake_raw_copy` is `python -I` with the
+  standard library and duckdb, gets no secret, opens files in the raw lake's folder
+  and the extension's alone, and refuses a catalog whose data path is not a folder
+  of its own (`lake.option_refused`). It reads the old lake, writes a new one and
+  deletes only folders named as the lake names them, inside its own folder.
+- **No half copy is served.** The new catalog takes the old one's name in one
+  rename, after every table's rows, checksum, columns, partitions and settings
+  were found equal (`lake.copy_differs`). A copy killed at any point leaves the old
+  lake, and the next copy removes what it left.
+- **The place is not configuration.** It follows the build file, and the folder is
+  refused when another store of the stack equals, holds or sits inside it. No
+  `DESTINATION__DUCKLAKE__*` variable moves a load.
+- **Deleted rows leave the disk** after two weekly copies, at most two weeks when a
+  build runs daily, from the data files and from the catalog, which keeps the
+  smallest and largest text of each column. Until then a deleted row is on the
+  build volume, as it was in the build file, which never gave the room back. A
+  copy that fails does not stop the build, so `mb ops doctor` fails
+  `raw_lake_copy` when the last copy failed or is over 8 days old. Images of the
+  whole server are outside this.
+- **Accepted: every step can read all of it.** Pipelines, dbt and readers share the
+  step identity, as for the build file's raw schemas. A lake invites whole JSON
+  documents, whose fields nobody listed, so `docs/standards/pipelines.md` says not
+  to load documents that describe people into it. This stops being right when each
+  pipeline's raw data has a reader of its own.
+- **Prune drops a whole schema in it**, under the same build lock and the same plan
+  as in the build file, in the step identity's child. An entry that names single
+  tables waits (`prune_raw_lake`) and is never recorded as applied.
+
+Proved by `raw_lake_security_test.py`, with the real identities in the jobs image.
+`raw_lake_step_sql_security_test.py` proves that the names and paths the copy
+writes into SQL text stay inside their quotes: the catalog it reads them from is
+input.
+
 #### Approved sync reads, not enabled
 
 Reverse ETL adds a second read path outside anfra: the isolated uid-1003

@@ -1,0 +1,719 @@
+"""Raw tables in a DuckLake of their own (docs/specs/2026-12-18-raw-lake.md)."""
+
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import dlt
+import duckdb
+import pytest
+import yaml
+from dlt.pipeline.exceptions import PipelineStepFailed
+from lake_support import Step, StepFailedError, prepare
+from raw_lake_support import (
+    HARD_DELETE,
+    MERGE,
+    UPSERT,
+    build_view,
+    catalog,
+    contents,
+    copy,
+    data_files,
+    document,
+    lake_rows,
+    load,
+    relation,
+    step_command,
+)
+from runner_support import write_project
+from testkit.dbt import run_dbt
+
+from metrics_book.output import codes
+from metrics_book.project.warehouse_drops import DropEntry
+from metrics_book_runner.warehouses import (
+    WarehouseRefusal,
+    lake,
+    raw_lake,
+    raw_lake_step,
+)
+from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
+
+VERSIONS = (
+    "select cast(document->>'version' as int) as version, count(*) "
+    "from raw_lake.raw_shop.documents group by 1 order by 1"
+)
+
+
+def test_each_write_disposition_lands_in_the_raw_lake_alone(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(n, 1) for n in range(300)], "append")
+    load(warehouse, tmp_path, [document(n, 2) for n in range(50)], MERGE)
+    load(warehouse, tmp_path, [document(n, 3) for n in range(50, 80)], UPSERT)
+
+    assert lake_rows(warehouse, VERSIONS) == [(1, 220), (2, 50), (3, 30)]
+
+    gone = [document(n, 4, gone=n < 10) for n in range(20)]
+    load(warehouse, tmp_path, gone, UPSERT, columns=HARD_DELETE)
+    gone = [document(n, 5, gone=True) for n in range(20, 25)]
+    load(warehouse, tmp_path, gone, MERGE, columns=HARD_DELETE)
+
+    assert lake_rows(warehouse, VERSIONS) == [(1, 220), (2, 25), (3, 30), (4, 10)]
+
+    for version in (1, 2):
+        rows = [document(n, version) for n in range(5)]
+        load(warehouse, tmp_path, rows, "replace", table="small")
+    assert lake_rows(warehouse, "select count(*) from raw_lake.raw_shop.small") == [
+        (5,)
+    ]
+    assert not warehouse.build_path.exists()
+
+
+@pytest.mark.parametrize("strategy", ["truncate-and-insert", "insert-from-staging"])
+def test_a_table_of_the_raw_lake_is_emptied_by_either_way_to_replace_it(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    strategy: str,
+) -> None:
+    monkeypatch.setenv("DESTINATION__REPLACE_STRATEGY", strategy)
+    for rows in ([document(1, 1)], [], [document(2, 1)]):
+        load(duckdb_warehouse, tmp_path, rows, "replace")
+        assert lake_rows(duckdb_warehouse, VERSIONS) == ([(1, 1)] if rows else [])
+
+
+def test_documents_are_json_columns_in_zstd_files(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(2000)], "append")
+
+    assert lake_rows(
+        duckdb_warehouse,
+        "select data_type from duckdb_columns() where database_name = 'raw_lake' "
+        "and table_name = 'documents' and column_name = 'document'",
+    ) == [("JSON",)]
+    files = data_files(duckdb_warehouse)
+    assert files
+    compression = duckdb.execute(
+        "select distinct compression from parquet_metadata(?)",
+        [files],
+    ).fetchall()
+    assert compression == [("ZSTD",)]
+
+
+def test_a_pipeline_takes_up_its_state_from_the_lake(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    first = load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    second = load(duckdb_warehouse, tmp_path, [document(2, 1)], "append")
+
+    assert first.working_dir != second.working_dir
+    assert second.default_schema.version_hash == first.default_schema.version_hash
+    assert second.state["_state_version"] >= first.state["_state_version"]
+    assert first.state["_state_version"] >= 1
+
+
+def test_a_failed_load_leaves_the_last_one_readable(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(50)], "append")
+    # A file dlt hands over unread, whose second row DuckDB cannot load.
+    broken = tmp_path / "broken.jsonl"
+    broken.write_text(
+        '{"id": "d1", "document": {"version": 2}, "amount": 1}\n'
+        '{"id": "d2", "document": {"version": 2}, "amount": "none"}\n'
+    )
+    with pytest.raises(PipelineStepFailed):
+        load(
+            duckdb_warehouse,
+            tmp_path,
+            [dlt.mark.with_file_import(str(broken), "jsonl", 2)],
+            MERGE,
+            columns={
+                "id": {"data_type": "text"},
+                "amount": {"data_type": "bigint"},
+            },
+        )
+
+    assert lake_rows(duckdb_warehouse, VERSIONS) == [(1, 50)]
+
+
+def test_a_raw_schema_is_never_in_two_places(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    for in_lake in (True, False):
+        warehouse.refuse_moved_raw("raw_shop", in_lake=in_lake)
+    load(warehouse, tmp_path, [document(1, 1)], "append")
+    warehouse.build_path.parent.mkdir(parents=True, exist_ok=True)
+    load(warehouse, tmp_path, [document(1, 1)], "append", package="ads", in_lake=False)
+
+    warehouse.refuse_moved_raw("raw_shop", in_lake=True)
+    warehouse.refuse_moved_raw("raw_ads", in_lake=False)
+    for schema, in_lake in (("raw_shop", False), ("raw_ads", True)):
+        with pytest.raises(WarehouseRefusal, match=schema) as refused:
+            warehouse.refuse_moved_raw(schema, in_lake=in_lake)
+        assert refused.value.code == codes.PIPELINES_STORE_MOVED
+
+
+def test_each_package_lists_the_tables_of_its_own_store(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(1, 1)], "append", table="lake_docs")
+    warehouse.build_path.parent.mkdir(parents=True, exist_ok=True)
+    load(
+        warehouse,
+        tmp_path,
+        [document(1, 1)],
+        "append",
+        table="build_docs",
+        package="ads",
+        in_lake=False,
+    )
+
+    shop, ads = warehouse.source_tables(["shop", "ads"])  # type: ignore[misc]
+
+    assert "lake_docs" in str(shop)
+    assert "build_docs" not in str(shop)
+    assert "build_docs" in str(ads)
+    assert "lake_docs" not in str(ads)
+
+
+def test_a_staging_view_and_a_raw_table_preview_through_the_lake(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(n, 1) for n in range(3)], "append")
+    build_view(warehouse, "stg_docs", "select id from raw_lake.raw_shop.documents")
+
+    previews = warehouse.read_model_previews(
+        {
+            "view": relation("stg_docs", "staging", raw=False),
+            "raw": relation("documents", "raw_shop", raw=True),
+        }
+    )
+
+    assert set(previews) == {"view", "raw"}
+    for rows in previews.values():
+        assert "d0" in str(rows)
+
+
+def test_a_copy_keeps_every_row_and_what_a_table_is(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    for batch in range(4):
+        rows = [document(batch * 100 + n, batch) for n in range(100)]
+        load(warehouse, tmp_path, rows, "append")
+    with duckdb_lake(warehouse) as connection:
+        connection.execute(
+            'create table raw_shop."Odd name" (id int not null default 7, '
+            "made timestamptz, kind varchar, info struct(a int, b varchar[]))"
+        )
+        connection.execute(
+            'alter table raw_shop."Odd name" '
+            "set partitioned by (bucket(4, id), year(made), kind)"
+        )
+        connection.execute(
+            "insert into raw_shop.\"Odd name\" select n, timestamptz '2026-01-01' "
+            "+ to_days(n * 9), 'k' || n % 2, {'a': n, 'b': ['x', null]} "
+            "from range(80) as r(n)"
+        )
+        connection.execute("create table raw_shop.empty (id int)")
+    before, described = contents(warehouse), described_lake(warehouse)
+    assert described["partition_column"]
+
+    copy(warehouse)
+
+    assert contents(warehouse) == before
+    assert described_lake(warehouse) == described
+    live = (
+        "select count(*) from ducklake_data_file f join ducklake_table t "
+        "using (table_id) where t.table_name = 'documents' and f.end_snapshot is null"
+    )
+    with catalog(warehouse) as connection:
+        assert connection.execute(live).fetchone() == (1,)
+    with duckdb_lake(warehouse) as connection, pytest.raises(duckdb.Error):
+        connection.execute('insert into raw_shop."Odd name" (id) values (null)')
+
+
+def duckdb_lake(warehouse: DuckdbWarehouse) -> duckdb.DuckDBPyConnection:
+    """The raw lake, open for writing."""
+    connection = raw_lake_step.connect(lake.extension_directory(), {})
+    raw_lake_step.attach(connection, warehouse.raw_lake.catalog, raw_lake_step.ALIAS)
+    connection.execute("use raw_lake")
+    assert isinstance(connection, duckdb.DuckDBPyConnection)
+    return connection
+
+
+def described_lake(warehouse: DuckdbWarehouse) -> dict[str, list[tuple[object, ...]]]:
+    with duckdb_lake(warehouse) as connection:
+        return raw_lake_step.described(connection, raw_lake_step.ALIAS)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "create view raw_shop.seen as from raw_shop.documents",
+        "comment on table raw_shop.documents is 'kept'",
+        "alter table raw_shop.documents set sorted by (id)",
+        "create macro raw_shop.twice(x) as x * 2",
+    ],
+)
+def test_a_copy_that_would_lose_something_is_not_taken(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, change: str
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    with duckdb_lake(duckdb_warehouse) as connection:
+        connection.execute(change)
+    catalog_before = duckdb_warehouse.raw_lake.catalog.read_bytes()
+
+    with pytest.raises(StepFailedError, match=r"lake\.copy_differs"):
+        copy(duckdb_warehouse)
+
+    assert duckdb_warehouse.raw_lake.catalog.read_bytes() == catalog_before
+
+
+def broken_step(warehouse: DuckdbWarehouse, change: str) -> list[str]:
+    """The copy with one of its functions changed, in a process of its own."""
+    command = step_command(warehouse)
+    script = (
+        "import os, signal, sys\n"
+        # The folder of the step holds a duckdb.py of ours, so no path to it.
+        "import importlib.util as loader\n"
+        f"spec = loader.spec_from_file_location('step', {raw_lake_step.__file__!r})\n"
+        "step = loader.module_from_spec(spec)\n"
+        "spec.loader.exec_module(step)\n"
+        "def kill(*_, **__): os.kill(os.getpid(), signal.SIGKILL)\n"
+        f"{change}\n"
+        "step.main(sys.argv[1:])\n"
+    )
+    return [command[0], "-I", "-c", script, *command[3:]]
+
+
+@pytest.mark.parametrize(
+    ("expected", "change"),
+    [
+        (
+            "differs from the raw lake's",
+            "fill = step.fill\ndef less(connection, parts):\n"
+            "    fill(connection, parts)\n"
+            "    connection.execute('update fresh.raw_shop.documents set id = '\n"
+            "        \"'other' where id = 'd1'\")\nstep.fill = less",
+        ),
+        (
+            "the copy's partition_column differs",
+            "fill = step.fill\nstep.fill = lambda connection, parts: "
+            "fill(connection, [])",
+        ),
+        (
+            "the copy's metadata differs",
+            "make = step.make\ndef plain(connection, catalog, data, alias):\n"
+            "    step.COMPRESSION = 'snappy'\n"
+            "    make(connection, catalog, data, alias)\nstep.make = plain",
+        ),
+        (
+            "the copy's column differs",
+            "fill = step.fill\ndef looser(connection, parts):\n"
+            "    fill(connection, parts)\n"
+            "    connection.execute('alter table fresh.raw_shop._dlt_loads '\n"
+            "        'alter column load_id drop not null')\nstep.fill = looser",
+        ),
+        (
+            # dlt would read everything again, or leave a gap.
+            '"_dlt_pipeline_state" differs from the raw lake\'s',
+            "fill = step.fill\ndef moved(connection, parts):\n"
+            "    fill(connection, parts)\n"
+            "    connection.execute('update fresh.raw_shop._dlt_pipeline_state '\n"
+            "        'set version = version + 1')\nstep.fill = moved",
+        ),
+    ],
+    ids=["a row", "partitions", "compression", "not null", "dlt's position"],
+)
+def test_a_copy_that_differs_is_not_taken(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, expected: str, change: str
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(n, 1) for n in range(20)], "append")
+    with duckdb_lake(warehouse) as connection:
+        connection.execute(
+            "alter table raw_shop.documents set partitioned by (bucket(2, id))"
+        )
+    before = contents(warehouse)
+
+    with pytest.raises(StepFailedError) as failed:
+        Step().run_step("copy", "dbt_build", broken_step(warehouse, change))
+
+    assert "lake.copy_differs" in str(failed.value)
+    assert expected in str(failed.value)
+    assert contents(warehouse) == before
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize(
+    "moment",
+    ["clear", "make", "fill", "described", "measured", "keep_on_disk", "take_the_name"],
+)
+def test_a_copy_killed_anywhere_leaves_a_whole_lake_and_no_litter(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, moment: str, when: str
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(n, 1) for n in range(50)], "append")
+    copy(warehouse)
+    load(warehouse, tmp_path, [document(n, 2) for n in range(10)], MERGE)
+    before = contents(warehouse)
+    killed = f"step.{moment} = kill"
+    if when == "after":
+        killed = (
+            f"whole = step.{moment}\n"
+            f"def stopped(*given, **named):\n    whole(*given, **named)\n    kill()\n"
+            f"step.{moment} = stopped"
+        )
+
+    with pytest.raises(StepFailedError, match="exited -9"):
+        Step().run_step("copy", "dbt_build", broken_step(warehouse, killed))
+
+    assert contents(warehouse) == before
+    # A load may be the next to open it, and then the next copy.
+    load(warehouse, tmp_path, [document(70, 3)], "append")
+    before = contents(warehouse)
+    copy(warehouse)
+    copy(warehouse)
+    assert contents(warehouse) == before
+    left = {path.name for path in warehouse.raw_lake.folder.iterdir()}
+    data = {name for name in left if raw_lake_step.DATA.fullmatch(name)}
+    # The lake's own, and the one before it for a reader that has it open.
+    assert len(data) == 2
+    assert left - data == {raw_lake_step.CATALOG}
+
+
+def test_a_copy_does_not_start_while_a_load_has_the_lake_open(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    with (
+        duckdb_lake(duckdb_warehouse) as connection,
+        pytest.raises(StepFailedError, match="lock"),
+    ):
+        connection.execute("begin")
+        connection.execute(
+            "insert into raw_shop._dlt_loads select * from raw_shop._dlt_loads"
+        )
+        copy(duckdb_warehouse)
+
+
+VISITS = """
+import os, sys, dlt
+
+@dlt.resource(name='visits', write_disposition='merge', primary_key='number')
+def visits(number=dlt.sources.incremental('number')):
+    print('asked from', number.last_value, file=sys.stderr)
+    upto = int(os.environ['UPTO'])
+    yield [{'number': n} for n in range((number.last_value or 0) + 1, upto + 1)]
+
+@dlt.source(name='shop', max_table_nesting=0)
+def source():
+    return visits
+"""
+
+
+def test_the_load_child_goes_on_from_its_place_after_a_copy(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    """Read again from the start, it would ask a live source for everything."""
+    warehouse = duckdb_warehouse
+    root = write_project(tmp_path / "project")
+    stack = yaml.safe_load((root / "stack.yml").read_text())
+    stack["warehouse"]["settings"] = {"path": str(warehouse.build_path)}
+    (root / "stack.yml").write_text(yaml.safe_dump(stack))
+    (root / "pipelines/shop").mkdir(parents=True)
+    (root / "pipelines/shop/__init__.py").write_text(VISITS)
+    (root / "pipelines/shop/pipeline.yml").write_text("store: lake\n")
+
+    def night(upto: int) -> str:
+        """The child a load job starts, from an empty working folder."""
+        work = tmp_path / f"night_{upto}"
+        work.mkdir()
+        done = subprocess.run(
+            [
+                *(sys.executable, "-m", "metrics_book_runner.jobs.load"),
+                *("--child", "shop", "--project-root", str(root)),
+                *("--result", str(work / "result.json")),
+            ],
+            env={
+                **os.environ,
+                "MARTS_URI": warehouse.marts.as_uri(),
+                "DLT_DATA_DIR": str(work / "dlt"),
+                "TMPDIR": str(work),
+                "UPTO": str(upto),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stderr
+
+    assert "asked from None" in night(10)
+    place = "select state, version from raw_lake.raw_shop._dlt_pipeline_state"
+    before = lake_rows(warehouse, place)
+    copy(warehouse)
+    assert lake_rows(warehouse, place) == before
+    assert "asked from 10" in night(20)
+
+    assert lake_rows(
+        warehouse, "select count(*), max(number) from raw_lake.raw_shop.visits"
+    ) == [(20, 20)]
+    assert not warehouse.build_path.exists()
+
+
+def test_a_load_into_the_lake_spills_to_the_packages_scratch(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The jobs container's own disk is read only, and DuckDB's default is there.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "scratch"))
+    pipeline = load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+
+    with pipeline.sql_client() as client:
+        ((folder,),) = client.execute_sql("select current_setting('temp_directory')")
+
+    assert folder == str(tmp_path / "scratch/raw_lake_spill")
+
+
+def test_a_project_without_a_raw_lake_copies_nothing(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    assert raw_lake.STEP not in prepare(duckdb_warehouse).steps
+    assert not duckdb_warehouse.raw_lake.folder.exists()
+    attached = duckdb_warehouse.dbt_target()["attach"]
+    assert isinstance(attached, list)
+    assert [item["alias"] for item in attached] == ["lake"]
+
+
+@pytest.mark.parametrize(
+    ("days", "copied"), [(None, True), (7, True), (6.6, True), (6, False), (0, False)]
+)
+def test_a_build_copies_once_a_week(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    days: float | None,
+    copied: bool,
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    last = None if days is None else datetime.now(UTC) - timedelta(days=days)
+
+    steps = prepare(duckdb_warehouse, Step(last_copy=last)).steps
+
+    assert (raw_lake.STEP in steps) is copied
+    assert steps[-1] == "lake_prepare"
+
+
+def test_a_build_goes_on_when_the_copy_fails(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    with duckdb_lake(duckdb_warehouse) as connection:
+        connection.execute("comment on table raw_shop.documents is 'kept'")
+    before = contents(duckdb_warehouse)
+
+    assert prepare(duckdb_warehouse).steps == [raw_lake.STEP, "lake_prepare"]
+
+    assert "the raw lake was not copied (StepFailedError)" in capsys.readouterr().err
+    assert contents(duckdb_warehouse) == before
+
+
+def test_a_deleted_row_is_off_the_disk_after_two_copies(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    rows = [document(n, 1, note=f"note-{n:04d}-end") for n in range(400)]
+    load(warehouse, tmp_path, rows, "append")
+    # The smallest note, which the catalog keeps as a statistic too.
+    gone = [document(0, 1, note="note-5", gone=True)]
+    load(warehouse, tmp_path, gone, UPSERT, columns=HARD_DELETE)
+    assert holds(warehouse, "note-0000-end")
+    assert b"note-0000-end" in warehouse.raw_lake.catalog.read_bytes()
+    mode = warehouse.raw_lake.catalog.stat().st_mode
+
+    copy(warehouse)
+    assert b"note-0000-end" not in warehouse.raw_lake.catalog.read_bytes()
+    copy(warehouse)
+
+    assert not holds(warehouse, "note-0000-end")
+    assert holds(warehouse, "note-0001-end")
+    for path in warehouse.raw_lake.folder.rglob("*"):
+        assert path.is_dir() or b"note-0000-end" not in path.read_bytes()
+    assert warehouse.raw_lake.catalog.stat().st_mode == mode
+    load(warehouse, tmp_path, [document(1, 2, note="again")], UPSERT)
+    assert lake_rows(warehouse, "select count(*) from raw_lake.raw_shop.documents") == [
+        (399,)
+    ]
+    # Text before and between what the copied file holds is found by its range.
+    for note, found in (("again", 1), ("note-0000-end", 0), ("note-0399-end", 1)):
+        sql = f"select count(*) from raw_lake.raw_shop.documents where note = '{note}'"
+        assert lake_rows(warehouse, sql) == [(found,)]
+
+
+def holds(warehouse: DuckdbWarehouse, text: str) -> bool:
+    """Whether any data file on disk holds the text, named by the catalog or not."""
+    return any(
+        duckdb.execute(
+            "select count(*) from parquet_scan(?) as rows "
+            "where contains(cast(rows as varchar), ?)",
+            [path, text],
+        ).fetchone()
+        != (0,)
+        for path in data_files(warehouse)
+    )
+
+
+def test_a_copy_without_room_stops_before_it_writes(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(50)], "append")
+    files = data_files(duckdb_warehouse)
+
+    with pytest.raises(StepFailedError, match=r"build\.disk_floor: a copy"):
+        copy(duckdb_warehouse, floor=2**62)
+
+    assert data_files(duckdb_warehouse) == files
+
+
+@pytest.mark.parametrize("built", [True, False])
+def test_prune_drops_a_schema_of_the_raw_lake(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    built: bool,
+) -> None:
+    warehouse = duckdb_warehouse
+    # No run holds the build lock here; the prune tests prove that guard.
+    monkeypatch.setattr(warehouse, "confirm_prune_locks", lambda: None)
+    load(warehouse, tmp_path, [document(1, 1)], "append")
+    load(warehouse, tmp_path, [document(1, 1)], "append", package="ads")
+    if built:
+        with duckdb.connect(str(warehouse.build_path)) as connection:
+            connection.execute("create schema staging")
+    manifest = {"nodes": {}, "sources": {}, "macros": {}}
+    entry = DropEntry("old_shop", "review", ("raw_shop",), ())
+
+    plan = warehouse.plan_prune(entry, manifest, frozenset())
+    assert plan.exclusions == ()
+    assert plan.statements == ("drop schema if exists raw_lake.raw_shop cascade",)
+    warehouse.apply_prune(plan)
+
+    assert warehouse.raw_lake.schemas() & {"raw_shop", "raw_ads"} == {"raw_ads"}
+    assert warehouse.plan_prune(entry, manifest, frozenset()).statements == ()
+
+
+def test_prune_waits_for_a_table_dlt_did_not_make_in_the_raw_lake(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warehouse = duckdb_warehouse
+    monkeypatch.setattr(warehouse, "confirm_prune_locks", lambda: None)
+    load(warehouse, tmp_path, [document(1, 1)], "append")
+    with duckdb_lake(warehouse) as connection:
+        connection.execute("create table raw_shop.by_hand (id int)")
+        connection.execute("create schema raw_records")
+    manifest = {"nodes": {}, "sources": {}, "macros": {}}
+    whole = DropEntry("old_shop", "review", ("raw_shop",), ())
+    part = DropEntry("old_docs", "review", (), (("raw_records", "documents"),))
+
+    for entry, waits in (
+        (whole, ("prune_unlisted_object", "raw_shop.by_hand")),
+        (part, ("prune_raw_lake", "raw_records")),
+    ):
+        plan = warehouse.plan_prune(entry, manifest, frozenset())
+        assert waits in plan.exclusions
+        assert plan.statements == ()
+
+
+def test_a_first_load_that_failed_does_not_hold_the_schema(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    broken = tmp_path / "broken.jsonl"
+    broken.write_text('{"id": "d1", "amount": "none"}\n')
+    with pytest.raises(PipelineStepFailed):
+        load(
+            duckdb_warehouse,
+            tmp_path,
+            [dlt.mark.with_file_import(str(broken), "jsonl", 1)],
+            "append",
+            columns={"id": {"data_type": "text"}, "amount": {"data_type": "bigint"}},
+        )
+
+    assert "raw_shop" in duckdb_warehouse.raw_lake.schemas()
+    duckdb_warehouse.refuse_moved_raw("raw_shop", in_lake=False)
+
+
+def test_storage_counts_the_raw_lake(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(500)], "append")
+
+    parts = {part.kind: part.bytes for part in duckdb_warehouse.storage().parts}
+
+    assert parts["raw_lake"] >= duckdb_warehouse.raw_lake.catalog.stat().st_size
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+def test_dbt_builds_a_staging_view_and_describes_a_source_in_the_raw_lake(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, loaded: bool
+) -> None:
+    warehouse = duckdb_warehouse
+    prepare(warehouse)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    if loaded:
+        load(warehouse, tmp_path, [document(n, 1) for n in range(3)], "append")
+        target = warehouse.dbt_target()
+    else:
+        # A deployed source whose first load has not run yet.
+        target = warehouse.dbt_catalog_target(scratch)
+    project = tmp_path / "dbt_project"
+    (project / "models").mkdir(parents=True)
+    files = {
+        "dbt_project.yml": {
+            "name": "raw_lake",
+            "version": "1.0.0",
+            "config-version": 2,
+            "profile": "metrics_book",
+            "models": {"+materialized": "view"},
+        },
+        "profiles.yml": {"metrics_book": {"target": "run", "outputs": {"run": target}}},
+        "models/sources.yml": {
+            "version": 2,
+            "sources": [
+                {
+                    "name": "raw_shop",
+                    "database": "raw_lake",
+                    "tables": [{"name": "documents"}],
+                }
+            ],
+        },
+    }
+    for name, document_ in files.items():
+        (project / name).write_text(yaml.safe_dump(document_))
+    (project / "models/stg_docs.sql").write_text(
+        "select id, document->>'number' as number "
+        "from {{ source('raw_shop', 'documents') }}"
+    )
+    folders = ("--project-dir", str(project), "--profiles-dir", str(project))
+    if loaded:
+        built = run_dbt("build", *folders, check=False, timeout=300)
+        assert built.returncode == 0, built.stdout + built.stderr
+    documented = run_dbt("docs", "generate", *folders, check=False, timeout=300)
+
+    assert documented.returncode == 0, documented.stdout + documented.stderr
+    found = (project / "target/catalog.json").read_text()
+    assert ("source.raw_lake.raw_shop.documents" in found) is loaded
+    assert not (warehouse.raw_lake.exists() and not loaded)

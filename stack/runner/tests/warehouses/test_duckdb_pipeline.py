@@ -11,6 +11,7 @@ from dlt.pipeline.exceptions import PipelineStepFailed
 
 from metrics_book_runner.warehouses.duckdb_pipeline import (
     DuckdbDestination,
+    DucklakeDestination,
     holds_nothing,
 )
 
@@ -105,9 +106,11 @@ def test_a_load_file_cut_short_still_fails_the_load(tmp_path: Path) -> None:
         pipeline.load().raise_on_failed_jobs()
 
 
-def test_dlt_knows_the_destination_by_its_own_name() -> None:
+def test_dlt_knows_each_destination_by_its_own_name() -> None:
     # Its settings and a pipeline's stored state are found by these two.
-    destination = DuckdbDestination("build.duckdb")
-    plain = dlt.destinations.duckdb("build.duckdb")
-    assert destination.destination_name == plain.destination_name
-    assert destination.destination_type == plain.destination_type
+    for destination, plain in (
+        (DuckdbDestination("build.duckdb"), dlt.destinations.duckdb("build.duckdb")),
+        (DucklakeDestination(), dlt.destinations.ducklake()),
+    ):
+        assert destination.destination_name == plain.destination_name
+        assert destination.destination_type == plain.destination_type

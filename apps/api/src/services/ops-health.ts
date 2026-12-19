@@ -291,6 +291,15 @@ union all select 'alert_checks',count(*)::text,'measured',min(requested_at) from
 const EVIDENCE = `select distinct on(job) job,status,finished_at,
   exists(select 1 from run_step where run_id=run.id and kind=case when job='backup' then 'backup' else 'restore' end and status='passed') as recorded
 from run where job in ('backup','restore_test') and status not in ('running','skipped') and started_at <= $1 order by job,started_at desc,id desc`;
+// The raw lake's weekly copy (stack/runner warehouses/raw_lake.py). A project
+// without a raw lake has no such step, and so no check.
+const RAW_LAKE_COPY = `select step.status,run.id as run_id,
+  max(step.started_at) filter (where step.status='passed') over () as copied_at
+from run_step step join run on run.id=step.run_id
+where step.kind='dbt_build' and step.name='lake_raw_copy' and run.trigger!='bench'
+  and step.started_at <= $1 order by step.started_at desc,step.id desc limit 1`;
+/** A copy each week, and a night more for a build that started later. */
+const RAW_LAKE_COPY_DAYS = 8;
 // `held`: why the lineage step stopped a run before publish. The runner writes
 // that text from column and tag names (new_locks.py), never a page or a value.
 const SCHEDULED = `select distinct on(job) job,status,finished_at,
@@ -792,6 +801,30 @@ export function createOpsHealth(deps: {
                   : valid
                     ? "measured"
                     : "stale",
+            );
+          }
+          const copy = (
+            await pool.query<{
+              status: string;
+              run_id: string;
+              copied_at: Date | null;
+            }>(RAW_LAKE_COPY, [result.as_of])
+          ).rows[0];
+          if (copy) {
+            const kept =
+              copy.copied_at !== null &&
+              now - copy.copied_at.getTime() < RAW_LAKE_COPY_DAYS * DAY;
+            const passed = copy.status === "passed" && kept;
+            check(
+              result,
+              "raw_lake_copy",
+              copy.copied_at?.toISOString() ?? null,
+              passed,
+              kept || copy.copied_at === null
+                ? "The raw lake's latest copy must have passed. The nightly numbers do not wait for it."
+                : `The raw lake must have been copied within ${String(RAW_LAKE_COPY_DAYS)} days. Until it is, rows deleted at a source stay on the disk longer than the two weeks promised.`,
+              `Run mb ops run ${copy.run_id} to read why the copy failed. The next build tries again.`,
+              passed ? "measured" : kept ? "failed" : "stale",
             );
           }
           const scheduled = (

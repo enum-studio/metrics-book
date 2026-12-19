@@ -123,6 +123,8 @@ and add a line under Changes. Do not delete the row.
 | `pipelines.column_conflict` | current |
 | `pipelines.pseudonymize_key` | current |
 | `pipelines.pseudonymize_value` | current |
+| `pipelines.source_database` | current |
+| `pipelines.store_moved` | current |
 | `load.scratch_ceiling` | current |
 | `build.disk_floor` | current |
 | `build.duckdb_headroom` | current |
@@ -1187,6 +1189,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   length is a warning: a run shows it shortened.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
+- 2026-12-18: `pipelines.source_database` and `pipelines.store_moved` added. A
+  pipeline may set `store: lake` in its `pipeline.yml`. `mb check` refuses a dbt
+  source whose `database` is not the store its pipeline loads into, and a load
+  refuses a package whose raw tables are already in the other store.
 - 2026-12-18: `ops.confirmation_required` and `ops.write_required` added.
   `mb ops refresh` refuses when a run takes the place of a planned one or
   publishes over a rollback, and when this machine holds no `ops:write` grant.

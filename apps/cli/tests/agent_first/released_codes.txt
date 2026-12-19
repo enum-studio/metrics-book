@@ -492,6 +492,8 @@ pipelines.pseudonymize_value
 pipelines.reserved_name
 pipelines.resource_unknown
 pipelines.settings_invalid
+pipelines.source_database
+pipelines.store_moved
 png_invalid
 png_too_large
 png_too_small
