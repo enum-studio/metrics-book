@@ -34,13 +34,15 @@ the upgrade.
 
 **A source text that is too long no longer stops a run.** A source's
 `pipelines/<name>/catalog.json` with an `owner` over 128 characters, a
-`description` or grain over 512, more than 20 labels or a key it does not hold,
-and a model or column with a profile setting out of range, passed `mb check` and
-then failed the chain, in the lineage step before publish or in the catalog step
-after it. A run now publishes, leaves out what it cannot use and reports it in
-the job's log and as a catalog warning. `mb check` refuses the same, naming the
-file, the field and what to change. A project these rules refuse already fails
-its chain, so there is nothing to migrate.
+`description` or grain over 512, more than 20 labels or a key it does not hold
+passed `mb check` and then failed the chain. So did a model or column with a
+profile setting out of range, or `profile_categories` on a column that is `pii`
+or not a category. The chain failed in the lineage step before publish or in the
+catalog step after it. A run now publishes, leaves out what it cannot use and
+reports it in the job's log and as a catalog warning. A source key with anything
+wrong in it goes whole: one long grain drops every grain. `mb check` refuses the
+same, naming the file, the field and what to change. A project these rules
+refuse already fails its chain, so there is nothing to migrate.
 
 ## 0.5.24 (2026-12-19)
 

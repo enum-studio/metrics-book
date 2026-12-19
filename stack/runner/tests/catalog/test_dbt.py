@@ -1176,6 +1176,30 @@ def test_a_profile_setting_that_cannot_be_used_is_left_out_and_named() -> None:
     ]
 
 
+def test_categories_beside_a_misspelt_role_are_left_out() -> None:
+    columns = {"code": "text"}
+    settings = {"profile_role": "identifer", "profile_categories": ["a"]}
+    staging = model(
+        "stg_a",
+        "staging",
+        "select 'a' as code",
+        columns,
+        relation='"w"."s"."stg_a"',
+        column_meta={"code": {"metrics_book": settings}},
+    )
+
+    read = read_dbt(manifest_of(staging), catalog_of(stg_a=columns), Graph(), "duckdb")
+
+    attrs = read.graph.nodes["dbt_column:stg_a.code"].attrs
+    assert "profile_categories" not in attrs
+    assert "profile_role" not in attrs
+    named = [line.partition(": meta.metrics_book.")[2] for line in read.ignored]
+    assert [line.split()[0] for line in named] == [
+        "profile_role",
+        "profile_categories",
+    ]
+
+
 def test_only_the_root_projects_models_are_read() -> None:
     root = model(
         "stg_a",

@@ -29,9 +29,9 @@ from metrics_book.column_lineage import (
 from metrics_book.dbt_profile import write_profile
 from metrics_book.project.labels import meta_labels
 from metrics_book.project.profile_settings import (
-    approved_category_labels,
-    column_setting_problems,
+    column_profile,
     model_setting_problems,
+    tested_profile_roles,
 )
 from metrics_book_runner.artifacts import (
     ArtifactError,
@@ -389,7 +389,9 @@ def read_dbt(
         key=lambda node: node["name"],
     )
     columns = {node["unique_id"]: _columns(node, catalog) for node in models}
-    profile_roles = _tested_profile_roles(manifest, models)
+    profile_roles = tested_profile_roles(
+        manifest, {node["unique_id"] for node in models}
+    )
     primary_keys = _primary_keys(manifest, models)
     ignored: list[str] = []
     for node in models:
@@ -594,40 +596,6 @@ def _columns(model: Artifact, catalog: Artifact) -> list[tuple[str, str | None]]
     return [
         (column["name"], column["data_type"]) for column in model["columns"].values()
     ]
-
-
-def _tested_profile_roles(
-    manifest: Artifact, models: list[Artifact]
-) -> dict[str, dict[str, str]]:
-    roles: dict[str, dict[str, str]] = {}
-    local_models = {node["unique_id"] for node in models}
-    for test in manifest["nodes"].values():
-        if (
-            test.get("resource_type") != "test"
-            or test.get("package_name") != manifest["metadata"]["project_name"]
-        ):
-            continue
-        model = test.get("attached_node")
-        metadata = test.get("test_metadata")
-        if (
-            not isinstance(model, str)
-            or model not in local_models
-            or not isinstance(metadata, dict)
-        ):
-            continue
-        if metadata.get("namespace") not in (None, "dbt"):
-            continue
-        args = metadata.get("kwargs")
-        if not isinstance(args, dict) or not isinstance(
-            column := args.get("column_name"), str
-        ):
-            continue
-        name = metadata.get("name")
-        if name in {"relationships", "unique"}:
-            roles.setdefault(model, {})[column] = "identifier"
-        elif name == "accepted_values":
-            roles.setdefault(model, {}).setdefault(column, "category")
-    return roles
 
 
 # A ref() as dbt writes it into a test's arguments: ref('x'), ref("x") or
@@ -991,46 +959,20 @@ def _add_model(
     for name, data_type in columns:
         declared = model["columns"].get(name)
         column_attrs: dict[str, object] = {"data_type": data_type}
-        role = profile_roles.get(name)
-        if declared is not None:
-            meta = declared["meta"]
-            if meta.get("pii") is True:
-                column_attrs["pii"] = True
-            if any(
-                isinstance(constraint, dict)
-                and constraint.get("type") in ("primary_key", "foreign_key")
-                for constraint in declared.get("constraints") or []
-            ):
-                role = "identifier"
-            profile_meta = meta.get("metrics_book")
-            if isinstance(profile_meta, dict):
-                column = f"model {model['name']}, column {name}"
-                refused = column_setting_problems(profile_meta)
-                ignored.extend(
-                    f"{column}: meta.metrics_book.{problem.key} {problem.rule}"
-                    for problem in refused
-                )
-                unusable = {problem.key for problem in refused}
-                if "profile_role" not in unusable:
-                    role = profile_meta.get("profile_role", role)
-                labels = approved_category_labels(
-                    profile_meta.get("profile_categories")
-                )
-                if labels is not None:
-                    if (
-                        role not in {None, "category"}
-                        or "pii" in column_attrs
-                        or "pii" in attrs
-                    ):
-                        ignored.append(
-                            f"{column}: meta.metrics_book.profile_categories needs "
-                            "a non-PII category column"
-                        )
-                    else:
-                        role = "category"
-                        column_attrs["profile_categories"] = list(labels)
-        if role is not None:
-            column_attrs["profile_role"] = role
+        if declared is not None and declared["meta"].get("pii") is True:
+            column_attrs["pii"] = True
+        profiled = column_profile(
+            declared, profile_roles.get(name), model_pii="pii" in attrs
+        )
+        ignored.extend(
+            f"model {model['name']}, column {name}: "
+            f"meta.metrics_book.{problem.key} {problem.rule}"
+            for problem in profiled.problems
+        )
+        if profiled.categories is not None:
+            column_attrs["profile_categories"] = list(profiled.categories)
+        if profiled.role is not None:
+            column_attrs["profile_role"] = profiled.role
         column_node = dbt_column_id(model["name"], name)
         graph.add_node(
             Node(

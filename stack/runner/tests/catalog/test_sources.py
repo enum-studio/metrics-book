@@ -204,7 +204,8 @@ def test_a_refused_text_is_left_out_and_named_with_the_field_and_length() -> Non
     )
 
     assert refused == [
-        "pipelines/shop/catalog.json: description: is at most 512 characters; it is 600"
+        "pipelines/shop/catalog.json: description: is at most 512 characters; "
+        "it is 600; the run leaves out all of `description`"
     ]
     source = graph.nodes["source:shop"]
     assert source.attrs["owner"] == "@shop/data"
