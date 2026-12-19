@@ -48,6 +48,12 @@ export const deleteTeamAlert = (alert: TeamAlert) =>
       },
     }),
   );
+export const resetTeamAlert = (role: string, id: string) =>
+  read(
+    api.POST("/api/v1/teams/{role}/alerts/{id}/reset", {
+      params: { path: { role, id } },
+    }),
+  );
 export const muteTeamAlert = (alert: TeamAlert) =>
   read(
     api.PUT("/api/v1/me/team-alerts/{id}/mute", {

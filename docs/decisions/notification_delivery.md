@@ -163,6 +163,44 @@ and it lists the values. Spec:
   there is no time limit to choose. After a deploy, every check waits for the
   catalog of the new version, that of a saved or resumed alert too: before it, the
   api finds no metric, and the check would pass without having looked at anything.
+- **A reset makes an alert start over for its current period.** The owner of a
+  personal alert, or an editor of a team's, asks for it. `alert_rule_reset`
+  asks for its check as saving does, and the values told for the current period
+  count as untold, so everyone who gets the alert is told once more if it still
+  fires for the latest period. Inbox entries of the current period are
+  removed, and messages not sent yet are dropped. Slack messages and emails
+  already sent stay, and a new message is sent. Older periods, the rule, its
+  revision and a team's history stay: nothing was edited. The audit names who
+  asked for each reset and how many entries and messages it deleted. The answer
+  does not, because the number tells how many members the alert told.
+- **The current period of a reset is two dates.** They are the first day of the
+  last complete period and of the one after it, for a check that ran past
+  midnight before the reset did. Everything from that day on would be too much:
+  a daily alert changed to monthly would lose two months of everyone's daily
+  entries, and one monthly check writes none of them again.
+- **A reset leaves the entries of members who muted the alert.** The check it
+  asks for skips them, so what it deleted would never come back.
+- **An alert is reset at most once in 10 minutes.** Each reset messages everyone
+  who gets the alert. `reset_at` on the rule says when the last one was. A failed
+  check is no exception, as it was before checks were tried again. The tries come
+  by themselves 1, 5 and 15 minutes apart, so a person who sees the failure has a
+  way on, and an alert out of tries is past the 10 minutes. Only a check that no
+  later try can mend ends sooner, and a reset would not mend it either. The
+  exception also let a team be messaged as often as a check failed for one of its
+  members. Stop this when a limit on messages per alert makes it pointless.
+- **Only a check that passed counts as one.** "Checked 08:12" beside a check that
+  failed would say that the number is fine. So the two lists say `check_failed`
+  until the alert's next check passes, and a data run counts only when every
+  alert it checked passed. A check that waits for another try is not `checking`:
+  nothing happens for up to 15 minutes. It reads as `check_failed`, also when a
+  data run passed meanwhile, with `check_retries` beside it, and the screen says
+  that it is tried again. A reset replaces it, and the new check starts at once.
+- **A reset never deletes a message that is being sent.** The sender's answer
+  would be lost, and nobody would know whether the message arrived. So the reset
+  is refused until it ends. It takes the locks of both claims before it looks,
+  so no message starts being sent between the look and the delete. A paused
+  alert and one whose own check is due or runs are refused too. A dry run asks the same
+  function and rolls it back, so it is refused for the same reasons.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. Some causes pass by themselves: Slack

@@ -12,6 +12,7 @@ import {
   migrator,
   pool,
   signIn,
+  withApiKeys,
 } from "../../test/service-account.js";
 import { roleUrl } from "../../test/database.js";
 import { decodeJwt } from "jose";
@@ -27,6 +28,7 @@ import {
 } from "../../test/mcp-harness.js";
 import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
+import { apiKeyRuntime } from "../auth/api-keys.js";
 import type { CatalogAlertRule } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { channelStates } from "../services/channel-states.js";
@@ -105,6 +107,7 @@ const personal = createPersonalAlerts({
   audit,
   datasets,
   available: ["inbox", "email"],
+  weekStarts: "monday",
   catalog,
 });
 const app = createApp({
@@ -579,6 +582,13 @@ it("lists only active recipient IDs and email addresses for signed-in people", a
   expect(people).toContainEqual({ id: active.id, email: active.email });
   expect(people.map((person) => person.id)).not.toContain(banned.id);
 });
+/** What a list says about an alert that was just saved. */
+const unchecked = {
+  last_checked_at: null,
+  checking: true,
+  check_failed: false,
+  check_retries: false,
+};
 it("creates a personal alert for only the signed-in person and uses per-rule channels", async () => {
   const owner = await signIn(built, ["viewer"]);
   const other = await signIn(built, ["viewer"]);
@@ -623,7 +633,11 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
   expect(body).toMatchObject({ ...rule, enabled: true, severity: "warning" });
   expect(
     await (await from(app, route, { headers: { cookie: owner } })).json(),
-  ).toEqual({ alerts: [body], teams: [], team_alerts: [] });
+  ).toEqual({
+    alerts: [{ ...z.looseObject({}).parse(body), ...unchecked }],
+    teams: [],
+    team_alerts: [],
+  });
   expect(
     await (await from(app, route, { headers: { cookie: other } })).json(),
   ).toEqual({ alerts: [], teams: [], team_alerts: [] });
@@ -653,6 +667,270 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
   expect(
     await (await from(app, path, { headers: { cookie: owner } })).json(),
   ).toMatchObject({ rule_channels: {} });
+});
+
+it("resets a personal alert for its owner only, between its checks, and says so in the audit", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const route = "/api/v1/me/alerts";
+  const headers = {
+    cookie: owner,
+    origin: BASE,
+    "content-type": "application/json",
+  };
+  const created = await from(app, route, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      label: "Orders watch",
+      metric: "notification_visible.orders",
+      when: { below: 10 },
+      grain: "month",
+    }),
+  });
+  const { id } = z
+    .object({ id: z.uuid() })
+    .parse(JSON.parse(await created.text()));
+  const reset = (cookie: string, target = id, origin = BASE) =>
+    from(app, `${route}/${target}/reset`, {
+      method: "POST",
+      headers: { cookie, origin },
+    });
+  const state = async () =>
+    (
+      await pool.query<{ reset: boolean; status: string }>(
+        `select r.reset_at is not null as reset,c.status from personal_alert_rule r
+          join alert_check c on c.personal_rule_id=r.id where r.id=$1`,
+        [id],
+      )
+    ).rows[0];
+  const refused = async (response: Response, status: number, error: string) => {
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error });
+  };
+  await refused(await reset(owner), 409, "alerts.being_checked");
+  await migrator.query(
+    "update alert_check set status='passed',finished_at='2026-12-01T08:12:00Z' where personal_rule_id=$1",
+    [id],
+  );
+  expect(
+    await (await from(app, route, { headers: { cookie: owner } })).json(),
+  ).toMatchObject({
+    alerts: [
+      { id, last_checked_at: "2026-12-01T08:12:00.000Z", checking: false },
+    ],
+  });
+  // Another person's alert reads as one that does not exist.
+  const hidden = await reset(other);
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toEqual(
+    await (await reset(other, crypto.randomUUID())).json(),
+  );
+  expect((await reset(owner, id, "https://other.invalid")).status).toBe(403);
+  await refused(await reset(owner, "sales_drop"), 409, "alerts.project_alert");
+  expect(await state()).toEqual({ reset: false, status: "passed" });
+
+  // A dry run asks the database the same, takes it back and says so.
+  const dry = await from(app, `${route}/${id}/reset?dry_run=true`, {
+    method: "POST",
+    headers: { cookie: owner, origin: BASE },
+  });
+  expect(dry.status, await dry.clone().text()).toBe(200);
+  expect(await dry.json()).toMatchObject({ applied: false, reset: false, id });
+  expect(await state()).toEqual({ reset: false, status: "passed" });
+  expect(
+    (
+      await pool.query(
+        `select action,reason,"after" from audit_event where resource_id=$1 and action='reset' and decision='allow'`,
+        [id],
+      )
+    ).rows,
+  ).toEqual([{ action: "reset", reason: "dry_run", after: null }]);
+
+  const done = await reset(owner);
+  expect(done.status, await done.clone().text()).toBe(200);
+  expect(await done.json()).toMatchObject({ applied: true, reset: true, id });
+  expect(await state()).toEqual({ reset: true, status: "pending" });
+  expect(
+    (
+      await pool.query(
+        "select action,reason from audit_event where resource_id=$1 and reason='reset' and decision='allow'",
+        [id],
+      )
+    ).rows,
+  ).toEqual([{ action: "reset", reason: "reset" }]);
+
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where personal_rule_id=$1",
+    [id],
+  );
+  await refused(await reset(owner), 409, "alerts.reset_recently");
+  const listed = async () =>
+    z
+      .object({ alerts: z.array(z.looseObject({})) })
+      .parse(
+        await (await from(app, route, { headers: { cookie: owner } })).json(),
+      ).alerts[0];
+  // Out of tries. A failure lifts no limit: the tries took longer than it.
+  await migrator.query(
+    "update alert_check set status='failed',attempts=3 where personal_rule_id=$1",
+    [id],
+  );
+  expect(await listed()).toMatchObject({
+    id,
+    last_checked_at: null,
+    checking: false,
+    check_failed: true,
+    check_retries: false,
+  });
+  await refused(await reset(owner), 409, "alerts.reset_recently");
+  // One that waits for another try is no check at work: a reset replaces it.
+  await migrator.query(
+    "update alert_check set status='pending',finished_at=null,attempts=1,not_before=now()+interval '5 minutes' where personal_rule_id=$1",
+    [id],
+  );
+  expect(await listed()).toMatchObject({
+    id,
+    last_checked_at: null,
+    checking: false,
+    check_failed: true,
+    check_retries: true,
+  });
+  await migrator.query(
+    "update personal_alert_rule set reset_at=now()-interval '11 minutes' where id=$1",
+    [id],
+  );
+  expect((await reset(owner)).status).toBe(200);
+  expect(await listed()).toMatchObject({
+    checking: true,
+    check_failed: false,
+    check_retries: false,
+  });
+
+  await pool.query("update personal_alert_rule set enabled=false where id=$1", [
+    id,
+  ]);
+  for (const query of ["", "?dry_run=true"])
+    await refused(
+      await from(app, `${route}/${id}/reset${query}`, {
+        method: "POST",
+        headers: { cookie: owner, origin: BASE },
+      }),
+      409,
+      "alerts.paused",
+    );
+});
+
+it("refuses a reset of a personal alert by an impersonated session, a service account and an MCP token", async () => {
+  const route = "/api/v1/me/alerts";
+  const signedIn = await mcpSignIn(["viewer"]);
+  const owner = (
+    await migrator.query<{ id: string }>(
+      'select id from "user" where email=$1',
+      [signedIn.email],
+    )
+  ).rows[0]?.id;
+  const rule = (
+    await migrator.query<{ id: string }>(
+      `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity)
+        values($1,'Orders watch','notification_visible.orders','{"below":10}','day','warning') returning id`,
+      [owner],
+    )
+  ).rows[0]?.id;
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where personal_rule_id=$1",
+    [rule],
+  );
+  const reset = (
+    target: Parameters<typeof from>[0],
+    headers: Record<string, string>,
+    query = "",
+  ) =>
+    from(target, `${route}/${String(rule)}/reset${query}`, {
+      method: "POST",
+      headers,
+    });
+
+  // An admin who views the app as the owner reads only.
+  const started = await from(built.app, "/api/auth/impersonation/start", {
+    method: "POST",
+    headers: {
+      cookie: await signIn(built, ["admin"]),
+      origin: BASE,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ person_id: owner }),
+  });
+  expect(started.status).toBe(200);
+  const viewing = started.headers
+    .getSetCookie()
+    .map((each) => each.split(";")[0])
+    .join("; ");
+
+  const account = await withApiKeys({ roles: ["viewer"] });
+  const { key } = await account.make();
+  const accountApp = createApp({
+    pool,
+    logger,
+    gitSha,
+    auth: account.built.auth,
+    apiKeys: apiKeyRuntime(pool),
+    personalAlerts: personal,
+  });
+
+  const scope = "metrics:read offline_access alerts:write";
+  const connector = await connect(scope, {
+    signedIn,
+    client: await register(scope),
+  });
+  const mcpApp = createApp({
+    pool,
+    logger,
+    gitSha,
+    auth: mcpAuth,
+    personalAlerts: personal,
+  });
+
+  for (const query of ["", "?dry_run=true"]) {
+    expect(
+      (await reset(app, { cookie: viewing, origin: BASE }, query)).status,
+    ).toBe(403);
+    const refused = await reset(
+      accountApp,
+      { authorization: `Bearer ${key}` },
+      query,
+    );
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: "forbidden" });
+    // A connector's token is for MCP, which has no tool for a reset.
+    expect(
+      (
+        await reset(
+          mcpApp,
+          { authorization: `Bearer ${connector.accessToken}` },
+          query,
+        )
+      ).status,
+    ).toBe(401);
+  }
+  expect(
+    (
+      await migrator.query(
+        `select r.reset_at,c.status from personal_alert_rule r join alert_check c on c.personal_rule_id=r.id where r.id=$1`,
+        [rule],
+      )
+    ).rows,
+  ).toEqual([{ reset_at: null, status: "passed" }]);
+  // Control: the same alert, asked for by the owner.
+  expect(
+    (
+      await reset(
+        mcpApp,
+        { cookie: signedIn.cookie, origin: BASE },
+        "?dry_run=true",
+      )
+    ).status,
+  ).toBe(200);
 });
 
 it("requires explicit MCP consent to create and remove personal alerts", async () => {
@@ -754,7 +1032,11 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
   const { id } = z.object({ id: z.uuid() }).parse(created.structuredContent);
   expect(
     (await call(read.accessToken, "list_personal_alerts")).structuredContent,
-  ).toEqual({ alerts: [created.structuredContent] });
+  ).toEqual({
+    alerts: [
+      { ...z.looseObject({}).parse(created.structuredContent), ...unchecked },
+    ],
+  });
   // A connector is told people by id and name, never by address. A sign-in with
   // no name of its own has its address as one, so it gets null.
   const named = await migrator.query<{ id: string }>(

@@ -732,6 +732,10 @@ it("opens demo screens and me without granting access to settings data", async (
       method: "DELETE",
       path: "/api/v1/me/alerts/7ca1354f-579a-4a72-9802-a2747c12a4c2",
     },
+    {
+      method: "POST",
+      path: "/api/v1/me/alerts/7ca1354f-579a-4a72-9802-a2747c12a4c2/reset",
+    },
     { method: "PUT", path: "/api/v1/settings/warehouse-resources" },
     { method: "DELETE", path: "/api/v1/settings/warehouse-resources" },
     { method: "DELETE", path: "/api/v1/admin/connections/sample" },

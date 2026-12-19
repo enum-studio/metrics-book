@@ -23,6 +23,12 @@ import {
   useGroupName,
   usePreview,
 } from "./alert-preview-pane";
+import {
+  LastChecked,
+  ResetButton,
+  useReset,
+  useSavedAlert,
+} from "./alert-reset";
 import type { RuleShape } from "./alert-row";
 import { ChannelStates } from "./channel-states";
 import type { ChannelState } from "./notification-data";
@@ -200,6 +206,8 @@ export function AlertView({
   onClose: () => void;
 }) {
   const preview = usePreview(rule.input);
+  const { alert: saved, slow } = useSavedAlert(rule.name);
+  const reset = useReset();
   const facts = useMetricFacts(rule.shape.metric);
   const format = useNumbers(preview.data?.format ?? facts?.format);
   const groupName = useGroupName();
@@ -245,6 +253,13 @@ export function AlertView({
       : group.value === null
         ? "No value"
         : format.value(group.value);
+  // Under the numbers, or on their own where there are none to show.
+  const checks = (
+    <>
+      <LastChecked alert={saved} slow={slow} />
+      <Refused error={reset.error} />
+    </>
+  );
   const period = latest
     ? namedPeriod(rule.shape.grain, latest.start, rule.period !== undefined)
     : "";
@@ -266,6 +281,7 @@ export function AlertView({
               See the numbers
             </Link>
           )}
+          <ResetButton alert={saved} reset={reset} />
           {rule.onEdit && (
             <button
               type="button"
@@ -317,6 +333,7 @@ export function AlertView({
               filtersText={rule.filtersText}
               past={rule.period !== undefined}
             />
+            {checks}
             {sent.isError && (
               // Not the same as none: the follow-ups could not be read.
               <ErrorState
@@ -394,6 +411,7 @@ export function AlertView({
               )}
           </>
         )}
+        {(!data || data.masked) && checks}
       </div>
     </SideSheet>
   );

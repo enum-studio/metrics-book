@@ -36,6 +36,8 @@ actions.unknown_operation
 actions.unknown_record_type
 alert_editors.not_member
 alert_editors.unknown_team
+alerts.being_checked
+alerts.being_sent
 alerts.channel_closed
 alerts.channel_policy_tag
 alerts.channel_row_rule
@@ -52,7 +54,10 @@ alerts.invalid_period
 alerts.no_change
 alerts.no_expected_range
 alerts.not_team_editor
+alerts.paused
 alerts.policies_outdated
+alerts.project_alert
+alerts.reset_recently
 alerts.stale_revision
 alerts.team_limit
 alerts.unknown_dimension

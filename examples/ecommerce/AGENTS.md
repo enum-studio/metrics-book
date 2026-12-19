@@ -2164,9 +2164,17 @@ before you call a quiet channel good news.
 edit permission and mute status. Personal alerts belong to you; project alerts
 change in git. Only appointed alert editors who are team members can create,
 change, pause or remove a team alert with `mb alerts set --team ROLE` and
-`mb alerts remove ID --team ROLE --expect-revision REVISION`. Members can mute
-one for themselves with `mb alerts mute ID`. Admins replace a team's editors
-with `mb curation alert-editors set ROLE --people EMAIL --expect-revision N`,
+`mb alerts remove ID --team ROLE --expect-revision REVISION`. `mb alerts reset ID`
+checks your own alert again now and tells you again if it still fires for the
+latest period. Run `mb alerts reset ID --team ROLE` only when a person asks: it
+messages the whole team. Inbox entries of the current period are removed, and
+messages not sent yet are dropped. Slack messages and emails already sent stay,
+and a new message is sent. A reset works once in 10 minutes, and its `--dry-run`
+asks the api. `last_checked_at`, `checking`, `check_failed` and `check_retries` in
+the list say how each was last checked. With `check_retries` the failed check is
+tried again by itself within about 15 minutes: wait for it. Members can mute one
+for themselves with `mb alerts mute ID`. Admins replace a team's editors with
+`mb curation alert-editors set ROLE --people EMAIL --expect-revision N`,
 or `--clear` to remove all editors. This curation write needs the person's
 instruction and `mb login --scopes access:write`. Settings > Alert rules groups
 all three scopes; Settings > Notifications controls delivery.

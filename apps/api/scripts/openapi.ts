@@ -185,6 +185,7 @@ export const openApiApp = createApp({
     history: notCalled,
     change: notCalled,
     mute: notCalled,
+    reset: notCalled,
   },
   alertEditors: { list: notCalled, change: notCalled },
   personalAlerts: {
@@ -193,6 +194,7 @@ export const openApiApp = createApp({
     list: notCalled,
     create: notCalled,
     remove: notCalled,
+    reset: notCalled,
   },
   myMetrics: notCalled,
   goals: notCalled,
@@ -400,6 +402,7 @@ export const contractDependencies = {
     history: notCalled,
     change: notCalled,
     mute: notCalled,
+    reset: notCalled,
   },
   alertEditors: { list: invalidInput, change: invalidInput },
   personalAlerts: {
@@ -408,6 +411,7 @@ export const contractDependencies = {
     list: invalidInput,
     create: invalidInput,
     remove: invalidInput,
+    reset: invalidInput,
   },
   myMetrics: invalidInput,
   goals: invalidInput,

@@ -215,6 +215,10 @@ it("says what is true on each settings page, in amber when it needs action", asy
       filters: [],
       by: null,
       when: { above: 1 },
+      last_checked_at: null,
+      checking: false,
+      check_failed: false,
+      check_retries: false,
     });
     client.setQueryData(personalAlertsQuery.queryKey, {
       alerts: [
