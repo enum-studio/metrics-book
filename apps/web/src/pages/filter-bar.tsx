@@ -164,6 +164,7 @@ function Currency({ filter, value }: { filter: ShellFilter; value: string }) {
       <input
         aria-label={sentence(filter.name)}
         className="field w-20 uppercase"
+        data-kept-in-address=""
         value={value}
         maxLength={3}
         onChange={(event) => {

@@ -1,4 +1,4 @@
-import { KEY_NUMBERS_MAX, keyNumbers } from "@metrics-book/charts/page-queries";
+import { KEY_NUMBERS_MAX } from "@metrics-book/charts/page-queries";
 import {
   type QueryClient,
   useMutation,
@@ -6,7 +6,12 @@ import {
 } from "@tanstack/react-query";
 import { treeQuery } from "../api/catalog";
 import { api, ApiError, read } from "../api/client";
+import { ownHomeQuery } from "../api/curation";
+import { standardLead } from "../home/lead";
+import { railPreference } from "../pages/rail";
 import { shellQuery } from "../pages/data";
+import { meQuery } from "../shell/theme";
+import { personViewer } from "../pages/viewer";
 import { PIN_LIMIT, pinLimitReached, pinsQuery, refusalText } from "./queries";
 
 const missing = (error: unknown) =>
@@ -66,16 +71,28 @@ async function addAll(
   return { added, pinned };
 }
 
-/** The project's key numbers the reader may see, as pins name them. */
+/** The key numbers the home shows with nothing pinned, as pins name them. */
 async function standardNumbers(client: QueryClient): Promise<string[]> {
-  const [tree, shell] = await Promise.all([
+  const [tree, shell, me, home] = await Promise.all([
     client.query(treeQuery),
     client.query(shellQuery),
+    client.query(meQuery),
+    client.query(ownHomeQuery),
   ]);
-  return keyNumbers(
+  const sections = home.fallback ? [] : home.sections;
+  // The team the Team switcher shows; one that is gone counts as none picked.
+  const saved = railPreference(`team:${personViewer(me.id)}`);
+  const picked =
+    sections.some((team) => team.role === saved) ||
+    shell.groups.some((group) => group.teams?.includes(saved))
+      ? saved
+      : "";
+  return standardLead(
     tree.domains.flatMap((domain) => domain.metrics),
-    shell.home?.metrics,
-  ).map((metric) => `${metric.dataset}.${metric.name}`);
+    shell,
+    sections,
+    picked,
+  ).leads.map((metric) => `${metric.dataset}.${metric.name}`);
 }
 
 /** The person's pins now, and the metrics among them they may open, in order. */

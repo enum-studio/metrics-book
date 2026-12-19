@@ -81,6 +81,12 @@ export const teamHome = storedHome
   .extend({
     items: z.array(slot),
     item_count: z.number(),
+    key_numbers: z
+      .array(z.object({ dataset: z.string(), metric: z.string() }))
+      .optional()
+      .describe(
+        "On your own home, for a team shell.yml declares: the metrics curated here that lead the home, in this order, less the ones whose number you may not see, at most 8.",
+      ),
     declared: z
       .boolean()
       .describe(
