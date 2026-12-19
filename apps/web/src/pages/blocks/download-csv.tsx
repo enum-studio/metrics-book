@@ -6,15 +6,19 @@ import { materializePageCsv, type PageCsv } from "../page-csv";
 export function DownloadText({
   name,
   text,
+  waits = false,
 }: {
   name: string;
   text: () => string;
+  /** A part of the file is still being read. */
+  waits?: boolean;
 }) {
   return (
     <button
       type="button"
       className="mb-button"
       data-screen-only=""
+      disabled={waits}
       onClick={() => {
         const url = URL.createObjectURL(
           new Blob([text()], { type: "text/csv;charset=utf-8" }),

@@ -15,9 +15,13 @@ import { PageReadContext, pageReadQuery } from "./page-read";
  * step of a trend and the split of a table, and how they change one. `choose`
  * is left out where nothing is chosen: an exported file, a presentation and a
  * block in a person's space.
+ *
+ * `openRows` are the filters an exported file was asked with, which name the
+ * rows that stand open. On a live page the address names them.
  */
 export type BlockChoices = {
   chosen: Readonly<Record<string, string>>;
+  openRows?: Readonly<Record<string, unknown>>;
   /**
    * Draws a block as chosen; undefined goes back to its author's. `clear` are
    * the address's other keys that a choice leaves behind.

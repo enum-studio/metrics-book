@@ -71,7 +71,10 @@ CLAUDE_LAUNCH = ".claude/launch.json"
 PROJECT_CLAUDE_LAUNCH = ASSETS / "project/claude_launch.json"
 # The core guards mb forms, mb secrets remove in every form included; projects
 # also guard Python module invocation.
-PROJECT_WIDE_ASK = ["Bash(*metrics_book *secrets *)"]
+PROJECT_WIDE_ASK = [
+    "Bash(python* -m metrics_book *secrets *)",
+    "Bash(uv run python* -m metrics_book *secrets *)",
+]
 PROJECT_ALLOW = ["Bash(mb *)"]
 
 
