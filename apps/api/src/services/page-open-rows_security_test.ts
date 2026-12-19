@@ -464,6 +464,28 @@ describe("the open rows of an export", () => {
     expect(text).not.toContain(name);
   });
 
+  it("writes the values it is filtered by as text", async () => {
+    const value = "![x](//evil.example)\n\n# Heading";
+    const { text } = await read(
+      { currency: value, country: [value] },
+      {
+        page: {
+          filters: ["period", "compare", "currency", "country"],
+          filter_definitions: [
+            { name: "period", kind: "period", default: "last_month" },
+            { name: "compare", kind: "compare", default: "none" },
+            { name: "currency", kind: "currency", default: "EUR" },
+            { name: "country", kind: "dimension", dimension: CATEGORY },
+          ],
+        },
+      },
+    );
+    const written = "!\\[x\\](//evil.example) # Heading";
+    expect(text).toContain(`Currency: ${written}.`);
+    expect(text).toContain(`country: ${written}.`);
+    expect(text).not.toContain("![x]");
+  });
+
   it.each([
     ["# Heading", "> \\# Heading: "],
     ["- item", "> \\- item: "],

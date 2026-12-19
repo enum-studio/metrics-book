@@ -71,6 +71,7 @@ it.each([
   ["a column name", "net_sales_dkk", "net_sales_dkk"],
   ["an ampersand", "R&D; Food & drink", "R\\&D; Food & drink"],
   ["a negative number", "-12.50", "-12.50"],
+  ["a closing number sign", "Acme ##", "Acme \\##"],
 ])("writes %s of the data as text in a cell", (_name, value, written) => {
   expect(markdownTable(["Name"], [[value]])).toBe(
     `| Name |\n| --- |\n| ${written} |`,
@@ -79,6 +80,7 @@ it.each([
 
 it.each([
   ["paid_search", "`paid_search`"],
+  ["", "an empty value"],
   ["a|b\\c", "`a|b\\c`"],
   ["` [x](//evil.example) `", "`` ` [x](//evil.example) ` ``"],
 ])(

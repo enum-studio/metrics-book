@@ -175,7 +175,8 @@ class Emphasis {
 const oneLine = (text: string) => text.replaceAll(/[\r\n]+/g, " ");
 /**
  * Text as Markdown that reads as exactly that text: no value of the data, a
- * name or a label may format the file, link out of it or add a table column.
+ * name or a label may format the file, hide an address behind a link or add a
+ * table column. A bare address stays as it is, and a viewer may link it.
  * An underscore inside a word and a lone ampersand format nothing, so a column
  * name stays the name a query takes.
  */
@@ -185,7 +186,7 @@ const cell = (value: unknown): string => {
   return oneLine(
     typeof value === "string" ? value : JSON.stringify(value),
   ).replaceAll(
-    /[\\`*~[\]<>|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&(?=#?[\p{L}\p{N}]+;)/gu,
+    /[\\`*~[\]<>|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&(?=#?[\p{L}\p{N}]+;)|(?<=\s)#(?=#*\s*$)/gu,
     "\\$&",
   );
 };
@@ -197,6 +198,7 @@ const lineStart = (value: unknown): string =>
 /** A value in a code span, where a backslash is a character of the value. */
 const code = (value: string): string => {
   const text = oneLine(value);
+  if (text === "") return "an empty value";
   const runs = (text.match(/`+/gu) ?? []).map((run) => run.length);
   const fence = "`".repeat(Math.max(0, ...runs) + 1);
   // Markdown drops one space at each end, unless the text is spaces alone.
@@ -3252,7 +3254,7 @@ export function createPageMarkdown(deps: Deps) {
         `Period: ${applied.range.start} to ${applied.range.end}.`,
         `Compare: ${applied.compare.replaceAll("_", " ")}.`,
       ]),
-      ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
+      ...(applied.currency ? [`Currency: ${cell(applied.currency)}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)
         .map(([name, values]) => {
