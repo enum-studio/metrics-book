@@ -2,6 +2,8 @@ import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
+import type { RowsChoice } from "./metric-rows-choice.js";
+import { type Joins, joinsOf, type Step } from "./metric-rows-joins.js";
 import type { How, Part, RowList } from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
@@ -10,12 +12,25 @@ import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
  * (docs/specs/2026-12-16-rows-behind-a-number.md, R3 and R5).
  */
 
+/** A project that chooses nothing. */
+export const NO_CHOICE: RowsChoice = {
+  columns: () => undefined,
+  named: () => undefined,
+  entity: () => undefined,
+  ruled: () => [],
+  open: () => Promise.resolve(new Set()),
+};
+
 /** One answer's most columns. */
 const MAX_COLUMNS = 50;
+/** The most a screen shows, what the row adds included. A choice is of one fewer. */
+export const SHOWN_COLUMNS = 8;
 
 export type Field = RowSchema["models"][number]["fields"][number];
 export type Column = NonNullable<RowsAnswer["rows"]>["columns"][number] & {
   aql: string;
+  /** Whether taking it can lose a row (metric-rows-joins.ts). */
+  loses: boolean;
 };
 export const maskOf = (tags: readonly PolicyTagNote[]) =>
   tags.find((tag) => tag.masked && !GROUPABLE_MASKS.has(tag.mask)) ??
@@ -185,12 +200,34 @@ export function exposes(
 }
 
 /**
- * The columns of a list: the key, the date the period filters on, what the row
- * adds, then the model's visible dimensions as the project wrote them. Every
- * column is a field of the row's own model, so none can repeat a row. There are
- * two exceptions: a date each row finds one of (periodField), and a distinct
- * count, whose rows are the things counted and whose columns are those of the
- * model the counted field points at.
+ * Which joined columns a list takes: every one it may, those whose join loses
+ * no row, or none but those of the row's own model.
+ */
+export type Taken = "all" | "lossless" | "own";
+export type Layout = {
+  key: Field;
+  columns: Column[];
+  /** The labels of columns this reader may not have. */
+  hidden: string[];
+  /** The fields whose columns are left out because of `taken`. */
+  dropped: Field[];
+};
+
+export const labelOf = ({ label, name }: Pick<Field, "label" | "name">) =>
+  label ?? name;
+
+/**
+ * The columns of a list. Without a choice: the key, the date the period
+ * filters on, what the row adds, then the model's visible dimensions as the
+ * project wrote them, with a name in the place of an id where an entity page
+ * declares one. With one: the chosen columns, what the row adds, and after them
+ * the rest, which the CSV alone holds.
+ *
+ * A column of another model is taken only where every join on the way finds at
+ * most one row, so none can repeat a row as declared, where no second way leads
+ * there, and where the query of this reader may make those joins. The rows of a
+ * distinct count are the things counted, and their columns those of the model
+ * the counted field points at.
  */
 export function layOut(
   { name, label, part }: { name: string; label: string; part: RowList },
@@ -198,17 +235,21 @@ export function layOut(
   definition: ShowDataset,
   schema: RowSchema,
   fields: ReadonlyMap<string, Field>,
-): { key: Field; columns: Column[]; hidden: string[] } | null {
-  const pointsAt = (from: string) =>
-    schema.relationships.flatMap(({ from: end, to, active, cardinality }) =>
-      active && `${end.model}.${end.field}` === from
-        ? [{ model: to.model, field: to.field, cardinality }]
-        : active &&
-            cardinality === "one_to_one" &&
-            `${to.model}.${to.field}` === from
-          ? [{ model: end.model, field: end.field, cardinality }]
-          : [],
-    );
+  choice: Omit<RowsChoice, "open" | "ruled" | "columns"> & {
+    /** The columns chosen for a model's rows, for the metric asked for. */
+    columns: (model: string) => readonly string[] | undefined;
+    ruled: readonly string[];
+  },
+  taken: Taken = "all",
+): Layout | null {
+  // What is not told of every join leaves no way that is surely the only one.
+  const told =
+    !schema.truncated && schema.unsure_joins !== null && part.switches !== null;
+  const joins = joinsOf(
+    schema.relationships,
+    [...(schema.unsure_joins ?? []), ...(part.switches ?? [])],
+    schema.interval_joins,
+  );
   const keyOf = (model: string) =>
     schema.models
       .find((each) => each.name === model)
@@ -221,120 +262,267 @@ export function layOut(
       : `${part.model}.${ownKey.name}`);
   const key = keyField === null ? undefined : fields.get(keyField);
   if (keyField === null || key === undefined) return null;
+  /** The join to the one thing each value of a field names, by its key. */
+  const toThing = (at: string) =>
+    joins
+      .from(at)
+      .find(
+        ({ to }) =>
+          keyOf(to.model).length === 1 && keyOf(to.model)[0]?.name === to.field,
+      );
+  const thingOf = (at: string) => toThing(at)?.to;
+  const toCounted = part.counted === null ? undefined : toThing(part.counted);
+  const counted = toCounted?.to;
+  const source = part.counted === null ? part.model : (counted?.model ?? "");
 
   // anfra writes a time of day with a function the row rule proof does not
   // read, and one such column would refuse the whole list.
   const listable = (field: Field) =>
     namesRows(field) && !(schema.row_scoped && field.type === "datetime");
+  const open = (at: { model: string; field: string }) => {
+    const field = fields.get(`${at.model}.${at.field}`);
+    return (
+      field !== undefined && !field.locked && maskOf(field.tags) === undefined
+    );
+  };
+  const modelOf = (at: string) => at.slice(0, at.indexOf("."));
+  /**
+   * The joins from a row to a field, or null where there is no one way. A list
+   * of things counted joins from the rows that name them, so its columns are
+   * theirs only through that join: an order has a country of its own, which is
+   * not its customer's. A number may take other joins than its dataset's, such
+   * as to an order's recipient and not its buyer, and the list takes the same.
+   */
+  const wayTo = (at: string): readonly Step[] | null => {
+    if (part.counted === null && modelOf(at) === part.model) return [];
+    const way = joins.way(part.model, modelOf(at));
+    if (!told || !way?.only) return null;
+    return part.counted === null ||
+      (toCounted !== undefined && way.steps.includes(toCounted))
+      ? way.steps
+      : null;
+  };
+  /**
+   * Whether taking a column can lose a row. A row rule already asks for every
+   * row that the way to its model passes, so no more are lost there.
+   */
+  const losesOn = (at: string) =>
+    (wayTo(at)?.some((step) => step.loses) ?? false) &&
+    !(
+      schema.row_scoped &&
+      choice.ruled.some((ruled) => {
+        const way = joins.way(part.model, ruled);
+        return (
+          way?.only && way.steps.some(({ to }) => to.model === modelOf(at))
+        );
+      })
+    );
+  /**
+   * Whether this reader's list may have a column, and why not: there is none
+   * here, it is hidden from them, or `taken` leaves it out.
+   */
+  const standing = (at: string): "taken" | "absent" | "hidden" | "dropped" => {
+    const field = fields.get(at);
+    const way = wayTo(at);
+    if (field === undefined || way === null) return "absent";
+    if (!listable(field)) return "hidden";
+    if (way.length === 0) return "taken";
+    // No query may join on a masked field. Under row rules it may join only
+    // what leads to every model a rule reads (row-plan.ts).
+    if (!way.every(({ from, to }) => open(from) && open(to))) return "hidden";
+    if (
+      schema.row_scoped &&
+      (choice.ruled.length === 0 ||
+        !choice.ruled.every(
+          (ruled) =>
+            ruled === modelOf(at) || joins.way(modelOf(at), ruled) !== null,
+        ))
+    )
+      return "hidden";
+    return taken === "own" || (taken === "lossless" && losesOn(at))
+      ? "dropped"
+      : "taken";
+  };
+
   const names = new Set<string>();
   const alias = (wanted: string) => {
-    let name = wanted;
-    for (let count = 2; names.has(name); count++)
-      name = `${wanted}_${String(count)}`;
-    names.add(name);
-    return name;
+    let free = wanted;
+    for (let count = 2; names.has(free); count++)
+      free = `${wanted}_${String(count)}`;
+    names.add(free);
+    return free;
   };
-  const columnOf = (
-    field: Field,
-    at: string,
-    role: Column["role"],
-  ): Column => ({
-    name: alias(field.name),
-    label: field.label ?? field.name,
-    field: at,
-    type: field.type,
-    role,
-    mask: null,
-    aql: at,
-  });
+  const columns: Column[] = [];
   const hidden: string[] = [];
-  const columns = [columnOf(key, keyField, "key")];
-  const taken = new Set([keyField]);
+  const dropped: Field[] = [];
+  const listed = new Set<string>();
+  /** Adds a field's column where the list may have it. */
+  const add = (
+    at: string,
+    shown: boolean,
+    role: Column["role"] = "other",
+  ): Column | undefined => {
+    const field = fields.get(at);
+    if (field === undefined || listed.has(at) || columns.length >= MAX_COLUMNS)
+      return undefined;
+    const found = role === "other" ? standing(at) : "taken";
+    if (found === "absent") return undefined;
+    listed.add(at);
+    if (found !== "taken") {
+      if (found === "dropped") dropped.push(field);
+      // The catalog names no hidden field, so the answer does not either.
+      else if (!field.hidden) hidden.push(labelOf(field));
+      return undefined;
+    }
+    const column: Column = {
+      name: alias(field.name),
+      label: labelOf(field),
+      field: at,
+      type: field.type,
+      role,
+      mask: null,
+      shown,
+      link: null,
+      aql: at,
+      loses: role === "other" && losesOn(at),
+    };
+    columns.push(column);
+    return column;
+  };
+  const addValue = () => {
+    columns.push({
+      name: alias(name),
+      label,
+      field: null,
+      type: null,
+      role: "value",
+      mask: null,
+      // Each row of a count adds 1, which says nothing.
+      shown: part.how !== "count" && part.how !== "distinct",
+      link: null,
+      aql: part.aql,
+      loses: false,
+    });
+  };
 
-  let source = part.model;
-  let joined = true;
-  if (part.counted !== null) {
-    // The counted thing's own columns, where each value finds one row.
-    const entity = pointsAt(part.counted).find(
-      ({ model, field }) =>
-        keyOf(model).length === 1 && keyOf(model)[0]?.name === field,
-    );
-    source = entity?.model ?? "";
-    if (entity) {
-      const found = fields.get(`${entity.model}.${entity.field}`);
-      taken.add(`${entity.model}.${entity.field}`);
-      // They are joined on the counted field, and no query may join on a
-      // masked one, so its stand-ins are listed alone.
-      joined = [key, found].every(
-        (end) =>
-          end !== undefined && !end.locked && maskOf(end.tags) === undefined,
-      );
-    }
-  } else {
-    const period = filters.find((filter) => filter.operator === "between");
-    const date =
-      period && periodField(period.field, part.model, schema.relationships);
-    const field = date ? fields.get(date) : undefined;
-    if (date && field && !taken.has(date) && listable(field)) {
-      taken.add(date);
-      columns.push(columnOf(field, date, "date"));
-    }
+  const period =
+    part.counted === null
+      ? filters.find((filter) => filter.operator === "between")
+      : undefined;
+  const dated =
+    period && periodField(period.field, part, schema.relationships, joins);
+  const datedField = dated ? fields.get(dated) : undefined;
+  const date = dated && datedField && listable(datedField) ? dated : undefined;
+  // The counted field and the key it points at are one value.
+  const thing = counted && `${counted.model}.${counted.field}`;
+
+  const chosen = choice.columns(source);
+  if (chosen !== undefined) {
+    for (const at of chosen)
+      if (at === keyField || at === thing) add(keyField, true, "key");
+      else add(at, true, at === date ? "date" : "other");
+    // None of them is this reader's: what names the row stands alone.
+    if (columns.length === 0) add(keyField, true, "key");
+    addValue();
   }
-  columns.push({
-    name: alias(name),
-    label,
-    field: null,
-    type: null,
-    role: "value",
-    mask: null,
-    aql: part.aql,
-  });
+  add(keyField, chosen === undefined, "key");
+  if (thing !== undefined) listed.add(thing);
+  if (date !== undefined) add(date, chosen === undefined, "date");
+  if (chosen === undefined) addValue();
+
   // What the row names elsewhere comes first, such as an order line's order.
   // Those fields are often hidden, which anfra's own answer leaves out.
   const links = (
     schema.models.find((each) => each.name === source)?.fields ?? []
-  )
-    .filter(
-      ({ name: each, hidden: unlisted }) =>
-        unlisted &&
-        pointsAt(`${source}.${each}`).some(
-          ({ model, field }) =>
-            keyOf(model)[0]?.name === field &&
-            fields.get(`${model}.${field}`)?.type !== "date",
-        ),
-    )
-    .map((each) => each.name);
-  const shown = (
+  ).flatMap(({ name: each, hidden: unlisted }) => {
+    const at = `${source}.${each}`;
+    const to = unlisted ? thingOf(at) : undefined;
+    return to && fields.get(`${to.model}.${to.field}`)?.type !== "date"
+      ? [at]
+      : [];
+  });
+  const own = (
     definition.models?.find((model) => model.name === source)?.fields ?? []
   ).flatMap(({ name: each, role, hidden: unlisted }) =>
-    role === "dimension" && !unlisted ? [each] : [],
+    role === "dimension" && !unlisted ? [`${source}.${each}`] : [],
   );
-  for (const each of new Set([...links, ...shown])) {
-    if (columns.length >= MAX_COLUMNS) break;
-    const at = `${source}.${each}`;
-    const field = fields.get(at);
-    if (field === undefined || taken.has(at)) continue;
-    if (!joined || !listable(field)) {
-      hidden.push(field.label ?? field.name);
-      continue;
-    }
-    columns.push(columnOf(field, at, "other"));
+  /**
+   * The field that names what an id points at, where its entity page declares
+   * one and taking it can lose no row. A name is a default, so anything else
+   * leaves the id as it is. A policy tag on the name or the id may mean a
+   * person, who is named only where the project chose to, whoever reads it.
+   */
+  const nameOf = (at: string): string | undefined => {
+    const to = thingOf(at);
+    const page = to && choice.entity(`${to.model}.${to.field}`);
+    if (page === undefined || modelOf(page.label) !== to?.model)
+      return undefined;
+    const untagged = [page.label, page.key, at].every(
+      (each) => fields.get(each)?.tags.length === 0,
+    );
+    return untagged &&
+      !losesOn(page.label) &&
+      !listed.has(page.label) &&
+      standing(page.label) === "taken" &&
+      standing(at) === "taken"
+      ? page.label
+      : undefined;
+  };
+  for (const at of new Set([...links, ...own])) {
+    const named = chosen === undefined && !listed.has(at) && nameOf(at);
+    if (named) add(named, true);
+    add(at, chosen === undefined && !named);
   }
-  return { key, columns, hidden };
+  // The screen has room for this many; the CSV holds them all.
+  for (const column of columns
+    .filter(({ shown }) => shown)
+    .slice(SHOWN_COLUMNS))
+    column.shown = false;
+
+  for (const column of columns.filter(({ shown }) => shown)) {
+    const page = column.field === null ? undefined : choice.named(column.field);
+    if (page === undefined || column.field === null) continue;
+    const last = wayTo(column.field)?.at(-1);
+    const pointing =
+      last && `${last.to.model}.${last.to.field}` === page.key
+        ? `${last.from.model}.${last.from.field}`
+        : undefined;
+    const held =
+      columns.find(({ field }) => field === page.key) ??
+      columns.find(({ field }) => field !== null && field === pointing) ??
+      (page.key === thing
+        ? columns.find(({ role }) => role === "key")
+        : standing(page.key) === "taken"
+          ? add(page.key, false)
+          : undefined);
+    const clear = [column, held].every(
+      (each) =>
+        each !== undefined &&
+        maskOf(fields.get(each.field ?? "")?.tags ?? []) === undefined,
+    );
+    if (held !== undefined && clear)
+      column.link = { page: page.page, key: held.name };
+  }
+  return { key, columns, hidden, dropped };
 }
 
 /**
  * The field that dates a row: the filtered one when it is the row's own, the
  * row's own field that points at it, or the filtered one again when each row
  * finds one value of it. A date reached the other way round, as a month's days
- * are from the month, would repeat the row, so there is none.
+ * are from the month, would repeat the row, so there is none. Nor is there one
+ * where the number sets a join on the way: its date may be another of the row's.
  */
 function periodField(
   filtered: string,
-  model: string,
+  { model, switches }: Pick<RowList, "model" | "switches">,
   relationships: RowSchema["relationships"],
+  joins: Joins,
 ): string | null {
   if (filtered.startsWith(`${model}.`)) return filtered;
+  const of = filtered.slice(0, filtered.indexOf("."));
+  if (switches?.length !== 0 && !(switches && joins.way(model, of)?.only))
+    return null;
   const active = relationships.filter((each) => each.active);
   const joined = active.find(
     ({ from, to }) =>
@@ -349,7 +537,5 @@ function periodField(
       if (to.model === each && cardinality === "one_to_one")
         reached.add(from.model);
     }
-  return reached.has(filtered.slice(0, filtered.indexOf(".")))
-    ? filtered
-    : null;
+  return reached.has(of) ? filtered : null;
 }
