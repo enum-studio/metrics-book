@@ -14840,6 +14840,11 @@ export interface operations {
               id: string;
               label: string;
               last_checked_at: string | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string;
               name: string;
               /** @enum {string} */
@@ -14923,6 +14928,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -14964,12 +14975,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -15111,6 +15133,11 @@ export interface operations {
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           metric: string;
           /**
            * @default warning
@@ -15154,6 +15181,11 @@ export interface operations {
             /** Format: uuid */
             id: string;
             label: string;
+            max_messages: {
+              count: number;
+              /** @enum {string} */
+              per: "day" | "week" | "month";
+            } | null;
             metric: string;
             name: string;
             /** @enum {string} */
@@ -16510,6 +16542,11 @@ export interface operations {
               /** @enum {string} */
               grain?: "day" | "week" | "month";
               label?: string | null;
+              max_messages?: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string | null;
               name: string;
               /** @enum {string} */
@@ -16668,6 +16705,11 @@ export interface operations {
               /** @enum {string} */
               grain?: "day" | "week" | "month";
               label?: string | null;
+              max_messages?: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string | null;
               name: string;
               /** @enum {string} */
@@ -29781,6 +29823,11 @@ export interface operations {
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           metric: string;
           /** @enum {string} */
           severity: "info" | "warning" | "critical";
@@ -29877,6 +29924,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -29918,12 +29971,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -30226,6 +30290,11 @@ export interface operations {
           /** @enum {string} */
           grain?: "day" | "week" | "month";
           label?: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           /** Format: uuid */
           revision: string;
           /** @enum {string} */
@@ -30323,6 +30392,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -30364,12 +30439,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -30579,6 +30665,12 @@ export interface operations {
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
+                /** @default null */
+                max_messages: {
+                  count: number;
+                  /** @enum {string} */
+                  per: "day" | "week" | "month";
+                } | null;
                 metric: string | null;
                 /** @enum {string} */
                 severity: "info" | "warning" | "critical";
@@ -30620,6 +30712,12 @@ export interface operations {
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
+                /** @default null */
+                max_messages: {
+                  count: number;
+                  /** @enum {string} */
+                  per: "day" | "week" | "month";
+                } | null;
                 metric: string | null;
                 /** @enum {string} */
                 severity: "info" | "warning" | "critical";

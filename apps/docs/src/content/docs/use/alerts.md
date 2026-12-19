@@ -39,6 +39,12 @@ The delivery schedule sends each alert as it fires, or one daily digest at the h
 
 Without the digest, an alert that watches several values, such as each country, sends you one message for the period, not one for each value. When another value goes over later, Slack replies under the first message. Email sends at most one more that day, with the new values first. A message lists up to 20 values and counts the rest.
 
+## Limit how often an alert writes to you
+
+In the alert's form, switch on Limit messages and choose a number a day, week or month, such as 3 a week. It counts emails and Slack messages separately, and each person on their own. In a team's alert the limit is set by its editors.
+
+The last message says that more changes show in Metrics Book only. Alerts still lists everything, and says "Slack: not sent" or "Email: not sent" beside what the limit held back. In a new week it is sent after all, if the next check still finds the same period over its limit. A daily digest comes whatever the limit.
+
 ## Turn an alert off for yourself
 
 Settings, under Alert rules, lists the alerts you made, your teams' alerts and your company's. A company alert reaches you only if it names you. Each has a switch. Turning it off stops that alert from reaching you, and nobody else.

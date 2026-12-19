@@ -42,6 +42,7 @@ Keep the template marker when working with the shipped file. For a new rule, use
 | Alert outside an expected range | Use `when: { outside: expected }`. Set `expected.min` and `expected.max` for that qualified metric under `metrics` in `semantic/metric_values.yml`. Quote both decimals in the metric's raw units. The endpoints are included in the range. |
 | Check each group | Use dimensions from the same dataset, for example `by: [fct_orders_base__orders.channel]` for the net sales rule. Omit `by` to check the total. Add `skip_empty: true` to leave out a group whose `by` values are all empty, so a rating with no partner raises no alert that names nobody. It leaves nothing out when a `by` field is masked for the reader, because a masked value reads as empty. It defaults to false and needs `by`; personal and team alerts have no `by`. |
 | Change the period or severity | Use `grain: day`, `week` or `month` and `severity: info`, `warning` or `critical`. Both fields are required in YAML. |
+| Limit its messages | Add `max_messages: { count: 3, per: week }`, with a count from 1 to 100 and `per: day`, `week` or `month`. Leave it out for no limit. [Limit an alert's messages](#limit-an-alerts-messages) |
 | Route to people | Add `owner`, `followers`, project role names or `person:<id>` to `notify`. Use `mb alerts recipients --json` to look up active people and roles. The web draft form offers the business owner, yourself and named people. |
 | Name a Slack channel | Add `channel:<name>` to `notify`, with the channel listed in `stack.yml`. The channel gets one message per period. [Send an alert to a Slack channel](#send-an-alert-to-a-slack-channel) |
 
@@ -103,6 +104,23 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
 
 To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. This works for a personal alert and for a team's alert. A project alert changes in git.
+
+## Limit an alert's messages
+
+An alert can send at most a number of messages a day, week or month. Personal, team and project alerts all take the limit:
+
+```bash
+mb alerts create shop.sales --label "Sales drop" --change=-10% --max-messages 3/week
+mb alerts set --team finance --id ID --expect-revision REVISION --max-messages none
+```
+
+In `alerts/<rule_name>.yml` it is `max_messages: { count: 3, per: week }`.
+
+The limit counts for each person, emails and Slack messages separately, and for each Slack channel. A reply in a thread counts as a message. One that was surely refused does not. Days, weeks and months are calendar ones, in the timezone of the person's notification settings and in UTC for a Slack channel. A week starts on the project's `week_starts`.
+
+The last message that the limit allows ends with "Last message from this alert this week. More changes show in Metrics Book only." After that the inbox still records everything, and says "Slack: not sent" beside what was held back. Project admins get no notice about it. The next check of the same period in a new week sends what was held back, if it is still over the alert's limit.
+
+A daily digest covers all alerts in one message, so it comes whatever the limit and uses up none of it. A changed limit holds at once. A reset starts the count over. A personal alert changed on the screen is replaced by a new one, so its count starts over too.
 
 ## Choose channels and delivery times
 

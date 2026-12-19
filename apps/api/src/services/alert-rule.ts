@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   alertCondition,
+  alertMaxMessages,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
 import { alertField, alertFilters, type AlertFilter } from "./alert-fields.js";
@@ -12,6 +13,7 @@ export const storedAlertFields = z.object({
   severity: z.enum(["info", "warning", "critical"]),
   filters: alertFilters.default([]),
   breakdown: alertField.nullable().default(null),
+  max_messages: alertMaxMessages.nullable().default(null),
 });
 /**
  * A rule as the alert service evaluates it: a project rule, or a personal or
@@ -36,6 +38,7 @@ export function alertRule(
     grain: stored.grain,
     severity: stored.severity,
     notify,
+    ...(stored.max_messages && { max_messages: stored.max_messages }),
     ...(filters.length > 0 && { filters }),
     // One breakdown leaves an empty value out, as skip_empty does.
     ...(stored.breakdown && { by: [stored.breakdown], skip_empty: true }),

@@ -96,6 +96,7 @@ const MINE: PersonalAlert = {
   severity: "warning",
   filters: [],
   by: COUNTRY,
+  max_messages: null,
   enabled: true,
   channels: ["inbox", "email"],
   last_checked_at: "2026-12-01T08:12:00.000Z",
@@ -119,6 +120,7 @@ const TEAM_ALERT: Alerts["team_alerts"][number] = {
   severity: "warning",
   filters: [{ field: COUNTRY, values: ["DK"] }],
   by: null,
+  max_messages: null,
   enabled: true,
   revision: "current-revision",
   muted: false,
@@ -920,8 +922,105 @@ it("saves a team edit with its revision and keeps its metric fixed", async () =>
     severity: "warning",
     filters: [{ field: COUNTRY, values: ["DK"] }],
     by: null,
+    max_messages: null,
     enabled: true,
   });
+});
+
+const toggle = () =>
+  Array.from(document.querySelectorAll("dialog label"))
+    .find((label) => label.textContent === "Limit messages")
+    ?.querySelector("input");
+const count = () =>
+  document.querySelector<HTMLInputElement>(
+    'dialog input[aria-label="Number of messages"]',
+  );
+
+it("limits a team alert's messages from 1 to 100, off until it is switched on", async () => {
+  const traffic = answering((request) =>
+    request.method === "PATCH"
+      ? Response.json({ applied: true, alert: TEAM_ALERT })
+      : Response.json(SPLIT_PREVIEW),
+  );
+  await openAt("/settings/alerts", (client) => {
+    seed(client, { alerts: [], teams: [TEAM], team_alerts: [TEAM_ALERT] });
+  });
+  act(() => {
+    button("Sales under 50").click();
+  });
+  expect(document.querySelector("dialog")?.textContent).not.toContain(
+    "at most",
+  );
+  act(() => {
+    button("Edit alert").click();
+  });
+  expect(toggle()?.checked).toBe(false);
+  expect(count()).toBeNull();
+  act(() => {
+    toggle()?.click();
+  });
+  const input = count();
+  if (!input) throw new Error("Missing number of messages");
+  for (const refused of ["", "0", "101", "1.5", "-1"]) {
+    type(input, refused);
+    expect(button("Save changes").disabled).toBe(true);
+  }
+  expect(document.querySelector("dialog [role=alert]")?.textContent).toBe(
+    "Use a whole number from 1 to 100.",
+  );
+  type(input, "5");
+  await act(async () => {
+    button("Save changes").click();
+    await vi.waitFor(() => {
+      expect(traffic.requests.map((request) => request.method)).toContain(
+        "PATCH",
+      );
+    });
+  });
+  traffic.done();
+  const patch = traffic.requests.find((request) => request.method === "PATCH");
+  expect(await patch?.json()).toMatchObject({
+    max_messages: { count: 5, per: "week" },
+  });
+});
+
+it("states the limit of an opened alert, and what it held back as no failure", async () => {
+  await openAt("/settings/alerts", (client) => {
+    seed(client, {
+      alerts: [{ ...MINE, max_messages: { count: 1, per: "day" } }],
+      teams: [],
+      team_alerts: [],
+    });
+    client.setQueryData(
+      alertNotificationsQuery(MINE.name, "2026-11-01").queryKey,
+      {
+        notifications: [],
+        undelivered: [
+          {
+            channel: "slack" as const,
+            reason: "message_limit",
+            message: "This alert reached its limit of 1 message a day.",
+            uncertain: false,
+          },
+        ],
+      },
+    );
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  const sheet = document.querySelector("dialog[open]");
+  expect(sheet?.textContent).toContain(
+    "Sends each person at most 1 email and 1 Slack message a day. Metrics Book still shows everything.",
+  );
+  expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
+    "Slack: not sent. This alert reached its limit of 1 message a day.",
+  );
+  act(() => {
+    button("Edit alert").click();
+  });
+  expect(toggle()?.checked).toBe(true);
+  expect(count()?.value).toBe("1");
 });
 
 it("hides a withheld team alert's metric, condition and numbers", async () => {

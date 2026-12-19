@@ -208,6 +208,9 @@ FUNCTIONS = frozenset(
         "alert_channel_release",
         "alert_channel_finish",
         "alert_rule_reset",
+        "alert_max_messages_valid",
+        "alert_message_limit_valid",
+        "alert_limit_start",
         "notification_settings_reschedule",
         "personal_alert_rule_enqueue",
         "personal_alert_rule_guard",
@@ -1821,8 +1824,9 @@ create function public.catalog_policy_tag_keys(tags jsonb) returns boolean
   ) end
 $$;"""
 
-# personal_alert_rule and team_alert_rule check their filters and breakdown with
-# these, so they precede both tables. The text is the migration's own (0143).
+# personal_alert_rule and team_alert_rule check their filters, breakdown and limit of
+# messages with these, so they precede both tables. The text is the migrations' own
+# (0143 and 0150).
 ALERT_FILTER_PREDICATES = r"""create function public.alert_filters_valid(filters jsonb) returns boolean
 language sql immutable parallel safe set search_path=pg_catalog as $$
   select case
@@ -1843,4 +1847,11 @@ $$;
 create function public.alert_field_valid(field text) returns boolean
 language sql immutable parallel safe set search_path=pg_catalog as $$
   select field ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and length(field)<=200
+$$;
+create function public.alert_max_messages_valid(max_messages jsonb) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog as $$
+  select coalesce(case when jsonb_typeof(max_messages)='object' then
+    jsonb_typeof(max_messages->'count')='number' and max_messages->>'count' ~ '^([1-9][0-9]?|100)$'
+      and jsonb_typeof(max_messages->'per')='string' and max_messages->>'per' in ('day','week','month')
+      and (max_messages - array['count','per'])='{}'::jsonb end,false)
 $$;"""  # noqa: E501 - the migration's own text, byte for byte

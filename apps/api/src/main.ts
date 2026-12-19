@@ -613,6 +613,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({

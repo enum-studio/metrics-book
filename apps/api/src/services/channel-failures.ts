@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AlertMaxMessages } from "../access/page-catalog.js";
 
 /**
  * Why an alert did not reach its Slack channel, as an admin reads it: what
@@ -101,3 +102,10 @@ export const PERSON_FAILURES: Readonly<
   http: { message: NOT_CONFIRMED, uncertain: true },
   sender_failed: { message: NOT_CONFIRMED, uncertain: true },
 };
+
+/**
+ * Why a message was held back that its alert's own limit allowed no more of. It
+ * names no day, so it stays true when it is read in a later week.
+ */
+export const limitReached = ({ count, per }: AlertMaxMessages) =>
+  `This alert reached its limit of ${String(count)} ${count === 1 ? "message" : "messages"} a ${per}.`;

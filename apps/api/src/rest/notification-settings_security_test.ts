@@ -591,6 +591,7 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
     when: { below: 10 },
     grain: "day",
     channels: ["email"],
+    max_messages: { count: 3, per: "week" },
   };
   function post(cookie: string, body: object, origin = BASE) {
     return from(app, route, {
@@ -607,6 +608,12 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
   }
   expect((await post(owner, rule, "https://other.invalid")).status).toBe(403);
   expect((await post(owner, { ...rule, notify: ["admin"] })).status).toBe(400);
+  const unlimited = await post(owner, {
+    ...rule,
+    max_messages: { count: 101, per: "week" },
+  });
+  expect(unlimited.status).toBe(400);
+  expect(JSON.stringify(await unlimited.json())).toContain("max_messages");
   const hidden = await post(owner, {
     ...rule,
     metric: "notification_visible.private",
@@ -650,6 +657,7 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
     grain: "day",
     label: rule.label,
     source: "personal",
+    max_messages: rule.max_messages,
   });
   expect((await remove(other, id)).status).toBe(404);
   expect(await (await remove(owner, id)).json()).toEqual({ removed: true });
@@ -795,6 +803,7 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
     metric: "notification_visible.orders",
     when: { above: 12 },
     grain: "day",
+    max_messages: { count: 2, per: "day" },
   };
   expect(
     await call(read.accessToken, "create_personal_alert", rule),

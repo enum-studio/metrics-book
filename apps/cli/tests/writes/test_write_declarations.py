@@ -562,6 +562,38 @@ def test_alert_range_needs_its_near_bound(
     assert "at_most" in str(raised.value.suggestion)
 
 
+def test_alert_takes_a_limit_on_its_messages(declared: Path) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    for limit in ({"count": 1, "per": "day"}, {"count": 100, "per": "month"}, None):
+        document["max_messages"] = limit
+        write(declared, "alerts/net_sales_up.yml", document)
+        assert findings(declared) == []
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        {"count": 0, "per": "week"},
+        {"count": 101, "per": "week"},
+        {"count": 1.5, "per": "week"},
+        {"count": 3, "per": "hour"},
+        {"count": 3},
+        {"per": "week"},
+        {"count": 3, "per": "week", "for": "email"},
+        3,
+        "3/week",
+    ],
+)
+def test_alert_refuses_a_limit_that_is_none(declared: Path, limit: object) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    document["max_messages"] = limit
+    write(declared, "alerts/net_sales_up.yml", document)
+    with pytest.raises(ProjectError) as raised:
+        load_project(declared)
+    assert ":max_messages" in str(raised.value.field)
+    assert "max_messages: {count: 3, per: week}" in str(raised.value.suggestion)
+
+
 def test_skip_empty_needs_a_breakdown(declared: Path) -> None:
     document = declarations()["alerts/net_sales_up.yml"]
     document.pop("by", None)

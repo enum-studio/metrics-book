@@ -2077,6 +2077,14 @@ to leave out a group whose `by` values are all empty, so a rating with no
 partner names nobody; the default is false. It leaves nothing out when a `by`
 field is masked for the reader, because a masked value reads as empty.
 
+`max_messages: {count: 3, per: week}` limits how many emails and how many Slack
+messages an alert sends each person, and each Slack channel, in a calendar day,
+week or month. `count` is 1 to 100 and leaving the field out means no limit.
+Personal and team alerts take `--max-messages 3/week` or `--max-messages none`
+on `mb alerts create` and `mb alerts set`. The last message says that it is the
+last, the inbox always keeps everything, and the next check of the same period
+in a new window sends what was held back. A daily digest is outside the limit.
+
 `mb alerts test RULE --dry-run --json` asks the API to evaluate now as the
 rule's recipients. It requires admin permission and writes only audit rows.
 Use `--as EMAIL` to show one recipient's preview. A withheld item contains no

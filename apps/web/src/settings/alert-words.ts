@@ -15,6 +15,7 @@ import type {
 } from "./alert-preview-data";
 
 export type Grain = "day" | "week" | "month";
+export type MessageLimit = { count: number; per: Grain };
 type Condition = AlertCondition | { outside: "expected" };
 
 /** What the alert screen knows of a metric: its name, format and splits. */
@@ -117,6 +118,10 @@ const GRAIN_NOUN: Record<Grain, string> = {
   week: "week",
   month: "month",
 };
+/** How many messages an alert may send, as a sentence. The inbox has no limit. */
+export const messageLimitText = ({ count, per }: MessageLimit) =>
+  `Sends each person at most ${counted(count, "email")} and ${counted(count, "Slack message")} a ${per}. Metrics Book still shows everything.`;
+
 export const GRAIN_ADVERB: Record<Grain, string> = {
   day: "daily",
   week: "weekly",

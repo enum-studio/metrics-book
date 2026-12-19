@@ -201,6 +201,41 @@ def parse_filters(filters: list[str]) -> list[JsonValue]:
     return [{"field": field, "values": values} for field, values in grouped.items()]
 
 
+MAX_MESSAGES = re.compile(r"^([1-9][0-9]?|100)/(day|week|month)$")
+MAX_MESSAGES_HELP = (
+    "At most this many emails and this many Slack messages of the alert, per "
+    "person and per calendar day, week or month, such as 3/week. none means no "
+    "limit. The inbox always keeps everything."
+)
+
+
+def parse_max_messages(text: str) -> JsonObject | None:
+    """`3/week` as the API's {count, per}; `none` is no limit."""
+    given = text.strip().lower()
+    if given == "none":
+        return None
+    found = MAX_MESSAGES.fullmatch(given)
+    if found is None:
+        raise refuse(
+            codes.USAGE,
+            "A limit on messages is N/day, N/week or N/month with N from 1 to 100, "
+            "or none.",
+            field="max_messages",
+            value=text,
+            suggestion="Use --max-messages 3/week, or --max-messages none.",
+            exit_code=2,
+        )
+    return {"count": int(found[1]), "per": found[2]}
+
+
+def describe_max_messages(limit: JsonValue) -> str:
+    """The limit in words, such as `at most 3 messages a week`."""
+    if not isinstance(limit, dict):
+        return ""
+    noun = "message" if limit.get("count") == 1 else "messages"
+    return f"at most {limit.get('count')} {noun} a {limit.get('per')}"
+
+
 def describe_filters(row: JsonObject) -> str:
     """The filters and breakdown in words, such as `orders.country in DK | SE`."""
     parts: list[str] = []
@@ -231,6 +266,7 @@ def alert_line(row: JsonObject) -> str:
         describe_condition(row.get("when")),
         describe_filters(row),
         str(row.get("severity")),
+        describe_max_messages(row.get("max_messages")),
     ]
     flags = [
         text
@@ -383,6 +419,9 @@ def create_alert(
         list[str] | None, typer.Option("--filter", help=FILTER_HELP)
     ] = None,
     by: Annotated[str | None, typer.Option("--by", help=BY_HELP)] = None,
+    max_messages: Annotated[
+        str | None, typer.Option("--max-messages", help=MAX_MESSAGES_HELP)
+    ] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -395,6 +434,9 @@ def create_alert(
     Each field must be in the metric's split_by and readable by you unmasked.
     A range: --above 50 --at-most 100 (the top is included), or
     --below 50 --at-least 10.
+    --max-messages 3/week sends at most 3 emails and 3 Slack messages a calendar
+    week. The last one says so, and the inbox keeps everything. A daily digest
+    still comes.
     """
     condition = alert_condition(
         above, below, change, against, at_most=at_most, at_least=at_least
@@ -412,6 +454,8 @@ def create_alert(
         body["filters"] = parse_filters(filter_)
     if by is not None:
         body["by"] = by.strip()
+    if max_messages is not None:
+        body["max_messages"] = parse_max_messages(max_messages)
     answer(
         "alerts create",
         personal_request("create_personal_alert", url=url, body=body, dry_run=dry_run),
@@ -776,6 +820,9 @@ def set_alert(
     no_by: Annotated[
         bool, typer.Option("--no-by", help="Remove the breakdown on a change.")
     ] = False,
+    max_messages: Annotated[
+        str | None, typer.Option("--max-messages", help=MAX_MESSAGES_HELP)
+    ] = None,
     dry_run: DryRunOption = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
@@ -790,6 +837,8 @@ def set_alert(
     far bound unless you repeat --at-most (or --at-least with --below).
     --filter model.field=value (repeat; a repeated field is one of) and --by
     model.field watch part of a metric or each value of one dimension.
+    --max-messages 3/week limits each person's emails and Slack messages of this
+    alert, each on its own, and applies at once. --max-messages none removes it.
     """
     if team is None:
         usage(
@@ -810,6 +859,8 @@ def set_alert(
         body["by"] = by.strip()
     elif no_by:
         body["by"] = None
+    if max_messages is not None:
+        body["max_messages"] = parse_max_messages(max_messages)
     if alert_id is None:
         if pause or resume or expect_revision is not None:
             usage(
@@ -858,7 +909,7 @@ def set_alert(
             usage(
                 "condition",
                 "Supply a condition, label, grain, severity, filters, by, "
-                "--pause or --resume.",
+                "--max-messages, --pause or --resume.",
             )
     parameters = {"role": team}
     if alert_id is not None:

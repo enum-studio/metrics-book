@@ -382,6 +382,7 @@ export default function AlertRules() {
     shape: personalShape(alert),
     input: personalPreviewInput(alert),
     filtersText: alert.filters.map(filterWords).join(", ").toLowerCase(),
+    messageLimit: alert.max_messages,
     onEdit: () => {
       edit({ kind: "personal", alert }, opener);
     },
@@ -399,6 +400,7 @@ export default function AlertRules() {
       .map(filterWords)
       .join(", ")
       .toLowerCase(),
+    messageLimit: alert.max_messages,
     onEdit: alert.can_edit
       ? () => {
           edit({ kind: "team", alert, team }, opener);
@@ -413,6 +415,7 @@ export default function AlertRules() {
         name: rule.name,
         shape,
         input: projectPreviewInput(rule),
+        messageLimit: rule.max_messages,
       }
     );
   };

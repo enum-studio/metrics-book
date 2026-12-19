@@ -55,6 +55,7 @@ export const DEMO_PERSONAL_ALERT: PersonalAlert = {
   severity: "warning",
   filters: [],
   by: null,
+  max_messages: null,
   enabled: true,
   channels: ["inbox"],
   last_checked_at: null,

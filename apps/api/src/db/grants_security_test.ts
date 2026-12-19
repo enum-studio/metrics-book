@@ -3296,6 +3296,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
   ],
+  ["alert_message_limit_valid", ["jsonb"], false, "pg_catalog, pg_temp", []],
   [
     "alert_message_queue",
     ["uuid", "text", "text", "date", "uuid[]", "jsonb", "text[]"],

@@ -9,6 +9,7 @@ from transport_security_test import listener, send
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.remote import JsonValue
 from metrics_book.remote.store import LoginToken, write_login
 
 Serve = Callable[
@@ -226,6 +227,7 @@ TEAM_ALERT = {
     "checking": False,
     "filters": [],
     "by": None,
+    "max_messages": None,
 }
 
 
@@ -342,6 +344,7 @@ RESET_RESULT: dict[str, object] = {
                             "condition": {"below": 38},
                             "filters": [],
                             "by": None,
+                            "max_messages": None,
                             "enabled": True,
                         },
                     }
@@ -435,6 +438,7 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "enabled",
             "filters",
             "by",
+            "max_messages",
             "last_checked_at",
             "checking",
         )
@@ -784,6 +788,65 @@ def test_filter_usage_is_refused_with_its_fix(options: list[str], field: str) ->
     assert reply.exit_code == 2, reply.stdout
     refusal = json.loads(reply.stdout)["refusals"][0]
     assert refusal["field"] == field and refusal["suggestion"]
+
+
+CREATE_OPTIONS = ["create", "shop.sales", "--label", "Sales", "--below", "100"]
+
+
+@pytest.mark.parametrize("command", [CREATE_OPTIONS, ["set", *UPDATE_OPTIONS]])
+@pytest.mark.parametrize(
+    ("text", "limit"),
+    [
+        ("3/week", {"count": 3, "per": "week"}),
+        ("1/day", {"count": 1, "per": "day"}),
+        (" 100/Month ", {"count": 100, "per": "month"}),
+        ("none", None),
+    ],
+)
+def test_max_messages_is_a_count_per_day_week_or_month(
+    command: list[str], text: str, limit: dict[str, object] | None
+) -> None:
+    reply = CliRunner().invoke(
+        app, ["alerts", *command, "--max-messages", text, "--dry-run", "--json"]
+    )
+    assert reply.exit_code == 0, reply.stdout
+    assert proposed_body(reply.stdout)["max_messages"] == limit
+
+
+@pytest.mark.parametrize("command", [CREATE_OPTIONS, ["set", *UPDATE_OPTIONS]])
+@pytest.mark.parametrize(
+    "text", ["0/week", "101/week", "3", "3/hour", "1.5/day", "-1/day", "03/day", ""]
+)
+def test_max_messages_is_refused_with_its_rule_and_fix(
+    command: list[str], text: str
+) -> None:
+    reply = CliRunner().invoke(
+        app, ["alerts", *command, "--max-messages", text, "--dry-run", "--json"]
+    )
+    assert reply.exit_code == 2, reply.stdout
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["code"] == "usage"
+    assert refusal["field"] == "max_messages"
+    assert refusal["value"] == text
+    assert "1 to 100" in refusal["rule"]
+    assert "--max-messages 3/week" in refusal["suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("limit", "shown"),
+    [
+        ({"count": 3, "per": "week"}, "at most 3 messages a week"),
+        ({"count": 1, "per": "day"}, "at most 1 message a day"),
+    ],
+)
+def test_a_limit_on_messages_reads_plainly_in_a_list(
+    limit: dict[str, JsonValue], shown: str
+) -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    row: dict[str, JsonValue] = {"id": "a1", "label": "Sales", "metric": "shop.sales"}
+    assert shown in alert_line({**row, "max_messages": limit})
+    assert "at most" not in alert_line({**row, "max_messages": None})
 
 
 def test_filters_read_plainly_in_a_list() -> None:

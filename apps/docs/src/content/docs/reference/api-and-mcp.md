@@ -178,12 +178,18 @@ For a shared alert, select any combination of the metric business owner, yoursel
 `label`, `metric`, `when`, `grain`, `severity`, `enabled`, UUID `revision`,
 `muted`, `can_edit`, `created_by`, `latest_change`, `last_fired_at` and
 `recipient_count`. History snapshots contain `label`, `metric`, `condition`,
-`grain`, `severity` and `enabled`.
+`grain`, `severity`, `max_messages` and `enabled`.
+
+`max_messages` limits an alert's emails and Slack messages. It is `null` for no
+limit, or `{count, per}` with `count` from 1 to 100 and `per` one of `day`,
+`week` and `month`. It is optional when a personal or team alert is created, and
+in a PATCH `null` removes it. In the inbox's `undelivered`, the reason
+`message_limit` marks a message that the limit held back.
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
-| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity` | `{applied, alert}` |
-| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `enabled` | `{applied, alert}` |
+| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity`; optional `max_messages` | `{applied, alert}` |
+| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `max_messages`, `enabled` | `{applied, alert}` |
 | DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
 | POST | `/api/v1/me/alerts/{id}/reset` | None | `{applied, reset, id, period}` |
 | POST | `/api/v1/teams/{role}/alerts/{id}/reset` | None | `{applied, reset, id, period}` |

@@ -62,6 +62,8 @@ const KINDS: { kind: Kind; label: string }[] = [
 ];
 const SIGNS = { down: "-", up: "+", either: "±" } as const;
 const DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
+/** How many messages a limit allows, the count the database keeps. */
+const MESSAGES = /^(?:[1-9]\d?|100)$/u;
 const PERCENT = /^\d+(?:\.\d+)?$/u;
 const METRIC = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
 const CHANNELS: { channel: Channel; label: string; icon: typeof Bell }[] = [
@@ -289,6 +291,12 @@ export function AlertEditor({
   const [channels, setChannels] = useState<Channel[] | null>(
     subject.kind === "personal" ? (subject.alert.channels ?? null) : null,
   );
+  const limit = existing?.max_messages ?? null;
+  const [limited, setLimited] = useState(limit !== null);
+  const [messages, setMessages] = useState(String(limit?.count ?? 3));
+  const [per, setPer] = useState<Grain>(limit?.per ?? "week");
+  const messagesValid = !limited || MESSAGES.test(messages.trim());
+  const maxMessages = limited ? { count: Number(messages.trim()), per } : null;
   const [enabled, setEnabled] = useState(
     subject.kind === "team" ? subject.alert.enabled : true,
   );
@@ -374,6 +382,7 @@ export function AlertEditor({
           severity,
           filters,
           by,
+          ...(maxMessages && { max_messages: maxMessages }),
           ...(channels !== null && { channels }),
         }
       : null;
@@ -389,6 +398,7 @@ export function AlertEditor({
           severity,
           filters,
           by,
+          max_messages: maxMessages,
           enabled,
         });
         return `Saved ${label.trim()} for ${sentence(subject.team.role)}.`;
@@ -402,6 +412,7 @@ export function AlertEditor({
           severity,
           ...(filters.length > 0 && { filters }),
           ...(by && { by }),
+          ...(maxMessages && { max_messages: maxMessages }),
         };
         const { alert } = await createTeamAlert(team.role, body);
         return `Created ${alert.label ?? label.trim()}. All ${String(alert.recipient_count)} people in ${sentence(alert.team)} get it.`;
@@ -452,6 +463,7 @@ export function AlertEditor({
     METRIC.test(metricName) &&
     fieldsKnown &&
     when !== null &&
+    messagesValid &&
     (team !== undefined || !("outside" in when));
   const busy = save.isPending || remove.isPending;
   const fields = facts?.fields ?? [];
@@ -827,6 +839,64 @@ export function AlertEditor({
               )}
             </fieldset>
           )}
+          <fieldset className="grid gap-2" disabled={busy}>
+            <label className="flex items-center gap-2 justify-self-start">
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={limited}
+                onChange={() => {
+                  setLimited(!limited);
+                }}
+              />
+              Limit messages
+            </label>
+            {limited && (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-ink-secondary">At most</span>
+                  <input
+                    className="field w-16 text-right tabular-nums"
+                    aria-label="Number of messages"
+                    inputMode="numeric"
+                    maxLength={3}
+                    value={messages}
+                    aria-invalid={!messagesValid}
+                    onChange={(event) => {
+                      setMessages(event.target.value);
+                    }}
+                  />
+                  <span className="text-ink-secondary">a</span>
+                  <Select
+                    aria-label="Limit per"
+                    value={per}
+                    onChange={(event) => {
+                      setPer(event.target.value as Grain);
+                    }}
+                  >
+                    {(["day", "week", "month"] as const).map((each) => (
+                      <option key={each} value={each}>
+                        {each}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {messagesValid ? (
+                  <p className="text-meta text-ink-secondary">
+                    Counts emails and Slack messages separately
+                    {team ? " for each person" : ""}. The last one says so.
+                    Metrics Book still shows everything, and a daily digest
+                    still comes.
+                  </p>
+                ) : (
+                  <p className="text-worse" role="alert">
+                    Use a whole number from 1 to 100.
+                  </p>
+                )}
+              </>
+            )}
+          </fieldset>
           {subject.kind === "team" && (
             <label className="flex items-center gap-2">
               <input

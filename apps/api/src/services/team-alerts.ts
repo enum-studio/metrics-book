@@ -3,7 +3,11 @@ import { z } from "zod";
 import { session, type Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
-import { teamSuggestion, alertCondition } from "../access/page-catalog.js";
+import {
+  alertCondition,
+  alertMaxMessages,
+  teamSuggestion,
+} from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
 import { alertWithholding } from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
@@ -34,6 +38,8 @@ const fields = {
   filters: alertFilters.optional(),
   /** One dimension: the rule is checked for each of its values; null removes it. */
   by: alertField.nullable().optional(),
+  /** At most so many emails and Slack messages a day, week or month; null removes the limit. */
+  max_messages: alertMaxMessages.nullable().optional(),
 };
 export const teamAlertInput = z.strictObject(fields);
 type TeamAlertInput = z.infer<typeof teamAlertInput>;
@@ -50,6 +56,8 @@ const snapshot = teamAlertInput.omit({ when: true }).extend({
   // A change from before filters existed has neither key.
   filters: alertFilters.nullable().default([]),
   by: alertField.nullable().default(null),
+  // A change from before messages could be limited has no such key.
+  max_messages: alertMaxMessages.nullable().default(null),
 });
 export const teamAlertHistory = z.object({
   withheld: z.boolean().default(false),
@@ -70,6 +78,7 @@ export const teamAlertShape = teamAlertInput.extend({
   /** Null when the alert is withheld. */
   filters: alertFilters.nullable(),
   by: alertField.nullable(),
+  max_messages: alertMaxMessages.nullable(),
   id: z.uuid(),
   name: z.string(),
   team: z.string(),
@@ -131,7 +140,7 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
     bool_or(id=$1 and editor) as can_edit from members group by role),
   k as materialized (${RUN_CHECKS}),
   alerts as (select r.role,r.created_at,r.id,jsonb_build_object('id',r.id,'name','team_'||replace(r.id::text,'-',''),'team',r.role,
-    'label',r.label,'metric',r.metric,'when',r.condition,'filters',r.filters,'by',r.breakdown,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
+    'label',r.label,'metric',r.metric,'when',r.condition,'filters',r.filters,'by',r.breakdown,'max_messages',r.max_messages,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
     'muted',exists(select from team_alert_mute m where m.rule_id=r.id and m.user_id=$1),'can_edit',caller.editor,
     'created_by',jsonb_build_object('id',r.created_by,'name',(select name from "user" where id=r.created_by)),
     'latest_change',(select jsonb_build_object('actor',jsonb_build_object('id',h.actor,'name',u.name),'action',h.action,'at',h.at,'before',h.before,'after',h.after)
@@ -409,7 +418,7 @@ export function createTeamAlerts(deps: Deps) {
               field: error.constraint,
               rule: "team alert constraints",
               suggestion:
-                "Use a label of 1-120 characters, a valid metric, condition, grain and severity, at most 5 filters of 1 to 20 values, and one model.field breakdown.",
+                "Use a label of 1-120 characters, a valid metric, condition, grain and severity, at most 5 filters of 1 to 20 values, one model.field breakdown, and max_messages with a count from 1 to 100 per day, week or month.",
             },
           );
         throw unavailable(cause);
@@ -631,7 +640,7 @@ export function createTeamAlerts(deps: Deps) {
             const prior = id
               ? (
                   await deps.pool.query<TeamAlertInput>(
-                    'select label,metric,condition as "when",grain,severity,filters,breakdown as "by" from team_alert_rule where id=$1',
+                    'select label,metric,condition as "when",grain,severity,filters,breakdown as "by",max_messages from team_alert_rule where id=$1',
                     [id],
                   )
                 ).rows[0]
@@ -726,7 +735,7 @@ export function createTeamAlerts(deps: Deps) {
           const { rows } = await deps.pool.query<
             TeamAlertInput & { revision: string }
           >(
-            'select label,metric,condition as "when",grain,severity,filters,breakdown as "by",revision from team_alert_rule where id=$1',
+            'select label,metric,condition as "when",grain,severity,filters,breakdown as "by",max_messages,revision from team_alert_rule where id=$1',
             [target],
           );
           const rule = rows[0];

@@ -8,6 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import type { Authorizer } from "../access/authorize.js";
 import {
   alertCondition,
+  alertMaxMessages,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
 import { readAccessFile } from "../access/project-access.js";
@@ -43,6 +44,7 @@ export const notificationSettingsShape = storedSettings.extend({
       severity: z.enum(["info", "warning", "critical"]),
       grain: z.enum(["day", "week", "month"]).optional(),
       when: alertCondition.nullable().optional(),
+      max_messages: alertMaxMessages.nullable().optional(),
       source: z.enum(["personal", "team"]).optional(),
       team: z.string().optional(),
       withheld: z.boolean().optional(),
@@ -173,6 +175,7 @@ export function createNotificationSettings(
             severity: rule.severity,
             grain: rule.grain,
             when: rule.when,
+            max_messages: rule.max_messages ?? null,
             ...(label === undefined
               ? { file: `alerts/${rule.name}.yml` }
               : { source: "personal", label }),
@@ -237,6 +240,7 @@ export function createNotificationSettings(
           label: withheld ? null : rule.label,
           metric: withheld ? null : rule.metric,
           when: withheld ? null : rule.condition,
+          max_messages: rule.max_messages,
           grain: rule.grain,
           severity: rule.severity,
           withheld,

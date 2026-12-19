@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import {
   alertCondition,
+  alertMaxMessages,
   personalAlertConditionError,
 } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
@@ -86,6 +87,8 @@ export const personalAlertInput = z.strictObject({
   filters: alertFilters.optional(),
   /** One dimension: the rule is checked for each of its values. */
   by: alertField.nullable().optional(),
+  /** At most so many emails and Slack messages a day, week or month; null means no limit. */
+  max_messages: alertMaxMessages.nullable().optional(),
 });
 export const personalAlertId = z.strictObject({ id: z.uuid() });
 export const personalAlertShape = z.object({
@@ -100,6 +103,7 @@ export const personalAlertShape = z.object({
   channels: channels.nullable(),
   filters: alertFilters,
   by: alertField.nullable(),
+  max_messages: alertMaxMessages.nullable(),
 });
 export const personalAlertsShape = z.object({
   alerts: z.array(personalAlertShape.extend(lastCheckShape)),
@@ -290,6 +294,24 @@ export function createPersonalAlerts(deps: {
               "Send filters as [{field, values}] with fewer or shorter values, and by as one model.field.",
           },
         );
+      if (
+        typeof cause === "object" &&
+        cause !== null &&
+        "constraint" in cause &&
+        cause.constraint === "personal_alert_rule_max_messages"
+      )
+        throw new ServiceError(
+          400,
+          "invalid_body",
+          "The database refused this alert's limit on messages.",
+          undefined,
+          {
+            field: "max_messages",
+            rule: "count from 1 to 100, per day, week or month",
+            suggestion:
+              'Send max_messages as {"count": 3, "per": "week"}, or null for no limit.',
+          },
+        );
       throw unavailable(cause);
     }
   }
@@ -381,6 +403,7 @@ export function createPersonalAlerts(deps: {
                 severity: rule.severity,
                 filters: rule.filters ?? [],
                 by: rule.by?.[0] ?? null,
+                max_messages: rule.max_messages ?? null,
                 channels: Object.hasOwn(overrides, rule.name)
                   ? (overrides[rule.name] ?? []).filter((value) =>
                       available.includes(value),
@@ -417,6 +440,7 @@ export function createPersonalAlerts(deps: {
             );
           const filters = input.filters ?? [];
           const by = input.by ?? null;
+          const maxMessages = input.max_messages ?? null;
           const rule: EvaluatedAlertRule = {
             name: "personal_alert_draft",
             metric: { dataset, metric: measure },
@@ -455,7 +479,7 @@ export function createPersonalAlerts(deps: {
           );
           return transaction(async (client) => {
             const inserted = await client.query<{ id: string }>(
-              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters,breakdown) values($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb,$8) returning id",
+              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters,breakdown,max_messages) values($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb,$8,$9::jsonb) returning id",
               [
                 principal.id,
                 input.label,
@@ -465,6 +489,7 @@ export function createPersonalAlerts(deps: {
                 input.severity,
                 JSON.stringify(filters),
                 by,
+                maxMessages && JSON.stringify(maxMessages),
               ],
             );
             const id = inserted.rows[0]?.id;
@@ -486,6 +511,7 @@ export function createPersonalAlerts(deps: {
               channels: input.channels ?? null,
               filters,
               by,
+              max_messages: maxMessages,
             });
             await allow(id);
             return created;

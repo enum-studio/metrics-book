@@ -931,6 +931,7 @@ mb alerts create [OPTIONS] METRIC
 - `--channel VALUE`: Repeat inbox, email or slack, or use none. Omit to inherit defaults.
 - `--filter VALUE`: Keep rows whose dimension is this value, as model.field=value. Repeat the flag for more; the same field repeated means is one of. A comma is part of the value, not a list. A value with no rows in a period never triggers the alert.
 - `--by VALUE`: Check each value of one dimension (model.field) on its own. A breakdown over 1000 values fails each check; filter it first.
+- `--max-messages VALUE`: At most this many emails and this many Slack messages of the alert, per person and per calendar day, week or month, such as 3/week. none means no limit. The inbox always keeps everything.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -1174,6 +1175,7 @@ mb alerts set [OPTIONS] [METRIC]
 - `--no-filters`: Remove every filter on a change. Default: `false`.
 - `--by VALUE`: Check each value of one dimension (model.field) on its own. A breakdown over 1000 values fails each check; filter it first.
 - `--no-by`: Remove the breakdown on a change. Default: `false`.
+- `--max-messages VALUE`: At most this many emails and this many Slack messages of the alert, per person and per calendar day, week or month, such as 3/week. none means no limit. The inbox always keeps everything.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.

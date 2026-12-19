@@ -14,10 +14,14 @@ Cerbos decides `team_alert` view and mute for members, and create, update,
 pause, resume and delete for members who are editors. The database rechecks the live
 session, membership, editor set and expected rule revision under locks. The
 API role has SELECT only on the five team alert tables. Narrow definer
-functions write the rule, six-field history and audit together. Failed audit
+functions write the rule, its history and audit together. Failed audit
 rolls back the change. Assignment and identity changes remove departed or banned editors and
 record a system actor for that removal. Regaining membership never restores
 editorship. A stale editor row never grants authority.
+
+A limit on messages (`max_messages`) is a field of the rule like the others. An
+edit of it makes a new revision and is in the history and the audit. It counts
+for each member alone ([one message per alert and period](notification_delivery.md)).
 
 A reset makes a team's alert start over for its current period, for everyone
 who gets it. Cerbos decides it as `update`: whoever may change when an alert

@@ -32,6 +32,8 @@ import {
 import type { RuleShape } from "./alert-row";
 import {
   counted,
+  messageLimitText,
+  type MessageLimit,
   namedPeriod,
   useMetricFacts,
   useNumbers,
@@ -47,6 +49,8 @@ export type OpenRule = {
   input: AlertPreviewInput | null;
   /** What it is limited to, in words. */
   filtersText?: string;
+  /** How many messages it may send; null or absent means no limit. */
+  messageLimit?: MessageLimit | null;
   onEdit?: () => void;
   /** Opened from a notification's link on the period it was sent for. */
   period?: string;
@@ -252,6 +256,11 @@ export function AlertView({
   // Under the numbers, or on their own where there are none to show.
   const checks = (
     <>
+      {rule.messageLimit && (
+        <p className="text-meta text-ink-secondary">
+          {messageLimitText(rule.messageLimit)}
+        </p>
+      )}
       <LastChecked alert={saved} />
       <Refused error={reset.error} />
     </>

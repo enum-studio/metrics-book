@@ -7995,6 +7995,16 @@ Daily digests and question events stay on the queue above.
   its numbers, has told nobody a value, so a later check may queue it.
   `alert_message_finish` refuses a success for an event that was not released.
   After a restore, a pending or sending event counts as released.
+- An alert's own limit on messages (`max_messages`) is counted in the database,
+  under the lock of the claim, so checks at once cannot pass it together. An
+  event over it ends as `message_limit` before the api renders it, so it has no
+  payload and no release, and its values stay untold. It counts for one person
+  and channel, or one Slack channel, so nobody can use up another's. The
+  constraints on both tables keep the count from 1 to 100. The queue refuses a
+  personal or team event whose state names another limit than its rule. The
+  claim gives the lane the word `day`, `week` or `month` beside the handle, and
+  the lane adds its own fixed line, so no text from the database reaches a
+  message this way.
 - A project alert may name a Slack channel listed in `stack.yml`. Its readers
   are not known, guests and other companies included, so it is read as a
   principal of kind `channel` with the role `viewer` and no attribute. Cerbos
@@ -8031,7 +8041,8 @@ Daily digests and question events stay on the queue above.
   be read during the check, which fails the check; a message with no new value
   left; a value found while an earlier message is being sent, which the next check
   of the same period says; and a new value of an alert with more than 500 over its
-  limit, once the channel was told some. The notice holds no value, no group and
+  limit, once the channel was told some; and a message that the alert's own limit
+  held back, which the last message before it said. The notice holds no value, no group and
   none of Slack's text. One about a message that was not decided, refused or
   failed, at the check or the send, also tells the admin that a limit was passed.
   It is listed and counted only while its reader holds the role `admin`.

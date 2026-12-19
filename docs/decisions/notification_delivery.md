@@ -154,6 +154,42 @@ and it lists the values. Spec:
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. A timeout counts as told, and so does one of Slack's
   own server errors, which can follow a message that was posted.
+- **An alert may have a limit on its messages.** `max_messages` is a count from
+  1 to 100 per day, week or month, or null for none, on a personal, team or
+  project alert. It counts for each person and channel, and for each Slack
+  channel. What was sent or may have been sent counts, replies included. What
+  was surely refused does not. The inbox has no limit.
+- **The claim counts, not the check.** `alert_message_take` and
+  `alert_channel_take` count under the lock that every claim takes, so two
+  checks cannot both pass the limit. They count at the moment the message would
+  leave, because quiet hours can move it to another day. So a message over the
+  limit is queued first and then ends as `message_limit`, before any api or
+  provider sees it. An alert with a limit has one message at a time on its way
+  to a person and channel. Otherwise two could both call themselves the last.
+- **A message that was held back told nobody.** It ends before its release, so
+  the next check of the same period queues its values again, and in a new window
+  they go out. There is no timer: if no check looks at that period again, the
+  inbox alone has them. Only the newest held-back event of a message is kept, or
+  an hourly check would add one each hour.
+- **The windows are calendar windows.** A day, week or month starts at midnight
+  in the person's timezone, as quiet hours do, and in UTC for a Slack channel.
+  The week starts on the project's `week_starts`. The database does not know
+  that day, so the api puts it in the event's state with the limit. For a
+  personal or team alert the queue refuses a limit that is not the rule's own.
+- **The last message says that it is the last.** The claim tells the lane which
+  window is used up, and the lane adds one fixed line. The api does not write
+  it, so a message without its numbers has the line as well. The inbox and the
+  opened alert say "not sent" with the limit, not "not delivered": nothing
+  failed, and no admin hears of it. For a Slack channel the last line is the
+  only sign.
+- **A digest is outside the limit.** A daily digest is one message about every
+  alert, at most one a day. No single alert's limit holds it back, and it uses
+  up none of one. A person who asked for a digest already limited their messages.
+- **A changed limit holds at once, and a reset starts the count over.** The
+  count goes by the rule's name, so an edit of a team or project alert keeps
+  what was sent. A reset counts from `reset_at`, also for messages about older
+  periods. A personal alert has no edit of its own: the screen makes a new
+  alert in its place, and that one starts at zero.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
@@ -176,7 +212,8 @@ the api on the message queue. Until then both exist.
 
 An api from before this queue does not review it. A lane of this version then
 ends each waiting message as a failed send after eight seconds, and the older
-api does not send it again. Roll back the jobs image with the api, or expect
+api does not send it again. A lane from before the limit on messages does not
+know the claim of a last message, so it sends every message but that one. Roll back the jobs image with the api, or expect
 the alerts waiting at that moment in the inbox only.
 
 ## Stops being right when
