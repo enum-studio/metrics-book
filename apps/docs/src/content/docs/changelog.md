@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- On DuckDB, a replaced table whose source has no rows any more now loads as an empty
+  table and keeps its columns. Before, it failed the load on every run until a row came
+  back. A source that fails still fails the load, and leaves the table as it was. If a
+  pipeline of yours works around this with an `insert_values` hint, the hint is no longer
+  needed.
 
 ## 0.5.25 (2026-12-19)
 

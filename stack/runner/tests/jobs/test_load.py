@@ -28,6 +28,7 @@ RAW_SCHEMAS = (
     "raw_nested",
     "raw_values",
     "raw_fixture_incremental_orders",
+    "raw_shop",
 )
 END_DATE = "2026-06-30"
 RESOURCES = (
@@ -138,6 +139,39 @@ def events():
 def source():
     return [readings, columnar, events]
 """
+
+# A source whose rows, and whether it fails, are in a file beside it. No column
+# is declared, as in most sources.
+SHOP_SOURCE = """
+import json
+from pathlib import Path
+
+import dlt
+
+SAYS = json.loads((Path(__file__).parent / "says.json").read_text())
+
+
+def rows():
+    yield from SAYS["rows"]
+    if SAYS["fails"]:
+        raise RuntimeError("the shop's API said no")
+
+
+@dlt.source(name="shop")
+def source():
+    return [
+        dlt.resource(rows, name="stock", write_disposition="replace"),
+        dlt.resource(rows, name="events", write_disposition="append"),
+        dlt.resource(
+            rows, name="orders", write_disposition="merge", primary_key="id"
+        ),
+        dlt.resource([], name="gifts", write_disposition="replace"),
+    ]
+"""
+SHOP_ROWS = [
+    {"id": 1, "name": "tea", "labels": [{"label": "a"}, {"label": "b"}]},
+    {"id": 2, "name": "cup", "labels": []},
+]
 
 
 @dataclass(frozen=True)
@@ -399,6 +433,84 @@ def test_a_resource_step_counts_the_rows_of_its_child_tables(
     assert isinstance(parcels["detail"], dict)
     assert parcels["detail"]["tables"] == {"parcels": 2, "parcels__items": 3}
     assert target.query("select count(*) from raw_nested.parcels__items") == [(3,)]
+
+
+def shop_says(
+    context: JobContext, rows: list[dict[str, object]], *, fails: bool = False
+) -> None:
+    package = context.project.root / "pipelines/shop"
+    if not package.exists():
+        write_package(context.project.root, "shop", SHOP_SOURCE)
+    (package / "says.json").write_text(json.dumps({"rows": rows, "fails": fails}))
+
+
+def shop_counts(target: Target) -> dict[str, object]:
+    tables = ("stock", "stock__labels", "events", "orders")
+    return {
+        table: target.query(f"select count(*) from raw_shop.{table}")[0][0]
+        for table in tables
+    }
+
+
+def shop_columns(target: Target) -> list[tuple[object, ...]]:
+    return target.query(
+        "select table_name, column_name, data_type from information_schema.columns"
+        " where table_schema = 'raw_shop' order by table_name, column_name"
+    )
+
+
+def test_a_replaced_table_whose_source_has_no_rows_is_emptied_and_keeps_its_columns(
+    loader: JobContext, target: Target
+) -> None:
+    shop_says(loader, SHOP_ROWS)
+    load(loader)
+    assert shop_counts(target) == {
+        "stock": 2,
+        "stock__labels": 2,
+        "events": 2,
+        "orders": 2,
+    }
+    columns = shop_columns(target)
+
+    # Twice: an emptied table stays empty until a row comes back.
+    for _ in range(2):
+        shop_says(loader, [])
+        load(loader)
+        stock = next(s for s in reversed(steps(loader)) if s["name"] == "shop.stock")
+        assert (stock["status"], stock["rows"]) == ("passed", 0)
+        assert shop_counts(target) == {
+            "stock": 0,
+            "stock__labels": 0,
+            "events": 2,
+            "orders": 2,
+        }
+        assert shop_columns(target) == columns
+    # A table that never had a row is not made.
+    assert "gifts" not in {table for table, _, _ in columns}
+
+    shop_says(loader, SHOP_ROWS[:1])
+    load(loader)
+    assert target.query("select id, name from raw_shop.stock") == [(1, "tea")]
+    assert shop_counts(target)["events"] == 3
+    assert shop_columns(target) == columns
+
+
+@pytest.mark.parametrize("rows", [[], SHOP_ROWS[:1]], ids=["at once", "after a row"])
+def test_a_source_that_fails_fails_the_load_and_empties_no_table(
+    loader: JobContext, target: Target, rows: list[dict[str, object]]
+) -> None:
+    shop_says(loader, SHOP_ROWS)
+    load(loader)
+    loaded = shop_counts(target)
+
+    shop_says(loader, rows, fails=True)
+    with pytest.raises(StepFailed, match="step shop exited"):
+        load(loader)
+
+    failed = steps(loader)[-1]
+    assert (failed["name"], failed["status"]) == ("shop", "failed")
+    assert "the shop's API said no" in str(failed["log_tail"])
+    assert shop_counts(target) == loaded
 
 
 def test_the_child_runs_with_dlt_telemetry_off(
