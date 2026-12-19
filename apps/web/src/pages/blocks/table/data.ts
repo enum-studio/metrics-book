@@ -5,6 +5,7 @@ import {
   queryOptions,
   type QueryClient,
 } from "@tanstack/react-query";
+import { cacheQuery } from "../../../api/answer-cache";
 import { api, ApiError, read } from "../../../api/client";
 import { resultPage } from "../../../api/result-page";
 import { treeQuery } from "../../../api/catalog";
@@ -46,6 +47,16 @@ import {
   type TableSchema,
   type TableLayout,
 } from "@metrics-book/charts/page-queries";
+import {
+  checkTableRowKeys,
+  tableBreakdown,
+  tableBreakdownQueries,
+  tablePartsWhole,
+  tableRowParts,
+  tableRowsStand,
+  type PartsGap,
+  type TableBreakdown,
+} from "@metrics-book/charts/table-breakdown";
 import type { PageFilters } from "../../filters";
 import { inputsOf, scopedInput, type Parameter } from "../types";
 import type { PageViewer } from "../../viewer";
@@ -200,6 +211,43 @@ async function everyRow(
   return { answer, fields, rows, rawRows, types };
 }
 
+/** Every row of a query the page read did not plan, its pages one page read. */
+const queryRows = (
+  client: QueryClient,
+  signal: AbortSignal,
+  {
+    dataset,
+    aql,
+    fields,
+    limit,
+    page_size,
+  }: Pick<TableRead, "dataset" | "aql" | "fields" | "limit" | "page_size">,
+  input: Input,
+  headers?: Record<string, string>,
+) =>
+  // The query and its pages are one page read. Nothing inside may call
+  // pageRead again: nested reads could fill the allowance and stall.
+  pageRead(client, signal, async () =>
+    everyRow(
+      signal,
+      await read(
+        api.POST("/api/v1/query", {
+          signal,
+          ...(headers !== undefined && { headers }),
+          body: {
+            dataset,
+            aql,
+            // One row past the cap tells a cut table from one that fits.
+            ...(limit !== undefined && { limit }),
+            ...(page_size !== undefined && { page_size }),
+            input,
+          },
+        }),
+      ),
+      fields,
+    ),
+  );
+
 /** One of a table's queries, and how to send it when the page read did not. */
 type TableRead = {
   part: string;
@@ -227,7 +275,7 @@ export type TableAnswer = {
   /** Why a table with `totals: rows` shows no Total row. */
   totalsMissing?: string;
   formats: Record<string, string | null>;
-  /** The tags of each metric that shows a change: its direction colours it. */
+  /** The tags of each metric that shows a change, whose direction colours it, or whose parts a reader can open. */
   tags?: Record<string, readonly string[]>;
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
@@ -261,13 +309,27 @@ const CHANGE = "change:";
  * reader, which stays empty. Its columns read as the server's CSV writes
  * them: the query's names as headings, and text that a spreadsheet would run
  * as a formula quoted.
+ *
+ * With a row open (`opened`), the parts follow their row, all of them, under
+ * a column of their own beside the row's first. `level` says what each line
+ * is, since no sentence can: `parent` (a row whose parts follow), `closed` (a
+ * row without its parts), `part`, `overlapping_part` (never to be added up)
+ * and `total`.
  */
-export function tableCsv({
-  rows,
-  totals,
-  totalsOf,
-  types,
-}: Pick<TableAnswer, "rows" | "totals" | "totalsOf" | "types">): string {
+export function tableCsv(
+  {
+    rows,
+    totals,
+    totalsOf,
+    types,
+  }: Pick<TableAnswer, "rows" | "totals" | "totalsOf" | "types">,
+  opened?: TableBreakdown & {
+    /** The dimensions a row was grouped by, which its parts share with it. */
+    groups: readonly string[];
+    /** An open row's parts; undefined for a closed row, or where they could not be read. */
+    partsOf: (row: TableRow) => readonly TableRow[] | undefined;
+  },
+): string {
   const names = Object.keys(types);
   // A change reads after the metric it belongs to: net_sales, net_sales_change.
   const metrics = names.filter((name) => !name.startsWith(CHANGE));
@@ -291,19 +353,43 @@ export function tableCsv({
       ? `"${written.replaceAll('"', '""')}"`
       : written;
   };
-  return [
-    headings,
-    ...rows.map((row) => names.map((name) => row[name])),
-    ...(totals === undefined
-      ? []
+  const total = names.map((name, index) =>
+    index === 0 ? tableTotalLabel(totalsOf) : totals?.[name],
+  );
+  const line = (row: TableRow) => names.map((name) => row[name]);
+  const withPart = (level: string, [first, ...rest]: unknown[], part = "") => [
+    level,
+    first,
+    part,
+    ...rest,
+  ];
+  const lines =
+    opened === undefined
+      ? [headings, ...rows.map(line), ...(totals === undefined ? [] : [total])]
       : [
-          names.map((name, index) =>
-            index === 0 ? tableTotalLabel(totalsOf) : totals[name],
+          withPart(
+            "level",
+            headings,
+            readableAliases([...metrics, opened.by]).at(-1),
           ),
-        ]),
-  ]
-    .map((line) => `${line.map(cell).join(",")}\r\n`)
-    .join("");
+          ...rows.flatMap((row) => {
+            const parts = opened.partsOf(row);
+            return [
+              withPart(parts === undefined ? "closed" : "parent", line(row)),
+              ...(parts ?? []).map((part) =>
+                withPart(
+                  opened.kind === "one" ? "part" : "overlapping_part",
+                  names.map(
+                    (name) => (opened.groups.includes(name) ? row : part)[name],
+                  ),
+                  tableText(part[opened.by]),
+                ),
+              ),
+            ];
+          }),
+          ...(totals === undefined ? [] : [withPart("total", total)]),
+        ];
+  return lines.map((line) => `${line.map(cell).join(",")}\r\n`).join("");
 }
 
 /** The dimensions a table's rows were grouped by, and which read no value as "". */
@@ -430,29 +516,11 @@ export const tableQuery = (
       ) => {
         if (planned && source !== undefined)
           return rowsFrom(await pagePart(client, source, part, signal), fields);
-        // The query and its pages are one page read. Nothing inside may
-        // call pageRead again: nested reads could fill the allowance and stall.
-        return pageRead(client, signal, async () =>
-          everyRow(
-            signal,
-            await read(
-              api.POST("/api/v1/query", {
-                signal,
-                body: {
-                  dataset,
-                  aql,
-                  // One row past the cap tells a cut table from one that fits.
-                  ...(limit !== undefined && { limit }),
-                  ...(page_size !== undefined && { page_size }),
-                  input: narrowed(
-                    scopedInput(filters.input, parameter),
-                    narrow,
-                  ),
-                },
-              }),
-            ),
-            fields,
-          ),
+        return queryRows(
+          client,
+          signal,
+          { dataset, aql, fields, limit, page_size },
+          narrowed(scopedInput(filters.input, parameter), narrow),
         );
       };
       type Rows = Awaited<ReturnType<typeof everyRow>>;
@@ -497,12 +565,10 @@ export const tableQuery = (
         // Each dataset's period is its first metric's date, withheld or not,
         // as the read dates it.
         const dated = new Map(
-          tableParts(inputs, layout.dataset).map(
-            ({ dataset, metrics: [metric] }) => [
-              dataset,
-              dateOf(definitions, metric),
-            ],
-          ),
+          tableParts(inputs, layout.dataset).map(({ dataset, dated }) => [
+            dataset,
+            dateOf(definitions, dated),
+          ]),
         );
         const others = parts.slice(1).map(({ dataset, metrics }) => ({
           metrics,
@@ -745,13 +811,12 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
-          ...(changes.length > 0 && {
+          ...((changes.length > 0 || tableBreakdown(inputs) !== undefined) && {
             tags: Object.fromEntries(
-              changes.flatMap(({ change }) =>
-                change === undefined
-                  ? []
-                  : [[change.of.name, factsOf(change.of).tags]],
-              ),
+              (tableBreakdown(inputs) === undefined
+                ? changes.flatMap(({ change }) => change?.of ?? [])
+                : metrics
+              ).map((column) => [column.name, factsOf(column).tags]),
             ),
           }),
           behind: {
@@ -892,10 +957,7 @@ export const tableQuery = (
         if (tableAql(inputs, detail, { ...options, date: null }) === null)
           continue;
         const definitions = await definitionsFor(dataset);
-        const date = dateOf(
-          definitions,
-          tableParts(inputs, dataset)[0].metrics[0],
-        );
+        const date = dateOf(definitions, tableParts(inputs, dataset)[0].dated);
         const built = tableAql(inputs, detail, { ...options, date });
         if (built === null) continue;
         const { aql, key, aliases, measures, limit, page_size } = built;
@@ -927,3 +989,172 @@ export const tableQuery = (
       );
     },
   });
+
+/**
+ * Why a row's parts did not come, in one line under the row; undefined for a
+ * failure that another try may get past.
+ */
+export const partsFailure = (error: Error) =>
+  error instanceof TableJoinError ||
+  (error instanceof ApiError && error.status < 500 && error.status !== 429)
+    ? isLocked(error)
+      ? LOCKED_TEXT
+      : error.message
+    : undefined;
+
+/**
+ * The refusals a file can hold: each says what this reader may not see. A limit
+ * or an ended sign-in is said on the screen and fails a file. The renderer
+ * allows the same ones (PART_REFUSALS in report_previews.py), and only of a
+ * query that carries this header. No custom block can send it: the host builds
+ * a block's queries and gives it no say over their headers.
+ */
+export const PART_READ_HEADER = "x-table-part-read";
+const PART_REFUSALS: readonly string[] = [
+  "masked_field_denied",
+  "masked_field_use",
+  "policy_tags.lineage_untagged",
+  "row_scoped_expression",
+  "row_scoped_passthrough",
+];
+const partsRefused = (error: Error) =>
+  error instanceof TableJoinError ||
+  (error instanceof ApiError &&
+    error.status === 403 &&
+    (PART_REFUSALS.includes(error.kind) ||
+      // A row rule the query's SQL could not prove, and no other `forbidden`.
+      (error.kind === "forbidden" && error.detail?.field === "row_rules")));
+
+/** What every row of a table folds out into, or that one read cannot hold it. */
+export type TableBreakdownAnswer =
+  | { cut: true }
+  | {
+      cut: false;
+      /** Each row's parts, by `partsKey`, in the answer's own order. */
+      parts: ReadonlyMap<string, readonly TableRow[]>;
+      /** What the parts of a row do not make up, by `partsKey`. */
+      gaps: ReadonlyMap<string, readonly PartsGap[]>;
+      /** The finer dimension's semantic type. */
+      type: string | null;
+      /** A publish came between the rows and the parts, so no difference is known. */
+      moved?: true;
+    };
+
+/**
+ * The parts of a table's rows, read when a reader opens the first one: the
+ * table's own query grouped by the finer dimension too, under the same
+ * filters, entity and viewer. It is kept beside the table's answer, whose key
+ * names the publish it read, so the parts of a newer one are read again. Until
+ * they come the last ones stay, as the table's rows do.
+ */
+export const tableBreakdownQuery = (
+  table: Pick<ReturnType<typeof tableQuery>, "queryKey" | "placeholderData">,
+  answer: TableAnswer | undefined,
+  inputs: Readonly<Record<string, unknown>>,
+  filters: PageFilters,
+  parameter: Parameter,
+  viewer?: PageViewer,
+) =>
+  queryOptions<TableBreakdownAnswer>({
+    queryKey: [...table.queryKey, "breakdown", filters.comparison],
+    // A refusal stands under its row, so a file with one is still whole.
+    meta: { says: partsRefused },
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    placeholderData: (previous, previousQuery) => {
+      const { queryKey, placeholderData } = table;
+      const last = previousQuery?.queryKey ?? [];
+      const keep = placeholderData as
+        ((data: unknown, query: unknown) => unknown) | undefined;
+      return last.at(-1) === filters.comparison &&
+        keep?.(previous, { queryKey: last.slice(0, queryKey.length) }) !==
+          undefined
+        ? previous
+        : undefined;
+    },
+    queryFn: async ({ client, signal }) => {
+      const breakdown = tableBreakdown(inputs);
+      if (breakdown === undefined || answer?.behind === undefined)
+        throw new TableJoinError("This table has no parts to open.");
+      const { by } = breakdown;
+      const { key, behind, withheld = [], formats } = answer;
+      checkTableRowKeys(answer.rows, key);
+      const { dataset } = behind;
+      // A column withheld from this reader is in no query, and keeps its
+      // empty cells, as in the rows.
+      const readable = tableWithout(inputs, withheld, dataset);
+      const date = behind.dates[dataset] ?? null;
+      const anonymous = viewer === "anonymous";
+      const { range, comparison } = filters;
+      const input = scopedInput(filters.input, parameter);
+      const reads = await Promise.all(
+        tableBreakdownQueries(
+          readable,
+          breakdown,
+          { dataset, key, date },
+          { anonymous, range, comparison },
+        ).map(async (query) => ({
+          dataset,
+          metrics: query.metrics,
+          cut: false,
+          limit: query.limit,
+          ...(await queryRows(client, signal, query, input, {
+            [PART_READ_HEADER]: "1",
+          })),
+        })),
+      );
+      const [now] = reads;
+      if (now === undefined)
+        throw new TableJoinError(
+          "No column of this table has a number you may see, so it has no parts to show.",
+        );
+      if (!tablePartsWhole(inputs, breakdown, key, reads)) return { cut: true };
+      const type = now.types[by] ?? null;
+      const { parts, gaps } = tableRowParts(
+        readable,
+        breakdown,
+        { dataset, key, rows: answer.rows },
+        reads,
+        {
+          changes: changesOf(inputs, filters),
+          factsOf: ({ name }) => ({
+            tags: answer.tags?.[name] ?? [],
+            format: formats[name] ?? null,
+          }),
+        },
+      );
+      if (gaps.size === 0) return { cut: false, parts, gaps, type };
+      // The rows may be from before a publish and the parts from after it, so
+      // the rows are read again before a difference is said to a reader.
+      const metrics = [
+        ...new Set([...gaps.values()].flat().map(({ column }) => column)),
+      ];
+      const again = await queryRows(
+        client,
+        signal,
+        {
+          dataset,
+          ...tableColumnsQuery(key, metrics, { anonymous, date, range }),
+        },
+        input,
+      );
+      if (tableRowsStand(answer, gaps, again.rows))
+        return { cut: false, parts, gaps, type };
+      // A new version makes the page, and with it these parts, read again. The
+      // anonymous demo is told no version: its rows follow at the next read.
+      void client.invalidateQueries({ queryKey: cacheQuery.queryKey });
+      return { cut: false, parts, gaps: new Map(), type, moved: true };
+    },
+  });
+
+/** The filters that find the rows behind one part's number, or null where they cannot be said exactly. */
+export function partFilters(
+  part: TableRow,
+  by: string,
+  type: string | null,
+  parent: RowsFilter[] | null,
+): RowsFilter[] | null {
+  const filter =
+    type === "datetime" || type === "json" ? null : groupFilter(by, part[by]);
+  return parent === null || filter === null ? null : [...parent, filter];
+}

@@ -17,6 +17,7 @@ import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
 import { KindLink, type LinkKind } from "../shell/ui";
 import type { SearchState } from "../url-state";
+import { ShortText } from "../catalog/short-text";
 
 type Answer =
   paths["/api/v1/search"]["get"]["responses"][200]["content"]["application/json"];
@@ -158,7 +159,7 @@ function Result({
       )}
       {hit.summary && (
         <span className="mt-0.5 block max-w-(--measure) text-ink-secondary">
-          {hit.summary}
+          <ShortText text={hit.summary} />
         </span>
       )}
       {hit.aliases.length > 0 && (

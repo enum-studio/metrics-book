@@ -151,6 +151,8 @@ class TableBreakdowns:
         # The joins each pinned value is read on, and the models of_all drops.
         self.scopes: list[AmlBlock] = []
         self.left_out: set[str] = set()
+        # The totals a percent_of_total is a share of.
+        self.totals: set[str] = set()
 
     def _no(self, value: str, reason: str, suggestion: str = GROUPS) -> None:
         """Keep the first construct that stopped the proof: the innermost one."""
@@ -261,6 +263,7 @@ class TableBreakdowns:
         self.one_day = set()
         self.scopes = []
         self.left_out = set()
+        self.totals = set()
         data = self.datasets[dataset]
         names = (rows,) if part is None else (rows, part)
         groups = {self._dimension(data, name) for name in names}
@@ -271,7 +274,8 @@ class TableBreakdowns:
             and field is not None
             and (reads := self._reads(data, field, keys, set()))
             and all(
-                self._filter_applies(scope, f"{name} == 1", reads, keys)
+                self._dimension(scope, name) is not None
+                and self._filter_applies(scope, f"{name} == 1", reads, keys)
                 for name in filters
                 for scope in (data, *self.scopes)
             )
@@ -329,6 +333,14 @@ class TableBreakdowns:
         stop = self.refusal(dataset, metric, rows, filters=filters)
         if stop is not None:
             return stop
+        # Measured: every part of a table's row is then 100% of itself.
+        if other := self.totals - {"grand_total", "column_total"}:
+            return Stop(
+                f"percent_of_total '{min(other)}'",
+                f"{metric} is a share of another whole than the table's, such as the "
+                "part itself, which is 100% in every part",
+                "Write percent_of_total(<value>, 'grand_total')",
+            )
         one_day, scopes, left_out = self.one_day, self.scopes, self.left_out
         uniques = self.uniques
         counted = set(self.read_on) | self.apart
@@ -378,9 +390,9 @@ class TableBreakdowns:
                 "Write the join as 'two_way', or leave the direction out",
             )
         # Over a two-way join of the facts a filter reaches the bridge through them
-        # too, and anfra mixes the two: a column's own filter on the bridge loses
-        # the page's period, and a metric on its own date takes the date of the
-        # column before it.
+        # too, and anfra mixes the two: beside a page's filter on the bridge the
+        # parts lose the page's period, and a metric on its own date takes the date
+        # of the column before it.
         bridge = bridges[0]
         for scope in (data, *scopes):
             reached_back = self._filtering(scope, {parent}, without=bridge)
@@ -403,9 +415,14 @@ class TableBreakdowns:
                 )
                 return Stop(
                     f"relationship({own}, true)" if own else f"{fact} to {parent}",
-                    f"{fact} filters {parent} back over a two-way join, so a filter "
-                    "on one column or the page could change the parts of another",
-                    (f"Write the join {own} as 'one_way', or name " if own else "Name ")
+                    f"{fact} filters {parent} back over a two-way join, so a page's "
+                    f"filter on {join[0]} would drop the period from the parts",
+                    (
+                        f"Write the join {own} as 'one_way', which every metric of "
+                        f"{dataset} then reads, or name "
+                        if own
+                        else "Name "
+                    )
                     + "another dimension",
                 )
         through = around | self._filtering(data, {join[0]})
@@ -775,6 +792,13 @@ class TableBreakdowns:
             start = i
             i += 1
             following = terms[i : i + 1]
+            if term == "percent_of_total" and following == ("(",):
+                depth, end = 1, i + 1
+                while depth and end < len(terms):
+                    depth += (terms[end] == "(") - (terms[end] == ")")
+                    end += 1
+                named = terms[end - 2]
+                self.totals.add(named.strip("'\"") if named[0] in "'\"" else "")
             # A value, not a modifier's name or a case's keyword, may carry a
             # with_relationships. It is then read on the joins the pins leave:
             # anfra works out that value alone with them, the wrapper around it

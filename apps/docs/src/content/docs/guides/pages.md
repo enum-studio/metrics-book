@@ -349,7 +349,9 @@ home:
     - ecommerce_profit.total_expected_contribution_profit_excl_vat
 ```
 
-A reader sees only the metrics their access lets them see, and a person who has chosen key numbers of their own sees those instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+A reader sees only the numbers their access lets them see: a metric whose value is hidden from them is left out, and the next one moves up, so no tile is empty. A person who has chosen key numbers of their own sees those instead, with "Hidden for you" on one whose value is hidden from them. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+
+A team's own numbers lead its members' home instead. Where [the home of a team](#curate-a-teams-home) holds metrics, those are its members' key numbers, in the team's order, under a title that names the team, such as "Key numbers · Sales and marketing". Someone in two teams sees the team the Team switcher shows, or the first in `shell.yml` when none is picked. `home.metrics` is for everyone else: a reader in no team, a team whose home holds no metric the reader may see, and the demo's visitor.
 
 ## Choose what the web app serves
 
@@ -371,7 +373,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 
 The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **People**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
-A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+A curated home can hold up to 50 items. It resolves links using the current reader's access. Its metrics lead the home of the team's members as [key numbers](#choose-the-homes-key-numbers): the first 8 the member may see, with a value, a change and a trend. They are not repeated as cards under Your team, where its pages, areas and reports stay. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`, where each team lists its `key_numbers`. See the [team curation commands](/docs/reference/cli/commands/#curation).
 
 ## Join datasets in a table
 
@@ -394,6 +396,8 @@ A table shows one row per entity, with metric columns from more than one dataset
 - The period narrows each dataset on its own date from `semantic/metric_values.yml`. A dataset with no date there shows its numbers for all time, as it does in a table of its own.
 - The first metric of the main dataset ties the rows to the period. Without one, or with one that has no date in `semantic/metric_values.yml`, the table lists rows of every date. It then says "All dates", or "Rows from all dates" when a column of another dataset still follows the period. The Markdown, `get_page`, the PDF and the PowerPoint say the same.
 - `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
+- `period: false` reads the whole table without a period, also when its metrics have a date: the rows, the columns of other datasets, the totals and the rows a reader opens. Use it for a list of how things stand now, such as open orders. The screen, the CSV, `get_page` and every export agree, the table says "All dates" unless a script draws it, and the Page's other filters still narrow it. `mb check` refuses `change` on such a table with `pages.table_change`, because a change compares two periods.
+- A Page that lists no period filter still narrows its tables to the shell's default period. Write `period: false` on a table there that should not follow it.
 - When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
 - A reader who may not open one of the other datasets sees the table without its columns, and nothing says they were there: not the screen, the CSV, an export or `get_page`. Without the dataset that decides the rows there is no table.
@@ -447,6 +451,48 @@ The largest group wins every ranking by size. `change` on a metric column adds i
 - The change of a balance read on a calendar's last day is the balance on the comparison period's last day. Its metric's date in `semantic/metric_values.yml` must be a date of that calendar, or `mb check` refuses with `pages.table_change`.
 - A group with nothing this period but something in the comparison period still has its row, since a group that fell to nothing is what the column is for.
 - Without a comparison period the change columns are not there. Each dataset with a change is one more query, and one more again with `totals`.
+
+## Fold a row out into a finer dimension
+
+`breakdown` lets a reader open a row and see its parts under it, such as the new and returning customers of a country. The parts have the same columns:
+
+```yaml
+- table:
+    rows: fct_orders_base__orders.shipping_country_code
+    breakdown: fct_orders_base__orders.customer_type
+    columns:
+      - metric: total_net_sales_excl_vat
+        change: percent
+      - number_of_orders
+```
+
+- The row keeps its own number: the metric for that row, never a sum of its parts. Each part is the metric narrowed to the row and that value. A `percent_of_total` part is its share of the same whole as the row, never 100%, so a `'row_total'` is refused.
+- Nothing more is read until a reader opens a row. The first one opened reads the parts of every row in one query, or two with a `change`, so the next rows open at once. Neither counts toward the Page's limit of 40.
+- Open rows stand in the address, so a shared link opens the same ones. An address too long to send drops the rows opened first. "Open all" opens every row.
+- An export shows the rows the reader has open, each followed by its parts. Where rows stay closed it says for how many, since nobody can open a row in a file. PDF and PowerPoint show what the screen shows. Where your access does not cover the parts, the file says why under the row. Markdown and `get_page` name the part in a second column, quote what the table says about the parts under it, and link a CSV of every row's parts.
+- The CSV downloaded from the table holds the parts too once a row is open, all of them and not the first 50. Its first column, `level`, tells the lines apart: `parent` is a row whose parts follow, `closed` a row without them, `part` and `overlapping_part` a part, and `total` the Total row. Sum `part` lines only for a metric that adds up, such as sales. A count of distinct customers or a rate does not: one customer can be in several parts. Never add up an `overlapping_part`. With every row closed the file is the one it always was.
+- Agents open rows by their key with `table.<section>.<block>.open`, both counted from 0 on the Page as they see it: `--filter table.0.1.open=DK` on `mb page export` opens one row of the second block in the first section, and `filters` of `get_page` takes the same key. `table.0.1.openall=1` opens every row, and `table.0.1.closed=DK` closes one of them again. The Markdown says which key to use. A place without such a table is refused with `pages.open_not_offered`. A PDF or PowerPoint with too many open rows or filter values for the address it is drawn at is refused with `pages.filters_too_long`: use `openall`, or export Markdown.
+- An open row shows its first 50 parts in the table's order, then how many more there are.
+- There is one level. A part does not open, and it has no link of its own.
+- In a table with a list of `rows`, write `breakdown` in the entry it belongs to. An entry without it does not open.
+
+`mb check` works out how the two dimensions relate, and the table says what that means for the numbers:
+
+- **Each row has one value**, such as a customer's type. The parts of a metric tagged `rollup:sum` add up to the row. Where they do not, the table says so under them with both numbers, once it has read the rows again and found them unchanged. A `rollup:distinct` metric, such as customers, can count one thing in several parts, and the table says that too. A metric without a `rollup:` tag is said to be not checked. A rate or an average gets no word.
+- **Each row can have several values**, such as a store's services, held in a model with one row per store and service. A store with two services is in both parts, so the parts can add up to more than the row. The table says that under them and never adds them up. Two rows for the same store and service count once.
+
+It refuses what it cannot prove:
+
+- `pages.table_breakdown_dataset`: a metric that does not split by both dimensions at once, with what stopped the proof. A column's own `where` counts: every table the metric reads must reach its field. For a dimension with several values that includes:
+  - a join written `'one_way'`, which would repeat the row's number in every part
+  - a join from the metric's own rows written without `'one_way'`: beside a page's filter on the finer dimension, the parts would lose the page's period. Writing it changes the join for every metric of the dataset
+  - a metric read on one day, such as a balance or the latest number
+  - a metric that changes those joins itself, or leaves the finer dimension out
+  - a model whose filter reaches the metric and the finer dimension apart, such as the calendar, where the page's period would hide the parts dated outside it
+- `pages.table_breakdown_fan_out`: more than one many-to-one join leads from the finer dimension to the rows.
+- `pages.table_breakdown_same`: the finer dimension is the rows' own.
+- `pages.where_is_breakdown`: a column's `where` is on the finer dimension itself, so every other part would be empty.
+- `pages.table_breakdown_unsupported`: `segments`, `actions`, `draw`, a dimension column or a metric of another dataset than the table's, or a table with no metric column.
 
 ## Show places on a map
 

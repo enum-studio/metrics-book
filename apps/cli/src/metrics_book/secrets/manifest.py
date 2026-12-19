@@ -225,6 +225,12 @@ PROJECT_RESERVED_NAMES = (
     "MB_HOST_ANFRA_PROCESSES",
     "MB_SYNC_API_ORIGIN",
     "MB_DELIVERY_ROLES",
+    # How many query limits alert previews may read: the operator's, set on the
+    # api in a Compose override.
+    "MB_ALERT_PREVIEW_QUERY_MULTIPLE",
+    # The operator's caps on a public demo's reads, set the same way.
+    *("MB_DEMO_PAGE_READS", "MB_DEMO_REQUESTS_PER_MINUTE"),
+    "MB_DEMO_QUERIES_PER_MINUTE",
     "SYNC_GRANT_CONSUMER_PASSWORD",
     "SYNC_RESULT_WRITER_PASSWORD",
     "WAREHOUSE_EXPORT_READER_PASSWORD",
@@ -233,7 +239,20 @@ PROJECT_RESERVED_NAMES = (
     # folders, dlt telemetry off, and the marts root it hands over.
     *("DLT_DATA_DIR", "DLT_LOCAL_DIR", "DLT_PROJECT_DIR", "RUNTIME__DLTHUB_TELEMETRY"),
     *("MB_RUN_ID", "MB_RUN_PROFILES_DIR", "DBT_SEND_ANONYMOUS_USAGE_STATS"),
+    # "false" for a dbt build of no node (dbt_select.QUIET).
+    "DBT_ENGINE_WARN_ERROR",
     *("RUNNER_MARTS_FD", "RUNNER_MARTS_TRUSTED"),
+    # The query monitor's settings for a warehouse child (warehouses/pipeline_child).
+    "MB_WAREHOUSE_PIPELINE_*",
+    # The dlt settings every load child runs with (jobs/load.configure_dlt), and
+    # the JSON library dlt loads with (dlt_json).
+    *("LOAD__DELETE_COMPLETED_JOBS", "LOAD__TRUNCATE_STAGING_DATASET"),
+    *("NORMALIZE__WORKERS", "EXTRACT__WORKERS", "DLT_USE_JSON"),
+    *("DATA_WRITER__BUFFER_MAX_ITEMS", "DATA_WRITER__FILE_MAX_BYTES"),
+    # The locale, the time zone and macOS's own text encoding, which a lane and a
+    # step pass to their children (lane_environment.PUBLIC,
+    # context.BASE_STEP_ENVIRONMENT).
+    *("LANG", "LC_ALL", "LC_CTYPE", "TZ", "__CF_USER_TEXT_ENCODING"),
     # The jobs lane guard's exec marker and the entrypoint's setup password
     # constant are core-owned; a project value must never stand in for them.
     *("MB_LANE", "MONITORING_CONFIGURATION_PLACEHOLDER"),

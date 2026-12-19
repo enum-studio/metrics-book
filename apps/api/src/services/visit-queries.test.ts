@@ -165,6 +165,7 @@ describe("the home's reads", () => {
   };
   const home = async (
     named: { dataset: string; metric: string }[] | undefined,
+    teams: { dataset: string; metric: string }[][] = [],
   ) => {
     const read: unknown[] = [];
     const reads = createHomeReads({
@@ -177,6 +178,7 @@ describe("the home's reads", () => {
           }),
       } as unknown as Parameters<typeof createHomeReads>[0]["pages"],
       catalog: { catalogTree: () => Promise.resolve(TREE) },
+      teamNumbers: () => Promise.resolve(teams),
       queries: NO_QUERIES,
       values: () => ({
         read: (_who, name, view) => {
@@ -202,6 +204,23 @@ describe("the home's reads", () => {
       ["shop.a", HOME_TILE_VIEW],
     ]);
     expect(await home(undefined)).toEqual([
+      ["shop.a", HOME_TILE_VIEW],
+      ["shop.c", HOME_TILE_VIEW],
+    ]);
+  });
+
+  it("add each held team's numbers to the project's, each read once", async () => {
+    expect(
+      await home(
+        [{ dataset: "shop", metric: "a" }],
+        [
+          [
+            { dataset: "shop", metric: "c" },
+            { dataset: "shop", metric: "a" },
+          ],
+        ],
+      ),
+    ).toEqual([
       ["shop.a", HOME_TILE_VIEW],
       ["shop.c", HOME_TILE_VIEW],
     ]);

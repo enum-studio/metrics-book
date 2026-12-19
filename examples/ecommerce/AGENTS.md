@@ -196,7 +196,10 @@ first 100 keys, and names unpublished types as not checked.
 Change the company plan in git at `goals/<year>.yml`, or a team's plan at
 `goals/<year>/<team>.yml`. A team is a snake_case access role referenced in
 `access/policies/` or `shell.yml` groups' `teams`. Team plans use the same
-rules and may start at any node of `metric_tree.yml`. A plan is a view;
+rules and may start at any node of `metric_tree.yml`. The project's tree is
+`semantic/metric_tree.yml`; each `metric_tree.yml` below `semantic/metric_tree/`,
+such as a template's, adds to it. One anywhere else passes `mb check` but does
+not reach the server. A plan is a view;
 access is decided per metric. Use `mb goals show --plan marketing` to choose
 a team plan. Each plan's keys are `title`,
 `objective`, `root`, `show`, `guardrails`, `levels`, `vs_last_year` and optional
@@ -1267,18 +1270,27 @@ the biggest one: the largest group always leads on size alone. `change_min: 1000
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
 
-`breakdown: orders.city` on a table names a finer dimension its rows will open
-into, with the same columns. **No screen draws it yet**: the table, an export and
-`get_page` show its rows closed. In a list of `rows` it goes in the entry it
-belongs to. `mb check` proves the level now. It groups each metric by the row and
-the part at once, with the column's own `where`, and refuses one whose parts it
-cannot prove (`pages.table_breakdown_dataset`), a part more than one many-to-one
-join reaches (`pages.table_breakdown_fan_out`), the rows' own dimension
+`breakdown: orders.city` lets a reader open a row and see its values of a finer
+dimension under it, with the same columns. In a list of `rows` it goes in the
+entry it belongs to. The row keeps its own number, and each part is the metric
+narrowed to the row and that value. The parts are read when a reader opens
+the first row, outside the page's limit of 40. An open row shows 50 parts and how
+many more there are. An export and `get_page` show the rows the reader has open
+and say how many are closed. Open one by its key with
+`--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
+section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
+one again. A place with no such table gets `pages.open_not_offered`.
+`mb check` works out whether each row has one value of it, so the parts of a
+`rollup:sum` metric add up, or several through one many-to-one join, so parts
+overlap. The table says where parts overlap, where they do not add up, and which
+metric it cannot check because it has no `rollup:` tag. `mb check` groups each
+metric by the row and the part at once, with the column's own `where`. It refuses
+one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
+such join (`pages.table_breakdown_fan_out`), the rows' own dimension
 (`pages.table_breakdown_same`), a column limited by the part's own field
 (`pages.where_is_breakdown`), and `segments`, `actions`, `draw`, a dimension
 column, a metric of another dataset than the table's, or no metric column
-(`pages.table_breakdown_unsupported`). `mb pages plan` names what opening a row
-will read under `opens`; no page read runs it.
+(`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
 metric has when the answer is narrowed to that group. `mb check` proves that
@@ -1311,9 +1323,16 @@ the proof and the `suggestion` a form that passes. It reads these forms:
 
 The rows follow the page's period through the first metric of the main dataset.
 Without one that has a date in `semantic/metric_values.yml`, the table lists rows
-of every date, the page, `get_page` and the exports say so on it (`All dates`),
-and `mb check` warns with `pages.table_period`, naming a metric to add. Write
-`period: false` on a table meant to list every date. A page where nothing follows
+of every date and `mb check` warns with `pages.table_period`, naming a metric to
+add. Write `period: false` on a table meant to list every date, such as a list of
+how things stand now. The whole table is then read without a period, also where
+its metrics have a date: rows, columns of other datasets, totals and opened rows,
+on the screen, in `get_page` and in every export. Without it, a page that lists no
+period still narrows a table with dated metrics to the shell's default period.
+`change` compares two periods, so `mb check` refuses it there
+(`pages.table_change`). Such a table says `All dates`, unless a script draws it. One
+whose rows ignore the period a page lists says so too, or `Rows from all dates`
+when a column of another dataset still follows it. A page where nothing follows
 the period offers no period or comparison filter.
 
 A `map` block places one point per value of `points` (a dimension such as
@@ -1437,6 +1456,12 @@ metrics. `mb check` refuses an unknown or hidden metric
 (`shell.home_metric_unknown`, with the nearest name), a repeat
 (`shell.home_metric_repeated`) and more than 8
 (`shell.home_metrics_too_many`).
+A team's numbers lead its members' home instead: the metrics curated on the
+team's home (`mb curation teams view ROLE`), in order, the first 8 each person
+may see, under a title that names the team. `home.metrics` is then for readers
+with no team, a team home without metrics and the demo's visitor, and a
+person's own pins lead before both. `mb curation home --json` gives each team's
+`key_numbers`. Changing a team's list is curation: only when a person tells you.
 `shell.yml`'s `ui` block says which web app sections are served. Edit it with
 `mb shell ui on|off`, `mb shell sections off|on <section>...` and
 `mb shell links set <kind> <https template>|--none` (also `unset`); `--dry-run`

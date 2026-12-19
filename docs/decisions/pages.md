@@ -539,6 +539,18 @@ period and comparison out of a page where no block follows them, so the screen
 and every export print one answer. `mb check` warns (`pages.table_period`) and
 never dates the rows itself: a list of customers would silently shrink to the
 ones of the period.
+With `period: false` no query of the table has a period, whatever dates its
+metrics have (18 December 2026). Until then only a `custom` block honoured it,
+and a list of how things stand now came back empty under the shell's default
+period. `tableParts` in `packages/charts` names the metric that dates each
+dataset, and none for such a table, so the screen, the page read, `get_page`, the
+exports, totals and opened rows agree; `mb build` marks the table `dates: all`.
+It covers the other datasets' columns too, since one table with two rules for its
+days could not say which dates it covers. An export pins no dates for the table's
+datasets, for the whole page, as for a drawing that sets its own days.
+A table without a metric has no dataset to lift the pins from when several hold
+its rows and it names none, so `mb check` asks for one.
+This stops being right when a table needs a period on one column alone.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.
 This stops being right when the semantic layer answers metrics of several
@@ -1185,6 +1197,66 @@ three pages of the same columns.
 
 This stops being right when the semantic layer answers a metric and its change
 in one query.
+
+## A table's row opens into one finer level
+
+`breakdown: model.field` on a table, or on one of its splits, lets a reader open
+"Footwear" and see its sub categories with the same columns.
+
+- **The kind is proved, never declared.** `mb check` works out whether each row
+  has one value of the finer dimension (`one`) or may have several (`several`),
+  and `mb build` writes it beside the key. A page file that could say "these add
+  up" would one day say it wrongly.
+- **Over a one-to-many join, what anfra answers wrongly is refused.** Each shape
+  was measured on the pinned anfra. A join written `'one_way'` repeats the row's
+  number in every part, for one, and a date the finer dimension shares with the
+  metric hides the parts dated outside the page's period. The full list is in
+  `test_table_breakdown_kinds_against_anfra.py`.
+- **One read on the first opened row, for every row at once.** A closed table
+  costs nothing, a reader cannot cause a query per click, and no row's value is
+  sent to the server. It is an ordinary query, so masks, row rules, the page's
+  filters and the audit apply to it as to any read.
+- **The row keeps the metric's own number.** Parts of a `rollup:sum` metric are
+  added up and compared with it, and a difference is said with both numbers. The
+  rows are read again first: a publish between the page's read and the opened
+  row would look the same. After one, nothing is said and the page asks whether
+  its answers still hold. The anonymous demo is told no version, so its rows
+  follow at their next read. Parts that overlap are said to overlap and never
+  added, and a metric without a `rollup:` tag is said to be unchecked.
+- **An open row shows 50 parts and says how many more,** and all of them are in
+  the sum.
+- **A read that reaches its row limit shows no parts.** Which rows it holds whole
+  cannot be told.
+- **Open rows stand in the address by their key,** as a filter's values do, so a
+  link shows what its sender saw. Past 1,800 characters the row opened first
+  closes, since the api refuses an address over 2,048. A key masked for the
+  reader is in the address as masked.
+- **Two rows with one key show no parts.** A `label` with several values per key
+  makes such rows, and every part would land under both.
+- **The metric's own rows join one way where a row has several values.** Over a
+  two-way join anfra let the page's filter on a tag drop its period: 4 sales
+  shown where 3 were in it.
+- **One level.** A third is a page of its own behind `link`.
+- **A file shows what its reader had open and says what it leaves out.** Nobody
+  can open a row in a PDF, so a closed row without a word would read as a row
+  without parts. A key that names no table that opens is refused rather than
+  ignored, as for a split: the caller would take the closed rows for open ones.
+- **A refused part read stands under its row in a file too.** The rest of the
+  page is right, so the export goes on. Only a refusal of access to the parts
+  counts: a mask, a locked column or a row rule. A limit, an outage or an ended
+  sign-in still fails the export, since the file would then be unfinished.
+- **A PDF or PowerPoint with more open rows than its address holds is refused
+  when it is asked for** (`pages.filters_too_long`). The renderer opens the page
+  at an address of at most 2,048 characters, so the export would otherwise be
+  queued, fail and give no reason. Markdown has no such limit.
+- **The CSV with parts is written by the browser,** from the rows and parts it
+  already holds. `level` says what each line is, since a CSV has no place for a
+  sentence. Only a metric that adds up may be summed over `part` lines: a
+  distinct count or a rate may not, even where each row has one value. With
+  every row closed the server's file is unchanged.
+
+This stops being right when a query's answer names the publish it read. The
+table can then compare the two without reading its rows again.
 
 ## A reader without one of a table's datasets keeps the rest of it
 

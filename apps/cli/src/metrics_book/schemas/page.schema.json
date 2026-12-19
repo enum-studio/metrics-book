@@ -633,7 +633,7 @@
                       "breakdown": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                        "description": "The finer dimension a row of this dimension folds out into, as a table's breakdown. No screen draws it yet.",
+                        "description": "The finer dimension a row of this dimension folds out into, as a table's breakdown.",
                         "examples": ["orders.city"]
                       }
                     },
@@ -653,7 +653,7 @@
         "breakdown": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-          "description": "A finer dimension, as model.field, that a row folds out into, with the same columns. No screen draws it yet: mb check proves that every metric column splits by it, and mb pages plan names what opening a row will read, which is never read with the page. One level only. With a list of rows, write it in the entry it opens.",
+          "description": "A finer dimension, as model.field, that a reader can open a row into, with the same columns. mb check proves that every metric column splits by it, and mb pages plan names what opening a row reads, which is never read with the page. One level only. With a list of rows, write it in the entry it opens.",
           "examples": ["orders.city"]
         },
         "dataset": {
@@ -817,7 +817,7 @@
         },
         "period": {
           "const": false,
-          "description": "The table is meant to list its rows of every date, so mb check does not warn that they ignore the page's period. Only where no metric of the main dataset dates the rows; a column of another dataset still follows the period."
+          "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script draws it. Not with a column's change, which compares two periods."
         },
         "totals": {
           "enum": [false, true, "rows"],

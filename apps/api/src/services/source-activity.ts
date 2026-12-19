@@ -22,11 +22,6 @@ export const RUNS_LISTED = 500;
 const RUNS_COUNTED = 20_000;
 /** The newest runs searched first for each pipeline's latest loads. */
 const RECENT_RUNS = 500;
-/**
- * How far back a pipeline that has run, with no good load among them, is looked
- * up: a year of hourly runs, then all of them.
- */
-const OLDER_RUNS = [10_000, null];
 
 type LoadsRow = {
   id: string;
@@ -150,11 +145,10 @@ export async function addSourceActivity(
       : [],
   );
   const stages = await readStages(db, [...listed]);
-  const readLoads = (ids: string[], newest: number | null) =>
-    db.query<LoadsRow>(
-      // A pipeline with runs before the period counts its planned loads from the
-      // period's start, so its whole history is not read for the first one.
-      `with recent as materialized (
+  const { rows: loads } = await db.query<LoadsRow>(
+    // A pipeline with runs before the period counts its planned loads from the
+    // period's start, so its whole history is not read for the first one.
+    `with recent as materialized (
          select r.id, r.job, r.started_at, ${RUN_STATUS} as status from run r
           where r.job in ('load','chain') order by r.started_at desc, r.id limit $4
        ), going as materialized (
@@ -200,19 +194,55 @@ export async function addSourceActivity(
                 and done.name=n.name and done.run_id=going.id)
             order by going.started_at desc limit 1) loading on true
         ${visible}`,
-      [ids, unrestricted, new Date(period.since), newest],
-    );
-  // The newest runs answer for nearly every pipeline, however long its history;
-  // one with no good load among them is looked up further back.
-  const { rows: loads } = await readLoads([...sources.keys()], RECENT_RUNS);
+    [[...sources.keys()], unrestricted, new Date(period.since), RECENT_RUNS],
+  );
   const good = new Map(loads.map((row) => [row.id, row]));
-  for (const newest of OLDER_RUNS) {
-    const older = [...good.values()]
-      .filter((row) => !row.finished_at && row.first_run)
-      .map((row) => row.id);
-    if (!older.length) break;
-    for (const row of (await readLoads(older, newest)).rows)
-      good.set(row.id, row);
+  // The newest runs answer for nearly every pipeline, however long its history.
+  // One that has run, with no good load among them, is looked up in its own
+  // loads, however old, and in the `load` runs that died since the latest.
+  // `offset 0` keeps Postgres from planning RUN_STATUS for the runs that passed,
+  // which made this query many times slower.
+  const older = loads.filter((row) => !row.finished_at && row.first_run);
+  if (older.length) {
+    const own = `from run_step s join run r on r.id=s.run_id
+            where s.kind='dlt_pipeline' and s.name=n.name and r.job in ('load','chain')`;
+    const { rows } = await db.query<
+      Pick<
+        LoadsRow,
+        | "id"
+        | "finished_at"
+        | "latest_status"
+        | "latest_run_id"
+        | "latest_at"
+        | "died_run_id"
+        | "died_at"
+      >
+    >(
+      `select n.id, to_char(good.finished_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as finished_at,
+              latest.status as latest_status, latest.run_id as latest_run_id,
+              latest.started_at as latest_at, died.id as died_run_id, died.started_at as died_at
+         from catalog_node n
+         left join lateral (
+           select s.started_at + s.wall_ms * interval '1 millisecond' as finished_at
+             ${own} and s.status='passed'
+            order by s.started_at desc, s.id desc limit 1) good on true
+         left join lateral (
+           select s.status, s.run_id, s.started_at ${own}
+            order by s.started_at desc, s.id desc limit 1) latest on true
+         left join lateral (
+           select r.id, r.started_at from (
+             select id, status, started_at from run
+              where job='load' and status in ('failed','running') and started_at > latest.started_at
+             offset 0) r
+            where ${RUN_STATUS}='failed'
+              and not exists (select 1 from run_step done where done.kind='dlt_pipeline'
+                and done.name=n.name and done.run_id=r.id)
+            order by r.started_at desc limit 1) died on true
+        where n.id=any($1::text[])`,
+      [older.map((row) => row.id)],
+    );
+    for (const row of rows) Object.assign(good.get(row.id) ?? {}, row);
   }
   // It covers runs that never reached the sample, so the demo does not get it.
   if (good.size && !demo) answer.models = await readModelsState(db);

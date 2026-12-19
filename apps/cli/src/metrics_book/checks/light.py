@@ -56,6 +56,21 @@ FAST_SUITE = (
     Path("apps/cli/tests/dev/test_shipped_files.py"),
     Path("apps/cli/tests/test_help.py"),
 )
+# One test each of two long files, part of every light run. They hold each
+# variable the api, the runner, an image or compose names to the lists of names a
+# project may not declare, so a change in any of those folders can fail them.
+# reserved_name_guards_security_test.py, in the fast suite, fails when either is
+# no longer here, or no longer at the path named here.
+FAST_NODES = (
+    (
+        Path("apps/cli/tests/secrets/host_launch_security_test.py"),
+        "test_every_compose_interpolation_is_reserved_for_projects",
+    ),
+    (
+        Path("apps/cli/tests/secrets/test_core_secrets.py"),
+        "test_every_variable_a_core_container_reads_is_declared_or_not_a_secret",
+    ),
+)
 # The checks that run every test of an area; the light set stands in for them.
 AREA_TESTS = frozenset({"pytest", AGENT_EVALS_CHECK, "vitest", "stack_tests"})
 NEVER_SELECTED = (Path("stack/e2e"), Path("stack/e2e_real"))
@@ -267,6 +282,8 @@ def select_tests(paths: Sequence[Path]) -> list[Selected]:
             add(Selected(path, "api_unit_project"))
     for path in FAST_SUITE:
         add(Selected(path, FAST))
+    for path, node in FAST_NODES:
+        add(Selected(path, FAST, node=node))
     return [
         each
         for (path, node), each in found.items()

@@ -1351,6 +1351,7 @@ INDEXES = frozenset(
         "kept_answer_used_at_idx",
         "map_tile_set_one_uidx",
         "rate_limit_last_request_idx",
+        "run_started_at_idx",
         "run_step_kind_name_run_idx",
         "run_step_served_idx",
         "publish_intent_requested_at_idx",

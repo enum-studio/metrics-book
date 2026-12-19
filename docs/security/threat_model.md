@@ -471,7 +471,15 @@ file and grants no read or write operation.
   SPA records in `localStorage` (`mb-early-reads`, 50 addresses, a week) the
   body of each read it sent whose filters are all in the page's address, so a
   record is a function of the address alone and never holds stored shared
-  values. On a later load of that exact address, with the shared filters
+  values. An address holds row keys where a reader opened rows of a table
+  (`open`, `closed`), as the api gave them to that reader: a masked key as
+  masked. They travel with a shared link and stay in the browser's history,
+  as a filter's values do, and go in no query. An export is asked with them in
+  its `filters`: a PDF or PowerPoint keeps them in its `page_export` row until
+  that expires, and the render's URL holds them, as both do for a filter's
+  values. The export reads the parts of every row by the same queries as the
+  screen, each decided, masked and audited, and the open keys only choose what
+  is drawn. On a later load of that exact address, with the shared filters
   unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like
@@ -642,7 +650,15 @@ file and grants no read or write operation.
   service's own message, which that reader got before as the answer to the whole
   export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
-  names no metric of a hidden dataset. Each home tile with a number makes
+  names no metric of a hidden dataset. `GET /api/v1/shell` also leaves out a
+  number the reader may not see: one `withheldMetric` refuses, as a page read
+  does, or one in a dataset they may not query. It audits the withheld ones as
+  a page read does. When the project names no key numbers, the answer's
+  `home_hidden` names the `tier:north_star` metrics a home must drop, each one
+  the reader's catalog tree already lists. `GET /api/v1/me/pins` marks such a
+  pinned metric `hidden` by the same function (`services/hidden-numbers.ts`).
+  Neither is the control on the value: a query of it is still decided and
+  refused. Test: `page-read_security_test.ts`. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and
   is decided and audited there like any values read; the browser paces
   them two at a time and retries a 429 after its `Retry-After`, at most
@@ -3566,8 +3582,8 @@ from reviewed AML reaches anfra (rule 4).
 Each image allow-lists only the semantic files it reads. Anfra runs with
 `--no-apps` and admits AML in every letter case plus `metric_tree.schema.json`.
 Jobs admits lowercase AML, HTML and `_meta.yaml` under `apps/`,
-`metric_tree/**/metric_tree.yml` and the root `metric_values.yml`, selected by
-`definition_paths.json`. Golden queries and the project metric-tree schema have
+`metric_tree/**/metric_tree.yml` and the root `metric_tree.yml` and
+`metric_values.yml`, selected by `definition_paths.json`. Golden queries and the project metric-tree schema have
 no runtime jobs reader and are excluded. The API admits only HTML
 under `semantic/apps/`. Each re-include excludes immediate children with `/*`.
 Direct `/**/*` exclusions cover descendants of hidden and generated semantic folders.
@@ -7958,7 +7974,12 @@ Daily digests and question events stay on the queue above.
   encodes the rule name in that link itself.
 - A later Slack change is a reply in the first message's thread. The thread
   comes from the reference the database stored after Slack's answer, never
-  from a payload.
+  from a payload. The Slack account is stored with it, and the lane looks the
+  sign-in address up again before each reply. When the address finds another
+  account, such as after it was given to someone else, the reply is not sent
+  and the database drops the reference: the next new value is a new first
+  message to the account the address finds then. Slack could still move the
+  address between that lookup and the post.
 - A person who may no longer see the numbers gets nothing more for that
   period. For a project rule's first message they get the line without
   numbers. The reviewer refuses a personal or team alert outright, because the
@@ -9636,7 +9657,15 @@ Only core.yml supplies core credentials. Project entries must have exactly
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares
 for a registered destination adapter;
 `SOURCES__SAMPLE_ECOMMERCE__*` remains core-only.
-The reserved names remain a second layer. Projects cannot configure another
+The reserved names remain a second layer behind that rule, which refuses every
+other name. Two tests hold the list to what they read: the interpolations and
+service environments of the two base compose files, the images' `ENV` lines, three
+entrypoint scripts, what a warehouse passes its steps, and the names in the code
+of the api and the runner, through a constant, a helper's argument or a child's
+environment too. They do not read the warehouse gateway's compose file, a name
+matched by its prefix such as `BETTER_AUTH_*`, the Postgres init scripts or the
+CLI's own dbt runs. No pull request gate, light run or release check passes
+without the two tests. Projects cannot configure another
 consumer or influence process loading, DNS resolution or core service settings.
 A project cannot replace API origins, process modes, proxy trust, authorization
 or query destinations, project roots or provider selection through secrets.yml.
@@ -11601,6 +11630,12 @@ pins no dates for that block's datasets anywhere on the page, even if a
 waterfall or another block uses one of them. The render can read every date
 in those datasets, as the requester can on screen. The dataset list, required filters, row
 rules and masks still apply. No request or script can set this option.
+A table whose reviewed page file says `period: false` is read without a period,
+so the export pins no dates for the datasets that table reads either: its own, as
+the reader's chosen split has it, and those of its metric columns. A split that
+is not open lifts nothing. The dates go for those datasets on the whole page, so
+a waterfall or another block that reads one of them is not pinned there either.
+The same limits still apply, and no request, saved view or script can set it.
 
 On a dataset with date pins, the waterfall's opening balance can use the
 preceding day. If measures use different date fields, each waterfall query
@@ -11621,7 +11656,19 @@ reviewed definition and filters; a malformed window falls back to the page
 range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
 the filters). An export refuses a step `trendSteps` does not offer, and a name
 no trend has. It stores the filters under the names its renderer gives the
-trends, and the render bearer's read must equal them. A step moves a window's
+trends, and the render bearer's read must equal them. The keys of a table's open
+rows (`table.0.1.open`, `openall`, `closed`) are refused for a place without a
+table that folds out, dropped for a table the renderer does not show, and stored
+under the place it gives the table otherwise. They add no dataset, date or
+filter to the grant: the parts are read under the table's own. The renderer
+fails on any refused query with one exception. Where the job's filters open a
+row, a refused part read is left to the page, and the file is finished only if
+the page's settled marker says that it drew the refusal. The page marks its part
+reads with the `x-table-part-read` header, which the host gives no custom block a
+way to send. Only a 403 of `PART_REFUSALS` (a mask, a locked column) or of a row
+rule that the query's SQL could not prove (`forbidden` on `row_rules`) counts.
+Any other query, status or code fails the render, an ended sign-in, a limit and
+an undeclared dataset among them. A step moves a window's
 first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,

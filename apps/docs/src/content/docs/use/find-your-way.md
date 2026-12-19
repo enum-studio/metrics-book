@@ -18,7 +18,7 @@ Your name sits at the bottom and opens [Settings](app:/settings). The button bes
 
 ## Pick your team to see its pages first
 
-The Team switcher, labelled Team, narrows the pages to one team's groups. It also decides what Home shows under Your team, and which areas the Metrics Book offers you first. Its first choice is Your space, with the pages meant for everyone. Every page, whatever team it belongs to, is listed in the Catalog under Reference, [Pages](app:/catalog/pages).
+The Team switcher, labelled Team, narrows the pages to one team's groups. It also decides what Home shows under Your team, whose key numbers lead Home until you pin your own, and which areas the Metrics Book offers you first. Its first choice is Your space, with the pages meant for everyone. Every page, whatever team it belongs to, is listed in the Catalog under Reference, [Pages](app:/catalog/pages).
 
 ## Search finds metrics, terms and reports
 

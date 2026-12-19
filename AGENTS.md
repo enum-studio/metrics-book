@@ -293,8 +293,16 @@ How the `docker` marker is assigned: `docs/build/README.md`.
 The fast suite, about 600 tests, is part of every light run:
 
 ```bash
-uv run pytest apps/cli/tests/agent_first apps/cli/tests/dev/test_shipped_files.py apps/cli/tests/test_help.py
+uv run pytest apps/cli/tests/agent_first apps/cli/tests/dev/test_shipped_files.py apps/cli/tests/test_help.py \
+  apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects \
+  apps/cli/tests/secrets/test_core_secrets.py::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret
 ```
+
+The last two fail when a variable the api, the runner, an image or compose
+names is neither declared nor reserved. Declare a secret in `secrets/core.yml`.
+Add any other variable to `PROJECT_RESERVED_NAMES` in `secrets/manifest.py` and
+to `NOT_SECRETS` in the test. A string that only looks like one goes in
+`NOT_SETTINGS`. The two must run: a run that skips or leaves out either fails.
 
 | Tier | Target, not a measurement | Runs |
 |---|---|---|

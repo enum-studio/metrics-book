@@ -12,6 +12,8 @@ import { inputsOf } from "./blocks/types";
 import { figureFilters, periodWords } from "./blocks/guide/value";
 import { useGuidesPlace } from "../guides/place";
 import { useScrollToHash } from "../guides/scroll-spy";
+import { withBlockChoices } from "@metrics-book/charts/page-filters";
+import { offeredOpenRows } from "@metrics-book/charts/table-breakdown";
 import { MAP_PLACE } from "./blocks/map/place";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
 import { BlockControls, PageContent } from "./content";
@@ -58,6 +60,7 @@ import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 import { ActionsPart } from "./layout/actions-part";
 import { placement } from "./layout/placement";
+import { movable } from "./layout/typing";
 import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
 
@@ -297,6 +300,10 @@ export default function PageScreen() {
   const exportFilters = {
     ...ownFilters,
     ...drawnChoices,
+    ...offeredOpenRows(
+      withBlockChoices(page.data.sections, drawnChoices),
+      search,
+    ),
     ...(typeof mapPlace === "string" && { [MAP_PLACE]: mapPlace }),
   };
   // A business guide's meta line names the period its figures read.
@@ -454,7 +461,11 @@ export default function PageScreen() {
     />
   );
   // Below 640 the filters and the saved views are one sideways strip.
-  const controls = <div className="page-controls edge-strip">{bar}</div>;
+  const controls = (
+    <div {...movable} className="page-controls edge-strip">
+      {bar}
+    </div>
+  );
   const body = (
     <BlockControls.Provider value={fill ? undefined : blockControls}>
       <PageReadContext.Provider value={reading ? readOptions : undefined}>

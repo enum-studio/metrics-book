@@ -1,5 +1,22 @@
 import type { Queryable } from "./freshness.js";
 
+/*
+ * Whether the reports show the newest build of the models.
+ *
+ * An attempt is a chain or a transform that ended. It starts from what the
+ * reports serve, and only its own publish changes that: what it built and did
+ * not publish is lost to the next run, and a transform never publishes. An
+ * attempt is complete when it published every model, not a selection.
+ *
+ * The rule: the reports show the newest build of every model when each attempt
+ * after the newest complete one was published, and no rollback came after it.
+ *
+ * - `current`: that holds.
+ * - `failed`: it does not, and the newest attempt is one that failed unpublished.
+ * - `waiting`: it does not, and something else ran since: a rollback, a transform,
+ *   or a selection that was published and may not be what the failed run missed.
+ */
+
 /** The newest runs read for the state of the models. */
 const RUNS_READ = 50;
 
@@ -32,9 +49,9 @@ export type Stages = {
 
 /**
  * The transform and publish stages the runs recorded, by run. Steps before and
- * after the build (`dbt select`, `lake_prepare`, `lake_maintain`) share its kind:
- * they add their time, and fail the transform when they fail, but only the
- * `dbt build` step itself says that the models were built.
+ * after the build (`dbt select`, `lake_prepare`, `lake_maintain`) share its kind
+ * and add their time, but only the `dbt build` step itself says that the models
+ * were built: once it passed they are, whatever fails after it.
  */
 export async function readStages(
   db: Queryable,
@@ -58,29 +75,34 @@ export async function readStages(
         and (kind='dbt_build' or (kind='publish' and name='publish')) order by id`,
     [runs],
   );
-  const built = new Set(
-    rows
-      .filter(
-        (step) =>
-          step.kind === "dbt_build" &&
-          (step.name === "dbt build" || step.status === "failed"),
-      )
-      .map((step) => step.run_id),
-  );
+  // Whether each run built its models; none for one that ended before it knew.
+  const built = new Map<string, boolean>();
+  for (const { run_id, kind, name, status } of rows) {
+    if (kind !== "dbt_build") continue;
+    if (name === "dbt build" && status !== "failed") built.set(run_id, true);
+    else if (status === "failed" && !built.has(run_id))
+      built.set(run_id, false);
+  }
   for (const step of rows) {
     if (step.kind === "dbt_build" && !built.has(step.run_id)) continue;
     const entry = found.get(step.run_id) ?? { stages: [], partial: false };
     found.set(step.run_id, entry);
     const stage = step.kind === "dbt_build" ? "transform" : "publish";
     if (stage === "transform" && step.selected) entry.partial = true;
+    const status =
+      stage === "publish"
+        ? step.status
+        : built.get(step.run_id)
+          ? "passed"
+          : "failed";
     const same = entry.stages.find((item) => item.stage === stage);
     if (same) {
       same.duration_ms += step.wall_ms;
-      if (step.status === "failed") same.status = "failed";
+      if (status === "failed") same.status = status;
     } else
       entry.stages.push({
         stage,
-        status: step.status,
+        status,
         started_at: step.started_at.toISOString(),
         duration_ms: step.wall_ms,
       });
@@ -108,7 +130,8 @@ const published = (run: ModelRun) =>
  * How far a failed run got with the models. `transform` is a run that ended
  * before they were built: the build failed, the run was killed during it, which
  * leaves no `dbt build` step and so no transform stage, or it never got past its
- * loads. No pipeline is named: the reader may not be allowed to see that one.
+ * loads. `publish` is one that ended after they were built and before the reports
+ * showed them. No pipeline is named: the reader may not be allowed to see that one.
  */
 export function brokeAt(
   run: ModelRun,
@@ -116,9 +139,7 @@ export function brokeAt(
   if (run.status !== "failed" || !["chain", "transform"].includes(run.job))
     return null;
   if (published(run)) return "finish";
-  return run.job === "chain" && passed(run, "transform")
-    ? "publish"
-    : "transform";
+  return passed(run, "transform") ? "publish" : "transform";
 }
 
 export type ModelsState = {
@@ -136,16 +157,13 @@ const CURRENT: ModelsState = {
 };
 
 /**
- * Whether the reports show the newest build of the models, from the newest runs
- * first. `failed`: the newest run to build them did not publish. `waiting`: a
- * rollback ran, models were rebuilt and not published, or only some were rebuilt
- * after a failed run. The run named is the failed one, the rollback, or the
- * newest build that waits. Null before any run.
+ * The rule at the top of this file, over the newest runs first. The run named is
+ * the newest rollback or failed run that hides something, or else the newest
+ * build that waits. Null before any run.
  */
 export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
-  let served = false;
-  let since = false;
   let ended = false;
+  let since = false;
   let pending: ModelsState | null = null;
   for (const run of runs) {
     if (run.status === "running" || run.status === "skipped") continue;
@@ -156,21 +174,15 @@ export function modelsState(runs: readonly ModelRun[]): ModelsState | null {
         return { state: "waiting", broke_at: null, ...at };
       continue;
     }
-    served ||= published(run);
-    const built =
-      passed(run, "transform") ||
-      (run.job === "chain" && run.status === "passed");
-    if (built && !run.partial && served) return pending ?? CURRENT;
-    const broke = brokeAt(run);
-    if (broke === "transform" || broke === "publish")
-      return {
-        state: since ? "waiting" : "failed",
-        broke_at: broke,
-        ...at,
-      };
-    if (built && !served)
+    if (published(run)) {
+      if (!run.partial) break;
+    } else {
+      const broke = brokeAt(run);
+      if (broke === "transform" || broke === "publish")
+        return { state: since ? "waiting" : "failed", broke_at: broke, ...at };
       pending ??= { state: "waiting", broke_at: null, ...at };
-    since ||= built || published(run);
+    }
+    since = true;
   }
   return ended ? (pending ?? CURRENT) : null;
 }
@@ -186,7 +198,7 @@ export async function readModelsState(
     started_at: Date;
   }>(
     `select r.id as run_id, r.job, r.started_at, ${RUN_STATUS} as status from run r
-      where r.job in ('chain','transform','publish','rollback')
+      where r.job in ('chain','transform','rollback')
       order by r.started_at desc, r.id limit ${String(RUNS_READ)}`,
   );
   const stages = await readStages(

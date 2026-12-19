@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { sentence } from "../shell/text";
 import { accessRolesQuery, type AccessRoles } from "./access";
@@ -118,11 +119,15 @@ export function useRoles() {
 /** A filter earns its place once the list no longer fits at a glance. */
 const FILTER_FROM = 9;
 
+/** `<team>_budget_owner` sets a team's targets: one role a team or folder. */
+const isBudgetOwner = (role: string) => role.endsWith("_budget_owner");
+
 /** Roles to tick under one heading, each with what it opens. */
 function Choices({
   legend,
   find: findLabel,
   names,
+  folded,
   chosen,
   onChange,
   children,
@@ -131,6 +136,8 @@ function Choices({
   /** What the search field is called, once the list is long enough for one. */
   find: string;
   names: readonly string[];
+  /** Many alike roles, kept in one group that the search opens. */
+  folded?: { label: string; names: readonly string[] } | undefined;
   chosen: readonly string[];
   onChange: (roles: string[]) => void;
   children?: ReactNode;
@@ -140,13 +147,47 @@ function Choices({
   const matches = (name: string) =>
     `${name} ${nameOf(name)}`.toLowerCase().includes(find.toLowerCase());
   // What is ticked stays in sight: it is what will be saved.
-  const shown = names.filter((name) => chosen.includes(name) || matches(name));
+  const inSight = (name: string) => chosen.includes(name) || matches(name);
+  const inside = folded?.names ?? [];
+  const ticked = inside.filter((name) => chosen.includes(name)).length;
+  const [opened, setOpened] = useState(ticked > 0);
+  // A search opens the group. Closing it then holds until the search changes.
+  const [closedAt, setClosedAt] = useState<string>();
+  const choice = (name: string) => {
+    const text = meaning(name);
+    return (
+      <label
+        key={name}
+        className="flex min-h-(--tap) cursor-pointer items-start gap-3 py-1"
+      >
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-accent"
+          checked={chosen.includes(name)}
+          onChange={(event) => {
+            onChange(
+              event.target.checked
+                ? [...chosen, name]
+                : chosen.filter((role) => role !== name),
+            );
+          }}
+        />
+        <span className="min-w-0 [overflow-wrap:anywhere]" title={name}>
+          <span className="block font-medium text-ink">{nameOf(name)}</span>
+          {text !== undefined && (
+            <span className="block text-meta text-ink-secondary">{text}</span>
+          )}
+        </span>
+      </label>
+    );
+  };
+  const all = [...names, ...inside];
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="look-label mb-1 text-label text-ink-secondary">
         {legend}
       </legend>
-      {names.length >= FILTER_FROM && (
+      {all.length >= FILTER_FROM && (
         <input
           type="search"
           className={INPUT}
@@ -162,37 +203,35 @@ function Choices({
           }}
         />
       )}
-      {shown.map((name) => {
-        const text = meaning(name);
-        return (
-          <label
-            key={name}
-            className="flex min-h-(--tap) cursor-pointer items-start gap-3 py-1"
-          >
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-accent"
-              checked={chosen.includes(name)}
-              onChange={(event) => {
-                onChange(
-                  event.target.checked
-                    ? [...chosen, name]
-                    : chosen.filter((role) => role !== name),
-                );
-              }}
+      {names.filter(inSight).map(choice)}
+      {folded !== undefined && inside.some(inSight) && (
+        <details
+          className="group"
+          open={find === "" ? opened : closedAt !== find}
+          onToggle={(event) => {
+            const { open } = event.currentTarget;
+            if (find === "") setOpened(open);
+            else setClosedAt(open ? undefined : find);
+          }}
+        >
+          <summary className="flex min-h-(--tap) cursor-pointer items-center gap-2 text-ink">
+            <ChevronRight
+              size={14}
+              aria-hidden="true"
+              className="shrink-0 text-ink-muted group-open:rotate-90"
             />
-            <span className="min-w-0 [overflow-wrap:anywhere]" title={name}>
-              <span className="block font-medium text-ink">{nameOf(name)}</span>
-              {text !== undefined && (
-                <span className="block text-meta text-ink-secondary">
-                  {text}
-                </span>
-              )}
+            <span className="font-medium">{folded.label}</span>
+            <span className="text-meta text-ink-secondary">
+              {inside.length} {inside.length === 1 ? "role" : "roles"}
+              {ticked > 0 && `, ${String(ticked)} ticked`}
             </span>
-          </label>
-        );
-      })}
-      {names.length > 0 && !names.some(matches) && (
+          </summary>
+          <div className="flex flex-col gap-2 ps-4">
+            {inside.filter(inSight).map(choice)}
+          </div>
+        </details>
+      )}
+      {all.length > 0 && !all.some(matches) && (
         <p className="text-ink-secondary">Nothing matches.</p>
       )}
       {children}
@@ -201,8 +240,8 @@ function Choices({
 }
 
 /**
- * Access and Team apart: an access role decides what opens, a team what
- * comes first. Both are roles to the api. The teams are the ones the project
+ * Team and Access apart: a team decides what comes first, an access role what
+ * opens. Both are roles to the api. The teams are the ones the project
  * declares; an access role somebody holds is listed too, and one only a
  * policy names can be typed: the api decides what is valid, not this list.
  */
@@ -229,6 +268,8 @@ export function RolePicker({
     ]),
   ];
   const teams = names.filter(isTeam);
+  const access = names.filter((name) => !isTeam(name));
+  const budgetOwners = access.filter(isBudgetOwner);
   const add = () => {
     const role = (typed ?? "").trim();
     if (role !== "") {
@@ -241,10 +282,24 @@ export function RolePicker({
   };
   return (
     <>
+      {teams.length > 0 && (
+        <Choices
+          legend="Team"
+          find="Find a team"
+          names={teams}
+          chosen={chosen}
+          onChange={onChange}
+        />
+      )}
       <Choices
         legend="Access"
         find="Find an access role"
-        names={names.filter((name) => !isTeam(name))}
+        names={access.filter((name) => !isBudgetOwner(name))}
+        folded={
+          budgetOwners.length > 0
+            ? { label: "Budget owners", names: budgetOwners }
+            : undefined
+        }
         chosen={chosen}
         onChange={onChange}
       >
@@ -301,15 +356,6 @@ export function RolePicker({
           </span>
         )}
       </Choices>
-      {teams.length > 0 && (
-        <Choices
-          legend="Team"
-          find="Find a team"
-          names={teams}
-          chosen={chosen}
-          onChange={onChange}
-        />
-      )}
     </>
   );
 }

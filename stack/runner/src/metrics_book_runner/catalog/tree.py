@@ -2,6 +2,7 @@
 
 import stat
 from dataclasses import replace
+from os.path import lexists
 from pathlib import Path
 
 from metrics_book.project import ProjectError, parse_yaml
@@ -37,6 +38,16 @@ def _closes_cycle(parent: str, children: list[str], links: dict[str, set[str]]) 
     return False
 
 
+def _tree_files(folder: Path) -> list[Path]:
+    """semantic/metric_tree.yml, then every metric_tree.yml under
+    semantic/metric_tree/. A broken link is listed, so it is counted."""
+    own = folder / "metric_tree.yml"
+    return [
+        *([own] if lexists(own) else []),
+        *sorted((folder / "metric_tree").rglob("metric_tree.yml")),
+    ]
+
+
 def read_tree(folder: Path, graph: Graph, warnings: dict[str, int] | None) -> None:
     metrics = {
         node.name: node for node in graph.nodes.values() if node.kind == "metric"
@@ -45,7 +56,7 @@ def read_tree(folder: Path, graph: Graph, warnings: dict[str, int] | None) -> No
     roots: dict[str, int] = {}
     links: dict[str, set[str]] = {}
     count = 0
-    for path in sorted((folder / "metric_tree").rglob("metric_tree.yml")):
+    for path in _tree_files(folder):
         try:
             document = parse_yaml(str(path), tree_content(path).decode("utf-8"))
         except (ProjectError, OSError, UnicodeError):

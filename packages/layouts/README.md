@@ -19,10 +19,11 @@ decides where each stands. `actions` stand with the filters or else with the
 title, and `views` and `freshness` stay with the filters. A title's row of class
 `mb-bar`, or one that holds the filters, is one slim bar, and the `mb-bar` rows
 after it are its lines. Tabs in a row of their own right under the title's are
-the header's second line. Tabs in the title's row stand beside it from 1024;
-below that, on paper too, they take the second line. It also reads
-`body.scroll`, `below`, `parts.filters` and `parts.title.facts`. These do
-nothing yet:
+the header's second line. Tabs in the title's row stand beside it: in the fill
+layout's bar from 640 of the bar's own width, under the standard page's title
+from a 1024 window. Below that, and on paper, they take a line of their own. It
+also reads `body.scroll`, `below`, `parts.filters` and `parts.title.facts`.
+These do nothing yet:
 
 - `top_bar`: what the shell's top bar carries.
 - `top.row`: a row's name.
@@ -39,6 +40,12 @@ nothing yet:
 - `parts.freshness.size`
 - `parts.actions.labels`
 - `parts.actions.counts`
+
+While someone is in a text box (text, number, email or URL) of the filters, the
+page's buttons or the questions, or it still holds what they typed there, the web
+app keeps the arrangement it has. A popover, sheet or open menu of theirs holds
+it too while it has the focus. Search, date and select fields and tick boxes do not, and the
+currency only while it is in use, since the address keeps it.
 
 ## A file
 
@@ -119,3 +126,13 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
 
 `actions.save` is the one member a layout names in this version, and only in
 `top_bar`.
+
+## Where a page differs from its file
+
+- The one slim bar above is drawn as one only where the body is the one block
+  (`body.scroll: block`). On a page that scrolls, the tabs take a line of their
+  own and the filters do not stick. They stand under the tabs; without tabs, from
+  640 they share the title's line where they fit beside it and the buttons, and
+  else take the next one.
+- On an entity page with `title.facts: line`, the default, the tabs take a line
+  of their own, whatever row the layout gives them.

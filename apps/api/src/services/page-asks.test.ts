@@ -444,6 +444,29 @@ describe("a page's blocks as asks", () => {
     ]);
   });
 
+  it("reads a table with period: false without dates: its rows, other datasets, totals and opened rows", async () => {
+    const table = {
+      dataset: "sales",
+      rows: "orders.channel",
+      columns: [SALES, COST],
+      totals: true,
+      breakdown: { by: "orders.device", kind: "one" },
+    };
+    const read = async (inputs: object) => {
+      const { asks, opens } = await pageAsks(
+        context([{ table: { ...table, ...inputs } }]),
+        lookups,
+      );
+      return [...asks, ...opens].map((ask) => ("aql" in ask ? ask.aql : ""));
+    };
+    const dated = await read({});
+    const whole = await read({ period: false });
+    expect(dated.length).toBeGreaterThan(4);
+    expect(dated.every((aql) => aql.includes("@2026-10-01"))).toBe(true);
+    expect(whole).toHaveLength(dated.length);
+    expect(whole.join()).not.toMatch(/filters|@2026/u);
+  });
+
   describe("a table of several datasets", () => {
     const table = {
       rows: "orders.channel",
