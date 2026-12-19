@@ -217,6 +217,7 @@ describe("a change on the comparison period", () => {
       {
         dataset: sales,
         metrics: ["net_sales", "return_rate"],
+        dated: "net_sales",
         changing: ["net_sales", "return_rate"],
         beside: [],
       },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   pageDates,
+  tableDatesText,
   pageReadRequest,
   ANONYMOUS_PIVOT_CELLS,
   PIVOT_MAX_CELLS,
@@ -111,13 +112,26 @@ describe("page block queries", () => {
     ).toEqual(["All dates"]);
   });
 
+  it("says All dates for a table with period: false, whether or not its page lists a period", () => {
+    const table = { table: { rows: "shop.name", period: false } };
+    expect(pageDates([table])).toEqual(["All dates"]);
+    expect(pageDates([{ table: { ...table.table, draw: "days" } }])).toEqual([
+      "All dates",
+    ]);
+    // Beside a block that follows the period the table says it itself.
+    expect(pageDates([table, { areas: {} }])).toBeUndefined();
+    expect(tableDatesText(table.table)).toBe("All dates");
+    expect(tableDatesText({ ...table.table, dates: "rows" })).toBe("All dates");
+    expect(tableDatesText({ rows: "shop.name" })).toBeUndefined();
+  });
+
   it("keeps the period beside an own-days drawing when another shown block follows it", () => {
     const drawing = { custom: { period: false } };
     for (const dated of [
       { areas: {} },
       { prose: { draw: "days" } },
       { table: { dates: "all", draw: "days" } },
-      { table: { dates: "rows", period: false } },
+      { table: { dates: "rows" } },
       { custom: { script: "current" } },
     ]) {
       expect(pageDates([drawing, dated])).toBeUndefined();
@@ -677,9 +691,13 @@ describe("a table of several datasets", () => {
 
   it("names its main dataset first and each metric once", () => {
     expect(tableParts(table, "sales")).toEqual([
-      { dataset: "sales", metrics: ["net_sales", "orders"] },
-      { dataset: "costs", metrics: ["cost"] },
-      { dataset: "site", metrics: ["visits"] },
+      {
+        dataset: "sales",
+        metrics: ["net_sales", "orders"],
+        dated: "net_sales",
+      },
+      { dataset: "costs", metrics: ["cost"], dated: "cost" },
+      { dataset: "site", metrics: ["visits"], dated: "visits" },
     ]);
     // A main dataset that answers no metric still decides the rows.
     expect(
@@ -689,7 +707,13 @@ describe("a table of several datasets", () => {
       ),
     ).toEqual([
       { dataset: "sales", metrics: [] },
+      { dataset: "costs", metrics: ["cost"], dated: "cost" },
+    ]);
+    // With period: false no dataset is narrowed by a date.
+    expect(tableParts({ ...table, period: false }, "sales")).toEqual([
+      { dataset: "sales", metrics: ["net_sales", "orders"] },
       { dataset: "costs", metrics: ["cost"] },
+      { dataset: "site", metrics: ["visits"] },
     ]);
   });
 
@@ -1286,7 +1310,11 @@ describe("a figure limited by where", () => {
     const covered = "visits | where(fct_visits.coverage == 'terms')";
     expect(tableHolds(inputs, schema)).toBe(true);
     expect(tableParts(inputs, "usage")).toEqual([
-      { dataset: "usage", metrics: ["visits", uncovered, covered] },
+      {
+        dataset: "usage",
+        metrics: ["visits", uncovered, covered],
+        dated: "visits",
+      },
     ]);
     const query = tableQuery(inputs, schema, {
       entity: false,

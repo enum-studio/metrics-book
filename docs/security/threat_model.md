@@ -11625,6 +11625,12 @@ pins no dates for that block's datasets anywhere on the page, even if a
 waterfall or another block uses one of them. The render can read every date
 in those datasets, as the requester can on screen. The dataset list, required filters, row
 rules and masks still apply. No request or script can set this option.
+A table whose reviewed page file says `period: false` is read without a period,
+so the export pins no dates for the datasets that table reads either: its own, as
+the reader's chosen split has it, and those of its metric columns. A split that
+is not open lifts nothing. The dates go for those datasets on the whole page, so
+a waterfall or another block that reads one of them is not pinned there either.
+The same limits still apply, and no request, saved view or script can set it.
 
 On a dataset with date pins, the waterfall's opening balance can use the
 preceding day. If measures use different date fields, each waterfall query

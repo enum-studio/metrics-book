@@ -100,6 +100,46 @@ it("pins no dates for the datasets of a drawing that sets its own days, and stil
   ).rejects.toMatchObject({ code: "metric_values.not_offered" });
 });
 
+it("pins no dates for the datasets of a table with period: false, and still pins the others and a split the reader did not pick", async () => {
+  const scope = (table: object) =>
+    pageExportPeriods(
+      principal,
+      {
+        getMetric: () => Promise.resolve({ values: { date: "orders.date" } }),
+        getDataset: () => Promise.reject(new Error("read by the table's own")),
+      },
+      [
+        {
+          blocks: [
+            {
+              table: {
+                rows: "orders.id",
+                dataset: "sales",
+                splits: [
+                  { rows: "orders.id", dataset: "sales" },
+                  { rows: "orders.shop", dataset: "shops" },
+                ],
+                columns: [{ metric: "cost", dataset: "profit" }],
+                ...table,
+              },
+            },
+            {
+              kpi_tiles: {
+                metrics: ["sales", "shops", "profit", "stock"].map(
+                  (dataset) => ({ dataset, metric: "total" }),
+                ),
+              },
+            },
+          ],
+        },
+      ],
+      ranges,
+      [],
+    ).then((pins) => pins.map(({ dataset }) => dataset).sort());
+  expect(await scope({})).toEqual(["profit", "sales", "shops", "stock"]);
+  expect(await scope({ period: false })).toEqual(["shops", "stock"]);
+});
+
 it.each(["truncated", "conflicting"])(
   "refuses %s custom date metadata",
   async (kind) => {

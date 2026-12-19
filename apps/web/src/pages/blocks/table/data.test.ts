@@ -756,9 +756,10 @@ function joinedDatasets(masked: object[] = [], refused?: object, status = 403) {
   });
   return posts;
 }
-const joinedTable = (totals: boolean | "rows") =>
+const joinedTable = (totals: boolean | "rows", inputs: object = {}) =>
   tableQuery(
     {
+      ...inputs,
       rows: "shops.id",
       dataset: "sales",
       columns: [
@@ -804,6 +805,16 @@ it("joins each other dataset's columns on the row key and reads one total per da
     "id,net_sales,cost\r\nb,20,\r\n'=a,10,4\r\nTotal,30,13\r\n",
   );
 });
+
+it.each([true, "rows"] as const)(
+  "reads a table with period: false without dates, its totals over %s too",
+  async (totals) => {
+    const posts = joinedDatasets();
+    await new QueryClient().query(joinedTable(totals, { period: false }));
+    expect(posts).toHaveLength(4);
+    for (const { aql } of posts) expect(aql).not.toMatch(/filters|dates/u);
+  },
+);
 
 it("totals the shown rows by each dataset's query narrowed to their keys, once they are read", async () => {
   const posts = joinedDatasets();
