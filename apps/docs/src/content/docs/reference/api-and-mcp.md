@@ -211,8 +211,8 @@ refuse non-members with `alert_editors.not_member` and stale revisions with
 return `access.scope_required`. MCP's tool set is unchanged.
 
 A reset makes an alert start over for `period`, the first day of its last
-complete period, and asks for a check now. Its people are told again if the
-latest period is still past the limit. Inbox entries of the current period are
+complete period, and asks for a check now. Its people are told again if it
+still fires for that period. Inbox entries of the current period are
 removed, and messages not sent yet are dropped. Slack messages and emails
 already sent stay, and a new message is sent. Members who muted a team's alert
 keep their entries and are not told.

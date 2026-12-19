@@ -165,9 +165,17 @@ it("says when an alert that was reset recently can be reset again", async () => 
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     vi.setSystemTime(new Date("2026-12-19T09:00:00Z"));
-    for (const [detail, wait] of [
-      ["2026-12-19T09:06:20.000Z", "in 7 minutes, from 09:07 UTC."],
-      ["2026-12-19T09:00:30.000Z", "in 1 minute, from 09:01 UTC."],
+    for (const [detail, last, wait] of [
+      [
+        "2026-12-19T09:06:20.000Z",
+        "2026-12-19T08:56:20.000Z",
+        "in 7 minutes, from 09:07 UTC.",
+      ],
+      [
+        "2026-12-19T09:00:30.000Z",
+        "2026-12-19T08:50:30.000Z",
+        "in 1 minute, from 09:01 UTC.",
+      ],
     ] as const) {
       const run = resetting(() =>
         Object.assign(new Error("recent"), {
@@ -180,6 +188,7 @@ it("says when an alert that was reset recently can be reset again", async () => 
         status: 409,
         code: "alerts.reset_recently",
         field: "id",
+        value: last,
         rule: "An alert can be reset once in 10 minutes",
         suggestion: `Reset it again ${wait}`,
       });

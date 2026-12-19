@@ -738,8 +738,8 @@ def reset_alert(
 ) -> None:
     """Start an alert over for its current period and check it again now.
 
-    Everyone who gets the alert is told again if the latest period is still past
-    its limit. Inbox entries of the current period are removed, and messages not
+    Everyone who gets the alert is told again if it still fires for the latest
+    period. Inbox entries of the current period are removed, and messages not
     sent yet are dropped. Slack messages and emails already sent stay, and a new
     message is sent. Older periods, the definition and the team's history stay.
     Members who muted the alert keep their entries and are not told.
