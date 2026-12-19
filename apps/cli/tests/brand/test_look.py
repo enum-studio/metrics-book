@@ -843,12 +843,13 @@ def test_a_look_that_keeps_the_defaults_adds_no_choice_token(
         (
             {"components": {"table": {"style": "card"}}},
             {
-                "table-radius": "var(--mb-radius-card)",
-                "table-shadow": "var(--mb-shadow-card)",
+                "radius-table": "var(--mb-radius-card)",
+                "shadow-table": "var(--mb-shadow-card)",
                 "table-head": "var(--mb-sunken)",
                 "table-row": "44px",
                 "table-ink": "var(--mb-ink)",
                 "table-weight": "600",
+                "table-label": "400",
             },
         ),
     ],

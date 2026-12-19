@@ -707,7 +707,7 @@
      a wide screen, its divided list below 1024. */
   @variant cards {
     .data-table .table-frame {
-      @apply overflow-visible rounded-none border-0 bg-transparent;
+      @apply overflow-visible rounded-none border-0 bg-transparent shadow-none;
     }
 
     .data-table .table,
@@ -783,6 +783,7 @@
     .data-table tr.data-row > .data-cell[data-label]::before {
       content: attr(data-label);
       content: attr(data-label) / "";
+      font-weight: var(--mb-table-label, inherit);
       @apply text-start text-meta text-ink-muted;
     }
 
@@ -794,6 +795,7 @@
     .data-table tr.data-row > .data-carded > .data-card-label {
       display: block;
       @apply min-w-0 text-start text-meta whitespace-normal text-ink-muted wrap-anywhere;
+      font-weight: var(--mb-table-label, inherit);
     }
 
     /*

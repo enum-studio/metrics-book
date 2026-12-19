@@ -575,13 +575,13 @@
         max-width: 100%;
         overflow-x: auto;
         border: 1px solid var(--mb-border);
-        border-radius: var(--mb-table-radius, var(--mb-radius-control));
+        border-radius: var(--mb-radius-table, var(--mb-radius-control));
         background: var(--mb-surface);
       }
 
       /* Weightless, so a card that is also the table keeps the card's shadow. */
       :where(.mb-table) {
-        box-shadow: var(--mb-table-shadow, none);
+        box-shadow: var(--mb-shadow-table, none);
       }
 
       .mb-table table {
@@ -715,6 +715,7 @@
         .mb-table tbody tr > [data-label]:not(:first-child)::before {
           color: var(--mb-ink-muted);
           font-size: var(--mb-type-meta);
+          font-weight: var(--mb-table-label, inherit);
           content: attr(data-label);
           content: attr(data-label) / "";
         }

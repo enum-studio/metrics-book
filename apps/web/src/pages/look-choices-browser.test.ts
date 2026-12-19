@@ -16,7 +16,7 @@ const BASE = `
 `;
 const CHOSEN = `
   --mb-table-ink: var(--mb-ink); --mb-table-weight: 600; --mb-table-row: 44px;
-  --mb-table-shadow: rgb(1, 2, 3) 0px 0px 0px 2px;
+  --mb-shadow-table: rgb(1, 2, 3) 0px 0px 0px 2px;
   --mb-selected-ground: var(--mb-accent);
   --mb-selected-ink: var(--mb-accent-ink);
 `;
@@ -38,7 +38,12 @@ const OWN = `.falling { color: rgb(200, 0, 0) } .total td { font-weight: 700 }`;
 
 let browser: Browser | undefined;
 let kit = "";
+let matrix = "";
 beforeAll(async () => {
+  matrix = await readFile(
+    new URL("../shell/data-matrix.css", import.meta.url),
+    "utf8",
+  );
   kit = await readFile(
     new URL("../../../../packages/kit/kit.css", import.meta.url),
     "utf8",
@@ -106,4 +111,48 @@ it("draws the card table and the filled choice, under a report's own rules", asy
     joined: filled,
     pill: filled,
   });
+}, 30_000);
+
+// The app's comparison tables draw their own frame and rows over the kit's.
+it("draws the app's comparison table as the look chooses", async () => {
+  if (!browser) throw new Error("No browser");
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+  });
+  const read = async (tokens: string) => {
+    await page.setContent(
+      `<style>@layer theme, base, kit, components, utilities;
+         @layer kit { ${kit} }</style><style>${matrix}</style>` +
+        `<style>:root { ${BASE} ${tokens} }</style>
+         <div id="matrix" class="data-matrix"><div class="table-frame mb-table">
+           <table class="table"><tbody><tr id="row">
+             <td id="name">Web</td><td id="value" class="mb-table-num">1</td>
+             <td id="other">x</td></tr></tbody></table></div></div>`,
+    );
+    return page.evaluate(() => {
+      const of = (id: string) => {
+        const element = document.getElementById(id);
+        if (element === null) throw new Error(id);
+        return getComputedStyle(element);
+      };
+      return {
+        weights: [of("name"), of("value"), of("other")].map(
+          (style) => style.fontWeight,
+        ),
+        row: of("row").height,
+        frame: of("matrix").boxShadow,
+      };
+    });
+  };
+  expect(await read("")).toEqual({
+    weights: ["400", "400", "400"],
+    row: "36px",
+    frame: "none",
+  });
+  expect(await read(CHOSEN)).toEqual({
+    weights: ["600", "600", "400"],
+    row: "44px",
+    frame: "rgb(1, 2, 3) 0px 0px 0px 2px",
+  });
+  await page.close();
 }, 30_000);

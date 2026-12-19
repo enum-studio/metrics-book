@@ -256,12 +256,13 @@ CHOSEN = {
     },
     ("section_titles", "rule", False): {"section-rule": "0px"},
     ("table", "style", "card"): {
-        "table-radius": "var(--mb-radius-card)",
-        "table-shadow": "var(--mb-shadow-card)",
+        "radius-table": "var(--mb-radius-card)",
+        "shadow-table": "var(--mb-shadow-card)",
         "table-head": "var(--mb-sunken)",
         "table-row": "44px",
         "table-ink": "var(--mb-ink)",
         "table-weight": "600",
+        "table-label": "400",
     },
 }
 
