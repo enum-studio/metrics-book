@@ -1,11 +1,13 @@
 import type * as apiClient from "../../../api/client";
-import { notifyManager } from "@tanstack/react-query";
+import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
 import { close, openAt, PAGE } from "../../test-open";
 import { recordsQuery, historyQuery } from "./data";
 import { ACTION, record } from "./fixtures";
+import { LongText } from "./long-text";
 
 vi.mock("../../../api/client", async (original) => {
   const module = await original<typeof apiClient>();
@@ -24,13 +26,13 @@ afterEach(() => {
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };
-const show = () =>
+const show = (change?: (client: QueryClient) => void, action = ACTION) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
-      actions: [ACTION],
+      actions: [action],
       record_types: [
-        { name: "note", entity: "shop.id", fields: ACTION.fields },
+        { name: "note", entity: "shop.id", fields: action.fields },
       ],
       parameter: { name: "partner", dimension: "shop.id", value: "a" },
       sections: [{ blocks: [{ records: { type: "note", history: true } }] }],
@@ -50,6 +52,7 @@ const show = () =>
     client.setQueryData(historyQuery("note", "old", "person:viewer").queryKey, {
       records: [],
     });
+    change?.(client);
   });
 const click = async (text: string) => {
   // The header's own Save button is not one of the record's.
@@ -64,6 +67,20 @@ const click = async (text: string) => {
     await new Promise<void>((resolve) => {
       notifyManager.schedule(resolve);
     });
+  });
+};
+const typeText = async (
+  box: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+) => {
+  await act(async () => {
+    const prototype =
+      box instanceof HTMLInputElement
+        ? HTMLInputElement.prototype
+        : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(box, value);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
   });
 };
 it("shows current records newest first with author, time and hidden history", async () => {
@@ -116,10 +133,140 @@ it("opens the action drawer with every field type and asks once before writing",
   for (const type of ["text", "number", "date", "checkbox"])
     expect(document.querySelector(`input[type=${type}]`)).not.toBeNull();
   expect(document.querySelector("input[name=owner]")).not.toBeNull();
-  expect(document.querySelector("input[maxlength='200']")).not.toBeNull();
+  expect(document.querySelector("textarea[name=text]")).not.toBeNull();
   expect(document.querySelector("select option[value=open]")).not.toBeNull();
   await click("Save");
   expect(document.body.textContent).toContain("Confirm Add note");
+});
+it("counts Unicode characters near the limit and keeps overlong input until it is corrected", async () => {
+  const full = "📝".repeat(198) + "\n📝";
+  await show(
+    (client) => {
+      client.setQueryData(
+        recordsQuery("note", ["a"], "person:viewer").queryKey,
+        {
+          records: [record("new", "2026-11-20", full.replace("\n", "\r\n"))],
+        },
+      );
+    },
+    { ...ACTION, fields: [{ name: "text", type: "text", min: 2, max: 200 }] },
+  );
+  await click("Edit");
+  const box = document.querySelector<HTMLTextAreaElement>("dialog textarea");
+  if (!box) throw new Error("Missing the text box");
+  const count = () =>
+    document.getElementById(box.getAttribute("aria-describedby") ?? "")
+      ?.textContent;
+  const said = () =>
+    document.querySelector("dialog [aria-live='polite']")?.textContent;
+  const type = (value: string) => typeText(box, value);
+  expect(count()).toBe("0 characters left");
+  expect(box.form?.checkValidity()).toBe(true);
+  await type("📝");
+  expect(box.validity.customError).toBe(true);
+  await type("");
+  expect(box.form?.checkValidity()).toBe(true);
+  await type("x".repeat(100));
+  expect(count()).toBe("");
+  await type("x".repeat(160));
+  expect(count()).toBe("40 characters left");
+  // Said once per mark, not on every character.
+  expect(said()).toBe("40 characters left or fewer");
+  await type("x".repeat(170));
+  expect(said()).toBe("40 characters left or fewer");
+  await type("📝".repeat(199));
+  expect(count()).toBe("1 character left");
+  expect(said()).toBe("20 characters left or fewer");
+  await type(full + "📝");
+  expect(count()).toBe("1 character over the limit");
+  expect(said()).toBe("Over the character limit");
+  expect(box.getAttribute("aria-invalid")).toBe("true");
+  expect(box.value).toBe(full + "📝");
+  expect(box.validity.customError).toBe(true);
+  await click("Save");
+  expect(document.body.textContent).not.toContain("Confirm Edit record");
+  await type(full.replace("\n", "\r\n"));
+  expect(box.value).toBe(full);
+  expect(count()).toBe("0 characters left");
+  expect(box.form?.checkValidity()).toBe(true);
+  expect(box.hasAttribute("maxlength")).toBe(false);
+  await click("Save");
+  expect(document.body.textContent).toContain("Confirm Edit record");
+});
+it.each([
+  // A mark is spoken only inside the part of the limit where the count shows.
+  { max: 10, typed: 0, spoken: "" },
+  { max: 10, typed: 8, spoken: "2 characters left or fewer" },
+  { max: 5, typed: 4, spoken: "1 character left or fewer" },
+  { max: 10, typed: 10, spoken: "No characters left" },
+  { max: 50, typed: 30, spoken: "" },
+  { max: 50, typed: 40, spoken: "10 characters left or fewer" },
+  { max: 200, typed: 180, spoken: "20 characters left or fewer" },
+])(
+  "speaks no mark a limit of $max has not reached, at $typed typed",
+  async ({ max, typed, spoken }) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <LongText
+          field={{ name: "text", type: "text", max }}
+          defaultValue={"x".repeat(typed)}
+        />,
+      );
+      await Promise.resolve();
+    });
+    expect(host.querySelector("[aria-live='polite']")?.textContent).toBe(
+      spoken,
+    );
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  },
+);
+it("validates a single-line field through 120 Unicode characters", async () => {
+  const full = "𐐀".repeat(120);
+  await show(
+    (client) => {
+      client.setQueryData(
+        recordsQuery("note", ["a"], "person:viewer").queryKey,
+        {
+          records: [record("new", "2026-11-20", full + "a")],
+        },
+      );
+    },
+    { ...ACTION, fields: [{ name: "text", type: "text", min: 2, max: 120 }] },
+  );
+  await click("Edit");
+  const box = document.querySelector<HTMLInputElement>(
+    "dialog input[name=text]",
+  );
+  if (!box) throw new Error("Missing the single-line text field");
+  expect(box.value).toBe(full + "a");
+  expect(box.validity.customError).toBe(true);
+  expect(box.hasAttribute("maxlength")).toBe(false);
+  await click("Save");
+  expect(document.body.textContent).not.toContain("Confirm Edit record");
+  await typeText(box, "𐐀");
+  expect(box.validity.customError).toBe(true);
+  await typeText(box, full);
+  expect(box.form?.checkValidity()).toBe(true);
+  await click("Save");
+  expect(document.body.textContent).toContain("Confirm Edit record");
+});
+it("names no one the api did not name", async () => {
+  await show((client) => {
+    client.setQueryData(recordsQuery("note", ["a"], "person:viewer").queryKey, {
+      records: [
+        { ...record("new", "2026-11-20", "Newest"), author_name: null },
+      ],
+    });
+  });
+  const article = document.querySelector("[data-record] > div");
+  expect(article?.textContent).toContain("Someone ·");
+  expect(article?.textContent).not.toContain("viewer_id");
 });
 it("returns focus to the button that opened the drawer when it closes", async () => {
   await show();
@@ -249,12 +396,12 @@ it.each(["Edit", "Hide"])(
     const { client } = await show();
     await click(operation);
     if (operation === "Edit") {
-      const input = document.querySelector<HTMLInputElement>(
-        'dialog input[name="text"]',
+      const box = document.querySelector<HTMLTextAreaElement>(
+        'dialog textarea[name="text"]',
       );
-      expect(input?.value).toBe("Newest");
-      if (input === null) throw new Error("Text input missing");
-      input.value = "Changed";
+      expect(box?.value).toBe("Newest");
+      if (box === null) throw new Error("Text box missing");
+      box.value = "Changed";
     }
     await click(operation === "Hide" ? "Hide record" : "Save");
     expect(requests).toHaveLength(0);

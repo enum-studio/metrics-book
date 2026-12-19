@@ -10,7 +10,7 @@ section: read
 
 A dot on a trend chart marks a day someone explained. Point at it to read why the number moved, such as a campaign or an outage. You see notes when you are signed in.
 
-The same note shows on every trend of that metric, on any page.
+The same note shows on every trend of that metric, on any page. The list under a chart says who wrote each note, or "Someone" where there is no name to show.
 
 ## A note comes from an alert follow-up
 
