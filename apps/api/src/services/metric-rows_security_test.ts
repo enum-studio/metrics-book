@@ -1611,7 +1611,7 @@ ${dimension("in_force_from", "date", "{{ #SOURCE.order_created_date }}")}}
   dimension order_moment {
     model: ${LINES}
     label: 'Ordered at'
-    type: 'text'
+    type: 'datetime'
     definition: @aql ${ORDERS}.order_created_timestamp ;;
   }
 }
@@ -1776,8 +1776,10 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
   });
 
   it("keeps the reader's rows where the proof refuses a dimension of their own", async () => {
-    // A time of day is read with a function the proof does not know.
+    // A time of day is read with a function the proof does not know. One the
+    // catalog does not call a time reaches the proof.
     const moment = `${LINES}.order_moment`;
+    await patch(`dimension:${moment}`, { type: "text" });
     const metric = `metric:${NET_SALES}`;
     const { rows: nodes } = await migrator.query<{ values: object | null }>(
       "select attrs->'values' as values from catalog_node where id = $1",

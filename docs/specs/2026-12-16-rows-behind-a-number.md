@@ -348,7 +348,7 @@ and a suggestion that passes:
 | `metric_values.unknown_field` | a column that is no dimension of a model |
 | `metric_values.rows_repeat` | a column whose join finds several rows, such as an order's lines |
 | `metric_values.rows_unreachable` | a column that no dataset with the model can join |
-| `metric_values.unreachable_field` | a column whose model is reached more than one way in a dataset, one worked out from such a model, a metric or a measure, or a list anfra does not compile |
+| `metric_values.unreachable_field` | a column whose model is reached more than one way in a dataset, one worked out from such a model, a metric or another model's measure, or a list anfra does not compile |
 | `metric_values.schema` | no column, more than seven, or one named twice |
 
 **One way alone may lead to a column's model.** With two, such as an order's own
@@ -392,8 +392,8 @@ every model its definition reads, through the fields it names, both from the row
 from the dimension's own model. So a customer's country is never the one an order
 ships to. anfra refuses a dataset where the dimension's own model does not lead
 there. A definition may also add up the rows of a model that leads to its own. One
-that names a metric or a measure is left out, as no way tells which rows that adds
-up. A join the metric sets does not count here, as anfra works a dimension out over
+that names a metric or another model's measure is left out, as no way tells which
+rows that adds up. A measure of its own model is followed as a field is. A join the metric sets does not count here, as anfra works a dimension out over
 the dataset's own joins. Masks, row rules and joins that lose a row decide it as they
 decide a column of that model. `mb check` refuses it with `unreachable_field`, and
 notes where a distinct count's list alone leaves it out (`rows_unused`).

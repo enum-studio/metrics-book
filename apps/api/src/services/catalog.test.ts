@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { DEFAULT_UI } from "./ui.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { Report } from "../access/report-catalog.js";
@@ -17,7 +16,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { datasetAnswer, metricAnswer, termAnswer } from "./catalog-shapes.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
-import { createCatalogService, namesRead, type ReadPool } from "./catalog.js";
+import { createCatalogService, type ReadPool } from "./catalog.js";
 import { servedRun } from "./freshness.js";
 import { ServiceError } from "./query.js";
 
@@ -823,7 +822,7 @@ describe("getDataset", () => {
     expect(answer).not.toHaveProperty("unsure_joins");
   });
 
-  it("tells a list's plan what a field's definition reads, and not of a total", async () => {
+  it("tells a list's plan what a field's definition names, and not for a metric", async () => {
     const { sales, id, prefix, db } = fixture;
     const { rows } = await db.query<{ id: string; name: string }>(
       `select n.id, n.name from catalog_edge e join catalog_node n on n.id = e.child_id
@@ -852,8 +851,11 @@ describe("getDataset", () => {
       [`upper({{ ${other.name} }})`, [`${model}.${other.name}`]],
       ["elsewhere.name", ["elsewhere.name"]],
       [`${metric?.name ?? ""} | dimensionalize(${model}.${other.name})`, null],
-      [`${model}.total`, null],
-      ["total", null],
+      [`sum(${model}.total)`, [`${model}.total`]],
+      [
+        "total | dimensionalize(customer_key)",
+        [`${model}.total`, `${model}.customer_key`],
+      ],
     ] as const) {
       await patch(field.id, { aql });
       const { models } = await serviceFor(sales).rowSchema(caller(), {
@@ -1266,21 +1268,3 @@ it("keeps a dataset separate from its contained model in lineage", async () => {
 
 const accessPool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => accessPool.end());
-
-// The cases `mb check` is held to as well (apps/cli/tests/metric_values).
-const DEFINITIONS = JSON.parse(
-  readFileSync(
-    new URL(
-      "../../../../apps/cli/tests/metric_values/names.json",
-      import.meta.url,
-    ),
-    "utf8",
-  ),
-) as { definition: string; names: string[] }[];
-
-it.each(DEFINITIONS)(
-  "reads the names of a dimension's definition: $definition",
-  ({ definition, names }) => {
-    expect(namesRead(definition)).toEqual(names);
-  },
-);

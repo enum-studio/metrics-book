@@ -4,7 +4,12 @@ import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import type { RowsChoice } from "./metric-rows-choice.js";
 import { type Joins, joinsOf, type Step } from "./metric-rows-joins.js";
-import type { How, Part, RowList } from "./metric-rows-plan.js";
+import {
+  type How,
+  namesRead,
+  type Part,
+  type RowList,
+} from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
 /**
@@ -310,17 +315,45 @@ export function layOut(
       ? way.steps
       : null;
   };
+  const measures = new Map<string, string | undefined>(
+    (definition.models ?? []).flatMap((model) =>
+      model.fields.flatMap((field) =>
+        field.role === "measure"
+          ? [[`${model.name}.${field.name}`, field.definition] as const]
+          : [],
+      ),
+    ),
+  );
+  /** Each field and measure by its name in lower case, as the catalog matches one. */
+  const known = new Map(
+    [...measures.keys(), ...fields.keys()].map((at) => [at.toLowerCase(), at]),
+  );
+  /** What the definition of a field or a measure names, or null if not told. */
+  const namedBy = (at: string): readonly string[] | null => {
+    const field = fields.get(at);
+    if (field !== undefined) return field.reads;
+    const text = measures.get(at);
+    if (text === undefined) return null;
+    return namesRead(text).flatMap((name) => {
+      if (name.includes(".")) return [known.get(name.toLowerCase()) ?? name];
+      return known.get(`${modelOf(at)}.${name}`.toLowerCase()) ?? [];
+    });
+  };
   /**
-   * The other models a field's definition reads, through the fields it names, or
-   * null where it names a metric, a measure or what the catalog does not hold.
+   * The other models a field's definition reads, through the fields it names and
+   * the measures of their own model, or null where it names a metric, another
+   * model's measure or what the catalog does not hold.
    */
   const modelsRead = (at: string): string[] | null => {
     // A set yields what is added to it while it is walked.
     const read = new Set([at]);
     for (const each of read) {
-      const named = fields.get(each)?.reads;
-      if (!named) return null;
-      for (const name of named) read.add(name);
+      const named = namedBy(each);
+      if (named === null) return null;
+      for (const name of named) {
+        if (!fields.has(name) && modelOf(name) !== modelOf(each)) return null;
+        read.add(name);
+      }
     }
     const found = new Set([...read].map(modelOf));
     found.delete(modelOf(at));

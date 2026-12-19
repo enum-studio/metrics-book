@@ -12,8 +12,8 @@ model where more than one way may lead there, such as a dimension of the orders 
 is the name of their country. An interval join (`many_to_many`) beside the join to
 that model counts as a second way. `mb check` now refuses such a column in `rows:`
 with `metric_values.unreachable_field`, names the joins and says what to change. The
-same goes for a column whose definition names a metric or a measure. `mb metric
-columns` no longer offers either, or names the datasets that refuse it. The
+same goes for a column whose definition names a metric or another model's measure.
+`mb metric columns` no longer offers either, or names the datasets that refuse it. The
 list also leaves out the period's date where an interval join stands beside a join to
 the calendar. There a row could be listed once per day.
 

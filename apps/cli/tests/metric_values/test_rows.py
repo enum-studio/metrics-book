@@ -539,7 +539,7 @@ NAMES = json.loads(Path(__file__).with_name("names.json").read_text())
 
 @pytest.mark.parametrize("case", NAMES, ids=[case["definition"] for case in NAMES])
 def test_reads_the_names_the_api_reads(case: dict[str, Any]) -> None:
-    """The cases catalog.test.ts holds the api to."""
+    """The cases metric-rows-plan.test.ts holds the api to."""
     assert names_read(case["definition"]) == case["names"]
 
 
@@ -604,11 +604,24 @@ def test_refuses_a_dimension_worked_out_from_a_total(
     worked_out(project, "buyers", definition, BUYER)
     [finding] = check_root(choose(project, buys=["buyers.worked"]))
     assert finding.code == "metric_values.unreachable_field"
-    assert f"worked out from {named}, which is no dimension" in finding.rule
+    assert f"worked out from {named}. A list cannot tell" in finding.rule
     assert not_possible(project, "buys") == {"buyers.worked": "worked_out_unsure"}
-    # Adding up the rows themselves is told.
-    worked_out(project, "buyers", "@aql max(buys.status)", BUYER)
-    assert check_root(choose(project, buys=["buyers.worked"])) == []
+    # Adding up the rows themselves is told, and so is a measure of its own model.
+    for model_name, told, joins in (
+        ("buyers", "@aql max(buys.status)", (BUYER,)),
+        ("buys", "@aql buys.spent | dimensionalize(buys.status)", (BUYER,)),
+        ("buys", "@aql spent | dimensionalize(buys.status)", (BUYER,)),
+    ):
+        worked_out(project, model_name, told, *joins)
+        chosen = choose(project, buys=[f"{model_name}.worked"])
+        assert check_root(chosen) == []
+    # That is followed to what it adds up.
+    path = project / "semantic/shop.aml"
+    path.write_text(
+        path.read_text().replace("sum(buys.buy_id)", "max(countries.country)")
+    )
+    [finding] = check_root(chosen)
+    assert "worked out from countries, so one way alone" in finding.rule
 
 
 def test_columns_says_where_a_worked_out_one_is_refused(project: Path) -> None:

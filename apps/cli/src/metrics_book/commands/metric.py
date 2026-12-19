@@ -636,8 +636,8 @@ REASONS = {
     "rows_repeat": "a row may find several of its rows",
     "rows_unreachable": "no active join leads there",
     "unreachable_field": "more than one way leads there",
-    "worked_out_unsure": "it is worked out from a metric or a measure, or from a "
-    "model that no one way leads to",
+    "worked_out_unsure": "it is worked out from a metric, another model's measure "
+    "or a model that no one way leads to",
 }
 
 

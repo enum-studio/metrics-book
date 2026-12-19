@@ -87,6 +87,25 @@ const joins = joinsFrom([
   ["orders.created", "days.day"],
   ["days.month", "cohorts.month"],
 ]);
+// Each model's measures, which anfra shows where they are hidden too.
+const measure = (name: string, definition: string) => ({
+  name,
+  definition,
+  role: "measure",
+  hidden: true,
+});
+const MEASURES: Record<string, object[]> = {
+  orders: [
+    measure("total", "sum(orders.order_id)"),
+    measure("doubled", "total * 2"),
+    measure(
+      "abroad",
+      "sum(orders.order_id) | where(customers.country != 'DK')",
+    ),
+    measure("of_lines", "lines.count"),
+  ],
+  lines: [measure("count", "count(lines.line_id)")],
+};
 function lay(
   part: Partial<RowList> & { model: string },
   models = MODELS,
@@ -117,7 +136,8 @@ function lay(
       // anfra's own answer leaves hidden fields out.
       fields: fields
         .filter((each) => !each.hidden)
-        .map((each) => ({ ...each, role: "dimension" })),
+        .map((each): object => ({ ...each, role: "dimension" }))
+        .concat(MEASURES[name] ?? []),
     })),
   } as unknown as ShowDataset;
   const fields = new Map(
@@ -756,15 +776,32 @@ describe("the columns a project chooses", () => {
       expect(over(["orders.email", "cities.city_id"])).toEqual([false, false]);
     });
 
-    it("is left out where it names a metric, a measure or nothing known", () => {
+    it("is left out where it names a metric, another's measure or nothing known", () => {
       expect(shownOf(reading("orders", null))).toBe(false);
-      expect(shownOf(reading("orders", ["orders.total"]))).toBe(false);
+      for (const name of ["lines.count", "orders.of_lines", "orders.unknown"])
+        expect(shownOf(reading("orders", [name])), name).toBe(false);
       const through = reading(
         "orders",
         ["orders.home"],
         [field("home", { reads: null })],
       );
       expect(shownOf(through)).toBe(false);
+    });
+
+    it("is followed through a measure of its own model", () => {
+      const beside: [string, string][] = [["customers", "orders"]];
+      for (const [name, sure] of [
+        ["orders.total", true],
+        ["orders.doubled", true],
+        ["orders.abroad", false],
+      ] as const) {
+        const models = reading("orders", [name]);
+        expect(shownOf(models), name).toBe(true);
+        expect(
+          shownOf(models, "orders", { interval_joins: beside }),
+          name,
+        ).toBe(sure);
+      }
     });
 
     it("is followed through the fields it names", () => {

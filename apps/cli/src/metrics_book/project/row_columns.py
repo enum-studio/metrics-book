@@ -178,7 +178,7 @@ def way_from_counted(
 def names_read(definition: str) -> list[str]:
     """Every name a dimension's definition reads, outside texts and comments, as
     `model.field` or bare. A bare word of SQL outside {{ }} is a column of the
-    table. The api reads the same names (catalog.ts), and both are held to
+    table. The api reads the same names (metric-rows-plan.ts), and both are held to
     tests/metric_values/names.json."""
     sql = "{{" in definition
     text = (SQL_SKIPPED if sql else AQL_SKIPPED).sub(" ", definition)
@@ -198,7 +198,8 @@ def names_read(definition: str) -> list[str]:
 @dataclass(frozen=True)
 class Unsure:
     """What keeps a dimension worked out from elsewhere out of a list: a model it
-    reads, with the ways there from `start`, or a name that is no dimension."""
+    reads, with the ways there from `start`, or a metric or another model's
+    measure, without."""
 
     read: str
     start: str = ""
@@ -220,48 +221,45 @@ def reads_of(
     worked out from, and what is not sure of them. One way alone may lead to such a
     model, from the rows and from the dimension's own model both. Rows that are
     added up for it may lead to its own model instead. No way tells the rows of a
-    metric or a measure. The api decides the same (metric-rows-layout.ts)."""
+    metric or of another model's measure. The api decides the same
+    (metric-rows-layout.ts)."""
     models = {model.lower(): model for model in dataset.models}
-    dimensions = {
-        f"{owner}.{field.name}".lower(): field
+    written = {
+        (field.kind == "measure", f"{owner}.{field.name}".lower()): field
         for block in blocks
         if block.name in dataset.models or block is dataset
         for field in block.fields
-        if field.kind == "dimension"
+        if field.kind != "metric"
         and (owner := field.model or block.name) in dataset.models
     }
     metrics = {f.name.lower() for f in dataset.fields if f.kind == "metric"}
     owner = column.model or column.owner
-    read, seen = set[str](), set[str]()
+    read, seen = set[str](), set[tuple[bool, str]]()
     unsure: list[Unsure] = []
     waiting = [column]
     while waiting:
         field = waiting.pop()
-        home = field.model or field.owner
+        home = (field.model or field.owner).lower()
         definition = field.definition or ""
         for name in names_read(definition):
-            at = next(
-                (
-                    each
-                    for each in (name.lower(), f"{home}.{name}".lower())
-                    if each in dimensions
-                ),
-                None,
-            )
-            metric = name.lower() in metrics and not ("{{" in definition and at)
-            if metric or at is None:
-                measure = any(
-                    block.name == home and each.name.lower() == name.lower()
-                    for block in blocks
-                    for each in block.fields
-                    if each.kind == "measure"
-                )
-                if metric or measure or "." in name:
+            own = f"{home}.{name}".lower()
+            wanted = [
+                (measure, each)
+                for measure in (False, True)
+                for each in (name.lower(), own)
+                # A measure of another model is as a metric is.
+                if not measure or each.partition(".")[0] == home
+            ]
+            at = next((each for each in wanted if each in written), None)
+            if name.lower() in metrics and not ("{{" in definition and at):
+                unsure.append(Unsure(name))
+            elif at is None:
+                if "." in name:
                     unsure.append(Unsure(name))
             elif at not in seen:
                 seen.add(at)
-                read.add(models[at.partition(".")[0]])
-                waiting.append(dimensions[at])
+                read.add(models[at[1].partition(".")[0]])
+                waiting.append(written[at])
     joins: list[Join] = []
     for model in sorted(read - {owner}):
         there = way_to(dataset, source, model)

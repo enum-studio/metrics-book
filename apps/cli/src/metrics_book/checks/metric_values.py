@@ -489,9 +489,9 @@ def _worked_out(column: str, unsure: Unsure, dataset: str) -> tuple[str, str]:
     what would leave one way to it."""
     if unsure.way is None:
         return (
-            f"{column} is worked out from {unsure.read}, which is no dimension. A "
-            "list cannot tell which rows a metric or a measure adds up for it",
-            "Define it over dimensions alone",
+            f"{column} is worked out from {unsure.read}. A list cannot tell which "
+            "rows a metric or another model's measure adds up for it",
+            "Define it over dimensions, or over measures of its own model",
         )
     joins = unsure.way.joins
     return (

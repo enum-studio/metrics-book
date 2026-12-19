@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ShowDataset } from "../semantic/types.js";
 import {
   countOf,
+  namesRead,
   type Part,
   planRows,
   type RowPlan,
@@ -305,3 +307,21 @@ describe("how many rows a list has", () => {
     expect(counted("two_joins")).toBeNull();
   });
 });
+
+// The cases `mb check` is held to as well (apps/cli/tests/metric_values).
+const DEFINITIONS = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../apps/cli/tests/metric_values/names.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+) as { definition: string; names: string[] }[];
+
+it.each(DEFINITIONS)(
+  "reads the names of a dimension's definition: $definition",
+  ({ definition, names }) => {
+    expect(namesRead(definition)).toEqual(names);
+  },
+);

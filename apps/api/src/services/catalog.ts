@@ -38,6 +38,7 @@ import {
   termAnswer,
   uncataloguedJoins,
 } from "./catalog-shapes.js";
+import { namesRead } from "./metric-rows-plan.js";
 import type { PageNames } from "./page-metric-names.js";
 import { invalidName } from "./audit-name.js";
 import {
@@ -455,33 +456,6 @@ export type MetricEdges = {
 
 /** A dimension's definition that is one column of its model's own table. */
 const PLAIN_COLUMN = /^\s*\{\{\s*#SOURCE\.("?)\w+\1\s*\}\}\s*$/u;
-const AQL_SKIPPED = /'''.*?'''|'(?:[^'\\]|\\.)*'|\/\*.*?\*\/|\/\/[^\n]*/gsu;
-const SQL_SKIPPED = /'(?:[^'\\]|\\.)*'|\/\*.*?\*\/|--[^\n]*/gsu;
-/** A name, and no function, label of an argument, date or column of #SOURCE. */
-const NAME =
-  /(?<![\w.#@])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?![\w.]|\s*(?:\(|:(?!:)))/gu;
-/**
- * Every name a dimension's definition reads, outside texts and comments, as
- * `model.field` or bare. A bare word of SQL outside {{ }} is a column of the
- * table. `mb check` reads the same names (row_columns.py), and both are held to
- * apps/cli/tests/metric_values/names.json.
- */
-export const namesRead = (definition: string): string[] => {
-  const sql = definition.includes("{{");
-  const text = definition
-    .replaceAll(sql ? SQL_SKIPPED : AQL_SKIPPED, " ")
-    .replaceAll(/"(\w+(?:\.\w+)*)"/gu, "$1");
-  const within = sql
-    ? [...text.matchAll(/\{\{(.*?)\}\}/gsu)].map(([, each]) => each).join(" ")
-    : text;
-  return [
-    ...new Set([
-      ...(text.match(NAME) ?? []).filter((name) => name.includes(".")),
-      ...(within.match(NAME) ?? []),
-    ]),
-  ];
-};
-
 /**
  * What a list of rows is planned from (metric-rows.ts): every model's fields,
  * the hidden ones too, since a row's key or the key of what it points at often
@@ -501,8 +475,8 @@ export type RowSchema = {
       /** Worked out by its definition, which may hold a total, and no plain column. */
       calculated: boolean;
       /**
-       * The dimensions its definition names, as model.field, shown to this reader
-       * or not. Null where it names a metric or a measure, whose rows no way from
+       * The fields and measures its definition names, as model.field, shown to
+       * this reader or not. Null where it names a metric, whose rows no way from
        * this field's own tells.
        */
       reads: string[] | null;
@@ -1462,39 +1436,39 @@ function catalogService(
             const intervals = new Set(
               interval_joins.map(([a, b]) => JSON.stringify([a, b])),
             );
+            const { rows: metricNames } = await db.query<{ name: string }>(
+              METRIC_NAMES_STATEMENT,
+              [name],
+            );
             const totals = new Set(
+              metricNames.map((metric) => metric.name.toLowerCase()),
+            );
+            const named = new Map(
               [
-                ...(
-                  await db.query<{ name: string }>(METRIC_NAMES_STATEMENT, [
-                    name,
-                  ])
-                ).rows.map((metric) => metric.name),
                 ...shown.flatMap((model) =>
                   Object.keys(model.attrs.measure_policy_tags).map(
                     (measure) => `${model.name}.${measure}`,
                   ),
                 ),
-              ].map((each) => each.toLowerCase()),
+                ...[...located.values()].map(
+                  ({ model, field }) => `${model}.${field}`,
+                ),
+              ].map((each) => [each.toLowerCase(), each]),
             );
-            const named = new Map(
-              [...located.values()]
-                .map(({ model, field }) => `${model}.${field}`)
-                .map((each) => [each.toLowerCase(), each]),
-            );
-            /** What a definition on a model reads, or null for a total. */
+            /** What a definition on a model names, or null for a metric. */
             const readsOf = (model: string, definition: string) => {
               const found: string[] = [];
               // A bare word of AQL may be a metric, also where a field has its
               // name. In SQL it is a field.
               const sql = definition.includes("{{");
               for (const each of namesRead(definition)) {
-                const own = `${model}.${each}`.toLowerCase();
-                const at = named.get(each.toLowerCase()) ?? named.get(own);
+                const at =
+                  named.get(each.toLowerCase()) ??
+                  named.get(`${model}.${each}`.toLowerCase());
                 if (totals.has(each.toLowerCase()) && !(sql && at)) return null;
-                if (at !== undefined) found.push(at);
-                else if (totals.has(own)) return null;
-                // No field of the catalog, so no way leads there.
-                else if (each.includes(".")) found.push(each);
+                // A dotted name the catalog does not hold is no bare word.
+                if (at !== undefined || each.includes("."))
+                  found.push(at ?? each);
               }
               return found;
             };
