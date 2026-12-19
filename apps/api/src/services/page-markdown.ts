@@ -1667,13 +1667,15 @@ export function createPageMarkdown(deps: Deps) {
               moved: true,
             };
       } catch (error) {
-        if (error instanceof TableJoinError) return error.message;
+        const refused = partsText.refused(`\`${breakdown.by}\``);
+        const unjoined = error instanceof TableJoinError;
         // A failed audit, a limit or an outage still ends the export.
-        if (!notShown(error)) throw error;
-        // What the service says of a refusal names fields and tags, which the
-        // reader of a public demo is not told.
-        if (anonymous) return `Parts by \`${breakdown.by}\` cannot be shown.`;
-        return `Parts by \`${breakdown.by}\` cannot be shown: ${
+        if (!unjoined && !notShown(error)) throw error;
+        // Why they are refused names fields and tags, which the reader of a
+        // public demo is not told.
+        if (anonymous) return refused;
+        if (unjoined) return error.message;
+        return `${refused.slice(0, -1)}: ${
           locked(error)
             ? `a column they read is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
             : (error as Error).message
