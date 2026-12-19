@@ -5300,8 +5300,11 @@ the route in `apps/api/src/rest/pages.ts`.
   `page-export-masking_security_test.ts`.
 - **Bounds.** A read runs at most 40 queries and refuses a page that needs
   more with `page.too_many_queries` before any query runs. The count is of the
-  whole page, the same for every caller: a browser's read that leaves the
-  tiles' comparison series for later counts them as a whole read merges them.
+  whole page: a browser's read that leaves the tiles' comparison series for
+  later counts them as a whole read merges them. An export counts the same,
+  with one exception. A waterfall over days the export's pinned periods do not
+  cover reads each of its periods in a query of its own, so that export can be
+  refused where the page opens.
   Each one it asks for later is a query request of its own. The read pays rate-limit
   tokens by batch (`openPrepaidRead`): the opening token pays the first
   dataset and each further dataset draws one more, as a goals read does. A

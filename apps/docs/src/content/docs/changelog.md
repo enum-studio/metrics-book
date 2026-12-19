@@ -48,7 +48,7 @@ refuse already fails its chain, so there is nothing to migrate.
 `mb check`, show at most 40 queries in `mb pages plan` and then be empty in the
 browser, refused with `page.too_many_queries`. The browser leaves the comparison
 line of a tile's sparkline until a reader points at it, and the API counted each
-of those lines as one more query. It now counts the page the same for everyone.
+of those lines as one more query. It now counts the page as it reads it whole.
 There is nothing to do.
 
 **`mb check` counts a page's queries over row rules.** On a dataset with row

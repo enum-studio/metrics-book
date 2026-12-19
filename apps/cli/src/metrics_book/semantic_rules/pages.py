@@ -2897,6 +2897,7 @@ class PlannerFacts:
     metric_datasets: dict[str, set[str]]
     values: dict[str, Any]
     compare: str
+    period: str
     row_models: frozenset[str]
     keyed_rows: frozenset[str]
     ruled: frozenset[str]
@@ -2940,6 +2941,7 @@ class PlannerFacts:
             metric_datasets,
             values,
             default("compare", COMPARISONS, "prior_period"),
+            default("period", PERIODS, "month_to_date"),
             frozenset(
                 name
                 for block in blocks
@@ -2999,6 +3001,7 @@ def plan_problems(
         entity=entity,
         header=header,
         ruled=facts.ruled,
+        period=facts.period,
     )
     if len(planned) < WARN_PAGE_QUERIES:
         return []
@@ -3006,8 +3009,9 @@ def plan_problems(
         path = document.path.with_suffix("").as_posix().rpartition("pages/")[2]
         rule = (
             f"This page needs at least {len(planned)} queries, and a page read "
-            f"runs at most {MAX_PAGE_QUERIES}. Some are not counted here, such as "
-            "a guide block's figures"
+            f"runs at most {MAX_PAGE_QUERIES}. Some are not counted here: a guide "
+            "block's figures, and one more on some days for a weekly or monthly "
+            "trend with a comparison"
         )
         return [
             replace(

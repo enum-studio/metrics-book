@@ -6,33 +6,32 @@ read over 40 of them with `page.too_many_queries`. That refusal comes only
 when someone reads the page. This module follows the same rules over the
 page file, so `mb check` refuses the page before it is deployed.
 
-It counts what it can be sure of, never more: each tile and notice number
-merges with others of its dataset and date field as the planner merges them (by
-first screen or not), a trend reads its first metric, or every metric when a
-script draws it, each as one query (its comparison window merges into it when
-no bucket holds dates of both, or every bucket that does lies wholly inside
-both; a weekly trend's prior period can share a week with its period, so it is
-a second query), a map is one query for its first metric, one more for
-that metric's comparison when the map and the page compare and the metric has a
-date, and one more for its heat layer, a sparkline is one query and its
-previous sparkline a second unless the page's default comparison is a prior
-year less than a year back (a week bucket never holds dates of both then), an
-entity page's top reads the entity in one query and its header's metrics as
-tile numbers of the first block, each statement label is its own query, a table
-is one query per dataset it reads and one more per dataset its Total row covers
-(a Total of the shown rows, `totals: rows`, needs their keys, so the browser
-reads it after the read and the read plans none of it), a profit and loss
-statement's line totals merge like tile numbers and its columns are one query
-per dataset and date field, and a pivot is one query for the cells of its first
-metric and three more for its totals. A dataset with row rules merges only
-within one period, so there every number, sparkline and trend reads its
-comparison in a query of its own. Guide figures are left out, a long monthly
-trend can share a part month with its comparison, and a year to date read in
-the last days of a year keeps its sparkline windows apart, so a page can need
-more queries than counted here. `mb check` therefore warns from
-`WARN_PAGE_QUERIES` up, and `mb pages plan` against a running stack gives the
-exact plan. `apps/api/src/services/page-plan-cases.json` holds
-the cases both sides must count alike."""
+It counts what it can be sure of, never more: each tile and notice number merges with
+others of its dataset and date field as the planner merges them (by first screen or
+not), a trend reads its first metric, or every metric when a script draws it, each as
+one query (its comparison window merges into it when no bucket holds dates of both,
+or every bucket that does lies wholly inside both; a weekly trend's prior period can
+share a week with its period, so it is a second query unless the default period is
+one to date), a map is one query for its first metric, one more for that metric's
+comparison when the map and the page compare and the metric has a date, and one more
+for its heat layer, a sparkline is one query and its previous sparkline a second
+unless the page's default comparison is a prior year less than a year back (a week
+bucket never holds dates of both then), an entity page's top reads the entity in one
+query and its header's metrics as tile numbers of the first block, each statement
+label is its own query, a table is one query per dataset it reads and one more per
+dataset its Total row covers (a Total of the shown rows, `totals: rows`, needs their
+keys, so the browser reads it after the read and the read plans none of it), a profit
+and loss statement's line totals merge like tile numbers and its columns are one
+query per dataset and date field, and a pivot is one query for the cells of its first
+metric and three more for its totals. A dataset with row rules merges only within one
+period, so there every number, sparkline and trend reads its comparison in a query of
+its own. Guide figures are left out, a long monthly trend can share a part month with
+its comparison, a weekly trend over a period to date can share a week with the period
+before in its last days, and a year to date read in the last days of a year keeps its
+sparkline windows apart, so a page can need more queries than counted here. `mb
+check` therefore warns from `WARN_PAGE_QUERIES` up, and `mb pages plan` against a
+running stack gives the exact plan. `apps/api/src/services/page-plan-cases.json`
+holds the cases both sides must count alike."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -73,6 +72,7 @@ def plan_page(
     entity: bool,
     header: Sequence[object] | None = None,
     ruled: Collection[str] = frozenset(),
+    period: str = "month_to_date",
 ) -> list[PlannedQuery]:
     """The page's planned queries, top of the page first.
 
@@ -81,7 +81,8 @@ def plan_page(
     read plans a table (a dataset holds its rows and no record key changes
     its query), `compare` the shell's default comparison, `entity` whether the
     page is for one entity, `header` the metrics its top shows, None when it
-    reads nothing there, and `ruled` the datasets with row rules.
+    reads nothing there, `ruled` the datasets with row rules, and `period` the
+    shell's default period.
     """
     comparing = compare != "none"
     own: list[PlannedQuery] = []
@@ -136,7 +137,7 @@ def plan_page(
                         if date(metric) is None:
                             continue
                         count = trend_queries(
-                            inputs, compare, ruled=metric.dataset in ruled
+                            inputs, compare, period, ruled=metric.dataset in ruled
                         )
                         own.extend(PlannedQuery(at, (block,)) for _ in range(count))
                 elif kind == "notice":
@@ -145,7 +146,7 @@ def plan_page(
                     if noticed is not None and field is not None:
                         scalar(noticed, field, at, block, "current")
                 elif kind == "waterfall":
-                    for term, days in waterfall_reads(inputs, compare):
+                    for term, days in waterfall_reads(inputs, compare, period):
                         waterfall_metric = ref(term)
                         if (
                             waterfall_metric is not None
@@ -245,17 +246,24 @@ def sparkline_queries(compare: str, *, ruled: bool = False) -> int:
     return 2 if ruled or compare == "prior_period" else 1
 
 
-def trend_queries(inputs: Mapping[str, Any], compare: str, *, ruled: bool) -> int:
+def trend_queries(
+    inputs: Mapping[str, Any], compare: str, period: str, *, ruled: bool
+) -> int:
     """How many queries one of a trend's metrics takes: its line, and its
     comparison line when no query can answer both. Row rules keep them apart.
     So does a weekly line whose comparison ends in the days before it starts,
     where one week could hold days of both: the period before, or the year
-    before for a window of 52 weeks or more."""
+    before for a window of 52 weeks or more. A period to date without a window
+    mostly ends its comparison weeks earlier, so it counts one there, and can
+    need one more in its last days."""
     if compare == "none" or inputs.get("compare") is False:
         return 1
     window = inputs.get("window")
+    before = compare == "prior_period" and (
+        window is not None or not period.endswith("_to_date")
+    )
     shares_a_week = inputs.get("grain") == "week" and (
-        compare == "prior_period" or (isinstance(window, int) and window >= 52)
+        before or (isinstance(window, int) and window >= 52)
     )
     return 2 if ruled or shares_a_week else 1
 
@@ -318,7 +326,7 @@ def waterfall_terms(inputs: Mapping[str, Any]) -> list[Any]:
 
 
 def waterfall_reads(
-    inputs: Mapping[str, Any], compare: str
+    inputs: Mapping[str, Any], compare: str, period: str
 ) -> list[tuple[Any, tuple[str, ...]]]:
     """Each input with the days it is read over: the opening and the closing
     each on one day, the movements over the whole period
@@ -329,16 +337,23 @@ def waterfall_reads(
     if compare != "none" and inputs.get("compare") is not False:
         periods.append("comparison")
     reads: list[tuple[Any, tuple[str, ...]]] = []
-    for period in periods:
+    # A period of one day opens, closes and moves on that day.
+    one_day = period in ("today", "yesterday")
+    for over in periods:
         # Without a start the opening is the count on the day before, which can
         # be the day the period before closes on.
-        opening = f"{period}:first" if "start" in inputs else f"{period}:before"
-        closing = f"{period}:last"
-        if period == "comparison" and compare == "prior_period":
+        opening = f"{over}:first" if "start" in inputs else f"{over}:before"
+        closing = f"{over}:last"
+        if over == "comparison" and compare == "prior_period":
             closing = "current:before"
+        if one_day:
+            opening = over if "start" in inputs else opening
+            closing = over
+            if opening == "current:before" and compare == "prior_period":
+                opening = "comparison"
         reads.append((inputs.get("start", count), (opening,)))
         reads.append((count, (closing,)))
-        reads.extend((term, (period,)) for term in movements)
+        reads.extend((term, (over,)) for term in movements)
     return reads
 
 

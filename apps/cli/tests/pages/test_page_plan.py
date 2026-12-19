@@ -39,6 +39,7 @@ def test_counts_a_page_as_the_api_read_plans_it(page: dict[str, Any]) -> None:
         if "header" not in page
         else [fact for fact in page["header"]["facts"] if "metric" in fact],
         ruled=page.get("ruled", ()),
+        period=page.get("period", "month_to_date"),
     )
     assert len(planned) == page["queries"]
     assert blocks_to_move(planned) == page.get("move", [])

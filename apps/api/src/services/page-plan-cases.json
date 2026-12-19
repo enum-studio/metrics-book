@@ -1,5 +1,5 @@
 {
-  "_comment": "Pages and the queries the API's page read plans for them. apps/api/src/services/page-plan.test.ts runs these through page-asks.ts and page-plan.ts, and apps/cli/tests/pages/test_page_plan.py through metrics_book.page_plan, so mb check counts a page as the read plans it. Every dataset holds model orders; dates name each metric's values date field, null for none. A case's ruled names the datasets with row rules.",
+  "_comment": "Pages and the queries the API's page read plans for them. apps/api/src/services/page-plan.test.ts runs these through page-asks.ts and page-plan.ts, and apps/cli/tests/pages/test_page_plan.py through metrics_book.page_plan, so mb check counts a page as the read plans it. Every dataset holds model orders; dates name each metric's values date field, null for none. A case's ruled names the datasets with row rules. Its period is the shell's default one, month_to_date unless it says otherwise.",
   "dates": {
     "sales.net_sales": "orders.date",
     "sales.orders": "orders.date",
@@ -2381,7 +2381,8 @@
           ]
         }
       ],
-      "queries": 5
+      "queries": 5,
+      "period": "last_30_days"
     },
     {
       "name": "a pivot reads its first metric, and each total apart",
@@ -2453,6 +2454,122 @@
                   {
                     "metric": "net_sales",
                     "dataset": "sales"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 3
+    },
+    {
+      "name": "a weekly trend over a year to date shares no week with the period before, until its last days",
+      "compare": "prior_period",
+      "period": "year_to_date",
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "trend": {
+                "grain": "week",
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ]
+              }
+            },
+            {
+              "trend": {
+                "grain": "week",
+                "window": 8,
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ]
+              }
+            },
+            {
+              "trend": {
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 4
+    },
+    {
+      "name": "a waterfall over one day opens, closes and moves on that day",
+      "compare": true,
+      "period": "yesterday",
+      "entity": false,
+      "ruled": ["sales"],
+      "sections": [
+        {
+          "blocks": [
+            {
+              "waterfall": {
+                "count": {
+                  "metric": "orders",
+                  "dataset": "sales"
+                },
+                "start": {
+                  "metric": "orders",
+                  "dataset": "sales"
+                },
+                "steps": [
+                  {
+                    "terms": [
+                      {
+                        "metric": "net_sales",
+                        "dataset": "sales"
+                      }
+                    ],
+                    "label": "Sold"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 2
+    },
+    {
+      "name": "a waterfall over one day without a start opens on the period before",
+      "compare": "prior_period",
+      "period": "yesterday",
+      "entity": false,
+      "ruled": ["sales"],
+      "sections": [
+        {
+          "blocks": [
+            {
+              "waterfall": {
+                "count": {
+                  "metric": "orders",
+                  "dataset": "sales"
+                },
+                "steps": [
+                  {
+                    "terms": [
+                      {
+                        "metric": "net_sales",
+                        "dataset": "sales"
+                      }
+                    ],
+                    "label": "Sold"
                   }
                 ]
               }

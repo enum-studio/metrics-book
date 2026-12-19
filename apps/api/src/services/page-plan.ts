@@ -124,9 +124,11 @@ const scalarAql = (ask: ScalarAsk) =>
  * period. Asks of the first screen never merge with later ones. Every other
  * ask is its own query. Queries come out top of the page first.
  *
- * The bound holds the page read whole, whoever reads it. A read that leaves
- * the tiles' comparison series until a reader inspects one plans without them,
- * and is refused only where `mb check`, `mb pages plan` and an export are.
+ * The bound holds the page read whole. A read that leaves the tiles'
+ * comparison series until a reader inspects one plans without them, and is
+ * refused only where the whole read is. An export can need more: a waterfall
+ * over days its pinned periods do not cover reads each of its periods in a
+ * query of its own (`options.waterfall`), and those count too.
  */
 export function planPage(
   asks: readonly PageAsk[],

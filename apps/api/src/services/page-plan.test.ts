@@ -1,3 +1,4 @@
+import { pageFilters } from "@metrics-book/charts/page-filters";
 import { describe, expect, it } from "vitest";
 import CASES from "./page-plan-cases.json" with { type: "json" };
 import { pageAsks, type PageReadContext } from "./page-asks.js";
@@ -490,6 +491,8 @@ describe("the cases mb check counts alike", () => {
     name: string;
     /** true compares with a prior year, a text names the comparison. */
     compare: boolean | "prior_period";
+    /** The shell's default period, month_to_date when it names none. */
+    period?: string;
     entity: boolean;
     /** The datasets with row rules. */
     ruled?: string[];
@@ -504,28 +507,28 @@ describe("the cases mb check counts alike", () => {
   const cases = CASES.cases as unknown as PlanCase[];
   for (const page of cases)
     it(page.name, async () => {
-      const range = { start: "2026-10-01", end: "2026-10-31" };
-      const comparison =
+      const compare =
         page.compare === "prior_period"
-          ? { start: "2026-09-01", end: "2026-09-30" }
+          ? "prior_period"
           : page.compare
-            ? { start: "2025-10-01", end: "2025-10-31" }
-            : null;
+            ? "prior_year"
+            : "none";
+      const filters = pageFilters(
+        [
+          {
+            name: "period",
+            kind: "period",
+            default: page.period ?? "month_to_date",
+          },
+          { name: "compare", kind: "compare", default: compare },
+        ],
+        {},
+        { today: "2026-10-31", weekStarts: "monday" },
+      );
+      const { range, comparison } = filters;
       const context: PageReadContext = {
         sections: page.sections,
-        filters: {
-          period: "month_to_date",
-          range,
-          comparison,
-          compare:
-            page.compare === "prior_period"
-              ? "prior_period"
-              : page.compare
-                ? "prior_year"
-                : "none",
-          input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
-          weekStarts: "monday",
-        },
+        filters,
         figures: { range, comparison },
         parameter: page.entity
           ? { dimension: "orders.id", value: "o-1" }
