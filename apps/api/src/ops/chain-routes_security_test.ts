@@ -163,6 +163,14 @@ const statuses = async (response: Response) =>
   (await events(response)).map(
     (row) => `${String(row.decision)} ${String(row.status)}`,
   );
+/** What each audit row of a start says was confirmed. */
+const kept = async (response: Response) =>
+  (
+    await pool.query<{ status: string; after: unknown }>(
+      "select status,after from audit_event where request_id=$1 order by id",
+      [response.headers.get("X-Request-Id")],
+    )
+  ).rows.map((row) => [row.status, row.after]);
 async function run(
   job: string,
   status: "running" | "passed" | "failed",
@@ -257,6 +265,10 @@ it("starts one plain chain for an admin, and audits it under the id it answers",
       reason: "chain",
     })),
   );
+  expect(await kept(response)).toEqual([
+    ["decided", null],
+    ["ok", null],
+  ]);
   expect((await read()).request).toMatchObject({
     id: started.request_id,
     state: "requested",
@@ -596,11 +608,18 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
     await schedules(daily);
   }
   await migrator.query("delete from run");
-  for (const payload of [
-    {},
-    { confirm: { replaces: "2026-12-19T02:00:00Z" } },
-    { confirm: { replaces: planned, rollback_run: randomUUID() } },
-  ]) {
+  const other = randomUUID();
+  for (const [payload, after] of [
+    [{}, null],
+    [
+      { confirm: { replaces: "2026-12-19T02:00:00Z" } },
+      { confirmed: { replaces: "2026-12-19T02:00:00.000Z" } },
+    ],
+    [
+      { confirm: { replaces: planned, rollback_run: other.toUpperCase() } },
+      { confirmed: { replaces: planned, rollback_run: other } },
+    ],
+  ] as const) {
     const response = await post(app, payload);
     expect(response.status).toBe(409);
     const refused = await body(response);
@@ -612,6 +631,10 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
       "allow decided",
       "allow confirmation_required",
     ]);
+    expect(await kept(response)).toEqual([
+      ["decided", after],
+      ["confirmation_required", null],
+    ]);
   }
   expect(await queued()).toEqual([]);
   const response = await post(app, {
@@ -619,6 +642,10 @@ it("needs the planned run it replaces confirmed, and only that one", async () =>
   });
   expect(response.status).toBe(202);
   expect(await body(response)).toMatchObject({ replaces: planned });
+  expect(await kept(response)).toEqual([
+    ["decided", { confirmed: { replaces: planned } }],
+    ["ok", null],
+  ]);
 });
 
 it("refuses while a rollback is open, and publishes over a served one only when it is named", async () => {
@@ -639,9 +666,12 @@ it("refuses while a rollback is open, and publishes over a served one only when 
     field: "confirm.rollback_run",
     value: restored,
   });
-  expect(
-    (await post(app, { confirm: { rollback_run: restored } })).status,
-  ).toBe(202);
+  const over = await post(app, { confirm: { rollback_run: restored } });
+  expect(over.status).toBe(202);
+  expect(await kept(over)).toEqual([
+    ["decided", { confirmed: { rollback_run: restored } }],
+    ["ok", null],
+  ]);
 });
 
 it.each([null, "x; echo attacker #"])(

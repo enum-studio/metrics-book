@@ -35,7 +35,8 @@ words the refusal. The `chain_start` allowance is 5 an hour for a person, a cons
 day's limit is the one a project has a reason to change. Its first refusal in a
 window is audited and later ones are not, so a flood cannot grow the log. Who
 started a run is read from the audit's decision row, never from `requested_by`,
-which the jobs lane writes as it likes, and only for `admin/read_access`.
+which the jobs lane writes as it likes, and only for `admin/read_access`. The
+same row keeps what the person confirmed.
 This stops being right when a run needs arguments, or a source can load alone.
 
 HTTP 202 means accepted. `queued` and `running` are not completion.

@@ -3576,7 +3576,8 @@ time, replaces what every reader sees, and can set off alerts and syncs.
 - A body field the contract does not name, and any query string, are refused,
   never ignored. `request_chain` sets the arguments whatever the API passes.
 - The decision row is written before the insert and holds the id the request will
-  have. Without it nothing is inserted. The first attempt over a person's
+  have and what the person confirmed: the planned run replaced, the rollback
+  published over. Without it nothing is inserted. The first attempt over a person's
   allowance in a window writes one row and later ones write none, so a flood
   cannot grow the log. A malformed request is refused before both.
 - "Started by" comes from the audit's allowed decision row, never from

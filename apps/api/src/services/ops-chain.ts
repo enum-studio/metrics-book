@@ -234,8 +234,7 @@ const unconfirmed = ({ start }: Facts, confirmed: Confirmed) => {
     ...(start.replaces !== null && { replaces: start.replaces }),
     ...(start.rollback_run !== null && { rollback_run: start.rollback_run }),
   };
-  const rollback =
-    (confirmed.rollback_run?.toLowerCase() ?? null) !== start.rollback_run;
+  const rollback = (confirmed.rollback_run ?? null) !== start.rollback_run;
   return refuse(
     "confirmation_required",
     [
@@ -412,12 +411,8 @@ export function createOpsChain({
     if (found.allowed === null) return "chain_limit_unset";
     if (found.used >= found.allowed) return "chain_limit";
     const { replaces, rollback_run } = found.start;
-    const agreed =
-      confirmed.replaces === undefined
-        ? null
-        : new Date(confirmed.replaces).toISOString();
-    return agreed === replaces &&
-      (confirmed.rollback_run?.toLowerCase() ?? null) === rollback_run
+    return (confirmed.replaces ?? null) === replaces &&
+      (confirmed.rollback_run ?? null) === rollback_run
       ? undefined
       : "confirmation_required";
   };
@@ -438,7 +433,16 @@ export function createOpsChain({
           }),
         { job: "chain", load: () => Promise.resolve(undefined) },
       ),
-    async start(context, confirmed) {
+    async start(context, sent) {
+      // As the facts write them, so they compare and the audit reads the same.
+      const confirmed: Confirmed = {
+        ...(sent.replaces !== undefined && {
+          replaces: new Date(sent.replaces).toISOString(),
+        }),
+        ...(sent.rollback_run !== undefined && {
+          rollback_run: sent.rollback_run.toLowerCase(),
+        }),
+      };
       // Made first, so the audit and the request hold the same id whatever is lost.
       const id = randomUUID();
       const commit = { attempted: false };
@@ -490,7 +494,11 @@ export function createOpsChain({
               syncs: found.start.syncs,
             };
           },
-          { job: "chain", bucket: "chain_start" },
+          {
+            job: "chain",
+            bucket: "chain_start",
+            ...(Object.keys(confirmed).length > 0 && { confirmed }),
+          },
         );
       } catch (error) {
         if (commit.attempted)

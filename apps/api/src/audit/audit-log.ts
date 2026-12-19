@@ -59,6 +59,12 @@ export type AuditEvent = {
    * secrets}, and taken with the two SECRET_ACTIONS alone.
    */
   secrets?: { commit: string; positions: readonly number[] };
+  /**
+   * What a person confirmed when they asked for a run: the planned time it takes
+   * the place of, the rolled back run it publishes over, or both. Kept in the
+   * row's `after` column as confirmed.
+   */
+  confirmed?: { replaces?: string; rollback_run?: string };
 };
 const SECRET_ACTIONS = ["list_secrets", "read_secret_hints"];
 
@@ -304,13 +310,15 @@ export function createAuditLog(auditPool: Pool, accessPool: Pool): AuditLog {
 
 /**
  * What a row keeps in `after`: the tags a query read and the number whose rows
- * it lists, or the positions of the secrets an answer held.
+ * it lists, the positions of the secrets an answer held, or what a start of a
+ * run confirmed.
  */
 function after({
   action,
   masking,
   rowsBehind,
   secrets,
+  confirmed,
 }: AuditEvent): string | null {
   if (secrets !== undefined) {
     if (!SECRET_ACTIONS.includes(action))
@@ -320,6 +328,7 @@ function after({
       secrets: secrets.positions,
     });
   }
+  if (confirmed !== undefined) return JSON.stringify({ confirmed });
   return masking === undefined && rowsBehind === undefined
     ? null
     : JSON.stringify(

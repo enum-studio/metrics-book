@@ -60,6 +60,8 @@ export type OpsAction = <T>(
     load?: () => Promise<string | undefined>;
     /** Counted here instead of with the other operational requests. */
     bucket?: "chain_start";
+    /** What the person confirmed, kept with the decision. */
+    confirmed?: { replaces?: string; rollback_run?: string };
   },
   resolveResourceId?: () => Promise<string>,
 ) => Promise<T>;
