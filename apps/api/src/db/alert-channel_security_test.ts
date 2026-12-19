@@ -387,17 +387,18 @@ it("keeps why a channel got nothing until a check can read the alert again", asy
   expect(await notices()).toHaveLength(2);
 });
 
-it("gives a check all its tries again when its alert is saved, and keeps a wait on a pending check alone", async () => {
+it("gives a check all its tries again when its alert is saved, and lets an older api end a check that waits", async () => {
   await api.query(
     "update alert_check set attempts=3,not_before=now()+interval '15 minutes' where id=$1",
     [check],
   );
-  await expect(
-    api.query(
-      "update alert_check set status='failed',finished_at=now() where id=$1",
-      [check],
-    ),
-  ).rejects.toMatchObject({ code: "23514" });
+  // After a rollback an api from before the wait ends the check without clearing it.
+  // A refusal would keep the check at the head of its queue, and stop the rest.
+  const older = await api.query(
+    "update alert_check set status='failed',finished_at=now() where id=$1",
+    [check],
+  );
+  expect(older.rowCount).toBe(1);
   await expect(
     api.query("update alert_check set attempts=4 where id=$1", [check]),
   ).rejects.toMatchObject({ code: "23514" });
