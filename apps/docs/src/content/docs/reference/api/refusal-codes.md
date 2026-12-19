@@ -40,10 +40,15 @@ An ambiguous name lists only visible candidates.
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
 | `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
+| `alerts.being_checked` | 409 | Wait a few seconds for the alert's own check to end, then reset it. |
+| `alerts.being_sent` | 409 | Wait a minute for the message on its way to end, then reset the alert. |
 | `alerts.invalid_period` | 400 | Name the first day of a complete period on the alert's grain, as `suggestion` shows. |
 | `alerts.no_change` | 400 | Send at least one changed field. |
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
-| `alerts.stale_revision` | 409 | Read the alert and send its current revision. |
+| `alerts.paused` | 409 | Resume the alert; it is checked at once. A paused alert has nothing to reset. |
+| `alerts.project_alert` | 409 | Send the id of a personal or team alert. A project alert changes in git. |
+| `alerts.reset_recently` | 409 | Wait until the time `suggestion` names; an alert is reset at most once in 10 minutes. |
+| `alerts.stale_revision` | 409 | Read the alert and send its current revision. A reset sends none: try it again. |
 | `alerts.team_limit` | 409 | Delete a team alert before creating another; a team keeps at most 32. |
 | `ambiguous_name` | 409 | Retry with one of the visible ids in the suggestion. |
 | `answer_budget_full` | 503 | Wait for `Retry-After`, or lower `limit`. |
@@ -52,7 +57,10 @@ An ambiguous name lists only visible candidates.
 | `api_key_not_allowed` | 400 | Declare `api_key` in the account's `credential_kinds` in git and deploy. |
 | `api_key_not_found` | 404 | Use the API key id returned when it was created. |
 | `busy` | 409 | Retry after the concurrent key operation finishes. |
+| `chain_limit` | 409 | The day's runs by hand are used up. Wait until 00:00 UTC, or raise the setting `field` names in `stack.yml`. |
+| `chain_limit_unset` | 409 | The build worker has not written the day's limit. Check that it runs the current release. |
 | `compiled_plan_changed` | 503 | Retry after `Retry-After`: the definitions or published data changed while the query ran. |
+| `confirmation_required` | 409 | Starting a run replaces a planned one or publishes over a rollback. Read `GET /api/v1/ops/chain`, decide, then send the `confirm` the `suggestion` shows. |
 | `connection_not_found` | 404 | List admin connections and use a returned id. |
 | `curation.invalid_home` | 400 | Fix the field named in `field` (`heading`, `role` or `items`), which the database refused. |
 | `curation.item_replaced` | 409 | Read the team home again and add the item by name. |
@@ -116,7 +124,7 @@ An ambiguous name lists only visible candidates.
 | `not_ready` | 503 | Retry after the api finishes setting up the account. |
 | `ops.monitoring_not_configured` | 503 | Run the monitoring stack, or read usage by door from `GET /api/v1/usage`. |
 | `ops_budget_exceeded` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
-| `ops_busy` | 429 | Wait for an existing read request to finish: at most 20 read jobs run at once and 5 per principal. |
+| `ops_busy` | 409 or 429 | 409: the same job, or a run of the whole chain, is pending or running; `value` is its request id. 429: wait for an existing read request to finish, since at most 20 read jobs run at once and 5 per principal. |
 | `ops_invalid_input` | 400 | Remove the input `field` names: the operation takes none. |
 | `ops_no_evidence` | 409 | The disk request has no bounded recorded result. Run `mb ops disk` again. |
 | `ops_not_found` | 404 | Use the request id returned by an authorized mb ops command. |
@@ -125,13 +133,15 @@ An ambiguous name lists only visible candidates.
 | `ops_scope_required` | 403 | Sign in again with `ops:write`, as `suggestion` shows (`mb login --scope 'metrics:read ops:write'`). |
 | `ops_stale_plan` | 409 | Run `mbr run catalog` in the runner for this image, then retry. |
 | `ops_unsupported` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
-| `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json` and never submit it again. |
+| `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json`, or `mb ops refresh-status` for a run of the whole chain, and never submit it again. |
 | `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `page_not_found` | 404 | Read the shell for the pages you may open, then use a returned path. |
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
+| `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |
+| `pages.open_not_offered` | 400 | Use one of the keys `suggestion` lists, which name the tables of the page whose rows open, or leave the key out to read every row closed. |
 | `pages.split_not_offered` | 400 | Send one of the dimensions `suggestion` lists for the table in `field`, or leave the key out to read the split the page opens on. |
 | `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
 | `pins.limit` | 409 | Remove a pin with `DELETE /api/v1/me/pins` before adding another; you keep at most 50. |
@@ -191,6 +201,7 @@ An ambiguous name lists only visible candidates.
 | `reserved_source_check` | 400 | Rename the field, metric or alias in `field` so it does not contain `mb_source_` in any case, which the core keeps for its alert source check. |
 | `result_pending` | 503 | The answer arrived and its stored result is still being published. Retry the CSV link or the next page after the `Retry-After` interval. |
 | `result_publication_failed` | 409 | Storing the answer failed after its first page was sent. Run the query again for a new CSV link. |
+| `rollback_pending` | 409 | Wait for the rollback to finish, then decide again whether to start a run. |
 | `row_scoped_expression` | 403 | Row rules limit the rows you may read on this dataset: the AQL or query input holds something that can fail on a stored value (arithmetic, a cast, a comment or a function off the list), which the warehouse may run on rows outside your rules. `field` names where it sits and `value` the construct. Filter with plain comparisons on fields, or use a governed metric or dimension that computes the value. |
 | `row_scoped_passthrough` | 403 | Row rules limit the rows you may read on this dataset: rewrite the AQL or query input without `sql_*`, `agg_*` or `ai_*` passthrough functions. `field` names where the call sits and `value` the function. Use AQL's typed functions instead. |
 | `saved.cycle` | 409 | Pick a parent folder outside the folder being moved. |

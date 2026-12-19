@@ -78,6 +78,9 @@ def clear_run_state(database: postgres.Database) -> None:
             "warehouse_resource_policy, embedding_usage, jwks, "
             "quality_score, quality_score_day, quality_project_day"
         )
+        # A policy tag left here makes the next test's project declare one, and
+        # its syncs are then refused for want of a lineage record.
+        connection.execute("delete from catalog_node where kind = 'policy_tag'")
 
 
 # Privileged test setup must enter the container's socket, never open TCP postgres.

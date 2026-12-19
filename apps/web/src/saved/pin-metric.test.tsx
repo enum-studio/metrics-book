@@ -6,6 +6,7 @@ import { treeQuery, type Tree } from "../api/catalog";
 import { api } from "../api/client";
 import { ownHomeQuery } from "../api/curation";
 import { shellQuery, type Shell } from "../pages/data";
+import { personViewer } from "../pages/viewer";
 import { meQuery } from "../shell/theme";
 import type { Pin } from "./queries";
 import { SaveButton } from "./save-button";
@@ -82,12 +83,30 @@ afterEach(() => {
   act(() => root?.unmount());
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 const settle = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-async function open(standard: string[], held: Pin[] = [], team: string[] = []) {
+async function open(
+  standard: string[],
+  held: Pin[] = [],
+  team: string[] = [],
+  /** The numbers of a team the project no longer declares, saved as picked. */
+  left: string[] = [],
+) {
   pins = held;
+  if (left.length > 0)
+    localStorage.setItem(`mb-page-rail:team:${personViewer("viewer")}`, "gone");
+  const section = (role: string, names: string[], declared: boolean) => ({
+    role,
+    heading: null,
+    revision: "1",
+    items: [],
+    item_count: names.length,
+    declared,
+    key_numbers: names.map((metric) => ({ dataset: "shop", metric })),
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -120,15 +139,8 @@ async function open(standard: string[], held: Pin[] = [], team: string[] = []) {
       team.length === 0
         ? []
         : [
-            {
-              role: "finance",
-              heading: null,
-              revision: "1",
-              items: [],
-              item_count: team.length,
-              declared: true,
-              key_numbers: team.map((metric) => ({ dataset: "shop", metric })),
-            },
+            ...(left.length > 0 ? [section("gone", left, false)] : []),
+            section("finance", team, true),
           ],
     next_cursor: null,
   });
@@ -177,6 +189,12 @@ it("keeps the project's numbers before a person's first pin, and Undo takes all 
 
 it("starts a first pin from the team's numbers where its home has some", async () => {
   await open(["b", "a"], [], ["d", "c"]);
+  await pressP();
+  expect(names()).toEqual(["d", "c", "refunds"]);
+});
+
+it("passes over a picked team the project no longer declares", async () => {
+  await open(["b", "a"], [], ["d", "c"], ["e"]);
   await pressP();
   expect(names()).toEqual(["d", "c", "refunds"]);
 });
@@ -263,7 +281,7 @@ it("says so when what it added could not be taken back", async () => {
   await pressP();
   expect(names()).toEqual(["a"]);
   expect(document.querySelector(".saved-fail")?.textContent).toContain(
-    "Some of your project's numbers stayed pinned to your home.",
+    "Some of the standard numbers stayed pinned to your home.",
   );
 });
 

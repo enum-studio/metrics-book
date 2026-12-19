@@ -213,13 +213,14 @@ are inert; the CLI never fetches a server-selected link.
 
 Changing remote commands preview only redacted metadata in a unified `diff`.
 They return `dry_run: true` and `authorization_checked: false`. They make no
-HTTP request, refresh, credential write or remote mutation. The preview cannot
-promise the server will authorize the change. A query POST is an ordinary read.
+HTTP request, refresh, credential write or remote mutation. `mb ops refresh
+--dry-run` alone makes one read, to show what a start would need confirmed. The
+preview cannot promise the server will authorize the change. A query POST is an ordinary read.
 
 An ops write approval requires a saved read login, even for its offline preview.
 `mb login --scopes ops:write --url <origin>` stores a separate, non-refreshable
 grant in `~/.config/mb/ops-write.json`, mode 0600, for at most one hour. Rollback
-spends the local grant before its POST and returns it only after a definite
+and `mb ops refresh` spend the local grant before their POST and return it only after a definite
 refusal: a 4xx other than 401, or a transport failure known not to have reached the
 server. An uncertain outcome or interruption costs another device approval.
 Other enqueue jobs retain the grant until expiry; an enqueue 401 removes a

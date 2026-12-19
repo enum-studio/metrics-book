@@ -17,7 +17,13 @@ from metrics_book.checks.tools import words
 from metrics_book.output import codes
 from metrics_book.project import ProjectError
 from metrics_book.project.label_uses import DBT_FOLDER, TOP_LEVEL, label_uses
-from metrics_book.project.labels import FILE, NAME, load_labels
+from metrics_book.project.labels import (
+    FILE,
+    NAME,
+    TEXT_MAX,
+    load_labels,
+    shortened,
+)
 
 READS = (DBT_FOLDER, "semantic", "pipelines", "terms", *TOP_LEVEL)
 
@@ -75,7 +81,22 @@ def check_root(root: Path) -> list[dict[str, object]]:
         ]
     names = sorted(declared)
     found = label_uses(root)
-    findings = [
+    warnings = [
+        _finding(
+            root,
+            FILE,
+            0,
+            codes.LABELS_INVALID,
+            f"{FILE}:labels.{name}.{field}",
+            written,
+            f"{field} is at most {TEXT_MAX} characters; a longer one is shown "
+            f"shortened, {shown} of {written} characters",
+            f"Shorten labels.{name}.{field} by {written - TEXT_MAX} characters.",
+        )
+        | {"severity": "warning"}
+        for name, field, shown, written in shortened(declared)
+    ]
+    findings = warnings + [
         _finding(
             root,
             each.file,
@@ -141,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     findings = [finding for root in roots for finding in check_root(root)]
     for finding in findings:
         print(json.dumps(finding))
-    return int(bool(findings))
+    return int(any(finding.get("severity") != "warning" for finding in findings))
 
 
 register(

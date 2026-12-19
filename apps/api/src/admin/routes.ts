@@ -85,7 +85,7 @@ export async function answer<Path extends string, Data extends Input>(
 export function describeAdmin<Path extends string>(
   operationId: string,
   doc: OperationDoc,
-  success: 200 | 201,
+  success: 200 | 201 | 202,
   handler: (c: Context<AppEnv, Path>) => Promise<Response>,
   schemas?: {
     response: z.ZodType;
@@ -125,7 +125,10 @@ export function describeAdmin<Path extends string>(
     }),
     responses: {
       [success]: {
-        description: "The authorized result.",
+        description:
+          success === 202
+            ? "Queued for the isolated jobs lane."
+            : "The authorized result.",
         ...(schemas?.response !== undefined && {
           content: {
             "application/json": { schema: resolver(schemas.response) },

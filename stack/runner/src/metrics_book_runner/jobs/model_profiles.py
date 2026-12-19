@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
+from metrics_book.project.profile_settings import approved_category_labels
 from metrics_book_runner import records
 from metrics_book_runner.catalog.graph import (
     dbt_column_id,
@@ -24,7 +25,6 @@ from metrics_book_runner.warehouses.model_profile import (
     CLASSIFIER_VERSION,
     ModelProfile,
     apply_declared_role,
-    approved_category_labels,
 )
 from metrics_book_runner.warehouses.run_schemas import replay_publications
 

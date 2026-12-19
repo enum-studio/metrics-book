@@ -70,6 +70,27 @@ it("is a small chip in the filter bar: a clock with no words while nothing is la
   expect(found?.getAttribute("aria-haspopup")).toBe("dialog");
 });
 
+it("shows its age in words as a chip where the layout says so, but not when late", async () => {
+  const openChip = (inputs: Freshness["inputs"]) =>
+    openAt("/pages/sales/overview", (client) => {
+      const layout = structuredClone(PAGE.layout_definition);
+      for (const width of Object.values(layout.widths))
+        width.parts.freshness.size = "chip";
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        layout_definition: layout,
+        data_freshness: { complete: true, transformed_at: null, inputs },
+      });
+    });
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-24T12:00:00Z"));
+  await openChip([ORDERS]);
+  expect(pill()?.dataset.size).toBe("chip");
+  expect(pill()?.textContent).toBe("2 h ago");
+  close();
+  await openChip([ADS]);
+  expect(pill()?.dataset.size).toBeUndefined();
+});
+
 it("turns to the warning role and says which input is behind, not by colour alone", async () => {
   await openWith({
     complete: true,

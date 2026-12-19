@@ -3,14 +3,34 @@ import { z } from "zod";
 import type { Authorizer } from "../access/authorize.js";
 import {
   alertCondition,
+  alertMaxMessages,
   personalAlertConditionError,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import {
+  mayCarryEmail,
+  nameFor,
+  session,
+  type Principal,
+} from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { PERSONAL_ALERTS_WRITE_SCOPE } from "../auth/requested-scope.js";
 import { authorizedAlertSource } from "./alert-source.js";
 import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
+import {
+  CHECK_FAILED,
+  CHECK_RETRIES,
+  CHECKING,
+  LAST_CHECKED,
+  lastCheckShape,
+  RUN_CHECKS,
+} from "./alert-last-check.js";
+import {
+  isAlertId,
+  projectAlertRefusal,
+  resetAlert,
+  resetRefusal,
+} from "./alert-reset.js";
 import type { EvaluatedAlertRule } from "./alert-rule.js";
 import type { CatalogService } from "./catalog.js";
 import {
@@ -37,7 +57,17 @@ export const recipientQuery = z.strictObject({
   cursor: z.string().min(1).max(200).optional(),
 });
 export const recipientPage = z.object({
-  people: z.array(z.object({ id: z.string(), email: z.string() })),
+  /**
+   * The address where the channel may carry one, the person's own browser
+   * session and `mb`; elsewhere the name, or null.
+   */
+  people: z.array(
+    z.object({
+      id: z.string(),
+      email: z.string().optional(),
+      name: z.string().nullable().optional(),
+    }),
+  ),
   roles: z.array(z.string()),
   next_cursor: z.string().nullable(),
 });
@@ -75,6 +105,8 @@ export const personalAlertInput = z.strictObject({
   filters: alertFilters.optional(),
   /** One dimension: the rule is checked for each of its values. */
   by: alertField.nullable().optional(),
+  /** At most so many emails and Slack messages a day, week or month; null means no limit. */
+  max_messages: alertMaxMessages.nullable().optional(),
 });
 export const personalAlertId = z.strictObject({ id: z.uuid() });
 export const personalAlertShape = z.object({
@@ -89,9 +121,19 @@ export const personalAlertShape = z.object({
   channels: channels.nullable(),
   filters: alertFilters,
   by: alertField.nullable(),
+  max_messages: alertMaxMessages.nullable(),
 });
 export const personalAlertsShape = z.object({
-  alerts: z.array(personalAlertShape),
+  alerts: z.array(personalAlertShape.extend(lastCheckShape)),
+});
+/** The one change that keeps the alert as it is: what it sent and checked stays. */
+export const personalAlertLimitInput = z.strictObject({
+  /** Null removes the limit. */
+  max_messages: alertMaxMessages.nullable(),
+});
+export const personalAlertLimitShape = personalAlertShape.pick({
+  id: true,
+  max_messages: true,
 });
 export const removedPersonalAlertShape = z.object({ removed: z.literal(true) });
 
@@ -146,16 +188,28 @@ export function createPersonalAlerts(deps: {
   datasets: DatasetCatalog;
   authorizer: Authorizer;
   available: readonly string[];
+  /** The project's first day of the week, which a weekly alert's period follows. */
+  weekStarts: string;
 }) {
-  const { pool, audit, catalog, gitSha, datasets, authorizer, available } =
-    deps;
-  type Action = "list" | "create" | "remove" | "list_alert_recipients";
+  const {
+    pool,
+    audit,
+    catalog,
+    gitSha,
+    datasets,
+    authorizer,
+    available,
+    weekStarts,
+  } = deps;
+  type Action =
+    "list" | "create" | "update" | "remove" | "reset" | "list_alert_recipients";
   async function record(
     principal: Principal,
     requestId: string,
     action: Action,
     id: string,
     error?: ServiceError,
+    reason?: string,
   ) {
     try {
       await audit.record({
@@ -165,6 +219,7 @@ export function createPersonalAlerts(deps: {
         resource: { kind: "personal_alert", id },
         decision: error ? "deny" : "allow",
         status: error?.code ?? "ok",
+        ...(reason !== undefined && { reason }),
       });
     } catch (cause) {
       throw unavailable(cause);
@@ -196,14 +251,17 @@ export function createPersonalAlerts(deps: {
       throw error;
     }
   }
-  async function transaction<T>(work: (client: pg.PoolClient) => Promise<T>) {
+  async function transaction<T>(
+    work: (client: pg.PoolClient) => Promise<T>,
+    dryRun = false,
+  ) {
     const client = await pool.connect().catch((cause: unknown) => {
       throw unavailable(cause);
     });
     try {
       await client.query("begin");
       const result = await work(client);
-      await client.query("commit");
+      await client.query(dryRun ? "rollback" : "commit");
       client.release();
       return result;
     } catch (cause) {
@@ -215,6 +273,8 @@ export function createPersonalAlerts(deps: {
         throw unavailable(rollbackError);
       }
       if (cause instanceof ServiceError) throw cause;
+      const refused = resetRefusal(cause);
+      if (refused) throw refused;
       if (
         typeof cause === "object" &&
         cause !== null &&
@@ -266,6 +326,24 @@ export function createPersonalAlerts(deps: {
               "Send filters as [{field, values}] with fewer or shorter values, and by as one model.field.",
           },
         );
+      if (
+        typeof cause === "object" &&
+        cause !== null &&
+        "constraint" in cause &&
+        cause.constraint === "personal_alert_rule_max_messages"
+      )
+        throw new ServiceError(
+          400,
+          "invalid_body",
+          "The database refused this alert's limit on messages.",
+          undefined,
+          {
+            field: "max_messages",
+            rule: "count from 1 to 100, per day, week or month",
+            suggestion:
+              'Send max_messages as {"count": 3, "per": "week"}, or null for no limit.',
+          },
+        );
       throw unavailable(cause);
     }
   }
@@ -297,19 +375,28 @@ export function createPersonalAlerts(deps: {
         "list_alert_recipients",
         principal.id,
         async (allow) => {
-          const result = await pool.query<{ id: string; email: string }>(
-            `select id,email from "user" where not coalesce(banned,false)
+          const result = await pool.query<{
+            id: string;
+            email: string;
+            name: string | null;
+          }>(
+            `select id,email,name from "user" where not coalesce(banned,false)
            and ($1::text is null or id>$1)
            and jsonb_array_length(access_person(id)->'roles')>0 order by id limit 201`,
             [cursor ?? null],
           );
-          const people = result.rows.slice(0, 200);
+          const listed = result.rows.slice(0, 200);
+          const people = listed.map(({ id, email, name }) =>
+            mayCarryEmail(principal)
+              ? { id, email }
+              : { id, name: nameFor(principal, name) },
+          );
           await allow();
           return {
             people,
             roles: principal.roles,
             next_cursor:
-              result.rows.length > 200 ? (people.at(-1)?.id ?? null) : null,
+              result.rows.length > 200 ? (listed.at(-1)?.id ?? null) : null,
           };
         },
       );
@@ -321,7 +408,7 @@ export function createPersonalAlerts(deps: {
         "list",
         principal.id,
         async (allow) => {
-          const [rules, settings] = await Promise.all([
+          const [rules, settings, checks] = await Promise.all([
             personalAlertRows(pool, { owner: principal.id }),
             pool.query<{
               rule_channels: Record<string, z.infer<typeof channel>[]>;
@@ -329,7 +416,21 @@ export function createPersonalAlerts(deps: {
               "select rule_channels from notification_setting where user_id=$1",
               [principal.id],
             ),
+            pool.query<{
+              id: string;
+              at: Date | null;
+              checking: boolean;
+              failed: boolean;
+              retries: boolean;
+            }>(
+              `with k as materialized (${RUN_CHECKS})
+               select r.id,${LAST_CHECKED} as at,${CHECKING} as checking,${CHECK_FAILED} as failed,${CHECK_RETRIES} as retries
+               from personal_alert_rule r left join alert_check o on o.personal_rule_id=r.id
+               left join k on k.dataset=split_part(r.metric,'.',1) where r.user_id=$1`,
+              [principal.id],
+            ),
           ]);
+          const checked = new Map(checks.rows.map((row) => [row.id, row]));
           const overrides = settings.rows[0]?.rule_channels ?? {};
           const alerts = rules
             .sort(
@@ -337,8 +438,8 @@ export function createPersonalAlerts(deps: {
                 b.created_at.getTime() - a.created_at.getTime() ||
                 a.id.localeCompare(b.id),
             )
-            .map(({ id, label, enabled, rule }): PersonalAlert =>
-              personalAlertShape.parse({
+            .map(({ id, label, enabled, rule }) => ({
+              ...personalAlertShape.parse({
                 id,
                 name: rule.name,
                 label,
@@ -349,13 +450,18 @@ export function createPersonalAlerts(deps: {
                 severity: rule.severity,
                 filters: rule.filters ?? [],
                 by: rule.by?.[0] ?? null,
+                max_messages: rule.max_messages ?? null,
                 channels: Object.hasOwn(overrides, rule.name)
                   ? (overrides[rule.name] ?? []).filter((value) =>
                       available.includes(value),
                     )
                   : null,
               }),
-            );
+              last_checked_at: checked.get(id)?.at?.toISOString() ?? null,
+              checking: checked.get(id)?.checking ?? false,
+              check_failed: checked.get(id)?.failed ?? false,
+              check_retries: checked.get(id)?.retries ?? false,
+            }));
           await allow();
           return { alerts };
         },
@@ -383,6 +489,7 @@ export function createPersonalAlerts(deps: {
             );
           const filters = input.filters ?? [];
           const by = input.by ?? null;
+          const maxMessages = input.max_messages ?? null;
           const rule: EvaluatedAlertRule = {
             name: "personal_alert_draft",
             metric: { dataset, metric: measure },
@@ -421,7 +528,7 @@ export function createPersonalAlerts(deps: {
           );
           return transaction(async (client) => {
             const inserted = await client.query<{ id: string }>(
-              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters,breakdown) values($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb,$8) returning id",
+              "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,filters,breakdown,max_messages) values($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb,$8,$9::jsonb) returning id",
               [
                 principal.id,
                 input.label,
@@ -431,6 +538,7 @@ export function createPersonalAlerts(deps: {
                 input.severity,
                 JSON.stringify(filters),
                 by,
+                maxMessages && JSON.stringify(maxMessages),
               ],
             );
             const id = inserted.rows[0]?.id;
@@ -452,11 +560,58 @@ export function createPersonalAlerts(deps: {
               channels: input.channels ?? null,
               filters,
               by,
+              max_messages: maxMessages,
             });
             await allow(id);
             return created;
           });
         },
+      );
+    },
+    /**
+     * Changes nothing but the limit. The database moves the messages that still
+     * wait to the new one, and no check starts. Their own alert only: another
+     * person's is not found.
+     */
+    async setLimit(
+      principal: Principal,
+      requestId: string,
+      { id }: { id: string },
+      { max_messages }: z.infer<typeof personalAlertLimitInput>,
+    ): Promise<z.infer<typeof personalAlertLimitShape>> {
+      // The database writes the allow decision with the change.
+      return decide(principal, requestId, "update", id, () =>
+        transaction(async (client) => {
+          const { rows } = await client
+            .query<{ changed: boolean }>(
+              "select alert_personal_limit($1,$2,$3,$4,$5,$6,$7::jsonb,$8) as changed",
+              [
+                principal.id,
+                session(principal),
+                principal.via,
+                principal.client_id,
+                requestId,
+                id,
+                max_messages && JSON.stringify(max_messages),
+                weekStarts,
+              ],
+            )
+            .catch((cause: unknown) => {
+              if (
+                z
+                  .object({ constraint: z.literal("alert_limit_person") })
+                  .safeParse(cause).success
+              )
+                throw new ServiceError(
+                  403,
+                  "forbidden",
+                  "Use your own live sign-in to change an alert's limit.",
+                );
+              throw cause;
+            });
+          if (rows[0]?.changed !== true) throw notFound("not_found");
+          return { id, max_messages };
+        }),
       );
     },
     async remove(
@@ -479,6 +634,39 @@ export function createPersonalAlerts(deps: {
           return { removed: true as const };
         }),
       );
+    },
+    /**
+     * Starts the caller's own alert over. The database writes the allow decision
+     * with it. A dry run asks the database the same and takes it back, so its
+     * decision is written here.
+     */
+    async reset(
+      principal: Principal,
+      requestId: string,
+      id: string,
+      dryRun = false,
+    ) {
+      return decide(principal, requestId, "reset", id, async () => {
+        if (!isAlertId(id)) throw projectAlertRefusal();
+        const result = await transaction(async (client) => {
+          const stored = await client.query<{
+            revision: string;
+            grain: z.infer<typeof grain>;
+          }>(
+            "select revision,grain from personal_alert_rule where user_id=$1 and id=$2",
+            [principal.id, id],
+          );
+          if (!stored.rows[0]) throw notFound("not_found");
+          return resetAlert(client, principal, requestId, weekStarts, {
+            id,
+            team: null,
+            ...stored.rows[0],
+          });
+        }, dryRun);
+        if (dryRun)
+          await record(principal, requestId, "reset", id, undefined, "dry_run");
+        return { applied: !dryRun, reset: !dryRun, ...result };
+      });
     },
   };
 }

@@ -147,6 +147,7 @@ const deps = {
     },
   },
   opsJobs: { current: unreachable, enqueue: unreachable, request: unreachable },
+  opsChain: { status: unreachable, start: unreachable },
   syncRequests: {
     list: unreachable,
     status: unreachable,
@@ -207,6 +208,7 @@ const deps = {
     history: unreachable,
     change: unreachable,
     mute: unreachable,
+    reset: unreachable,
   },
   alertEditors: { list: unreachable, change: unreachable },
   alertPreview: { preview: unreachable },
@@ -215,7 +217,9 @@ const deps = {
     recipients: unreachable,
     list: unreachable,
     create: unreachable,
+    setLimit: unreachable,
     remove: unreachable,
+    reset: unreachable,
   },
   pageExports: { list: unreachable, export: unreachable, get: unreachable },
   modelSql: unreachable,
@@ -833,6 +837,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/me/alert-recipients",
   "/api/v1/me/alerts",
   "/api/v1/me/alerts/:id",
+  "/api/v1/me/alerts/:id/reset",
   "/api/v1/me/connections",
   "/api/v1/me/connections/:id",
   "/api/v1/me/follows",
@@ -868,6 +873,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/metrics/:name/values",
   "/api/v1/metrics/owners",
   "/api/v1/openapi.json",
+  "/api/v1/ops/chain",
   "/api/v1/ops/check",
   "/api/v1/ops/diff/:sha",
   "/api/v1/ops/disk/:request_id",
@@ -918,6 +924,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/teams/:role/alerts",
   "/api/v1/teams/:role/alerts/:id",
   "/api/v1/teams/:role/alerts/:id/history",
+  "/api/v1/teams/:role/alerts/:id/reset",
   "/api/v1/terms/:name",
   "/api/v1/usage",
   "/api/v1/usage/:kind/:key{.+}",
@@ -993,7 +1000,14 @@ describe("every REST endpoint", () => {
     // 151: /api/v1/alerts/preview, an alert rule over its recent periods. The
     // walk above proves it refuses without a credential, and
     // rest/alert-preview_security_test.ts who may preview which rule.
-    expect(paths.size).toBe(151);
+    // 153: the two resets of an alert. The walk above proves they refuse
+    // without a credential, and db/alert-reset_security_test.ts,
+    // services/team-alerts_security_test.ts and
+    // rest/notification-settings_security_test.ts who may reset which alert.
+    // 154: /api/v1/ops/chain, the newest run of the whole chain and its start.
+    // The walk above proves it refuses without a credential, and
+    // ops/chain-routes_security_test.ts who may read it and who may start one.
+    expect(paths.size).toBe(154);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1004,6 +1018,7 @@ describe("every REST endpoint", () => {
       "/api/v1/me/alert-recipients",
       "/api/v1/me/alerts",
       "/api/v1/me/alerts/:id",
+      "/api/v1/me/alerts/:id/reset",
       "/api/v1/me/views",
       "/api/v1/me/views/:id",
       "/api/v1/usage",
@@ -1120,6 +1135,7 @@ it("walks every route group mounted by app.ts", () => {
     metricsRoutes: "/api/v1/ops/metrics",
     opsReadRoutes: "/api/v1/ops/top",
     opsJobRoutes: "/api/v1/ops/jobs/:job",
+    opsChainRoutes: "/api/v1/ops/chain",
     catalogRoutes: "/api/v1/catalog/tree",
     modelSqlRoutes: "/api/v1/catalog/models/:name/sql",
     modelTestsRoutes: "/api/v1/catalog/models/:name/tests",

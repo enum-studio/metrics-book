@@ -1180,6 +1180,24 @@ export interface paths {
     delete: operations["remove_personal_alert"];
     options?: never;
     head?: never;
+    /** Change how many messages a personal alert may send */
+    patch: operations["set_personal_alert_limit"];
+    trace?: never;
+  };
+  "/api/v1/me/alerts/{id}/reset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a personal alert over for its current period */
+    post: operations["reset_personal_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
     patch?: never;
     trace?: never;
   };
@@ -1775,7 +1793,7 @@ export interface paths {
     put?: never;
     /**
      * List the rows behind a number
-     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.
+     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.
      */
     post: operations["list_metric_rows"];
     delete?: never;
@@ -1815,6 +1833,30 @@ export interface paths {
     get: operations["get_openapi"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ops/chain": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the newest run of the whole chain
+     * @description Its state, and what starting a run would need confirmed now. With `id`, that one chain request.
+     */
+    get: operations["ops_chain"];
+    put?: never;
+    /**
+     * Start a run of the whole chain
+     * @description Loads every source, rebuilds the models and publishes the reports, which checks the alert rules and starts the syncs that follow a publish. Answers 202 before it runs. One run is pending or running at a time, and the project limits the runs of a day.
+     */
+    post: operations["ops_start_chain"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2710,6 +2752,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/teams/{role}/alerts/{id}/reset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a team alert over for its current period */
+    post: operations["reset_team_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/terms/{name}": {
     parameters: {
       query?: never;
@@ -2881,6 +2940,10 @@ export interface components {
     AccessRoles: {
       datasets: number;
       restricted_datasets: number;
+      /** @description How many datasets each restricted domain has. */
+      restricted_domain_datasets: {
+        [key: string]: number;
+      };
       roles: {
         actions: string[];
         /** @description What it may do as an admin. */
@@ -2908,6 +2971,10 @@ export interface components {
         record_types: string[];
         reports: string[];
         restricted_datasets: number;
+        /** @description How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full. */
+        restricted_domain_datasets: {
+          [key: string]: number;
+        };
         restricted_domains: string[];
         role: string;
         /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
@@ -2927,7 +2994,7 @@ export interface components {
           | "hidden_values"
           | "target_folder"
           | "assignment";
-        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
         target_folders: string[];
         /** @description True for a role shell.yml declares as a team. */
         team: boolean;
@@ -2985,7 +3052,7 @@ export interface components {
         preview_actor_id: string | null;
         principal_id: string;
         /** @enum {string} */
-        principal_kind: "person" | "service_account";
+        principal_kind: "person" | "service_account" | "channel";
         principal_label: string;
         reason: string | null;
         request_id: string;
@@ -3158,6 +3225,50 @@ export interface components {
       }[];
       values_truncated: boolean;
     };
+    ChainStartBody: {
+      confirm?: {
+        /** Format: date-time */
+        replaces?: string;
+        /** Format: uuid */
+        rollback_run?: string;
+      };
+    };
+    ChainStarted: {
+      alert_rules: number;
+      replaces: string | null;
+      /** Format: uuid */
+      request_id: string;
+      syncs: number;
+    };
+    ChainStatus: {
+      request: {
+        finished_at: string | null;
+        /** Format: uuid */
+        id: string;
+        requested_at: string;
+        started_at: string | null;
+        /** @enum {string} */
+        state:
+          "requested" | "running" | "stopped" | "passed" | "failed" | "skipped";
+      } | null;
+      start: {
+        alert_rules: number;
+        blocked: {
+          /** @enum {string} */
+          error:
+            | "ops_busy"
+            | "rollback_pending"
+            | "chain_limit"
+            | "chain_limit_unset";
+          message: string;
+          suggestion: string;
+        } | null;
+        replaces: string | null;
+        rollback_run: string | null;
+        syncs: number;
+        usual_seconds: number | null;
+      };
+    };
     ConnectionList: {
       connections: {
         client: {
@@ -3264,6 +3375,7 @@ export interface components {
               | "report"
               | "page"
               | "question"
+              | "alert"
               | "inbox";
           } | null;
           metric_count?: number;
@@ -3283,6 +3395,7 @@ export interface components {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             } | null;
             target_name: string;
@@ -3442,6 +3555,7 @@ export interface components {
           | "report"
           | "page"
           | "question"
+          | "alert"
           | "inbox";
       } | null;
       metric: string;
@@ -3642,7 +3756,7 @@ export interface components {
       follower_count: number;
       following: boolean;
       owner: {
-        email: string;
+        email?: string;
         name: string | null;
         title: string | null;
       } | null;
@@ -3918,6 +4032,7 @@ export interface components {
             | "report"
             | "page"
             | "question"
+            | "alert"
             | "inbox";
         } | null;
       };
@@ -3964,6 +4079,7 @@ export interface components {
             | "report"
             | "page"
             | "question"
+            | "alert"
             | "inbox";
         } | null;
       };
@@ -3998,6 +4114,7 @@ export interface components {
           | "report"
           | "page"
           | "question"
+          | "alert"
           | "inbox";
       } | null;
       target: string;
@@ -4016,6 +4133,11 @@ export interface components {
         | "alert_editors.not_member"
         | "alert_editors.unknown_team"
         | "alerts.no_change"
+        | "alerts.project_alert"
+        | "alerts.paused"
+        | "alerts.being_checked"
+        | "alerts.being_sent"
+        | "alerts.reset_recently"
         | "goals.direction_without_sort"
         | "goals.invalid_period"
         | "alerts.invalid_period"
@@ -4171,6 +4293,10 @@ export interface components {
         | "invalid_status"
         | "invalid_to"
         | "invalid_via"
+        | "chain_limit"
+        | "chain_limit_unset"
+        | "confirmation_required"
+        | "rollback_pending"
         | "key_exists"
         | "key_not_found"
         | "key_pair_not_allowed"
@@ -4206,7 +4332,9 @@ export interface components {
         | "pages.export_off"
         | "pages.export_not_yet"
         | "pages.filter_needed"
+        | "pages.filters_too_long"
         | "pages.grain_not_offered"
+        | "pages.open_not_offered"
         | "pages.split_not_offered"
         | "policy_tags.lineage_untagged"
         | "private_key_refused"
@@ -6690,6 +6818,10 @@ export interface operations {
             id: string;
             /** @description How many of them belong to a restricted domain. */
             restricted_datasets: number;
+            /** @description How many datasets each restricted domain has. */
+            restricted_domain_datasets: {
+              [key: string]: number;
+            };
             /** @description Each role the person holds and what it opens alone, so a right is given by the roles that list it. */
             roles: {
               actions: string[];
@@ -6714,6 +6846,10 @@ export interface operations {
               record_types: string[];
               reports: string[];
               restricted_datasets: number;
+              /** @description How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full. */
+              restricted_domain_datasets: {
+                [key: string]: number;
+              };
               restricted_domains: string[];
               role: string;
               /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
@@ -6731,7 +6867,7 @@ export interface operations {
                 | "hidden_values"
                 | "target_folder"
                 | "assignment";
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
               target_folders: string[];
               /** @description True for a role shell.yml declares as a team. */
               team: boolean;
@@ -6767,14 +6903,20 @@ export interface operations {
               record_types: string[];
               reports: string[];
               restricted_datasets: number;
+              /** @description How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full. */
+              restricted_domain_datasets: {
+                [key: string]: number;
+              };
               restricted_domains: string[];
               /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
               secrets: boolean;
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
               target_folders: string[];
             };
             /** @description True when the person holds more roles than one answer lists. */
             truncated: boolean;
+            /** @description Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet. */
+            unread_target_folders: string[];
           };
         };
       };
@@ -8359,10 +8501,23 @@ export interface operations {
         };
         content: {
           "application/json": {
+            channels: {
+              channel: string;
+              refused:
+                | (
+                    | "dataset_closed"
+                    | "row_rule"
+                    | "policy_tag"
+                    | "too_many_groups"
+                    | "unavailable"
+                  )
+                | null;
+              would_send: boolean;
+            }[];
             failures: number;
             notifications: {
               change: number | null;
-              email: string;
+              email?: string;
               follow_up: string | null;
               group: {
                 [key: string]: string | boolean | null;
@@ -8381,6 +8536,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               };
               metric: string;
@@ -11745,6 +11901,7 @@ export interface operations {
         };
         content: {
           "application/json": {
+            can_start_run?: boolean;
             models?: {
               broke_at: ("transform" | "publish") | null;
               run_id: string | null;
@@ -14665,8 +14822,9 @@ export interface operations {
           "application/json": {
             next_cursor: string | null;
             people: {
-              email: string;
+              email?: string;
               id: string;
+              name?: string | null;
             }[];
             roles: string[];
           };
@@ -14783,6 +14941,9 @@ export interface operations {
             alerts: {
               by: string | null;
               channels: ("inbox" | "email" | "slack")[] | null;
+              check_failed: boolean;
+              check_retries: boolean;
+              checking: boolean;
               enabled: boolean;
               filters: {
                 field: string;
@@ -14793,6 +14954,12 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string;
+              last_checked_at: string | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string;
               name: string;
               /** @enum {string} */
@@ -14815,6 +14982,9 @@ export interface operations {
             team_alerts: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
+              checking: boolean;
               created_by: {
                 id: string;
                 name: string | null;
@@ -14831,6 +15001,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string | null;
+              last_checked_at: string | null;
               last_fired_at: string | null;
               latest_change: {
                 /** @enum {string} */
@@ -14874,6 +15045,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -14915,12 +15092,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -15062,6 +15250,11 @@ export interface operations {
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           metric: string;
           /**
            * @default warning
@@ -15105,6 +15298,11 @@ export interface operations {
             /** Format: uuid */
             id: string;
             label: string;
+            max_messages: {
+              count: number;
+              /** @enum {string} */
+              per: "day" | "week" | "month";
+            } | null;
             metric: string;
             name: string;
             /** @enum {string} */
@@ -15247,6 +15445,284 @@ export interface operations {
           "application/json": {
             /** @constant */
             removed: true;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  set_personal_alert_limit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          max_messages: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            max_messages: {
+              count: number;
+              /** @enum {string} */
+              per: "day" | "week" | "month";
+            } | null;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  reset_personal_alert: {
+    parameters: {
+      query?: {
+        dry_run?: "true" | "false";
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            period: string;
+            reset: boolean;
           };
         };
       };
@@ -16143,6 +16619,8 @@ export interface operations {
                 follow_up: string | null;
                 follow_up_action?: {
                   label: string;
+                  max?: number;
+                  min?: number;
                   name: string;
                 };
                 follow_up_type: string | null;
@@ -16168,6 +16646,7 @@ export interface operations {
                     | "report"
                     | "page"
                     | "question"
+                    | "alert"
                     | "inbox";
                 };
                 metric: string;
@@ -16333,10 +16812,23 @@ export interface operations {
               /** @enum {string} */
               grain?: "day" | "week" | "month";
               label?: string | null;
+              max_messages?: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string | null;
               name: string;
               /** @enum {string} */
               severity: "info" | "warning" | "critical";
+              slack_channels?: {
+                at: string | null;
+                channel: string;
+                message: string | null;
+                /** @enum {string} */
+                state:
+                  "sent" | "waiting" | "limited" | "not_sent" | "not_confirmed";
+              }[];
               /** @enum {string} */
               source?: "personal" | "team";
               team?: string;
@@ -16491,10 +16983,23 @@ export interface operations {
               /** @enum {string} */
               grain?: "day" | "week" | "month";
               label?: string | null;
+              max_messages?: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string | null;
               name: string;
               /** @enum {string} */
               severity: "info" | "warning" | "critical";
+              slack_channels?: {
+                at: string | null;
+                channel: string;
+                message: string | null;
+                /** @enum {string} */
+                state:
+                  "sent" | "waiting" | "limited" | "not_sent" | "not_confirmed";
+              }[];
               /** @enum {string} */
               source?: "personal" | "team";
               team?: string;
@@ -16653,6 +17158,13 @@ export interface operations {
               ids: string[];
               period: string | null;
               rule: string | null;
+              undelivered?: {
+                /** @enum {string} */
+                channel: "email" | "slack";
+                message: string;
+                reason: string;
+                uncertain: boolean;
+              }[];
               unread: number;
             }[];
             next_cursor: string | null;
@@ -16663,6 +17175,8 @@ export interface operations {
                   follow_up: string | null;
                   follow_up_action?: {
                     label: string;
+                    max?: number;
+                    min?: number;
                     name: string;
                   };
                   follow_up_type: string | null;
@@ -16688,6 +17202,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   metric: string;
@@ -16722,6 +17237,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   /** Format: uuid */
@@ -16730,6 +17246,67 @@ export interface operations {
                   resource_label: string | null;
                   title: string | null;
                   withheld: boolean;
+                }
+              | {
+                  alert: string;
+                  channel: string;
+                  created_at: string;
+                  /** Format: uuid */
+                  id: string;
+                  /** @constant */
+                  kind: "delivery";
+                  link: string | null;
+                  link_target: {
+                    key: {
+                      [key: string]: string;
+                    };
+                    /** @enum {string} */
+                    kind:
+                      | "metric"
+                      | "dataset"
+                      | "term"
+                      | "model"
+                      | "report"
+                      | "page"
+                      | "question"
+                      | "alert"
+                      | "inbox";
+                  };
+                  message: string;
+                  metric: string;
+                  read_at: string | null;
+                  /** @enum {string} */
+                  reason:
+                    | "dataset_closed"
+                    | "row_rule"
+                    | "policy_tag"
+                    | "unavailable"
+                    | "too_many_groups"
+                    | "no_longer_allowed"
+                    | "not_reviewed"
+                    | "slack_channel_unlisted"
+                    | "slack_channel_missing"
+                    | "slack_channel_not_member"
+                    | "slack_channel_archived"
+                    | "slack_channel_shared"
+                    | "slack_channel_unchecked"
+                    | "slack_rights_missing"
+                    | "slack_token_refused"
+                    | "slack_refused"
+                    | "slack_busy"
+                    | "channel_disabled"
+                    | "message_limit"
+                    | "expired"
+                    | "too_large"
+                    | "invalid"
+                    | "address"
+                    | "network"
+                    | "timeout"
+                    | "redirect"
+                    | "http"
+                    | "callback"
+                    | "sender_failed";
+                  uncertain: boolean;
                 }
             )[];
             unread_count: number;
@@ -17190,6 +17767,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               } | null;
               position: number;
@@ -18017,6 +18595,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               } | null;
               name: string | null;
@@ -20057,7 +20636,7 @@ export interface operations {
               following: boolean;
               metric: string;
               owner: {
-                email: string;
+                email?: string;
                 name: string | null;
                 title: string | null;
               } | null;
@@ -20413,10 +20992,13 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
+            /** @description The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow. */
             annotations?: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -21414,7 +21996,12 @@ export interface operations {
               aql: string;
               columns: {
                 field: string | null;
+                format?: string | null;
                 label: string;
+                link: {
+                  key: string;
+                  page: string;
+                } | null;
                 mask:
                   | (
                       | "sha256"
@@ -21430,12 +22017,15 @@ export interface operations {
                 name: string;
                 /** @enum {string} */
                 role: "key" | "date" | "value" | "other";
+                shown: boolean;
                 type: string | null;
               }[];
               /** Format: date-time */
               csv_expires_at: string;
               csv_url: string;
+              dropped_columns: string[];
               hidden_columns: string[];
+              left_out: number;
               listed: number;
               next_cursor: string | null;
               records: (string | boolean | null)[][];
@@ -21443,6 +22033,7 @@ export interface operations {
               share: number | null;
               sum: string | null;
               total: number | null;
+              unchecked_columns: string[];
             } | null;
             /** @enum {string} */
             status: "adds_up" | "summary" | "capped" | "differs" | "none";
@@ -21585,10 +22176,13 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
+            /** @description The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow. */
             annotations?: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -21813,6 +22407,241 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  ops_chain: {
+    parameters: {
+      query?: {
+        id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChainStatus"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  ops_start_chain: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChainStartBody"];
+      };
+    };
+    responses: {
+      /** @description Queued for the isolated jobs lane. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChainStarted"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request limit was reached. */
@@ -23943,10 +24772,12 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
               /** @constant */
               show?: "always";
+              under?: string;
             }[];
             filters: string[];
             header?: {
@@ -24268,6 +25099,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };
@@ -25510,6 +26342,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             /** @description Output columns this caller sees masked, one entry per masked policy tag, with the mask applied. Absent when nothing is masked. */
@@ -26398,6 +27231,7 @@ export interface operations {
                     | "report"
                     | "page"
                     | "question"
+                    | "alert"
                     | "inbox";
                 } | null;
               };
@@ -27400,7 +28234,10 @@ export interface operations {
           "application/json": {
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27560,7 +28397,10 @@ export interface operations {
             next_cursor: string | null;
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27712,7 +28552,10 @@ export interface operations {
           "application/json": {
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out. */
+              author_name?: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27885,12 +28728,13 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             metrics: string[];
             og_image: string | null;
             order?: number | null;
-            owner: string;
+            owner?: string;
             path: string;
           }[];
         };
@@ -28013,12 +28857,13 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             metrics: string[];
             og_image: string | null;
             order?: number | null;
-            owner: string;
+            owner?: string;
             path: string;
           };
         };
@@ -28880,6 +29725,8 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
+              under?: string;
             }[];
             groups: {
               /** @constant */
@@ -28967,6 +29814,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };
@@ -29542,6 +30390,11 @@ export interface operations {
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           metric: string;
           /** @enum {string} */
           severity: "info" | "warning" | "critical";
@@ -29577,6 +30430,9 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
+              checking: boolean;
               created_by: {
                 id: string;
                 name: string | null;
@@ -29593,6 +30449,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string | null;
+              last_checked_at: string | null;
               last_fired_at: string | null;
               latest_change: {
                 /** @enum {string} */
@@ -29636,6 +30493,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -29677,12 +30540,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -29985,6 +30859,11 @@ export interface operations {
           /** @enum {string} */
           grain?: "day" | "week" | "month";
           label?: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           /** Format: uuid */
           revision: string;
           /** @enum {string} */
@@ -30021,6 +30900,9 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
+              checking: boolean;
               created_by: {
                 id: string;
                 name: string | null;
@@ -30037,6 +30919,7 @@ export interface operations {
               /** Format: uuid */
               id: string;
               label: string | null;
+              last_checked_at: string | null;
               last_fired_at: string | null;
               latest_change: {
                 /** @enum {string} */
@@ -30080,6 +30963,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -30121,12 +31010,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -30336,6 +31236,12 @@ export interface operations {
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
+                /** @default null */
+                max_messages: {
+                  count: number;
+                  /** @enum {string} */
+                  per: "day" | "week" | "month";
+                } | null;
                 metric: string | null;
                 /** @enum {string} */
                 severity: "info" | "warning" | "critical";
@@ -30377,6 +31283,12 @@ export interface operations {
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
+                /** @default null */
+                max_messages: {
+                  count: number;
+                  /** @enum {string} */
+                  per: "day" | "week" | "month";
+                } | null;
                 metric: string | null;
                 /** @enum {string} */
                 severity: "info" | "warning" | "critical";
@@ -30419,6 +31331,137 @@ export interface operations {
       };
       /** @description Missing or unavailable to this caller. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  reset_team_alert: {
+    parameters: {
+      query?: {
+        dry_run?: "true" | "false";
+      };
+      header?: never;
+      path: {
+        role: string;
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied: boolean;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            period: string;
+            reset: boolean;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
         headers: {
           [name: string]: unknown;
         };

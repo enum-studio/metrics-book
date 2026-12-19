@@ -134,7 +134,8 @@ function useOwnership(email: string) {
   const follows = useQuery(followsQuery);
   const mine = (owners.data ?? [])
     .filter(
-      (row) => row.owner !== null && fold(row.owner.email) === fold(email),
+      (row) =>
+        row.owner?.email !== undefined && fold(row.owner.email) === fold(email),
     )
     .map((row) => row.metric);
   const owned = new Set(mine);
@@ -573,8 +574,9 @@ function StandardTiles({ leads }: { leads: readonly Located[] }) {
 }
 
 /**
- * The person's key numbers: the metrics they pinned, in their order, else the
- * project's, always under the same heading with Customize beside it. A
+ * The person's key numbers: the metrics they pinned, in their order, under
+ * "Key numbers". With none open, the picked team's, else the project's, and
+ * the heading names the team. Customize sits beside either. A
  * metric they may no longer open is a "No longer available" tile with Remove,
  * and one whose number they may not see says "Hidden for you".
  * The first tiles draw a number and the rest are plain, so a long list reads
@@ -597,7 +599,7 @@ function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
     area: metric.area,
   }));
   if (pins.length === 0 && choices.length === 0) return null;
-  // A choice starts from the person's pins or the project's numbers, so both
+  // A choice starts from the person's pins or the standard numbers, so both
   // are read before it can.
   const customize =
     answer.data !== undefined && leads !== undefined && choices.length > 0;

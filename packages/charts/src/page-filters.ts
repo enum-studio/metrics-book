@@ -7,6 +7,10 @@ export type ShellFilter = {
   show?: "always" | undefined;
   /** The page reads nothing until this dimension has a value: one, or one or more. */
   needed?: "one" | "several" | undefined;
+  /** False where the filter's list is never narrowed by the other chosen filters. */
+  narrowed?: boolean | undefined;
+  /** The filter this one is under: it never narrows that one, nor anything above it. */
+  under?: string | undefined;
   /** Where a needed filter's values are listed, when the reader may query it. */
   choices?: { dataset: string } | undefined;
 };
@@ -816,6 +820,90 @@ export function trendRanges(inputs: TrendInputs, page: TrendPage): TrendRanges {
       start: addDays(range.start, -length),
       end: addDays(range.end, -length),
     },
+  };
+}
+
+/** A point of a series: the first day of its step, and the value there. */
+type StepPoint = { date: string; value: number | null };
+
+/** The first day of the step after the one that starts on `date`. */
+function nextStep(date: string, grain: TrendGrain) {
+  const months = MONTHS[grain];
+  return months === null
+    ? addDays(date, grain === "week" ? 7 : 1)
+    : addMonths(date, months);
+}
+
+/**
+ * The first day of the step each step of a line compares with, or null where
+ * there is none. A comparison a year earlier (every month, quarter and year
+ * step, and ranges twelve months or 52 weeks apart) goes by the calendar: the
+ * same day, month, quarter or year a year earlier, or the week 52 weeks
+ * earlier. 29 February has no day a year earlier. Any other comparison is one
+ * period back: the step as far into the comparison's range as the step is into
+ * the line's own.
+ */
+function counterpart(
+  { grain, range, comparison }: TrendRanges & { comparison: Range },
+  weekStarts: string,
+) {
+  const aYearApart =
+    MONTHS[grain] !== null ||
+    comparison.start === addMonths(range.start, -12) ||
+    (grain === "week" && comparison.start === addDays(range.start, -364));
+  if (!aYearApart) {
+    const back = Math.round(
+      (Date.parse(stepStart(range.start, grain, weekStarts)) -
+        Date.parse(stepStart(comparison.start, grain, weekStarts))) /
+        DAY,
+    );
+    return (date: string) => addDays(date, -back);
+  }
+  if (grain === "week") return (date: string) => addDays(date, -364);
+  return (date: string) =>
+    grain === "day" && date.endsWith("-02-29") ? null : addMonths(date, -12);
+}
+
+/**
+ * A line and its comparison, point for point, each found by its step and never
+ * by its place in the rows, since a query answers only the steps that hold
+ * rows. A step without rows between the line's first and last is a point with
+ * no value. `previous` then holds one point for each of `current`: the value
+ * of its `counterpart`, or null where there is none. A comparison without any
+ * rows stays empty, as does the comparison of a page that compares nothing.
+ */
+export function pairSteps<P extends StepPoint>(
+  current: readonly P[],
+  previous: readonly P[],
+  ranges: TrendRanges,
+  weekStarts: string,
+): { current: StepPoint[]; previous: StepPoint[] } {
+  const line: StepPoint[] = [];
+  for (const point of current) {
+    const last = line.at(-1)?.date;
+    if (last !== undefined)
+      for (
+        let date = nextStep(last, ranges.grain);
+        Date.parse(date) < Date.parse(point.date);
+        date = nextStep(date, ranges.grain)
+      )
+        line.push({ date, value: null });
+    line.push(point);
+  }
+  const { comparison } = ranges;
+  if (comparison === null || previous.length === 0)
+    return { current: line, previous: [] };
+  const at = counterpart({ ...ranges, comparison }, weekStarts);
+  const values = new Map(previous.map((point) => [point.date, point.value]));
+  return {
+    current: line,
+    previous: line.map(({ date }) => {
+      const before = at(date);
+      // 29 February keeps a date to be drawn at, and no value.
+      return before === null
+        ? { date: addMonths(date, -12), value: null }
+        : { date: before, value: values.get(before) ?? null };
+    }),
   };
 }
 

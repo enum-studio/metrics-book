@@ -46,6 +46,8 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "ops_disk_report",
         "ops_enqueue_job",
         "ops_request",
+        "ops_chain",
+        "ops_start_chain",
         "ops_rollback_current",
         "ops_usage",
     }
@@ -127,6 +129,9 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "team_alert_history",
         "mute_team_alert",
         "remove_personal_alert",
+        "reset_personal_alert",
+        "set_personal_alert_limit",
+        "reset_team_alert",
     }
     inbox_operations = {
         "get_notification_settings",

@@ -60,6 +60,7 @@ SUPPORT_MODULES = frozenset(
         "anfra_limits",
         "ddl",
         "diagnostics",
+        "duckdb_pipeline",
         "pruning",
         "export",
         "run_schemas",

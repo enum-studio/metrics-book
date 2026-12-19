@@ -360,6 +360,19 @@ blocks before reading their data or definitions, and print and Present hosts
 do not mount them. Present uses one section per step, or one block per step
 on phones, with the step preserved in the URL.
 
+## A PowerPoint table fits its place on the slide
+
+PowerPoint makes a row taller when its text wraps, and moves nothing below it.
+So the export works out the wrapped lines itself and picks the largest text, up
+to 16 points, with which a table ends where its place ends. A table also takes
+the width that a tall section leaves free on the slide, and its columns share
+it by what they hold. Titles and KPI tiles shrink to their boxes the same way.
+The text's width is estimated as about the widest of the common fonts and its
+line height is set, since the reader's machine may draw another font.
+
+One section stays one slide, so a table of many rows gets very small text. This
+stops being right when a section may run over several slides.
+
 ## Page exports render as the person who asked
 
 A PDF or PowerPoint export uses the requester's live session or OAuth connection, with current
@@ -623,13 +636,13 @@ lock through the write transaction, so writes cannot invalidate that check.
 The owners response includes `can_assign`, decided through the same Cerbos
 `metric/assign_owner` call as the owner write. It reveals only the caller's
 own right. The picker appears when that right is allowed; the write checks
-it again. People remains admin-only, and its response includes each title.
-Admins can select a person from the People directory. A lead who may assign
+it again. Access remains admin-only, and its response includes each title.
+Admins can select a person from the people list. A lead who may assign
 the metric can enter the owner's email directly. Both use the existing owner
 endpoint and confirmation.
 
 Stops being right when team leads need their own directory; give that
-read its own scoped service and authorization before widening People.
+read its own scoped service and authorization before widening Access.
 
 ## Name the questions a metric cannot answer
 
@@ -1237,6 +1250,23 @@ in one query.
   two-way join anfra let the page's filter on a tag drop its period: 4 sales
   shown where 3 were in it.
 - **One level.** A third is a page of its own behind `link`.
+- **A file shows what its reader had open and says what it leaves out.** Nobody
+  can open a row in a PDF, so a closed row without a word would read as a row
+  without parts. A key that names no table that opens is refused rather than
+  ignored, as for a split: the caller would take the closed rows for open ones.
+- **A refused part read stands under its row in a file too.** The rest of the
+  page is right, so the export goes on. Only a refusal of access to the parts
+  counts: a mask, a locked column or a row rule. A limit, an outage or an ended
+  sign-in still fails the export, since the file would then be unfinished.
+- **A PDF or PowerPoint with more open rows than its address holds is refused
+  when it is asked for** (`pages.filters_too_long`). The renderer opens the page
+  at an address of at most 2,048 characters, so the export would otherwise be
+  queued, fail and give no reason. Markdown has no such limit.
+- **The CSV with parts is written by the browser,** from the rows and parts it
+  already holds. `level` says what each line is, since a CSV has no place for a
+  sentence. Only a metric that adds up may be summed over `part` lines: a
+  distinct count or a rate may not, even where each row has one value. With
+  every row closed the server's file is unchanged.
 
 This stops being right when a query's answer names the publish it read. The
 table can then compare the two without reading its rows again.

@@ -21,6 +21,11 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.adapter_traits import lake_marts
 from metrics_book.dbt_rules.projects import conventions_root
 from metrics_book.marts import MartLayout
+from metrics_book.project.profile_settings import (
+    column_profile,
+    model_setting_problems,
+    tested_profile_roles,
+)
 
 Document = dict[str, Any]
 
@@ -81,6 +86,9 @@ def manifest_failures(
     adapter = _warehouse(project) or manifest["metadata"].get("adapter_type")
     exceptions = exceptions or Exceptions()
     failures: list[Failure] = []
+    tested = tested_profile_roles(
+        manifest, {node["unique_id"] for node in own_models(manifest)}
+    )
     for node in own_models(manifest):
         style = model_style(node, root, project, conventions, default_style)
         model_exceptions = (
@@ -119,6 +127,9 @@ def manifest_failures(
                 *_alias_failures(node, root),
                 *_partition_failures(node, adapter, root),
                 *_mart_materialization_failures(node, adapter, root),
+                *_profile_setting_failures(
+                    node, tested.get(node["unique_id"], {}), root
+                ),
                 *layout,
             )
         )
@@ -543,6 +554,42 @@ def _partition_failures(
             "dbt_rules.partition_outside_marts",
         )
     ]
+
+
+PROFILE_SETTING_RULE = "dbt_rules.profile_setting"
+
+
+def _profile_setting_failures(
+    node: Document, tested: Mapping[str, str], root: Path
+) -> list[Failure]:
+    """The values a run can only leave out and report."""
+    found = [
+        (node["name"], problem) for problem in model_setting_problems(_settings(node))
+    ]
+    model_pii = (node.get("meta") or {}).get("pii") is True
+    found += [
+        (f"{node['name']}.{name}", problem)
+        for name, column in node.get("columns", {}).items()
+        for problem in column_profile(
+            column, tested.get(name), model_pii=model_pii
+        ).problems
+    ]
+    return [
+        Failure(
+            _file(node, root),
+            subject,
+            f"{PROFILE_SETTING_RULE}: meta.metrics_book.{problem.key} is "
+            f"{problem.value}; it {problem.rule} (docs/standards/sql.md, "
+            "Column profiles in the catalog)",
+            PROFILE_SETTING_RULE,
+        )
+        for subject, problem in found
+    ]
+
+
+def _settings(declared: Document) -> Mapping[str, object]:
+    settings = (declared.get("meta") or {}).get("metrics_book")
+    return settings if isinstance(settings, dict) else {}
 
 
 MART_MATERIALIZATION_RULE = "dbt_rules.mart_materialization"

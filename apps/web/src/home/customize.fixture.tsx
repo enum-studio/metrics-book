@@ -34,7 +34,13 @@ import "../styles.css";
 const METRICS = [
   ["sales", "net_sales", "Net sales", "€#,##0", 1_284_000],
   ["sales", "orders", "Orders", "#,##0", 18_420],
-  ["sales", "average_order_value", "Average order value", "€#,##0.00", 69.7],
+  [
+    "sales",
+    "average_order_value",
+    "Average order value per returning customer excluding value added tax",
+    "€#,##0.00",
+    69.7,
+  ],
   ["sales", "gross_margin", "Gross margin", "0.0%", 0.463],
   ["marketing", "new_customers", "New customers", "#,##0", 6_240],
   ["marketing", "marketing_spend", "Marketing spend", "€#,##0", 148_000],
@@ -44,6 +50,13 @@ const METRICS = [
   ["finance", "contribution_profit", "Contribution profit", "€#,##0", 402_000],
   ["finance", "cash_balance", "Cash balance", "€#,##0", 760_000],
   ["support", "open_tickets", "Open support tickets", "#,##0", 212],
+  [
+    "support",
+    "answered_share",
+    "Share of cancelled subscriptions with at least one answer in the latest quarter",
+    "0.0%",
+    0.41,
+  ],
 ] as const;
 const VALUES: NonNullable<Metric["values"]> = {
   matures_after_days: 0,

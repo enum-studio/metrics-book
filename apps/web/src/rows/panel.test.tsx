@@ -44,15 +44,28 @@ const TARGET: RowsTarget = {
 const column = (
   name: string,
   role: "key" | "date" | "value" | "other",
-  mask: "sha256" | null = null,
-) => ({ name, label: name, field: `orders.${name}`, type: "text", role, mask });
+  rest: Partial<NonNullable<RowsAnswer["rows"]>["columns"][number]> = {},
+) => ({
+  name,
+  label: name,
+  field: `orders.${name}`,
+  type: "text",
+  role,
+  mask: null,
+  shown: true,
+  link: null,
+  ...rest,
+});
 const ROWS: NonNullable<RowsAnswer["rows"]> = {
   total: 2,
   listed: 2,
+  left_out: 0,
   sum: "1200",
   share: null,
   columns: [column("Order", "key"), column("Sales", "value")],
   hidden_columns: [],
+  dropped_columns: [],
+  unchecked_columns: [],
   records: [
     ["A-1", "800"],
     ["A-2", "400"],
@@ -182,15 +195,39 @@ it("compares no two figures that are the same", async () => {
     status: "differs",
     rows: { ...ROWS, sum: ANSWER.part.value },
     reason: {
-      code: "does_not_add_up",
-      message: "Some of these rows add nothing to the number.",
+      code: "rows_repeat",
+      message: "Some rows are listed more than once.",
       suggestion: null,
       tag: null,
     },
   }));
-  expect(text()).toContain("Some of these rows add nothing to the number.");
+  expect(text()).toContain("Some rows are listed more than once.");
   expect(text()).not.toContain("The rows come to");
   expect(text()).not.toContain("do not add up");
+});
+
+it("says how many rows of how many it shows, and what became of the others", async () => {
+  const some = { ...ANSWER, rows: { ...ROWS, total: 1242, left_out: 1240 } };
+  const sum = await panel(() => some);
+  expect(sum.text()).toContain(
+    "2 of 1,242 rows · 1,240 add nothing and are left out",
+  );
+  act(() => root?.unmount());
+  const average = await panel(() => ({
+    ...some,
+    status: "summary",
+    part: { ...some.part, how: "average" as const },
+    rows: { ...some.rows, total: 3, left_out: 1 },
+  }));
+  expect(average.text()).toContain(
+    "2 of 3 rows · 1 has no value and is left out",
+  );
+  act(() => root?.unmount());
+  const none = await panel(() => ({
+    ...some,
+    rows: { ...some.rows, records: [], total: 1240, listed: 0 },
+  }));
+  expect(none.text()).toContain("No rows: 1,240 add nothing and are left out.");
 });
 
 it("says how much of a sum the largest rows cover, and nothing for a distinct count", async () => {
@@ -284,7 +321,15 @@ it("lists one part of a ratio at a time", async () => {
       value: body.part === "orders" ? "2" : "1200",
       how: body.part === "orders" ? "count" : "sum",
     },
-    rows: { ...ROWS, result_id: body.part ?? "sales" },
+    rows: {
+      ...ROWS,
+      columns: ROWS.columns.map((each) => ({
+        ...each,
+        // Each row of a count adds 1, so the API does not show that column.
+        shown: each.role === "key" || body.part !== "orders",
+      })),
+      result_id: body.part ?? "sales",
+    },
   }));
   const orders = [...(shown()?.querySelectorAll("[role=tab]") ?? [])].find(
     (tab) => tab.textContent === "Orders",
@@ -298,10 +343,85 @@ it("lists one part of a ratio at a time", async () => {
     expect(text()).toContain("2 · 2 rows");
   });
   expect(sent.at(-1)?.body.part).toBe("orders");
-  // Each row of a count adds 1, so that column says nothing.
   expect(
     [...(shown()?.querySelectorAll("thead th") ?? [])].map(
       (th) => th.textContent,
     ),
   ).toEqual(["Order"]);
+});
+
+it("shows the chosen columns, and links a name to its page by the key beside it", async () => {
+  const page = { page: "products/[product]", key: "product_id" };
+  const { shown, text } = await panel(() => ({
+    ...ANSWER,
+    rows: {
+      ...ROWS,
+      columns: [
+        column("Product", "other", { link: page }),
+        column("Sales", "value"),
+        column("Order", "key", { shown: false }),
+        column("product_id", "other", { shown: false }),
+      ],
+      records: [
+        ["Wool hat", "800", "A-1", "p1"],
+        [null, "400", "A-2", "p2"],
+        [null, "0", "A-3", null],
+      ],
+    },
+  }));
+  const links = [...(shown()?.querySelectorAll("tbody a") ?? [])];
+  expect(
+    links.map((link) => [link.textContent, link.getAttribute("href")]),
+  ).toEqual([
+    ["Wool hat", "/pages/products/p1"],
+    // A product without a name is known by its key.
+    ["p2", "/pages/products/p2"],
+  ]);
+  expect(text()).not.toContain("A-1");
+  expect(text()).toContain("2 of 4 columns, all in the CSV");
+});
+
+it("writes a number as its field's format says, and without one as it is", async () => {
+  const number = (name: string, format: string | null) =>
+    column(name, "other", { type: "number", format });
+  const { shown } = await panel(() => ({
+    ...ANSWER,
+    rows: {
+      ...ROWS,
+      columns: [
+        number("Quantity", "#,##0"),
+        number("Price", "[$€]#,##0.00"),
+        number("Weight", null),
+        column("Code", "other"),
+      ],
+      records: [
+        ["40.0000", "12.5000", "40.0000", "40.0000"],
+        ["1200.0000", "1200.0000", "12.5000", "7"],
+        [null, null, "2026", "7.50"],
+        ["0.0000", "-3.0000", "0.0000", "7"],
+      ],
+    },
+  }));
+  const rows = [...(shown()?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+    [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
+  );
+  expect(rows).toEqual([
+    ["40", "€12.50", "40", "40.0000"],
+    ["1,200", "€1,200.00", "12.5", "7"],
+    ["", "", "2026", "7.50"],
+    ["0", "-€3.00", "0", "7"],
+  ]);
+});
+
+it("names the columns that would lose rows, and those that may have", async () => {
+  const { text } = await panel(() => ({
+    ...ANSWER,
+    rows: {
+      ...ROWS,
+      dropped_columns: ["City"],
+      unchecked_columns: ["Store"],
+    },
+  }));
+  expect(text()).toContain("City left out: some rows have none");
+  expect(text()).toContain("rows without Store may be missing");
 });

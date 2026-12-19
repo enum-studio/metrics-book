@@ -46,6 +46,8 @@ TABLES = frozenset(
         "notification_setting",
         "alert_message",
         "alert_message_event",
+        "alert_channel_event",
+        "alert_channel_refusal",
         "personal_alert_rule",
         "saved_view",
         # The quality score's 400 days of history cannot be recomputed.
@@ -98,6 +100,7 @@ TABLES = frozenset(
         "dbt_test_result",
         "embedding_usage",
         "job_request",
+        "chain_limit",
         "oauth_revocation",
         "query_rate",
         "run",
@@ -181,6 +184,7 @@ FUNCTIONS = frozenset(
         "alert_follow_up_explain",
         "declared_fields_problem",
         "alert_check_enqueue",
+        "alert_check_restart",
         "alert_follow_up_apply",
         "notification_apply",
         "notification_attach_follow_up",
@@ -198,6 +202,22 @@ FUNCTIONS = frozenset(
         "alert_message_take",
         "alert_message_release",
         "alert_message_finish",
+        "alert_channel_notice",
+        "alert_channel_refused",
+        "alert_channel_current",
+        "alert_channel_end",
+        "alert_channel_told",
+        "alert_channel_queue",
+        "alert_channel_approve",
+        "alert_channel_take",
+        "alert_channel_release",
+        "alert_channel_finish",
+        "alert_rule_reset",
+        "alert_max_messages_valid",
+        "alert_message_limit_valid",
+        "alert_limit_start",
+        "alert_personal_limit",
+        "alert_channel_unsent",
         "notification_settings_reschedule",
         "personal_alert_rule_enqueue",
         "personal_alert_rule_guard",
@@ -322,6 +342,8 @@ FUNCTIONS = frozenset(
         "curation_refusal",
         "job_request_completion",
         "job_request_run_completion",
+        "job_request_api_guard",
+        "request_chain",
         "connector_grant_live",
         "page_export_note_masking",
     ]
@@ -1286,6 +1308,9 @@ INDEXES = frozenset(
         "alert_message_event_pending",
         "alert_message_event_fired",
         "alert_message_event_email_day_once",
+        "alert_channel_event_due",
+        "alert_channel_event_handle",
+        "alert_channel_event_open",
         "page_preview_catalog_scope_expiry",
         "record_type_attach_idx",
         "record_type_entity_key_idx",
@@ -1322,6 +1347,8 @@ INDEXES = frozenset(
         "deviceCode_expiresAt_idx",
         "embedding_usage_at_idx",
         "job_request_pending_chain_uidx",
+        "job_request_chain_requested_idx",
+        "job_request_chain_run_idx",
         "job_request_pending_maintenance_uidx",
         "job_request_pending_model_profile_uidx",
         "job_request_pending_rollback_uidx",
@@ -1351,6 +1378,8 @@ INDEXES = frozenset(
         "kept_answer_used_at_idx",
         "map_tile_set_one_uidx",
         "rate_limit_last_request_idx",
+        "run_chain_started_idx",
+        "run_running_idx",
         "run_started_at_idx",
         "run_step_kind_name_run_idx",
         "run_step_served_idx",
@@ -1444,6 +1473,8 @@ CONSTRAINTS = frozenset(
         "alert_message_scope",
         "alert_message_event_message_id_sequence_pk",
         "alert_message_event_message_fk",
+        "alert_channel_event_pk",
+        "alert_channel_refusal_pk",
         "notification_follow_up_record_id_fk",
         "notification_once",
         "notification_question_id_question_id_fk",
@@ -1496,6 +1527,7 @@ CONSTRAINTS = frozenset(
         "device_code_user_id_user_id_fk",
         "embedding_usage_run_id_run_id_fk",
         "job_request_run_id_run_id_fk",
+        "chain_limit_pkey",
         "oauth_access_token_client_id_oauth_client_client_id_fk",
         "oauth_access_token_refresh_id_oauth_refresh_token_id_fk",
         "oauth_access_token_session_id_session_id_fk",
@@ -1807,8 +1839,9 @@ create function public.catalog_policy_tag_keys(tags jsonb) returns boolean
   ) end
 $$;"""
 
-# personal_alert_rule and team_alert_rule check their filters and breakdown with
-# these, so they precede both tables. The text is the migration's own (0143).
+# personal_alert_rule and team_alert_rule check their filters, breakdown and limit of
+# messages with these, so they precede both tables. The text is the migrations' own
+# (0143 and 0150).
 ALERT_FILTER_PREDICATES = r"""create function public.alert_filters_valid(filters jsonb) returns boolean
 language sql immutable parallel safe set search_path=pg_catalog as $$
   select case
@@ -1829,4 +1862,11 @@ $$;
 create function public.alert_field_valid(field text) returns boolean
 language sql immutable parallel safe set search_path=pg_catalog as $$
   select field ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$' and length(field)<=200
+$$;
+create function public.alert_max_messages_valid(max_messages jsonb) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog as $$
+  select coalesce(case when jsonb_typeof(max_messages)='object' then
+    jsonb_typeof(max_messages->'count')='number' and max_messages->>'count' ~ '^([1-9][0-9]?|100)$'
+      and jsonb_typeof(max_messages->'per')='string' and max_messages->>'per' in ('day','week','month')
+      and (max_messages - array['count','per'])='{}'::jsonb end,false)
 $$;"""  # noqa: E501 - the migration's own text, byte for byte

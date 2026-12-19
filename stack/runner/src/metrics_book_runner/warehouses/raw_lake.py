@@ -163,7 +163,7 @@ def destination(
 ) -> "Destination[Any, Any]":
     """dlt's own DuckLake destination. Its `duckdb` destination also opens a lake,
     but writes an upsert's deletes as DuckLake does not take them."""
-    from metrics_book.dlt_json import dlt
+    from metrics_book_runner.warehouses.duckdb_pipeline import DucklakeDestination
 
     # isort: split
     from dlt.destinations.impl.ducklake.configuration import DuckLakeCredentials
@@ -187,7 +187,7 @@ def destination(
     # dlt loads a listed extension before it applies the settings above.
     credentials.statements = ["load ducklake"]
     credentials.resolve()
-    return dlt.destinations.ducklake(
+    return DucklakeDestination(
         credentials=credentials,
         preferred_loader_file_format="jsonl",
         max_parallel_load_jobs=1,

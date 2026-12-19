@@ -59,6 +59,46 @@ it("writes headings, every block answer and each metric definition once", () => 
   expect(markdown.match(/NET_SALES/g)).toHaveLength(1);
 });
 
+it.each([
+  ["a link", "[x](https://evil.example)", "\\[x\\](https://evil.example)"],
+  ["an image", "![x](//evil.example)", "!\\[x\\](//evil.example)"],
+  ["HTML", "<img src=x>", "\\<img src=x\\>"],
+  ["an entity", "&lt;b&gt; &#42;", "\\&lt;b\\&gt; \\&#42;"],
+  ["bold and struck text", "**a** ~~b~~", "\\*\\*a\\*\\* \\~\\~b\\~\\~"],
+  ["underscores around a word", "_a_ __b__", "\\_a\\_ \\_\\_b\\_\\_"],
+  ["code", "`a`", "\\`a\\`"],
+  ["a backslash before a pipe", "a\\|b", "a\\\\\\|b"],
+  ["a column name", "net_sales_dkk", "net_sales_dkk"],
+  ["an ampersand", "R&D; Food & drink", "R\\&D; Food & drink"],
+  ["a negative number", "-12.50", "-12.50"],
+  ["a closing number sign", "Acme ##", "Acme \\##"],
+  ["a number sign alone", "#", "\\#"],
+  ["a number sign in a name", "C#", "C#"],
+])("writes %s of the data as text in a cell", (_name, value, written) => {
+  expect(markdownTable(["Name"], [[value]])).toBe(
+    `| Name |\n| --- |\n| ${written} |`,
+  );
+});
+
+it.each([
+  ["paid_search", "`paid_search`"],
+  ["", "an empty value"],
+  ["a|b\\c", "`a|b\\c`"],
+  ["` [x](//evil.example) `", "`` ` [x](//evil.example) ` ``"],
+])(
+  "writes the stored value %s in a code span it cannot close",
+  (value, span) => {
+    const text = renderPageMarkdown(
+      { title: "Sales", subtitle: "Daily view" },
+      "",
+      [],
+      new Map(),
+      new Map([["orders.channel", new Map([[value, "Shown"]])]]),
+    );
+    expect(text).toContain(`- \`orders.channel\`: Shown is ${span}\n`);
+  },
+);
+
 it("escapes table cells without changing decimal strings", () => {
   expect(markdownTable(["Name", "Amount"], [["A|B\nC", "123.4500"]])).toBe(
     "| Name | Amount |\n| --- | --- |\n| A\\|B C | 123.4500 |",
@@ -344,6 +384,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
               key: "P-1",
               fields: { text: "Call partner" },
               author: "reader",
+              author_name: null,
               version: 1,
               hidden: false,
               metric: null,
@@ -1359,7 +1400,7 @@ it("joins latest and count record columns by stable keys in declared column orde
     { principal, type: "partner_note", keys: ["stable-1", "stable-2"] },
   ]);
   expect(text).toContain(
-    "| partners.name | record:partner_note | net_sales | record:partner_note_count |",
+    "| Name | Partner note | net_sales | Partner note count |",
   );
   expect(text).toContain(
     "| Same name | Newest \\| note · false | 123.4500 | 2 |",
@@ -1811,7 +1852,7 @@ describe("a table of several datasets", () => {
     );
     expect(text).toContain(
       [
-        "| orders.date | net_sales | cost |",
+        "| Date | net_sales | cost |",
         "| --- | --- | --- |",
         "| D1 | 10 | 1000 |",
         "| D3 | 8 | 300 |",
@@ -1831,6 +1872,19 @@ describe("a table of several datasets", () => {
       ["sales", false],
       ["profit", false],
     ]);
+  });
+
+  it("orders joined rows by the project's order of the first column, unless a metric sorts", async () => {
+    const { markdown } = joinedReader(answers);
+    const ordered = (inputs: object) =>
+      markdown(principal, {
+        ...joinedPage({ page_size: 10, ...inputs }),
+        value_names: { [ID]: { order: ["d3", "d1"] } },
+      });
+    expect(await ordered({})).toMatch(/\| D3 \|.*\n\| D1 \|.*\n\| D2 \|/);
+    expect(await ordered({ sort: "net_sales" })).toMatch(
+      /\| D1 \|.*\n\| D2 \|.*\n\| D3 \|/,
+    );
   });
 
   it("says the total covers every row when the table shows a part", async () => {
@@ -2306,6 +2360,11 @@ it("orders a table's rows by its declared sort and shows its label in the first 
             table: {
               ...block,
               label: "partners.trading_name",
+              columns: [
+                ...(Array.isArray(block.columns) ? block.columns : []),
+                { dimension: "partners.sales_region", label: "Where" },
+                "partners.sign_up_date",
+              ],
               sort: "net_sales",
               direction: "asc",
             },
@@ -2316,7 +2375,10 @@ it("orders a table's rows by its declared sort and shows its label in the first 
   });
   expect(reads.at(-1)?.input.aql).toContain("row_label: partners.trading_name");
   expect(reads.at(-1)?.input.aql).toContain("sorts { column_2 asc }");
-  expect(text).toContain("| partners.trading_name |");
+  // Each column is headed as on the screen, by the page's own words where it has them.
+  expect(text).toContain(
+    "| Trading name | Partner note | net_sales | Partner note count | Where | Sign up date |",
+  );
   expect(text).toContain("| p-2 |");
   expect(text).toContain("| Zest Foods |");
 });
@@ -2381,6 +2443,73 @@ it("writes a pivot as a grid per metric, a missing cell left empty", async () =>
   expect(text).toContain(
     "2 of 2 rows and 2 of 2 columns from the first 3 of 3 cells.",
   );
+});
+
+it("orders a pivot's rows and columns by the project's value order", async () => {
+  const { markdown, dependencies } = reader();
+  const ask = dependencies.queries.queryDataset;
+  dependencies.queries.queryDataset = async (as, input) => ({
+    ...(await ask(as, input)),
+    result: {
+      fields: ["country", "category", "net_sales"],
+      records: [
+        ["Denmark", "Brand", "2"],
+        ["Denmark", "Retail", "3"],
+        ["Sweden", "Retail", "4"],
+      ],
+    },
+  });
+  const text = await markdown(principal, {
+    ...page,
+    value_names: {
+      "countries.country": { order: ["Sweden"] },
+      "products.category": { order: ["Retail"] },
+    },
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "countries.country",
+              columns: "products.category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text.indexOf("| Retail | Brand |")).toBeGreaterThan(-1);
+  expect(text.indexOf("| Sweden |")).toBeGreaterThan(-1);
+  expect(text.indexOf("| Sweden |")).toBeLessThan(text.indexOf("| Denmark |"));
+});
+
+it("reads every row of a table sorted by a field with a declared order, then cuts it", async () => {
+  const { dependencies, table } = labelledTable("partners.name");
+  const ask = dependencies.queries.queryDataset;
+  const asked: (number | undefined)[] = [];
+  dependencies.queries.queryDataset = async (as, input) => {
+    asked.push(input.page_size);
+    return {
+      ...(await ask(as, input)),
+      result: {
+        fields: ["column_0", "row_label"],
+        records: [
+          ["1", "Aspen"],
+          ["2", "Birch"],
+          ["3", "Cedar"],
+        ],
+      },
+    };
+  };
+  const text = await createPageMarkdown(dependencies)(principal, {
+    ...table,
+    value_names: { "partners.name": { order: ["Cedar", "Birch"] } },
+  });
+  expect(asked).toEqual([1000]);
+  expect(text.indexOf("Cedar")).toBeGreaterThan(-1);
+  expect(text.indexOf("Cedar")).toBeLessThan(text.indexOf("Birch"));
+  expect(text.indexOf("Birch")).toBeLessThan(text.indexOf("Aspen"));
 });
 
 it("writes a pivot's labels with one escape, and no value as its own label", async () => {
@@ -3506,9 +3635,7 @@ describe("a figure limited by where", () => {
       "measures { column_1: net_sales, column_2: orders }",
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
-    expect(text).toContain(
-      "| orders.date | Sales \\| net (net_sales) | orders |",
-    );
+    expect(text).toContain("| Date | Sales \\| net (net_sales) | orders |");
   });
 
   it("keeps two columns of one metric apart, and sorts by the limited one's label", async () => {
@@ -3531,7 +3658,7 @@ describe("a figure limited by where", () => {
       `measures { column_2: ${measure}, column_1: net_sales }`,
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
-    expect(text).toContain(`| orders.date | net_sales | ${named} |`);
+    expect(text).toContain(`| Date | net_sales | ${named} |`);
     expect(text).toContain("| D1 | 10 | 4 |");
   });
 });

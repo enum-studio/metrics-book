@@ -80,7 +80,10 @@ export function PagePreview({
     enabled: content.data !== undefined,
   });
   const choices = useMemo(
-    () => ({ chosen: blockChoices(parameters.filters ?? {}) }),
+    () => ({
+      chosen: blockChoices(parameters.filters ?? {}),
+      openRows: parameters.filters ?? {},
+    }),
     [parameters.filters],
   );
   if (content.data === undefined)

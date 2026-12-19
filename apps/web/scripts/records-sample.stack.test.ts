@@ -113,15 +113,13 @@ test("seeds a current entity record with history and offers its action", async (
       expect.arrayContaining([
         expect.objectContaining({
           title: "Notes and history",
-          blocks: [
-            {
-              records: {
-                type: "order_note",
-                history: true,
-                exports: ["present", "markdown", "pdf", "pptx"],
-              },
+          blocks: ["order_note", "order_follow_up"].map((type) => ({
+            records: {
+              type,
+              history: true,
+              exports: ["present", "markdown", "pdf", "pptx"],
             },
-          ],
+          })),
         }),
       ]),
     );

@@ -629,7 +629,7 @@ describe("the catalog tree", () => {
     );
     for (const path of [
       "/catalog",
-      "/admin/people",
+      "/admin/access",
       "/reports",
       "/reports/executive/flash.html",
       "/settings/connections",

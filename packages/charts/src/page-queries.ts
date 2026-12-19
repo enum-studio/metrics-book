@@ -636,19 +636,16 @@ export function breakdownCategories(
   size: (category: string) => number,
 ): string[] {
   const missing = pivotLabel(null);
-  const declared = order.filter(
-    (each) => each !== missing && found.includes(each),
-  );
-  const rest = found.filter(
-    (each) => !declared.includes(each) && each !== missing,
-  );
   return [
-    ...declared,
-    ...rest.sort((a, b) =>
-      found.length > BREAKDOWN_SHOWN
-        ? size(b) - size(a) || a.localeCompare(b)
-        : a.localeCompare(b),
-    ),
+    ...found
+      .filter((each) => each !== missing)
+      .sort(
+        byValueOrder(order, (a, b) =>
+          found.length > BREAKDOWN_SHOWN
+            ? size(b) - size(a) || a.localeCompare(b)
+            : a.localeCompare(b),
+        ),
+      ),
     ...(found.includes(missing) ? [missing] : []),
   ];
 }
@@ -1887,9 +1884,25 @@ export const compareTableKeys = (a: TableSortKey, b: TableSortKey) =>
     : a.text.localeCompare(b.text);
 
 /**
+ * How two stored values stand by the project's `value_order`: the declared ones
+ * first, in that order, then the rest by `otherwise`. One rule for a tile's
+ * breakdown, a pivot's rows and columns and a table sorted by the field.
+ */
+export const byValueOrder = (
+  order: readonly string[] | undefined,
+  otherwise: (left: string, right: string) => number,
+) => {
+  const places = new Map((order ?? []).map((value, place) => [value, place]));
+  return (left: string, right: string) =>
+    (places.get(left) ?? places.size) - (places.get(right) ?? places.size) ||
+    otherwise(left, right);
+};
+
+/**
  * A table's rows in order: by a value, then by their key. `emptyLast` keeps the
  * rows without that value under the others whichever way they run, so a group
- * with no percent to show never tops a list of changes.
+ * with no percent to show never tops a list of changes. `order` is the project's
+ * `value_order` of the field the rows are sorted by.
  */
 export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
   rows: readonly T[],
@@ -1898,9 +1911,16 @@ export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
     key,
     descending,
     emptyLast = false,
-  }: { key: string; descending: boolean; emptyLast?: boolean },
-): T[] =>
-  rows
+    order,
+  }: {
+    key: string;
+    descending: boolean;
+    emptyLast?: boolean;
+    order?: readonly string[] | undefined;
+  },
+): T[] => {
+  const declared = byValueOrder(order, () => 0);
+  return rows
     .map((row) => ({
       row,
       by: tableSortKey(value(row)),
@@ -1911,10 +1931,13 @@ export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
         (emptyLast
           ? Number(left.by.text === "") - Number(right.by.text === "")
           : 0) ||
-        (descending ? -1 : 1) * compareTableKeys(left.by, right.by) ||
+        (descending ? -1 : 1) *
+          (declared(left.by.text, right.by.text) ||
+            compareTableKeys(left.by, right.by)) ||
         compareTableKeys(left.tie, right.tie),
     )
     .map(({ row }) => row);
+};
 
 /**
  * The record key a table's rows carry for a reader: the key of the page's
@@ -2196,14 +2219,26 @@ export type PivotPart = "cells" | "rows" | "columns" | "grand";
 export const PIVOT_MAX_COLUMNS = 30;
 export const PIVOT_MAX_ROWS = 200;
 
-/** The row and column values a pivot's grid shows, cut to its caps. */
-export const pivotShown = <R, C>(
-  rows: readonly R[],
-  columns: readonly C[],
-) => ({
-  rows: rows.slice(0, PIVOT_MAX_ROWS),
-  columns: columns.slice(0, PIVOT_MAX_COLUMNS),
-});
+/** The row and column values a pivot's grid shows, declared ones first, cut to its caps. */
+export const pivotShown = (
+  rows: readonly string[],
+  columns: readonly string[],
+  order: {
+    rows?: readonly string[] | undefined;
+    columns?: readonly string[] | undefined;
+  } = {},
+) => {
+  // The project's `value_order` goes first and the rest stay as they came.
+  const shown = (
+    values: readonly string[],
+    declared: readonly string[] | undefined,
+    cap: number,
+  ) => [...values].sort(byValueOrder(declared, () => 0)).slice(0, cap);
+  return {
+    rows: shown(rows, order.rows, PIVOT_MAX_ROWS),
+    columns: shown(columns, order.columns, PIVOT_MAX_COLUMNS),
+  };
+};
 
 /** A pivot as the page catalog resolves it: two `model.field` dimensions and its metrics. */
 export type Pivot = {
@@ -2334,9 +2369,12 @@ export const pivotText = (
   return pivotLabel(value);
 };
 
-/** A field's last name part in words, the heading a pivot gives its axes. */
+/**
+ * A field's last name part in words: the heading of a pivot's axes and of a
+ * table's columns, where a record column is `record:<type>`.
+ */
 export const pivotHeading = (name: string) =>
-  sentence(name.split(".").at(-1) ?? name);
+  sentence(name.split(/[.:]/).at(-1) ?? name);
 
 /**
  * The cells of a cut answer without its last row, which the cut may have left

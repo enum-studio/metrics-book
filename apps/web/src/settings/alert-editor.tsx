@@ -34,6 +34,7 @@ import {
   createPersonalAlert,
   personalAlertsQuery,
   removePersonalAlert,
+  setPersonalAlertLimit,
   type PersonalAlert,
   type PersonalAlertInput,
 } from "./personal-alert-data";
@@ -62,6 +63,8 @@ const KINDS: { kind: Kind; label: string }[] = [
 ];
 const SIGNS = { down: "-", up: "+", either: "±" } as const;
 const DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
+/** How many messages a limit allows, the count the database keeps. */
+const MESSAGES = /^(?:[1-9]\d?|100)$/u;
 const PERCENT = /^\d+(?:\.\d+)?$/u;
 const METRIC = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u;
 const CHANNELS: { channel: Channel; label: string; icon: typeof Bell }[] = [
@@ -124,6 +127,20 @@ function conditionOf(
   }
   if (!bound) return { below: near };
   return unit(bound) < near ? { below: near, at_least: unit(bound) } : null;
+}
+
+/** What the form reads back of a saved condition nobody touched. */
+function unchanged(when: Condition, percent: boolean) {
+  const far = farBound(when);
+  return conditionOf(
+    kindOf(when),
+    typed(when, percent && !("change" in when)),
+    far === undefined
+      ? ""
+      : String(percent ? Number((far * 100).toPrecision(12)) : far),
+    "change" in when ? when.against : "prior_period",
+    percent,
+  );
 }
 
 /** A value that settles a moment after the last change, so typing reads once. */
@@ -289,6 +306,12 @@ export function AlertEditor({
   const [channels, setChannels] = useState<Channel[] | null>(
     subject.kind === "personal" ? (subject.alert.channels ?? null) : null,
   );
+  const limit = existing?.max_messages ?? null;
+  const [limited, setLimited] = useState(limit !== null);
+  const [messages, setMessages] = useState(String(limit?.count ?? 3));
+  const [per, setPer] = useState<Grain>(limit?.per ?? "week");
+  const messagesValid = !limited || MESSAGES.test(messages.trim());
+  const maxMessages = limited ? { count: Number(messages.trim()), per } : null;
   const [enabled, setEnabled] = useState(
     subject.kind === "team" ? subject.alert.enabled : true,
   );
@@ -374,9 +397,30 @@ export function AlertEditor({
           severity,
           filters,
           by,
+          ...(maxMessages && { max_messages: maxMessages }),
           ...(channels !== null && { channels }),
         }
       : null;
+  /** Whether the form says anything but another limit on messages. */
+  const onlyLimit = (alert: PersonalAlert) =>
+    JSON.stringify([
+      label.trim(),
+      metricName,
+      when,
+      grain,
+      filters,
+      by,
+      channels && [...channels].sort(),
+    ]) ===
+    JSON.stringify([
+      alert.label,
+      alert.metric,
+      unchanged(alert.when, percent),
+      alert.grain,
+      alert.filters,
+      alert.by,
+      alert.channels && [...alert.channels].sort(),
+    ]);
   const save = useMutation({
     mutationFn: async (): Promise<string> => {
       if (when === null) throw new Error("The alert is not complete.");
@@ -389,6 +433,7 @@ export function AlertEditor({
           severity,
           filters,
           by,
+          max_messages: maxMessages,
           enabled,
         });
         return `Saved ${label.trim()} for ${sentence(subject.team.role)}.`;
@@ -402,13 +447,18 @@ export function AlertEditor({
           severity,
           ...(filters.length > 0 && { filters }),
           ...(by && { by }),
+          ...(maxMessages && { max_messages: maxMessages }),
         };
         const { alert } = await createTeamAlert(team.role, body);
         return `Created ${alert.label ?? label.trim()}. All ${String(alert.recipient_count)} people in ${sentence(alert.team)} get it.`;
       }
+      if (subject.kind === "personal" && onlyLimit(subject.alert)) {
+        await setPersonalAlertLimit(subject.alert.id, maxMessages);
+        return `Saved ${subject.alert.label}.`;
+      }
       const input = personalInput();
       if (input === null) throw new Error("The alert is not complete.");
-      // A personal alert has no edit of its own: the new one replaces it.
+      // Any other change of a personal alert replaces it with a new one.
       await createPersonalAlert(input);
       if (subject.kind === "personal") {
         // The new alert exists now: a failed removal must not leave the sheet
@@ -452,6 +502,7 @@ export function AlertEditor({
     METRIC.test(metricName) &&
     fieldsKnown &&
     when !== null &&
+    messagesValid &&
     (team !== undefined || !("outside" in when));
   const busy = save.isPending || remove.isPending;
   const fields = facts?.fields ?? [];
@@ -827,6 +878,73 @@ export function AlertEditor({
               )}
             </fieldset>
           )}
+          <fieldset className="grid gap-2" disabled={busy}>
+            <legend className="sr-only">Limit messages</legend>
+            <label className="flex items-center gap-2 justify-self-start">
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={limited}
+                onChange={() => {
+                  setLimited(!limited);
+                }}
+              />
+              Limit messages
+            </label>
+            {limited && (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-ink-secondary">At most</span>
+                  <input
+                    className="field w-16 text-right tabular-nums"
+                    aria-label="Number of messages"
+                    inputMode="numeric"
+                    maxLength={3}
+                    value={messages}
+                    aria-invalid={!messagesValid}
+                    aria-describedby={`${group}-messages`}
+                    onChange={(event) => {
+                      setMessages(event.target.value);
+                    }}
+                  />
+                  <span className="text-ink-secondary">a</span>
+                  <Select
+                    aria-label="Day, week or month"
+                    value={per}
+                    onChange={(event) => {
+                      setPer(event.target.value as Grain);
+                    }}
+                  >
+                    {(["day", "week", "month"] as const).map((each) => (
+                      <option key={each} value={each}>
+                        {each}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {messagesValid ? (
+                  <p
+                    id={`${group}-messages`}
+                    className="text-meta text-ink-secondary"
+                  >
+                    Counts emails and Slack messages separately
+                    {team ? " for each person" : ""}. The last one says so.
+                    Metrics Book still shows everything, and a daily digest
+                    still comes.
+                  </p>
+                ) : (
+                  <p
+                    id={`${group}-messages`}
+                    className="text-worse"
+                    role="alert"
+                  >
+                    Use a whole number from 1 to 100.
+                  </p>
+                )}
+              </>
+            )}
+          </fieldset>
           {subject.kind === "team" && (
             <label className="flex items-center gap-2">
               <input

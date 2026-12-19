@@ -7,6 +7,7 @@ import type { Authorizer } from "../access/authorize.js";
 import { opsJobBodies, opsReport } from "../ops/components.js";
 import { servedRun } from "./freshness.js";
 import { auditTarget } from "./ops-action.js";
+import { opsTransaction } from "./ops-transaction.js";
 import type {
   OpsAction,
   OpsContext,
@@ -128,38 +129,7 @@ export function createOpsJobs({
   catalog: DatasetCatalog;
   gitSha: string;
 }): OpsJobs {
-  const transaction = async <T>(
-    readOnly: boolean,
-    work: (db: PoolClient) => Promise<T>,
-    beforeCommit?: () => void,
-  ): Promise<T> => {
-    const db = await (readOnly ? readPool : pool).connect();
-    const state: { error?: Error } = {};
-    // pg emits a dropped connection as a query rejection and a client event.
-    const onError = (error: Error) => {
-      state.error = error;
-    };
-    db.on("error", onError);
-    let finished = false;
-    try {
-      await db.query(
-        readOnly ? "begin read only isolation level repeatable read" : "begin",
-      );
-      await db.query("set local statement_timeout = '5s'");
-      const result = await work(db);
-      beforeCommit?.();
-      await db.query("commit");
-      finished = true;
-      return result;
-    } finally {
-      try {
-        if (!finished && !state.error) await db.query("rollback");
-      } finally {
-        db.release(!finished);
-        db.off("error", onError);
-      }
-    }
-  };
+  const transaction = opsTransaction(pool, readPool);
   const read = <T>(work: (db: PoolClient) => Promise<T>) =>
     transaction(true, work);
   const planDatasets = async (

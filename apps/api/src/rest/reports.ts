@@ -27,7 +27,8 @@ const reportAnswer = z.object({
   datasets: z.array(z.string()),
   metrics: z.array(z.string()),
   audience: z.array(z.string()),
-  owner: z.string(),
+  /** Left out where it is an address this caller may not be given. */
+  owner: z.string().optional(),
   endorsed: z.boolean(),
   labels: z.array(z.string()).optional(),
   order: z.number().nullable().optional(),

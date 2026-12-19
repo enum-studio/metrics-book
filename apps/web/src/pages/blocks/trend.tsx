@@ -231,9 +231,12 @@ export function TrendTable({
               ...(compared
                 ? [
                     formatValue(before, format, brand),
-                    change === null
-                      ? "No change"
-                      : `${changeText(change, brand)}${said === null || said === "flat" ? "" : ` ${said}`}`,
+                    change !== null
+                      ? `${changeText(change, brand)}${said === null || said === "flat" ? "" : ` ${said}`}`
+                      : // From 0 to 0 has no percentage and no change.
+                        point.value !== null && point.value === before
+                        ? "No change"
+                        : formatValue(null, format, brand),
                   ]
                 : []),
             ]}
@@ -352,6 +355,10 @@ export function TrendNotes({
             <span className="min-w-0 break-words max-sm:flex-1 max-sm:basis-40">
               <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
               {noteText(note, valueName)}
+              <span className="text-ink-secondary">
+                {" · "}
+                {note.author_name ?? "Someone"}
+              </span>
             </span>
             {tools !== undefined &&
               first !== undefined &&
@@ -474,8 +481,17 @@ function TrendLine({
     [trend.data, grain, period, start, end],
   );
   const markers = useMemo(
-    () => markersOn(categories, visibleNotes ?? [], valueName, { start, end }),
-    [categories, visibleNotes, valueName, start, end],
+    () =>
+      markersOn(
+        // A note sits on a step with a value: an empty one has no dot to draw.
+        (trend.data?.current ?? []).flatMap(({ date, value }) =>
+          value === null ? [] : [date],
+        ),
+        visibleNotes ?? [],
+        valueName,
+        { start, end },
+      ),
+    [trend.data, visibleNotes, valueName, start, end],
   );
   const comparisonLabel = trendComparisonName(
     grain,
@@ -581,6 +597,7 @@ function TrendLine({
             better={better}
             scope={whole ? undefined : seriesScope}
             zoom
+            dotLonePoints
             toDate={toDate}
             onSelect={
               open === undefined

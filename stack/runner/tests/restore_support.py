@@ -620,7 +620,8 @@ def full_recovery(
     finally:
         with psycopg.connect(settings["recovery"]) as recovered:
             recovered.execute(
-                "revoke create on schema public from access_owner, sync_owner"
+                "revoke create on schema public "
+                "from access_owner, sync_owner, chain_owner"
             )
         Path(filename).unlink()
     # The host test then runs compare-schema and clear-logins from the runbook.
@@ -638,6 +639,16 @@ def full_recovery(
             'access_owner','public','CREATE')""").fetchone() == (False,)
         assert recovered.execute("""select has_schema_privilege(
             'sync_owner','public','CREATE')""").fetchone() == (False,)
+        assert recovered.execute("""select has_schema_privilege(
+            'chain_owner','public','CREATE'), prosecdef,
+            proowner='chain_owner'::regrole,
+            has_function_privilege('jobs_rw',oid,'EXECUTE')
+            from pg_proc where proname='request_chain'""").fetchone() == (
+            False,
+            True,
+            True,
+            False,
+        )
         assert recovered.execute("""select count(*) from pg_proc
             where proname in ('impersonation_event','impersonation_start',
             'impersonation_end','impersonation_record','impersonation_refusal')

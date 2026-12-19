@@ -9,7 +9,12 @@ import pytest
 
 from metrics_book.output import codes
 from metrics_book.semantic_rules.aml import read_repo
-from metrics_book.semantic_rules.number_format import FormatProblem, parse_format
+from metrics_book.semantic_rules.number_format import (
+    PLAIN,
+    FormatProblem,
+    number_text,
+    parse_format,
+)
 from metrics_book.semantic_rules.rules import check_aml
 
 from .semantic_rules_support import CHECKOUT, write_files
@@ -102,3 +107,39 @@ def test_every_shipped_format_passes() -> None:
         and isinstance(parse_format(line.strip()[len("format: '") : -1]), FormatProblem)
     ]
     assert shipped and refused == []
+
+
+def test_writes_the_plain_shared_cases_as_the_web_does() -> None:
+    written = [
+        (case["format"], value["value"], value["text"])
+        for case in CASES
+        if PLAIN.fullmatch(case["format"])
+        for value in case.get("values", [])
+        if isinstance(value["value"], int | float)
+    ]
+    assert len({text for text, _, _ in written}) >= 3
+    for text, value, shown in written:
+        assert number_text(str(value), text) == shown, (text, value)
+
+
+@pytest.mark.parametrize(
+    ("value", "text", "shown"),
+    [
+        ("40.0000", None, "40"),
+        ("12.5000", None, "12.5"),
+        ("2026", None, "2026"),
+        ("100.00", None, "100"),
+        ("0.0000", None, "0"),
+        ("40.0000", "#,##0", "40"),
+        ("12.5000", "[$DKK]#,##0.00", "DKK 12.50"),
+        ("0.125", "0.0%", "12.5%"),
+        ("1" * 38, "0.00", f"{int('1' * 38):,}.00"),
+        # What only the web draws leaves the digits.
+        ("3.0000", '[>=2]"At risk";"Healthy"', "3"),
+        ("h_1f2e", "#,##0", "h_1f2e"),
+    ],
+)
+def test_writes_a_stored_number_for_a_person(
+    value: str, text: str | None, shown: str
+) -> None:
+    assert number_text(value, text) == shown

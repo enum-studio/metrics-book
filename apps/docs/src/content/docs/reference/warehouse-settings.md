@@ -44,7 +44,7 @@ Set these under `warehouse.settings` in `stack.yml`. Secrets reach processes thr
 | `location` | Dataset location, such as `EU`. |
 | `reader_service_account` | Reader email that receives access to `marts`. Run datasets authorize the `marts` dataset's views. |
 | `max_bytes_billed_per_query` | Required positive signed 64-bit byte cap on wrapper queries and dbt queries. dlt queries are outside this cap. |
-| `max_chain_runs_per_day` | Required peak number of scheduled billable jobs per UTC day, from 1 to 1440. |
+| `max_chain_runs_per_day` | Required peak number of scheduled billable jobs per UTC day, from 1 to 1440. Runs started by hand get what the busiest scheduled day leaves free. |
 | `job_timeout_seconds` | Optional requested server job deadline and client timeout, from 1 to 3600 seconds. The default is 600. dbt receives the same execution timeout. Server deadline enforcement remains unproven until the real-account run. |
 | `threads` | Optional positive dbt thread count. |
 
@@ -58,7 +58,7 @@ Retention runs after the passed publish step is recorded. It keeps three runs pl
 
 The schedule guard counts every scheduled job except the core's `noop` and `expire_query_results` jobs. Unknown project jobs count. It checks the busiest UTC day across all fourteen calendar types, covering every combination of month, date and weekday, including February 29. Results are cached and the guard enumerates days rather than every scheduled minute.
 
-This guard covers schedules only. Manual and API runs are not counted. It is not an account spending limit. Byte caps do not cover dlt, and actual BigQuery cap refusals, including caps below its 10 MB query minimum, still need the real-account run.
+This guard covers schedules only. Runs started by hand get what its busiest day leaves free of `max_chain_runs_per_day`. It is not an account spending limit. Byte caps do not cover dlt, and actual BigQuery cap refusals, including caps below its 10 MB query minimum, still need the real-account run.
 
 ## Snowflake
 

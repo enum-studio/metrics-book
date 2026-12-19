@@ -516,6 +516,33 @@ const pages: PageCatalog = {
   connections: [],
   alert_rules: [],
 };
+// Fifteen sparklines and as many trends as fill a page to a number of queries:
+// the tiles' numbers are two, on the first screen and below it, and each
+// comparison line merges into its sparkline or trend.
+const SPARKLINES = 15;
+const pageOf = (
+  path: string,
+  queries: number,
+): PageCatalog["pages"][number] => ({
+  ...page(path, "everyone", []),
+  exports: ["pdf"],
+  sections: [
+    {
+      blocks: [
+        ...Array.from({ length: SPARKLINES }, () => ({
+          kpi_tiles: { metrics: [SALES], sparkline: true },
+        })),
+        ...Array.from({ length: queries - SPARKLINES - 2 }, () => ({
+          trend: { metrics: [SALES] },
+        })),
+      ],
+    },
+  ],
+});
+pages.pages.push(
+  pageOf("sales/sparklines", 31),
+  pageOf("sales/sparklines-over", 41),
+);
 // An alerts block alone: the net sales rule everyone's datasets carry, the
 // restricted rule on finance's, and a rule no project declares.
 const ALERT_RULES = [RULE.name, "restricted", "no_such_rule"];
@@ -4663,6 +4690,76 @@ describe("a signed-in read", () => {
       done: true,
       queries: deferred.plan.queries.length,
     });
+  });
+
+  it("counts a page the same for the browser, its plan and its export", async () => {
+    const { pageRead } = services();
+    const reader = person(["viewer"]);
+    await migrator.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values ($1,'Exporter',$1 || '@example.com','dev',true)`,
+      [reader.id],
+    );
+    const exporterOf = async (path: string): Promise<Principal> => {
+      const { rows } = await migrator.query<{ id: string }>(
+        `insert into page_export(page,format,filters,theme,requested_by,connection,datasets,required_filters)
+         values ($1,'pdf','{}'::jsonb,'light',$2,'{}'::jsonb,array[$3],'[]'::jsonb) returning id`,
+        [path, reader.id, SALES.dataset],
+      );
+      return {
+        ...reader,
+        via: "api",
+        page_export: {
+          id: String(rows[0]?.id),
+          catalog_datasets: [SALES.dataset],
+          query_datasets: [SALES.dataset],
+          row_scopes: { [SALES.dataset]: null },
+          alert_sources: {},
+          record_sources: {},
+          alert_rules: [],
+          reference_date: NOW.toISOString().slice(0, 10),
+          conditions: [],
+          format: "pdf",
+          filters: [],
+        },
+      };
+    };
+    const ways = async (path: string) =>
+      [
+        [reader, { defer_kpi_comparison_series: true }],
+        [reader, { plan: true }],
+        [await exporterOf(path), {}],
+      ] as const;
+
+    // 31 queries whole. The browser's 15 comparison lines wait, and each is
+    // one query of one line, so no follow-up asks for more than the plan has.
+    const fits = "sales/sparklines";
+    const [browser, planned, exported] = await Promise.all(
+      (await ways(fits)).map(([principal, body]) =>
+        pageRead.start(principal, fits, body, randomUUID()),
+      ),
+    );
+    expect(planned?.plan.queries).toHaveLength(31);
+    expect(browser?.plan.queries).toHaveLength(31);
+    expect(exported).toBeDefined();
+    const waiting = browser?.requests.slice(31) ?? [];
+    expect(waiting).toHaveLength(SPARKLINES);
+    const lines = (planned?.asks ?? []).filter(({ part }) =>
+      part.endsWith(":previous_spark"),
+    );
+    expect(waiting).toEqual(
+      lines.map((ask) => {
+        if (ask.kind !== "own")
+          throw new Error("A comparison line is a series");
+        expect(ask).toMatchObject({ limit: 1000, page_size: 1000 });
+        return { dataset: ask.dataset, aql: ask.aql, input: ask.input };
+      }),
+    );
+
+    const over = "sales/sparklines-over";
+    for (const [principal, body] of await ways(over))
+      await expect(
+        pageRead.start(principal, over, body, randomUUID()),
+      ).rejects.toMatchObject({ code: "page.too_many_queries", value: 41 });
   });
 
   it("has no anonymous deadline: it reads to its done line", async () => {

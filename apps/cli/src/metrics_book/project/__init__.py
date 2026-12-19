@@ -211,6 +211,8 @@ class StackConfig:
     # and then every provider whose client is set is on.
     sign_in_providers: tuple[str, ...] | None = None
     sign_in_oidc_label: str | None = None
+    # Chains people may start by hand in one UTC day, all of them together.
+    manual_runs_per_day: int = 10
 
 
 @dataclass(frozen=True)
@@ -548,6 +550,7 @@ def parse_stack(text: str, *, allow_missing_search: bool = False) -> StackConfig
         },
         sign_in_providers=None if sign_in is None else tuple(sign_in["providers"]),
         sign_in_oidc_label=None if sign_in is None else sign_in.get("oidc_label"),
+        manual_runs_per_day=document.get("manual_runs_per_day", 10),
     )
 
     from metrics_book.project.warehouse_spend import refuse_unbudgeted_schedule

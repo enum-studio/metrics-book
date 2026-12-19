@@ -44,7 +44,7 @@ const INSERT_RUN =
 const INSERT_RUN_STEP = `insert into run_step (run_id, name, kind, started_at, wall_ms, status)
   values ($1, $2, $3, now(), 12, $4) returning id`;
 const INSERT_JOB_REQUEST =
-  "insert into job_request (job, requested_by) values ('chain', 'test') returning id";
+  "insert into job_request (job, requested_by) values ('ops_disk', 'test') returning id";
 
 it.each(["report_preview", "page_preview"])(
   "gives %s exactly the jobs writer and api reader grants",
@@ -353,7 +353,17 @@ describe("api_rw", () => {
         inserted.rows[0]?.id,
       ]);
     });
-    expect(rows).toEqual([{ job: "chain" }]);
+    expect(rows).toEqual([{ job: "ops_disk" }]);
+    await expect(
+      asRole("api_rw", (session) =>
+        session.query(
+          "insert into job_request (job, requested_by) values ('chain', 'test')",
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: CHECK_VIOLATION,
+      constraint: "job_request_api_enqueue_check",
+    });
     await expect(
       asRole("api_rw", (session) =>
         session.query("update job_request set taken_at = now()"),
@@ -2963,7 +2973,11 @@ const SYNC_FUNCTIONS = [
   ["sync_decide", true, ["api_rw"]],
   ["sync_enqueue_manual", true, ["api_rw"], 12],
   ["sync_generation_leased", true, ["jobs_rw"]],
-  ["sync_job_args_valid", false, ["api_rw", "jobs_rw", "sync_owner"]],
+  [
+    "sync_job_args_valid",
+    false,
+    ["api_rw", "chain_owner", "jobs_rw", "sync_owner"],
+  ],
   ["sync_job_enqueue_guard", false, []],
   ["sync_limits_valid", false, ["sync_owner"]],
   ["sync_lock", false, ["sync_owner"]],
@@ -3209,6 +3223,65 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "alert_channel_approve",
+    ["uuid", "text", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  ["alert_channel_current", ["jsonb"], true, "pg_catalog, pg_temp", []],
+  ["alert_channel_end", ["uuid", "text"], true, "pg_catalog, pg_temp", []],
+  [
+    "alert_channel_finish",
+    ["uuid", "text", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_channel_notice",
+    ["text", "text", "text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    [],
+  ],
+  [
+    "alert_channel_queue",
+    ["uuid", "text", "text", "date", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_channel_refused",
+    ["uuid", "text", "text", "text", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_channel_release",
+    ["uuid"],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_channel_take",
+    [],
+    true,
+    "pg_catalog, pg_temp",
+    ["sync_grant_consumer"],
+  ],
+  [
+    "alert_channel_told",
+    ["text", "text", "date", "jsonb"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  ["alert_channel_unsent", ["text"], false, "pg_catalog, pg_temp", []],
+  [
     "alert_follow_up_explain",
     [
       "text",
@@ -3240,6 +3313,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
   ],
+  ["alert_message_limit_valid", ["jsonb"], false, "pg_catalog, pg_temp", []],
   [
     "alert_message_queue",
     ["uuid", "text", "text", "date", "uuid[]", "jsonb", "text[]"],
@@ -3260,6 +3334,20 @@ const PAGE_DELIVERY_FUNCTIONS = [
     true,
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
+  ],
+  [
+    "alert_personal_limit",
+    ["text", "text", "text", "text", "uuid", "uuid", "jsonb", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
+    "alert_rule_reset",
+    ["text", "text", "text", "text", "uuid", "text", "uuid", "uuid", "date"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
   ],
   [
     "declared_fields_problem",
@@ -3443,8 +3531,8 @@ async function pageDeliveryFunctionPrivileges(session: pg.PoolClient) {
           from aclexplode(coalesce(proacl,acldefault('f',proowner)))
           where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
         from pg_proc where pronamespace='public'::regnamespace and
-          (starts_with(proname,'action_send_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
-          or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
+          (starts_with(proname,'action_send_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
+          or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','alert_personal_limit','alert_rule_reset','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
         order by proname,pronargs,proargtypes`,
     )
   ).rows;
@@ -3481,6 +3569,20 @@ it.each([
       ["api_rw", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
       ["backup_reader", ["SELECT"]],
       ["jobs_rw", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_channel_event",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_channel_refusal",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
     ],
   ],
   [

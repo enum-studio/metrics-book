@@ -8,10 +8,7 @@ it.each([
   ["DBT_ENV_SECRET_PACKAGE_TOKEN", "Package token"],
   ["OPENAI_API_KEY", "OpenAI API key"],
   ["PGPASSWORD", "Postgres password"],
-  [
-    "WAREHOUSE_BIGQUERY_CREDENTIALS_JSON",
-    "Warehouse BigQuery credentials JSON",
-  ],
+  ["SOURCES__ADS__SERVICE_ACCOUNT_JSON", "Ads service account JSON"],
   ["SOURCES__", "SOURCES__"],
 ])("reads %s as %s", (name, title) => {
   expect(secretTitle(name)).toBe(title);

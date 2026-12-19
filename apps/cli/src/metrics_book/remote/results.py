@@ -226,6 +226,7 @@ def remote_refusal(
                 *codes.SAVED_CODES,
                 *codes.QUESTION_CODES,
                 *codes.TEAM_ALERT_CODES,
+                *codes.ALERT_RESET_CODES,
                 codes.ALERTS_INVALID_PERIOD,
                 codes.SECRETS_SCOPE_REQUIRED,
                 codes.PAGES_EXPORT_NOT_YET,

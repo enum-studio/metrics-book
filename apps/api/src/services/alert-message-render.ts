@@ -6,6 +6,8 @@ import {
   type ValueNames,
 } from "@metrics-book/charts";
 import { z } from "zod";
+import { alertMaxMessages } from "../access/page-catalog.js";
+import { WEEK_STARTS } from "../brand/load.js";
 
 const alertGroup = z.record(
   z.string(),
@@ -38,6 +40,11 @@ export const alertMessageState = z.strictObject({
   personal_rule_id: z.string().nullable(),
   team_rule_id: z.string().nullable(),
   rule_revision: z.string().nullable(),
+  /** The alert's limit, which the database counts before each send; its weeks start as the project's. */
+  message_limit: alertMaxMessages
+    .extend({ week_starts: z.enum(WEEK_STARTS) })
+    .nullable()
+    .optional(),
 });
 export type AlertMessageState = z.infer<typeof alertMessageState>;
 

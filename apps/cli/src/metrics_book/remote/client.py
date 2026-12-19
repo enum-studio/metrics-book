@@ -61,6 +61,10 @@ ANONYMOUS_OPERATIONS = frozenset(
 )
 
 
+# Writes the api may have done though its answer was lost: their id is kept.
+UNCERTAIN_WRITES = frozenset(
+    {"ops_enqueue_job", "ops_start_chain", "sync_run", "sync_discard"}
+)
 ADMIN_CREDENTIAL_OPERATIONS = frozenset(
     {
         "add_service_account_key",
@@ -182,22 +186,19 @@ class ApiClient:
                 self.origin,
                 allow_anonymous=operation_id in ANONYMOUS_OPERATIONS,
             )
-        if (
-            operation_id not in {"ops_enqueue_job", "sync_run", "sync_discard"}
-            or self.credential.source != "device"
-        ):
+        if operation_id not in UNCERTAIN_WRITES or self.credential.source != "device":
             return self._send(
                 operation_id, self.credential, path_parameters, parameters, body, sink
             )
         # Spend before sending: a lost reply or interrupted process must not
-        # leave a grant available for another rollback.
-        rollback = (
+        # leave a grant available for another rollback or run.
+        spends = operation_id == "ops_start_chain" or (
             path_parameters is not None and path_parameters.get("job") == "rollback"
         )
         spent: WriteToken | None = None
         with login_lock(self.origin):
             credential = write_credential(self.origin) or self.credential
-            if rollback and credential is not self.credential:
+            if spends and credential is not self.credential:
                 assert credential.expires_at is not None
                 assert credential.bearer is not None
                 spent = WriteToken(
@@ -333,7 +334,7 @@ class ApiClient:
             if reply.status_code == 429:
                 error.details["retry_after"] = reply.retry_after
             if (
-                operation_id in {"ops_enqueue_job", "sync_run", "sync_discard"}
+                operation_id in UNCERTAIN_WRITES
                 and reply.status_code == 503
                 and isinstance(reply.data, dict)
                 and reply.data.get("error") == "ops_write_uncertain"
@@ -423,7 +424,7 @@ class ApiClient:
                 ).details
             )
             if (
-                operation_id in {"ops_enqueue_job", "sync_run", "sync_discard"}
+                operation_id in UNCERTAIN_WRITES
                 and reply.status_code == 202
                 and isinstance(reply.data, dict)
             ):

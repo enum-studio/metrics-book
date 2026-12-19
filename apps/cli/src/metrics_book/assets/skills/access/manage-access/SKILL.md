@@ -21,7 +21,7 @@ and [the security overview](https://metricsbook.io/docs/security/).
    Edit the existing resource policy or its derived roles. A second policy
    for the same kind and version is invalid. Keep strict evaluation and the
    guards that reject malformed attributes. CSV reads require query permission.
-4. For an assignment, use People or the [access CLI](https://metricsbook.io/docs/reference/cli/commands/#peoples-access)
+4. For an assignment, use Settings > Access or the [access CLI](https://metricsbook.io/docs/reference/cli/commands/#peoples-access)
    with the person's explicit authorization and separate `access:write` grant.
    Assignments are database state. Choose the smallest roles that meet the
    request. Keep identity-provider restrictions where required; an email address

@@ -25,6 +25,7 @@ from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.page_plan import (
     MAX_PAGE_QUERIES,
     STATEMENT_MAX_LINES,
+    WARN_PAGE_QUERIES,
     MetricRef,
     blocks_to_move,
     plan_page,
@@ -138,6 +139,37 @@ def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
         for b in blocks
         if b.kind == "dataset" and (owner in b.models or b.name == owner)
     }
+
+
+def narrows(blocks: Sequence[AmlBlock], parent: str, child: str) -> bool:
+    """Whether a filter on parent can narrow child's list: parent is another
+    dimension, and in some dataset that holds child's model its model is child's
+    own, or one reached from it through active many-to-one or one-to-one
+    joins, as the web app reads them."""
+    model, above = child.partition(".")[0], parent.partition(".")[0]
+    for block in blocks:
+        if parent == child or block.kind != "dataset":
+            continue
+        if model not in block.models or above not in block.models:
+            continue
+        reached, queue = {model}, [model]
+        for each in queue:
+            for join in block.relationships:
+                source, _, target, _, active, direction, operator = join
+                if not active or operator == "many_to_many":
+                    continue
+                if source == each:
+                    onward = target
+                elif target == each and operator != ">" and direction == "two_way":
+                    onward = source
+                else:
+                    continue
+                if onward not in reached:
+                    reached.add(onward)
+                    queue.append(onward)
+        if above in reached:
+            return True
+    return False
 
 
 def header_dimensions(
@@ -2302,8 +2334,50 @@ def check_pages(
                         metrics,
                         codes.PAGES_UNKNOWN_METRIC,
                     )
+        under = {e["name"]: e["under"] for e in declared_filters if "under" in e}
         for i, entry in enumerate(shell.value.get("filters", [])):
             where = ("filters", i)
+            if "under" in entry:
+                name, parent = entry["name"], entry["under"]
+                reference(
+                    shell,
+                    (*where, "under"),
+                    parent,
+                    filter_dimensions,
+                    codes.PAGES_UNKNOWN_FILTER,
+                    "under names a dimension filter of shell.yml",
+                )
+                above, seen = parent, set()
+                while above is not None and above != name and above not in seen:
+                    seen.add(above)
+                    above = under.get(above)
+                if above == name:
+                    refuse_at(
+                        shell,
+                        (*where, "under"),
+                        codes.PAGES_FILTER_CONFLICT,
+                        parent,
+                        "A filter is never under itself, directly or through others",
+                        f"Remove under from {name} or from a filter above it",
+                    )
+                elif parent in filter_dimensions and name in filter_dimensions:
+                    child, over = filter_dimensions[name], filter_dimensions[parent]
+                    known = qualified | dimension_names
+                    if (
+                        child in known
+                        and over in known
+                        and not narrows(blocks, over, child)
+                    ):
+                        refuse_at(
+                            shell,
+                            (*where, "under"),
+                            codes.PAGES_FILTER_CONFLICT,
+                            parent,
+                            f"{over} cannot narrow {child}: it is no attribute of "
+                            "its rows, on its model or one reached many to one",
+                            f"Remove under from {name}, or join the two models in "
+                            "a dataset",
+                        )
             kind = "dimension" if "dimension" in entry else entry["kind"]
             if kind == "dimension":
                 dimension(shell, (*where, "dimension"), entry["dimension"])
@@ -2823,8 +2897,10 @@ class PlannerFacts:
     metric_datasets: dict[str, set[str]]
     values: dict[str, Any]
     compare: str
+    period: str
     row_models: frozenset[str]
     keyed_rows: frozenset[str]
+    ruled: frozenset[str]
 
     @classmethod
     def read(
@@ -2865,6 +2941,7 @@ class PlannerFacts:
             metric_datasets,
             values,
             default("compare", COMPARISONS, "prior_period"),
+            default("period", PERIODS, "month_to_date"),
             frozenset(
                 name
                 for block in blocks
@@ -2872,6 +2949,7 @@ class PlannerFacts:
                 for name in (*block.models, block.name)
             ),
             frozenset(keyed),
+            frozenset(block.name for block in blocks if block.row_rules),
         )
 
     def ref(self, value: object) -> MetricRef | None:
@@ -2911,7 +2989,8 @@ def plan_problems(
     header: Sequence[object] | None,
 ) -> list[Problem]:
     """page.too_many_queries when the queries the API's read is sure to plan
-    pass its bound (`metrics_book.page_plan`)."""
+    pass its bound (`metrics_book.page_plan`), and page.many_queries, a
+    warning, when they come so near it that what the count leaves out can."""
     sections = document.value.get("sections", [])
     planned = plan_page(
         sections if isinstance(sections, list) else [],
@@ -2921,9 +3000,30 @@ def plan_problems(
         compare=facts.compare,
         entity=entity,
         header=header,
+        ruled=facts.ruled,
+        period=facts.period,
     )
-    if len(planned) <= MAX_PAGE_QUERIES:
+    if len(planned) < WARN_PAGE_QUERIES:
         return []
+    if len(planned) <= MAX_PAGE_QUERIES:
+        path = document.path.with_suffix("").as_posix().rpartition("pages/")[2]
+        rule = (
+            f"This page needs at least {len(planned)} queries, and a page read "
+            f"runs at most {MAX_PAGE_QUERIES}. Some are not counted here: a guide "
+            "block's figures, and one more on some days for a weekly or monthly "
+            "trend with a comparison"
+        )
+        return [
+            replace(
+                document.problem(("sections",), rule),
+                code=codes.PAGE_MANY_QUERIES,
+                value=len(planned),
+                rule=rule,
+                suggestion=f"Run mb pages plan '{path}' against a running stack for "
+                "the exact number, before you deploy",
+                severity="warning",
+            )
+        ]
     names = []
     for block in blocks_to_move(planned):
         i, j = (int(part) for part in block.split("."))

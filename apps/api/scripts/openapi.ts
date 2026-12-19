@@ -185,6 +185,7 @@ export const openApiApp = createApp({
     history: notCalled,
     change: notCalled,
     mute: notCalled,
+    reset: notCalled,
   },
   alertEditors: { list: notCalled, change: notCalled },
   personalAlerts: {
@@ -192,7 +193,9 @@ export const openApiApp = createApp({
     recipients: notCalled,
     list: notCalled,
     create: notCalled,
+    setLimit: notCalled,
     remove: notCalled,
+    reset: notCalled,
   },
   myMetrics: notCalled,
   goals: notCalled,
@@ -290,6 +293,7 @@ export const openApiApp = createApp({
     },
   },
   opsJobs: { current: notCalled, enqueue: notCalled, request: notCalled },
+  opsChain: { status: notCalled, start: notCalled },
   syncRequests: { list: notCalled, status: notCalled, enqueue: notCalled },
   syncReview: { act: notCalled, read: notCalled },
 } satisfies AppDeps);
@@ -400,6 +404,7 @@ export const contractDependencies = {
     history: notCalled,
     change: notCalled,
     mute: notCalled,
+    reset: notCalled,
   },
   alertEditors: { list: invalidInput, change: invalidInput },
   personalAlerts: {
@@ -407,7 +412,9 @@ export const contractDependencies = {
     recipients: invalidInput,
     list: invalidInput,
     create: invalidInput,
+    setLimit: invalidInput,
     remove: invalidInput,
+    reset: invalidInput,
   },
   myMetrics: invalidInput,
   goals: invalidInput,
@@ -518,6 +525,7 @@ export const contractDependencies = {
     enqueue: invalidInput,
   },
   syncReview: { act: invalidInput, read: invalidInput },
+  opsChain: { status: invalidInput, start: invalidInput },
   opsJobs: {
     current: invalidInput,
     enqueue: invalidInput,

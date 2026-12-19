@@ -54,6 +54,7 @@ REFUSALS = [
     ("alerts preview", 2, "usage"),
     ("page add overview --title Overview", 2, NOT_A_PROJECT),
     ("page list", 2, NOT_A_PROJECT),
+    ("metric columns", 2, NOT_A_PROJECT),
     ("packages lock", 2, NOT_A_PROJECT),
     ("python-packages-lock", 2, NOT_A_PROJECT),
     ("upgrade 9.8.7", 2, NOT_A_PROJECT),
@@ -147,6 +148,7 @@ REFUSALS += [
 REMOTE_ARGV = {
     "goals show": "goals show",
     "alerts set": "alerts set shop.sales --team finance --label Sales --below 38",
+    "alerts reset": "alerts reset 11111111-1111-4111-8111-111111111111",
     "alerts mute": "alerts mute 11111111-1111-4111-8111-111111111111",
     "alerts unmute": "alerts unmute 11111111-1111-4111-8111-111111111111",
     "alerts history": (
@@ -298,6 +300,8 @@ REMOTE_ARGV = {
     "ops bench": "ops bench --scale 0.1",
     "ops rollback": "ops rollback",
     "ops restore-test": "ops restore-test latest",
+    "ops refresh": "ops refresh",
+    "ops refresh-status": "ops refresh-status",
     "ops request": "ops request 12345678-1234-1234-1234-123456789abc",
 }
 

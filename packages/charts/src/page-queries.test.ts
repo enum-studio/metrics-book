@@ -21,6 +21,7 @@ import {
   mapQuery,
   mapHeatOf,
   mapViews,
+  orderTableRows,
   partNames,
   pivotDataset,
   pivotHeading,
@@ -1057,6 +1058,7 @@ describe("the pivot's shared wording", () => {
       "Product category",
     );
     expect(pivotHeading("shipping_country_code")).toBe("Shipping country code");
+    expect(pivotHeading("record:order_note_count")).toBe("Order note count");
   });
 });
 
@@ -1465,4 +1467,19 @@ describe("keyNumbers", () => {
         keyNumbers(metrics, list, hidden).map((metric) => metric.name),
       ).toEqual(metrics.slice(1).map((metric) => metric.name));
   });
+});
+
+it("puts the declared values of a sorted field first, and reverses the whole order", () => {
+  const order = ["Monday", "Tuesday", "Sunday"];
+  const rows = ["Friday", "Sunday", "Monday", "Tuesday"].map((day) => ({
+    day,
+  }));
+  const days = (descending: boolean) =>
+    orderTableRows(rows, (row) => row.day, {
+      key: "day",
+      descending,
+      order,
+    }).map(({ day }) => day);
+  expect(days(false)).toEqual(["Monday", "Tuesday", "Sunday", "Friday"]);
+  expect(days(true)).toEqual(["Friday", "Sunday", "Tuesday", "Monday"]);
 });

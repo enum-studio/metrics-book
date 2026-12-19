@@ -77,11 +77,13 @@ import type { AdminPeople } from "./services/admin-people.js";
 import { opsReadRoutes } from "./ops/read-routes.js";
 import { opsUsageRoutes } from "./rest/ops-usage.js";
 import type { OpsUsage } from "./services/ops-usage.js";
+import { opsChainRoutes } from "./ops/chain-routes.js";
 import { opsJobRoutes } from "./ops/job-routes.js";
 import type { OpsWork } from "./services/ops-work.js";
 import type { OpsQueries } from "./services/ops-queries.js";
 import type { OpsBudgets } from "./services/ops-budgets.js";
 import type { OpsHealth } from "./services/ops-health.js";
+import type { OpsChain } from "./services/ops-chain.js";
 import type { OpsJobs } from "./services/ops-jobs.js";
 import { createQueryResultLinks } from "./services/query-result-links.js";
 import { downloadRoutes } from "./rest/downloads.js";
@@ -151,6 +153,7 @@ import { type Brand, DEFAULT_BRAND } from "./brand/load.js";
 import { pageBrand } from "./brand/page.js";
 import { brandRoutes, publicFontPaths } from "./brand/routes.js";
 import { bodyLimit } from "./http/body-limit.js";
+import { MAX_URL_LENGTH } from "./http/url-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { compression } from "./http/compression.js";
@@ -234,6 +237,7 @@ import { bookRoutes, metricExplainRoutes } from "./rest/book.js";
 import type { BookService } from "./services/book.js";
 import { createMetricExplain } from "./services/metric-explain.js";
 import { createMetricRows } from "./services/metric-rows.js";
+import type { RowsChoice } from "./services/metric-rows-choice.js";
 import type { RateLimiter } from "./services/rate-limit.js";
 import { modelProfileRoutes } from "./rest/model-profiles.js";
 import type { createModelProfiles } from "./services/model-profiles.js";
@@ -242,6 +246,8 @@ import type { createModelPreviews } from "./services/model-previews.js";
 export type AppDeps = {
   /** The query service's own limiter: the rows behind a number pay it once a click. */
   queryLimiter?: RateLimiter;
+  /** The columns the project chose for a list of rows; main.ts builds it. */
+  rowsChoice?: RowsChoice;
   myMetrics?: MyMetrics;
   goals?: GoalsService;
   pages?: PageCatalog;
@@ -328,6 +334,7 @@ export type AppDeps = {
     health: OpsHealth;
   };
   opsJobs?: OpsJobs;
+  opsChain?: OpsChain;
   syncRequests?: SyncRequests;
   syncReview?: Parameters<typeof verifyRoutes>[2];
   engineHealth?: () => Promise<{ ok: boolean }>;
@@ -348,7 +355,7 @@ export type AppEnv = {
   };
 };
 
-export const MAX_URL_LENGTH = 2048;
+export { MAX_URL_LENGTH };
 export const MAX_BODY_BYTES = 1024 * 1024;
 const PREVIEW_REFUSALS: Partial<Record<number, string>> = {
   400: "invalid_input",
@@ -778,6 +785,7 @@ export function createApp(
           catalog,
           queries: deps.queries,
           links,
+          ...(deps.rowsChoice && { choice: deps.rowsChoice }),
           openRead: (principal) =>
             openPrepaidRead(queryLimiter, principal, true),
         })
@@ -1024,6 +1032,17 @@ export function createApp(
         resources.api,
         sessionCookieName(deps.auth),
         deps.opsJobs,
+      ),
+    );
+
+  if (deps.opsChain !== undefined)
+    app.route(
+      "/api/v1/ops",
+      opsChainRoutes(
+        authenticate,
+        resources.api,
+        sessionCookieName(deps.auth),
+        deps.opsChain,
       ),
     );
 

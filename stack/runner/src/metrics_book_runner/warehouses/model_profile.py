@@ -7,11 +7,14 @@ from typing import NotRequired, TypedDict
 
 from psycopg.sql import SQL, Composed, Identifier, Literal
 
+from metrics_book.project.profile_settings import (
+    CATEGORY_BUCKETS,
+    PROFILE_ROLES,
+)
+
 CLASSIFIER_VERSION = 2
 ROW_LIMIT = 10_000
-CATEGORY_BUCKETS = 8
 CATEGORY_DISTINCT_LIMIT = 20
-CATEGORY_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ./_-]{0,23}")
 NUMERIC_ROLES = frozenset(("integer", "decimal", "float"))
 TEMPORAL_KINDS = frozenset(("date", "timestamp", "timestamp_tz"))
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?")
@@ -30,34 +33,6 @@ TEMPORAL_GRAINS = (
 CategoryDeclarations = Mapping[str, tuple[str, ...]]
 
 
-def approved_category_labels(value: object) -> tuple[str, ...] | None:
-    if (
-        not isinstance(value, (list, tuple))
-        or not 1 <= len(value) <= CATEGORY_BUCKETS
-        or not all(
-            isinstance(label, str) and CATEGORY_LABEL.fullmatch(label)
-            for label in value
-        )
-        or len(set(value)) != len(value)
-    ):
-        return None
-    return tuple(value)
-
-
-PROFILE_ROLES = frozenset(
-    {
-        "boolean",
-        "category",
-        "text",
-        "structured_text",
-        "identifier",
-        "integer",
-        "decimal",
-        "float",
-        "date",
-        "timestamp",
-    }
-)
 TEXT_LENGTH_BUCKETS = {
     "length_1_to_8_count": "{length} between 1 and 8",
     "length_9_to_32_count": "{length} between 9 and 32",

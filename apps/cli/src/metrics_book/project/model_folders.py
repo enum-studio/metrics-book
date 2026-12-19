@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from metrics_book.project import ProjectError, parse_yaml
+from metrics_book.text import cut
 
 README = "README.md"
 DBT_PROJECT = "dbt_project.yml"
@@ -264,11 +265,7 @@ def summary(readme: str) -> str | None:
         plain = re.sub(r"\s+", " ", plain).strip()
         if not plain:
             continue
-        if len(plain) <= SUMMARY_LIMIT:
-            return plain
-        cut = plain[: SUMMARY_LIMIT - 1]
-        space = cut.rfind(" ")
-        return (cut[:space] if space > SUMMARY_LIMIT // 2 else cut).rstrip() + "…"
+        return cut(plain, SUMMARY_LIMIT)
     return None
 
 

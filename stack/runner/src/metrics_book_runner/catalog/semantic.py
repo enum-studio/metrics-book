@@ -2,11 +2,13 @@
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from metrics_book.conventions.load import load_conventions
 from metrics_book.project.domains import term_domain
 from metrics_book.project.labels import access_tags, tag_labels
+from metrics_book.project.row_columns import names_read
 from metrics_book.semantic_rules.aml import (
     TOKEN,
     AmlBlock,
@@ -204,6 +206,9 @@ def read_semantic(
         if block.kind == "dataset":
             for model in block.models:
                 memberships.setdefault(model, set()).add(block.name)
+    # The datasets whose file declares each dimension: only their queries can
+    # name it, though the node lists every dataset of its model.
+    declared_in: dict[str, set[str]] = {}
     for block in blocks:
         project_name(block.path, block.name)
         attrs = {
@@ -217,7 +222,13 @@ def read_semantic(
                     **_uncatalogued_joins(block),
                 }
                 if block.kind == "dataset"
-                else {}
+                else {
+                    "measure_reads": {
+                        field.name: names_read(field)
+                        for field in block.fields
+                        if field.kind == "measure"
+                    }
+                }
             ),
             "path": block.path.relative_to(project_root).as_posix(),
         }
@@ -239,6 +250,8 @@ def read_semantic(
             if field.kind == "measure":
                 continue
             field_id = f"{field.kind}:{field.model or block.name}.{field.name}"
+            if block.kind == "dataset" and field.kind == "dimension":
+                declared_in.setdefault(field_id, set()).add(block.name)
             if field.model is not None and field_id in graph.nodes:
                 previous = graph.nodes[field_id]
                 if (
@@ -274,6 +287,11 @@ def read_semantic(
                     template=_template(block),
                 )
             )
+    for field_id, datasets in declared_in.items():
+        node = graph.nodes[field_id]
+        graph.nodes[field_id] = replace(
+            node, attrs={**node.attrs, "declared_in": sorted(datasets)}
+        )
     for block in blocks:
         if block.kind == "model":
             _model_edges(graph, block, transform is not None, mart_aliases or {})
@@ -385,18 +403,32 @@ def read_semantic(
 
 
 def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
-    """The model pairs of the dataset's joins that are no catalog relationship,
-    so a reader walking the relationships knows where its walk is incomplete.
-    Always written, [] for none: the API reads a missing marker as a catalog
-    an older runner wrote, whose walk it cannot trust."""
-    pairs = sorted(
-        {
-            tuple(sorted((left, right)))
-            for left, _, right, _, _, _, operator in block.relationships
-            if operator not in (">", "-")
-        }
-    )
-    return {"uncatalogued_joins": [list(pair) for pair in pairs]}
+    """Two markers on the dataset, for a reader that walks the relationships.
+
+    uncatalogued_joins: the model pairs of joins that are no catalog relationship,
+    active or not, so the reader knows where its walk is incomplete. Always
+    written, [] for none: the API reads a missing marker as a catalog an older
+    runner wrote, whose walk it cannot trust.
+
+    interval_joins: the pairs among them that a many_to_many alone joins, each with
+    whether one is active. anfra ranks a way over one below every other, except
+    beside a join of the same two models, where it takes the one written first. A
+    pair that another operator joins too is not among them."""
+    operators: dict[tuple[str, ...], set[str]] = {}
+    active: dict[tuple[str, ...], bool] = {}
+    for left, _, right, _, on, _, operator in block.relationships:
+        if operator not in (">", "-"):
+            pair = tuple(sorted((left, right)))
+            operators.setdefault(pair, set()).add(operator)
+            active[pair] = active.get(pair, False) or on
+    return {
+        "uncatalogued_joins": [list(pair) for pair in sorted(operators)],
+        "interval_joins": [
+            [*pair, active[pair]]
+            for pair in sorted(operators)
+            if operators[pair] == {"many_to_many"}
+        ],
+    }
 
 
 def match_columns(match: str | None, models: tuple[str, ...]) -> list[tuple[str, str]]:
@@ -434,7 +466,12 @@ def _field_attrs(field: AmlField, custom_labels: tuple[str, ...]) -> dict[str, o
         "labels": tag_labels(field.tags),
         "aql": field.definition,
         **(
-            {"defined_in_dataset": field.model is not None}
+            {
+                "defined_in_dataset": field.model is not None,
+                # What its definition names, or null where that is not certain
+                # (row_columns.py). The api plans a list of rows by it.
+                "reads": names_read(field),
+            }
             if field.kind == "dimension"
             else {}
         ),

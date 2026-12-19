@@ -148,10 +148,20 @@ export const rowsAnswer = z.object({
   held_to: z.object({ field: z.string(), value: z.string() }).nullable(),
   rows: z
     .object({
-      /** How many rows there are; null past the cap when it is not known. */
+      /**
+       * How many rows there are, those that add nothing among them; null past
+       * the cap when it is not known.
+       */
       total: z.number().int().nullable(),
-      /** How many of them this answer holds, over all its pages. */
+      /** How many of them this answer holds, over all its pages and in the CSV. */
       listed: z.number().int(),
+      /**
+       * How many were left out because they add nothing: their value is 0 or
+       * empty, or for an average, median, lowest or highest it is empty. Rows
+       * the number's own query skips, such as those without the field it
+       * averages, are never read, so they are in none of the counts.
+       */
+      left_out: z.number().int(),
       /** What the listed rows add up to; null where they are not added up. */
       sum: z.string().nullable(),
       /** The listed rows' part of the value, past the cap of a sum only. */
@@ -162,15 +172,40 @@ export const rowsAnswer = z.object({
           label: z.string(),
           field: z.string().nullable(),
           type: z.string().nullable(),
+          /**
+           * The number format its field declares, for showing its values; the
+           * records keep the stored ones. Not required: mb reads an api older
+           * than this.
+           */
+          format: z.string().nullable().optional(),
           role: z.enum(["key", "date", "value", "other"]),
           mask: z.enum(MASKS).nullable(),
+          /** Whether the list shows it: every other column is in the records and the CSV alone. */
+          shown: z.boolean(),
+          /**
+           * The entity page this column names, such as products/[product], and
+           * the column that holds the value its path takes.
+           */
+          link: z.object({ page: z.string(), key: z.string() }).nullable(),
         }),
       ),
       /**
-       * Columns left out: their mask cannot name a row, they would be joined
-       * on a masked field, or they are a time of day under row rules.
+       * Columns left out for this reader: their mask cannot name a row, they
+       * would be joined on a masked field, a row rule does not cover their
+       * model, they are a time of day under row rules, or their join was
+       * refused. A field marked hidden in the model is not named.
        */
       hidden_columns: z.array(z.string()),
+      /**
+       * Columns left out because their join would have removed rows from the
+       * list: some rows name something the other model does not hold.
+       */
+      dropped_columns: z.array(z.string()),
+      /**
+       * Columns whose join may have removed rows, where that could not be
+       * checked, such as past the most rows one answer holds.
+       */
+      unchecked_columns: z.array(z.string()),
       records: z.array(z.array(z.union([z.string(), z.boolean(), z.null()]))),
       result_id: z.string(),
       next_cursor: z.string().nullable(),

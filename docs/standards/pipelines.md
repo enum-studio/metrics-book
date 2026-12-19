@@ -459,6 +459,45 @@ Tests run against recorded responses, never the network:
 tests prove determinism, sizes, referential integrity and every pattern in
 `docs/design/sample_data.md`.
 
+## What the catalog says of a source
+
+`pipelines/<name>/catalog.json` is optional. It holds what **Data sources**
+shows of the package:
+
+```json
+{
+  "owner": "@acme/data",
+  "description": "Orders and customers from the store.",
+  "grains": {"orders": "One row per order."},
+  "labels": ["shopify"]
+}
+```
+
+`owner` is at most 256 characters, `description` and each grain at most 4,000, and
+`labels` holds at most 20 names, each once. No other key is read.
+
+These are words, so a run never fails on them:
+
+- A longer `owner`, `description` or grain is cut at its last whole word, ends
+  with "…" and is published. The run reports it as "shown shortened, N of M
+  characters", and `mb check` warns of it without failing.
+- Anything else wrong (a type, a character the database cannot store, an unknown
+  key, too many labels, a file that is not JSON) is left out: the whole key, so
+  one grain that is not text drops every grain. `mb check` refuses it
+  (`pipelines.catalog_invalid`).
+
+Both are in the job's log and count as catalog warnings.
+
+The catalog cuts other long texts the same way, and none of them fails a run:
+
+- A label's `description` and `applies_when` in `labels.yml` show 500 characters.
+  `mb check` warns of a longer one.
+- A dbt test's description shows 2,000 characters, a model folder's summary 300
+  and a quality score's title 300.
+- Search holds the first 100,000 bytes of a description, and an embedding
+  provider gets the first 8,000 bytes of a text. The description itself stays
+  whole.
+
 ## Checks
 
 Add optional Python dependencies to `pipelines/requirements.in`, then run:

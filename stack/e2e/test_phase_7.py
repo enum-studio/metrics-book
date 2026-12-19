@@ -194,9 +194,7 @@ def phase_7(
 ) -> Iterator[E2eStack]:
     started = time.monotonic()
     stack = group_stack(request)
-    # Prune asks no CLI command.
-    if stack.group != "ops_prune":
-        sign_in(stack)
+    sign_in(stack)
     selected = (
         item.name.split("[")[0]
         for item in request.session.items
@@ -621,9 +619,20 @@ def prune_template(stack: E2eStack) -> None:
     stack.refresh()
     # prune_security_test.test_prune_refuses_without_evidence covers the
     # catalog-failure guard on both warehouses without a second template build.
-    passed = stack.run_job("chain")
-    assert (passed.status, passed.error) == ("passed", None)
-    assert stack.served_run() == passed.id
+    # A person starts this one through the API, with their one-hour grant.
+    stack.approve_write()
+    code, started = stack.cli("refresh", "--wait", "1500")
+    assert code == 0, started["refusals"]
+    (asked,) = stack.sql(
+        "jobs_rw",
+        "metrics_book",
+        "select args, trigger, run_id::text as run_id from job_request where id = %s",
+        (started["data"]["request_id"],),
+    )
+    assert (asked["args"], asked["trigger"]) == ({}, "manual")
+    passed_run = str(asked["run_id"])
+    stack.chain_runs.add(passed_run)
+    assert stack.served_run() == passed_run
     empty_counts = served_views(stack)
     assert not any(empty_counts.values())
     remaining = stack.warehouse_sql(RELATIONS)
@@ -660,7 +669,7 @@ def prune_template(stack: E2eStack) -> None:
         )
         assert definitions
         assert [row for row in definitions if schema not in row["definition"]] == []
-        removed_schema = f"marts__{passed.id.replace('-', '')[:12]}"
+        removed_schema = f"marts__{passed_run.replace('-', '')[:12]}"
         assert all(removed_schema not in row["definition"] for row in definitions)
     backup = stack.run_job("backup")
     assert (backup.status, backup.error) == ("passed", None)

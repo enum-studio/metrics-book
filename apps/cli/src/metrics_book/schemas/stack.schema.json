@@ -26,6 +26,17 @@
           "type": "boolean",
           "default": false
         },
+        "slack_channels": {
+          "description": "The Slack channels a project alert may name as channel:<name>, each with its Slack channel id. A channel gets only what the role viewer sees, and anyone in it can read it, with or without an account.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 50,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[CG][A-Z0-9]{2,20}$"
+          }
+        },
         "email_from": {
           "type": "string",
           "maxLength": 254,
@@ -45,6 +56,19 @@
           "then": {
             "required": ["email_from"]
           }
+        },
+        {
+          "if": {
+            "required": ["slack_channels"]
+          },
+          "then": {
+            "required": ["slack"],
+            "properties": {
+              "slack": {
+                "const": true
+              }
+            }
+          }
         }
       ]
     },
@@ -59,6 +83,14 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]{0,39}$",
       "patternErrorMessage": "a project name is snake_case: a lowercase letter, then up to 39 lowercase letters, digits or underscores, like acme_shop"
+    },
+    "manual_runs_per_day": {
+      "description": "Runs people may start by hand in one UTC day, by everyone together, from Data sources and with mb ops refresh. 0 turns that off and hides the button. A chain started with mbr run chain on the host counts toward the day and is never refused by it. On BigQuery and Snowflake, max_chain_runs_per_day may allow fewer. Defaults to 10.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 10,
+      "suggestion": "Use a whole number from 0 to 100, such as 10."
     },
     "publish_compiled_model_sql": {
       "description": "Permit individually reviewed model meta.publish_compiled_sql requests for verified static SQL. Defaults to false.",
@@ -469,6 +501,10 @@
                 },
                 "tracking": { "type": "number" }
               }
+            },
+            "headings": {
+              "description": "The size of page and section titles: regular (28 and 15 px, semibold) or large (34 and 19 px, medium).",
+              "type": "string"
             }
           }
         },
@@ -523,13 +559,23 @@
               "properties": {
                 "layout": { "type": "string" },
                 "change": { "type": "string" },
-                "label": { "type": "string" }
+                "label": { "type": "string" },
+                "text": {
+                  "description": "The tile's name and change: regular or bold.",
+                  "type": "string"
+                }
               }
             },
             "segmented": {
               "type": "object",
               "additionalProperties": false,
-              "properties": { "style": { "type": "string" } }
+              "properties": {
+                "style": { "type": "string" },
+                "selected": {
+                  "description": "The chosen one of a row of choices: soft (the look's quiet mark) or filled (on accent).",
+                  "type": "string"
+                }
+              }
             },
             "nav_item": {
               "description": "The selected rail item: soft (on nav-highlight) or filled (on accent).",
@@ -548,12 +594,22 @@
               "additionalProperties": false,
               "properties": {
                 "numbered": { "type": "boolean" },
+                "rule": {
+                  "description": "Whether a line runs from a section's title to the edge: true (the default) or false.",
+                  "type": "boolean"
+                },
                 "number_font": { "type": "string" },
                 "number_style": { "type": "string" },
                 "number_colour": { "type": "string" }
               }
             },
             "strip": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "style": { "type": "string" } }
+            },
+            "table": {
+              "description": "Tables: lines (a thin frame, quiet rows) or card (the card's corners and shadow, taller rows, bold names and numbers).",
               "type": "object",
               "additionalProperties": false,
               "properties": { "style": { "type": "string" } }

@@ -189,6 +189,8 @@ const source = sourceNode.extend({
 export const sourceCatalog = z.object({
   sources: z.array(source),
   truncated: z.boolean(),
+  /** Whether this caller may start a run; false for everyone where the project's limit is 0. Left out for an anonymous caller. */
+  can_start_run: z.boolean().optional(),
   period: period.optional(),
   /** Null before the first run; left out for an anonymous caller and one who reads no pipeline's history. */
   models: modelsState.nullable().optional(),

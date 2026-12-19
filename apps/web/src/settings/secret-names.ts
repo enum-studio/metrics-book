@@ -5,7 +5,6 @@ import { sentence } from "../shell/text";
 
 /** How these are written, where `sentence` knows only acronyms of business data. */
 const SPELLINGS: Readonly<Record<string, string>> = {
-  bigquery: "BigQuery",
   crm: "CRM",
   github: "GitHub",
   hmac: "HMAC",

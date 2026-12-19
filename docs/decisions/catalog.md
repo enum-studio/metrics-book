@@ -376,6 +376,12 @@ limit. The `get_*` tools and lineage are bounded by the deadlined pool alone.
   micro-USD per million (USD 0.20) for Gemini `gemini-embedding-2`.
   The price file records the provider model/pricing source URLs. Costs round
   up to whole micro-dollars, including estimated billed failures.
+- A document text is sent cut to its first 8,000 bytes, and a request holds at
+  most 300,000. A token holds at least one byte in every script, so this stays
+  under 8,192 tokens a text and OpenAI's 300,000 a request without counting
+  tokens. It also shortens texts that embedded whole before, such as a 12 KB
+  English description. Raising it safely needs a token count. The stored search
+  text and its digest stay whole, so a text keeps its vector until it changes.
 - **For Martin:** the Gemini price and its task prefixes are unconfirmed
   against the provider; check them before release.
 - Tests never call a provider. The recorded responses are built from each
@@ -401,6 +407,11 @@ From 2026-10-29, the AML reader stores metric description sections as
 whole Definition section; anchors cut it at 240 characters. Executable AML
 field definitions are stored as `aql` for metrics and dimensions. Dimensions
 keep their existing aliases, distinction text and first-sentence summary.
+
+From 2026-12-19 a dimension also keeps `reads`, the names its definition reads, and a
+model keeps `measure_reads`, the same for each measure. `null` says that a definition
+holds something not known for certain. Only the plan of the rows behind a number uses
+them. They are not returned, as a definition may name what a reader may not see.
 
 `get_metric` returns `definition` (the prose), `when_to_use`, `formula` and
 `aql`, alongside its identity, dataset, format, owner, tags, terms, reports,
@@ -442,9 +453,11 @@ connector has an upstream watermark. A blocked branch, missing input evidence
 or truncated input list makes the set incomplete. The older `freshness` field
 still identifies the active publication event.
 
-Search embeds the full description,
+Search holds and embeds the description,
 including Definition and When to use, so "Also called Revenue" remains
-findable. A dimension that a dataset's file declares is the exception: search
+findable. Past a bound, only its start: search holds 100,000 bytes of a
+description and 200,000 of a node's whole text, under Postgres' 1 MiB
+`tsvector` limit, and embeds the first 8,000 bytes of that text. A dimension that a dataset's file declares is the exception: search
 embeds its summary and names. The catalog parses aliases from Definition's "Also called ..."
 sentence, split on commas and "or", for exact-alias search too. Service reads
 redact inaccessible `[[key]]` links before shortening summaries. Shared search

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -209,6 +210,83 @@ def test_values_warnings_reach_counts_and_file_changes_resync(built: Runs) -> No
         "select attrs -> 'values' ->> 'grain' from catalog_node where id = %s",
         ("metric:sales.total_sales",),
     ).fetchone() == ("week",)
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.usefixtures("cached_docs")
+def test_a_source_text_that_is_too_long_is_reported_and_fails_nothing(
+    built: Runs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    package = built.project.root / "pipelines/shop"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "__init__.py").touch()
+    # Postgres refuses these two characters in the step's detail.
+    words = {"description": "d" * 4100, "a\x00b\ud800": 1}
+    (package / "catalog.json").write_text(json.dumps(words))
+
+    context, status = sync(built)
+
+    assert status == "passed"
+    assert built.connection.execute(
+        "select counts -> 'warnings' ->> 'source_texts' from catalog_sync "
+        "where run_id = %s",
+        (context.run_id,),
+    ).fetchone() == ("2",)
+    detail = built.connection.execute(
+        "select detail ->> 'ignored' from run_step where run_id = %s "
+        "and detail ? 'ignored'",
+        (context.run_id,),
+    ).fetchone()
+    assert detail is not None
+    assert "a\ufffdb\ufffd" in detail[0]
+    assert "pipelines/shop/catalog.json: description" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.usefixtures("cached_docs")
+def test_a_megabyte_of_any_text_is_cut_and_the_run_finishes(
+    built: Runs, embedder: CountingEmbedder
+) -> None:
+    root = built.project.root
+    package = root / "pipelines/shop"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "__init__.py").touch()
+    # Distinct words: their tsvector would pass Postgres' 1 MiB if stored whole.
+    huge = " ".join(f"w{number}" for number in range(150_000))
+    (package / "catalog.json").write_text(json.dumps({"description": huge}))
+    # The role that syncs may not read catalog_label; test_store.py reads the cut.
+    entry = {"description": huge, "applies_when": huge}
+    (root / "labels.yml").write_text(json.dumps({"labels": {"shopify": entry}}))
+    term = root / "terms/concept_0.md"
+    term.write_text(term.read_text().replace("An original definition.", huge))
+
+    context, status = sync(built)
+
+    assert status == "passed"
+    assert built.connection.execute(
+        "select char_length(description) <= 4000, description like '%%…' "
+        "from catalog_node where id = 'source:shop'"
+    ).fetchone() == (True, True)
+    # The node keeps the whole definition; only what search holds is bounded.
+    assert built.connection.execute(
+        "select octet_length(description) > 1000000, "
+        "octet_length(search_text) <= 200000, "
+        "search_tsv @@ to_tsquery('simple', 'concept') "
+        "from catalog_node where id = 'term:concept_0'"
+    ).fetchone() == (True, True, True)
+    assert built.connection.execute(
+        "select counts -> 'warnings' ->> 'source_texts' from catalog_sync "
+        "where run_id = %s",
+        (context.run_id,),
+    ).fetchone() == ("3",)
+
+    embedder.batches.clear()
+    other = root / "terms/concept_1.md"
+    other.write_text(other.read_text().replace("An original", "A changed"))
+    _, status = sync(built)
+
+    assert status == "passed"
+    assert [len(batch) for batch in embedder.batches] == [1]
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

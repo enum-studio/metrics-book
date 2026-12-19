@@ -28,6 +28,11 @@ from metrics_book.column_lineage import (
 )
 from metrics_book.dbt_profile import write_profile
 from metrics_book.project.labels import meta_labels
+from metrics_book.project.profile_settings import (
+    column_profile,
+    model_setting_problems,
+    tested_profile_roles,
+)
 from metrics_book_runner.artifacts import (
     ArtifactError,
     ArtifactTargetMismatchError,
@@ -50,10 +55,6 @@ from metrics_book_runner.catalog.graph import (
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.transform import DBT, TARGET_NAME, attached_model
 from metrics_book_runner.warehouses import manifest_mart_nodes, model_layer
-from metrics_book_runner.warehouses.model_profile import (
-    PROFILE_ROLES,
-    approved_category_labels,
-)
 
 DOCS_STEP = "dbt docs generate"
 # dbt's selector for the tests a YAML file declares, such as not_null.
@@ -134,6 +135,9 @@ class DbtRead:
     # Model columns whose parents could not all be named; they have no edge.
     unresolved: list[UnresolvedColumn]
     tests: list[DbtTest] = field(default_factory=list)
+    # Settings left out because their value cannot be used. They say how a model
+    # is shown, so they are reported and never fail a run.
+    ignored: tuple[str, ...] = ()
 
     @property
     def unresolved_counts(self) -> dict[str, int]:
@@ -385,8 +389,11 @@ def read_dbt(
         key=lambda node: node["name"],
     )
     columns = {node["unique_id"]: _columns(node, catalog) for node in models}
-    profile_roles = _tested_profile_roles(manifest, models)
+    profile_roles = tested_profile_roles(
+        manifest, {node["unique_id"] for node in models}
+    )
     primary_keys = _primary_keys(manifest, models)
+    ignored: list[str] = []
     for node in models:
         model_id = node["unique_id"]
         _add_model(
@@ -395,12 +402,15 @@ def read_dbt(
             columns[model_id],
             profile_roles.get(model_id, {}),
             primary_keys.get(model_id),
+            ignored,
         )
     _add_depends_on(graph, models, manifest["sources"])
     read = _add_column_lineage(
         graph, models, columns, manifest["sources"], dialect, kept
     )
-    return replace(read, tests=_tests(manifest, models, columns))
+    return replace(
+        read, tests=_tests(manifest, models, columns), ignored=tuple(ignored)
+    )
 
 
 def _label_raw_tables(graph: Graph, sources: Artifact) -> None:
@@ -586,40 +596,6 @@ def _columns(model: Artifact, catalog: Artifact) -> list[tuple[str, str | None]]
     return [
         (column["name"], column["data_type"]) for column in model["columns"].values()
     ]
-
-
-def _tested_profile_roles(
-    manifest: Artifact, models: list[Artifact]
-) -> dict[str, dict[str, str]]:
-    roles: dict[str, dict[str, str]] = {}
-    local_models = {node["unique_id"] for node in models}
-    for test in manifest["nodes"].values():
-        if (
-            test.get("resource_type") != "test"
-            or test.get("package_name") != manifest["metadata"]["project_name"]
-        ):
-            continue
-        model = test.get("attached_node")
-        metadata = test.get("test_metadata")
-        if (
-            not isinstance(model, str)
-            or model not in local_models
-            or not isinstance(metadata, dict)
-        ):
-            continue
-        if metadata.get("namespace") not in (None, "dbt"):
-            continue
-        args = metadata.get("kwargs")
-        if not isinstance(args, dict) or not isinstance(
-            column := args.get("column_name"), str
-        ):
-            continue
-        name = metadata.get("name")
-        if name in {"relationships", "unique"}:
-            roles.setdefault(model, {})[column] = "identifier"
-        elif name == "accepted_values":
-            roles.setdefault(model, {}).setdefault(column, "category")
-    return roles
 
 
 # A ref() as dbt writes it into a test's arguments: ref('x'), ref("x") or
@@ -946,7 +922,8 @@ def _add_model(
     model: Artifact,
     columns: list[tuple[str, str | None]],
     profile_roles: dict[str, str],
-    primary_key: list[str] | None = None,
+    primary_key: list[str] | None,
+    ignored: list[str],
 ) -> None:
     attrs: dict[str, object] = {
         "materialization": model["config"]["materialized"],
@@ -959,18 +936,15 @@ def _add_model(
     attrs["labels"] = meta_labels(model)
     profile = model["meta"].get("metrics_book", {})
     if isinstance(profile, dict):
-        if "profile_every_hours" in profile:
-            hours = profile["profile_every_hours"]
-            if type(hours) is not int or not 1 <= hours <= 720:
-                raise ArtifactError(
-                    "profile_every_hours must be an integer from 1 to 720"
-                )
-            attrs["profile_every_hours"] = hours
-        if "profile_on_publish" in profile:
-            enabled = profile["profile_on_publish"]
-            if type(enabled) is not bool:
-                raise ArtifactError("profile_on_publish must be a boolean")
-            attrs["profile_on_publish"] = enabled
+        refused = model_setting_problems(profile)
+        ignored.extend(
+            f"model {model['name']}: meta.metrics_book.{problem.key} {problem.rule}"
+            for problem in refused
+        )
+        unusable = {problem.key for problem in refused}
+        for key in ("profile_every_hours", "profile_on_publish"):
+            if key in profile and key not in unusable:
+                attrs[key] = profile[key]
     model_node = dbt_model_id(model["name"])
     graph.add_node(
         Node(
@@ -985,40 +959,20 @@ def _add_model(
     for name, data_type in columns:
         declared = model["columns"].get(name)
         column_attrs: dict[str, object] = {"data_type": data_type}
-        role = profile_roles.get(name)
-        if declared is not None:
-            meta = declared["meta"]
-            if meta.get("pii") is True:
-                column_attrs["pii"] = True
-            if any(
-                isinstance(constraint, dict)
-                and constraint.get("type") in ("primary_key", "foreign_key")
-                for constraint in declared.get("constraints") or []
-            ):
-                role = "identifier"
-            profile_meta = meta.get("metrics_book")
-            if isinstance(profile_meta, dict) and "profile_role" in profile_meta:
-                role = profile_meta["profile_role"]
-                if not isinstance(role, str) or role not in PROFILE_ROLES:
-                    raise ArtifactError(
-                        "column profile_role must name a supported role"
-                    )
-            if isinstance(profile_meta, dict) and "profile_categories" in profile_meta:
-                labels = approved_category_labels(profile_meta["profile_categories"])
-                if (
-                    labels is None
-                    or role not in {None, "category"}
-                    or "pii" in column_attrs
-                    or "pii" in attrs
-                ):
-                    raise ArtifactError(
-                        "column profile_categories needs unique short labels "
-                        "on a non-PII category"
-                    )
-                role = "category"
-                column_attrs["profile_categories"] = list(labels)
-        if role is not None:
-            column_attrs["profile_role"] = role
+        if declared is not None and declared["meta"].get("pii") is True:
+            column_attrs["pii"] = True
+        profiled = column_profile(
+            declared, profile_roles.get(name), model_pii="pii" in attrs
+        )
+        ignored.extend(
+            f"model {model['name']}, column {name}: "
+            f"meta.metrics_book.{problem.key} {problem.rule}"
+            for problem in profiled.problems
+        )
+        if profiled.categories is not None:
+            column_attrs["profile_categories"] = list(profiled.categories)
+        if profiled.role is not None:
+            column_attrs["profile_role"] = profiled.role
         column_node = dbt_column_id(model["name"], name)
         graph.add_node(
             Node(

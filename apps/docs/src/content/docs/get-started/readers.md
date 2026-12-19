@@ -32,6 +32,7 @@ Every metric has one catalog entry: what it measures, when to use it and how it 
 Follow a metric, and choose how alerts reach you.
 
 - [Get alerts when a number moves](/docs/use/alerts/)
+- [Change an alert you get](/docs/use/alert-rules/)
 
 ## For the people who build it
 

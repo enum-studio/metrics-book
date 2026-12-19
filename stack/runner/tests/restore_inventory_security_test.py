@@ -72,6 +72,9 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "notification_setting",
         "alert_message",
         "alert_message_event",
+        "alert_channel_event",
+        "alert_channel_refusal",
+        "chain_limit",
         "action_send",
         "action_send_grant",
         "delivery_configuration",
@@ -147,6 +150,13 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "FUNCTION public catalog_policy_tag_keys(jsonb) migrator",
         "FUNCTION public alert_filters_valid(jsonb) migrator",
         "FUNCTION public alert_field_valid(text) migrator",
+        "FUNCTION public alert_max_messages_valid(jsonb) migrator",
+        "FUNCTION public alert_message_limit_valid(jsonb) migrator",
+        "FUNCTION public alert_limit_start(jsonb, text, timestamp with time zone) "
+        "migrator",
+        "FUNCTION public alert_personal_limit(text, text, text, text, uuid, uuid, "
+        "jsonb, text) migrator",
+        "FUNCTION public alert_channel_unsent(text) migrator",
         "FUNCTION public policy_tag_lineage_record(uuid, boolean, jsonb, jsonb) "
         "migrator",
         "FUNCTION public publish_intent_record(uuid, uuid, "
@@ -156,6 +166,8 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "FUNCTION public connector_grant_live(text, text) migrator",
         "FUNCTION public page_export_note_masking(uuid, jsonb) migrator",
         "FUNCTION public catalog_change_notify() migrator",
+        "FUNCTION public job_request_api_guard() migrator",
+        "FUNCTION public request_chain(uuid, text, uuid) chain_owner",
     ],
 )
 def test_known_executable_definitions_are_skipped(description: str) -> None:

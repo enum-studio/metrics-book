@@ -299,7 +299,7 @@ quotes it; tell a maintainer.
 
 No agent holds a production credential that can write. Definitions and
 deployments reach production through a reviewed pull request. The access
-exception is a person using their own sign-in through People or `mb access`,
+exception is a person using their own sign-in through Access or `mb access`,
 with Cerbos and transactional audit. CLI changes need an explicit
 `access:write` grant, at most one hour with no refresh. A read login cannot
 change access. Agents do not run access-changing commands unless a person tells
@@ -358,7 +358,9 @@ rule 1 and Production put off limits (`env`, `printenv`, `sops` decrypting,
 `docker exec`, `docker compose config`, `exec` and `run`, `mb ops rollback`, and
 force pushes). They differ in how much of that they hold:
 
-- Claude Code (`.claude/settings.json`) holds all of that list. A command is
+- Claude Code (`.claude/settings.json`) holds all of that list. Its ask rules name
+  how a command starts (`mb`, `uv run mb`, `sudo`, `timeout`, an absolute path),
+  so `VAR=1 mb secrets set` and an `mb` call sent over ssh run unasked. A command is
   matched by its opening words, so `bash -c env` passes, and the Read deny stops
   the Read tool. A `Read(...)` deny does not stop `cat`, `cp` or `python -c`
   through Bash; these commands ask today because they are outside the allow list.

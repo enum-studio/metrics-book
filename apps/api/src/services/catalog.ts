@@ -27,6 +27,7 @@ import {
   type PageMetricDescriptor,
   type ModelField,
   isOneDatasetsDimension,
+  modelPair,
   nodeAttrs,
   shortName,
   type RelationshipAnswer,
@@ -35,6 +36,7 @@ import {
   summaryOf,
   type TermAnswer,
   termAnswer,
+  uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
 import { invalidName } from "./audit-name.js";
@@ -60,6 +62,7 @@ import {
   type SourceCatalog,
   type SourceRow,
 } from "./pipeline-catalog.js";
+import { canStartRun } from "./ops-chain.js";
 import { addSourceActivity, describeSchedules } from "./source-activity.js";
 import { resolvePeriod, type SourcesPeriodQuery } from "./source-period.js";
 import { catalogSync, type Queryable, servedRun } from "./freshness.js";
@@ -134,6 +137,7 @@ import {
   areaOfMetric,
   budgetOwnerOf,
   pagesNaming,
+  sourceOwnerFor,
   technicalOwnerFor,
   treeEdgesOf,
   trustOf,
@@ -330,6 +334,13 @@ export const CATALOG_STATEMENTS = {
      limit $4`,
 };
 
+/** $1 dataset. Every join in force, shown to the reader or not. */
+const ACTIVE_JOINS_STATEMENT = `select id, jsonb_build_array(attrs->'from'->>'model', attrs->'to'->>'model') as pair
+     from catalog_node where kind = 'relationship' and dataset = $1 and attrs->>'active' <> 'false'
+    order by id`;
+/** $1 dataset. The name of every metric, hidden or not. */
+const METRIC_NAMES_STATEMENT = `select name from catalog_node where kind = 'metric' and dataset = $1 order by id`;
+
 /**
  * The statements a snapshot answers from the kept catalog graph's rows: each
  * reads only catalog_node and catalog_edge, whose writes the catalog change
@@ -342,6 +353,8 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   TREE_MODELS_STATEMENT,
   TAG_POLICIES_STATEMENT,
   MODELS_STATEMENT,
+  ACTIVE_JOINS_STATEMENT,
+  METRIC_NAMES_STATEMENT,
   SHOWN_COLUMNS_STATEMENT,
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
@@ -444,7 +457,6 @@ export type MetricEdges = {
 
 /** A dimension's definition that is one column of its model's own table. */
 const PLAIN_COLUMN = /^\s*\{\{\s*#SOURCE\.("?)\w+\1\s*\}\}\s*$/u;
-
 /**
  * What a list of rows is planned from (metric-rows.ts): every model's fields,
  * the hidden ones too, since a row's key or the key of what it points at often
@@ -455,20 +467,40 @@ export type RowSchema = {
   models: {
     name: string;
     label: string | null;
+    /** What each measure's definition names, as `reads` of a field. */
+    measures: Record<string, string[] | null>;
     fields: {
       name: string;
       label: string | null;
       type: string | null;
+      format: string | null;
       hidden: boolean;
       primary_key: boolean;
       /** Worked out by its definition, which may hold a total, and no plain column. */
       calculated: boolean;
+      /**
+       * The fields and measures its definition names, as model.field. Null where
+       * one is not certain: a metric, a model named whole, a word nothing here
+       * has, or a definition the catalog sync could not read (row_columns.py).
+       */
+      reads: string[] | null;
       tags: PolicyTagNote[];
       /** Locked for everyone until the project declares the tag in git. */
       locked: boolean;
     }[];
   }[];
   relationships: RelationshipAnswer[];
+  /**
+   * The two models of each join that `relationships` leaves out and anfra may
+   * still take: one the catalog does not hold, or one this reader is not shown.
+   * Null where the catalog does not say. It plans a list and is in no answer.
+   */
+  unsure_joins: [string, string][] | null;
+  /**
+   * The two models of each active interval join (many_to_many). anfra takes one
+   * over no other way, but may in place of a join of the same two models.
+   */
+  interval_joins: [string, string][];
   /** Whether row rules narrow the dataset: only a declared false says they do not. */
   row_scoped: boolean;
   truncated: boolean;
@@ -1392,20 +1424,85 @@ function catalogService(
             return { answer, id: row.id, dataset: name, rows: 1 };
           }
           if (mode === "rows") {
+            const inForce = await db.query<{ id: string; pair: unknown }>(
+              ACTIVE_JOINS_STATEMENT,
+              [name],
+            );
+            const told = new Set(
+              joins.rows
+                .slice(0, LIST_LIMIT)
+                .flatMap(({ id, ends }) =>
+                  ends.every((end) => located.has(end)) ? [id] : [],
+                ),
+            );
+            const { uncatalogued_joins: uncatalogued, interval_joins } =
+              uncataloguedJoins.parse(row.attrs);
+            const intervals = new Set(
+              interval_joins.map(([a, b]) => JSON.stringify([a, b])),
+            );
+            const { rows: metricNames } = await db.query<{ name: string }>(
+              METRIC_NAMES_STATEMENT,
+              [name],
+            );
+            // A bare word may be one of these, also where a field has its name.
+            const taken = new Set(
+              [...metricNames, ...shown].map((each) => each.name.toLowerCase()),
+            );
+            const named = new Map(
+              [
+                ...shown.flatMap((model) =>
+                  Object.keys(model.attrs.measure_reads).map(
+                    (measure) => `${model.name}.${measure}`,
+                  ),
+                ),
+                ...[...located.values()].map(
+                  ({ model, field }) => `${model}.${field}`,
+                ),
+              ].map((each) => [each.toLowerCase(), each]),
+            );
+            /** The names the sync found in a definition, or null if not certain. */
+            const readsOf = (model: string, names: string[] | null) => {
+              const found = names?.map((name) =>
+                taken.has(name.toLowerCase())
+                  ? undefined
+                  : named.get(
+                      (name.includes(".")
+                        ? name
+                        : `${model}.${name}`
+                      ).toLowerCase(),
+                    ),
+              );
+              return found?.every((at) => at !== undefined) ? found : null;
+            };
             const answer: RowSchema = {
               models: shown.map((model) => ({
                 name: model.name,
                 label: model.label,
+                measures: Object.fromEntries(
+                  Object.entries(model.attrs.measure_reads).map(
+                    ([measure, names]) => [measure, readsOf(model.name, names)],
+                  ),
+                ),
                 fields: (byModel.get(model.id) ?? []).map(
                   ({ name, label, attrs }) => ({
                     name,
                     label,
                     type: attrs.type,
+                    format: attrs.format,
                     hidden: attrs.hidden,
                     primary_key: attrs.primary_key,
                     // Without a definition anfra reads the column of its name.
                     calculated:
                       attrs.aql !== null && !PLAIN_COLUMN.test(attrs.aql),
+                    // An older runner's catalog tells of a plain column alone.
+                    reads: readsOf(
+                      model.name,
+                      attrs.reads ??
+                        (attrs.reads === undefined &&
+                        (attrs.aql === null || PLAIN_COLUMN.test(attrs.aql))
+                          ? []
+                          : null),
+                    ),
                     tags:
                       notes(attrs.policy_tags, attrs.policy_tags_unfit) ?? [],
                     locked:
@@ -1418,6 +1515,20 @@ function catalogService(
                 ),
               })),
               relationships,
+              unsure_joins:
+                uncatalogued === null
+                  ? null
+                  : [
+                      ...uncatalogued.filter(
+                        (pair) => !intervals.has(JSON.stringify(pair)),
+                      ),
+                      ...inForce.rows
+                        .filter(({ id }) => !told.has(id))
+                        .map(({ pair }) => modelPair.parse(pair)),
+                    ],
+              interval_joins: interval_joins.flatMap(([a, b, active]) =>
+                active ? [[a, b]] : [],
+              ),
               row_scoped: !(
                 typeof row.attrs === "object" &&
                 row.attrs !== null &&
@@ -2524,6 +2635,8 @@ function catalogService(
               ? await metricText(db, allowed)
               : (description: string | null) => description;
             const answer = groupSources(rows, text);
+            for (const source of answer.sources)
+              source.owner = sourceOwnerFor(principal, source.owner);
             const now = Date.now();
             const period = resolvePeriod(query, now);
             describeSchedules(answer, period.tz, now);
@@ -2559,6 +2672,12 @@ function catalogService(
                   now,
                 )
               : null;
+            if (!demo)
+              answer.can_start_run = await canStartRun(
+                authorizer,
+                principal,
+                db,
+              );
             if (answer.sources.length)
               answer.period = {
                 since: new Date(period.since).toISOString(),

@@ -46,6 +46,7 @@ export function TitlePart({
   entity,
   tabbed,
   folded,
+  subtitleLine = false,
   exportFormat,
   waiting,
 }: {
@@ -56,19 +57,22 @@ export function TitlePart({
   entity?: ReactNode;
   /** The page has sub pages: the header then names their family. */
   tabbed: boolean;
-  /** The subtitle opens with the (?) instead of keeping its line. */
+  /** On screen, where the (?) beside the title can open the subtitle. */
   folded: boolean;
+  /** The layout keeps the subtitle on its own line. */
+  subtitleLine?: boolean;
   exportFormat?: ExportFormat;
   /** A filter the page needs is open. */
   waiting: boolean;
 }) {
   const print = usePrintMode();
+  const hinted = folded && !subtitleLine;
   return (
     <>
       {print !== null && <PrintLogo theme={theme} />}
       {page.parameter === null ? (
         <div className="page-title-line">
-          <PageTitle page={page} subtitle={folded ? page.subtitle : undefined}>
+          <PageTitle page={page} subtitle={hinted ? page.subtitle : undefined}>
             <h1 className="page-title">
               {tabbed && page.family !== null ? page.family.title : page.title}
             </h1>
@@ -79,7 +83,7 @@ export function TitlePart({
           page={page}
           filters={filters}
           entity={entity}
-          lead={folded ? page.subtitle : undefined}
+          lead={hinted ? page.subtitle : undefined}
           live={folded}
           exported={exportFormat === "pdf" || exportFormat === "pptx"}
           waiting={waiting}
@@ -87,7 +91,7 @@ export function TitlePart({
           named={print === null}
         />
       )}
-      {page.subtitle !== "" && !folded && (
+      {page.subtitle !== "" && !hinted && (
         <p className="page-note">{page.subtitle}</p>
       )}
       {readingTime(page.reading_minutes) !== null && (

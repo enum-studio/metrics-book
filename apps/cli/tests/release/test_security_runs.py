@@ -1,0 +1,232 @@
+"""release.py security-runs names what did not run and refuses a release on it."""
+
+import importlib.util
+import json
+import subprocess
+from fnmatch import fnmatch
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/release.py"
+SPEC = importlib.util.spec_from_file_location("release_runs", SCRIPT)
+assert SPEC and SPEC.loader
+release = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(release)
+
+COMMIT = "a" * 40
+CHAIN = release.ALWAYS_RUN
+RUNNER = "stack/runner/tests/jobs/lineage_security_test.py"
+E2E = "stack/e2e/volume_security_test.py"
+WEB = "apps/web/src/look_security_test.ts"
+SITE = "apps/site/src/logos_security_test.ts"
+FILES = sorted([CHAIN, RUNNER, E2E, WEB, SITE])
+
+
+class Git:
+    """The git answers for a release that changed the given files."""
+
+    def __init__(self, changed: dict[str, str], previous: str = "v1.2.2"):
+        self.changed, self.previous = changed, previous
+        self.listed = FILES
+
+    def __call__(self, argv, cwd, *, env=None, stream=False):
+        if argv[0] == "uv":
+            return "".join(
+                f"{path}::test_one[duckdb]\n{path}::test_two\n"
+                for path in argv
+                if path.endswith(".py")
+            )
+        command = argv[1]
+        if command == "rev-parse":
+            return COMMIT + "\n"
+        if command == "ls-files":
+            assert argv[2:] == list(release.SECURITY_PATHSPECS)
+            return "\n".join(self.listed) + "\n"
+        if command == "describe":
+            if not self.previous:
+                raise subprocess.CalledProcessError(128, argv)
+            return self.previous + "\n"
+        if "--name-only" in argv:
+            return "\n".join(self.changed) + "\n"
+        return self.changed[argv[-1]]
+
+
+def passed(path: str) -> str:
+    if path.endswith(".py"):
+        return "\n".join(
+            f"[gw0] [ 50%] PASSED {path}::{test}@group "
+            for test in ("test_one[duckdb]", "test_two")
+        )
+    relative = path.split("/", 2)[2]
+    return f" \x1b[32m\u2713\x1b[39m  parallel  {relative} (3 tests) 12ms"
+
+
+def proof(
+    folder: Path,
+    lines: list[str],
+    *,
+    sha: str = COMMIT,
+) -> Path:
+    folder.mkdir()
+    (folder / "summary.json").write_text(json.dumps(dict(sha=sha)))
+    (folder / "log.txt").write_text("\n".join(lines) + "\n")
+    return folder
+
+
+def refused(git: Git, results: list[Path]) -> dict:
+    with pytest.raises(release.RefusedError) as error:
+        release.security_runs(Path("."), "1.2.3", results, run=git)
+    assert error.value.result["code"] == "release.security_runs_missing"
+    return error.value.result["value"]
+
+
+RUNNER_CHANGE = {"stack/runner/src/load.py": "+x = 1\n"}
+NEEDED = sorted([CHAIN, RUNNER, E2E])
+
+
+def test_with_no_results_every_security_file_is_named():
+    value = refused(Git(RUNNER_CHANGE), [])
+    assert value["required"] == NEEDED
+    assert value["not_run"] == NEEDED
+    assert value["not_required_not_run"] == sorted([SITE, WEB])
+
+
+def test_the_changed_areas_run_green_pass_and_the_rest_are_still_named(tmp_path):
+    folder = proof(tmp_path / "one", [passed(path) for path in NEEDED])
+    result = release.security_runs(Path("."), "1.2.3", [folder], run=Git(RUNNER_CHANGE))
+    assert result["ok"] and result["required"] == 3
+    assert result["not_required_not_run"] == sorted([SITE, WEB])
+
+
+def test_one_missing_file_refuses(tmp_path):
+    folder = proof(tmp_path / "one", [passed(CHAIN), passed(RUNNER)])
+    assert refused(Git(RUNNER_CHANGE), [folder])["not_run"] == [E2E]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"[gw1] [ 60%] FAILED {E2E}::test_two@group ",
+        f"FAILED {E2E}::test_two - AssertionError",
+        f"{E2E}::test_two SKIPPED (no docker) [ 60%]",
+        f"SKIPPED [1] {E2E}:12: no docker",
+        f"ERROR {E2E}",
+    ],
+)
+def test_a_failure_or_a_skip_in_any_run_refuses(tmp_path, line):
+    good = proof(tmp_path / "good", [passed(path) for path in NEEDED])
+    bad = proof(tmp_path / "bad", [line])
+    assert refused(Git(RUNNER_CHANGE), [good, bad])["failed"] == [E2E]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        " \u276f  parallel  src/look_security_test.ts (3 tests | 1 failed) 9ms",
+        " \u2713  parallel  src/look_security_test.ts (3 tests | 1 skipped) 9ms",
+        " \u2713  parallel  src/look_security_test.ts (0 test) 9ms",
+        " FAIL  parallel  src/look_security_test.ts [ src/look_security_test.ts ]",
+        'This error originated in "src/look_security_test.ts" test file.',
+    ],
+)
+def test_a_vitest_file_that_is_not_clean_refuses(tmp_path, line):
+    change = {"apps/web/src/a.ts": "+x\n"}
+    lines = [passed(CHAIN), passed(E2E), line]
+    value = refused(Git(change), [proof(tmp_path / "one", lines)])
+    assert value["failed"] == [WEB]
+
+
+def one_of_two(path: str) -> str:
+    """What -k, -m, a group, a crashed worker or a time limit leaves: less."""
+    return f"[gw0] [ 50%] PASSED {path}::test_one[duckdb]@group "
+
+
+def test_part_of_a_file_is_not_the_file(tmp_path):
+    lines = [passed(CHAIN), passed(RUNNER), one_of_two(E2E)]
+    value = refused(Git(RUNNER_CHANGE), [proof(tmp_path / "one", lines)])
+    assert value["partly_run"] == [E2E] and value["not_run"] == []
+
+
+def test_two_runs_that_together_pass_every_test_count(tmp_path):
+    first = proof(tmp_path / "one", [passed(CHAIN), passed(RUNNER), one_of_two(E2E)])
+    other = proof(tmp_path / "two", [f"{E2E}::test_two PASSED [100%]"])
+    result = release.security_runs(
+        Path("."), "1.2.3", [first, other], run=Git(RUNNER_CHANGE)
+    )
+    assert result["ok"]
+
+
+def test_a_run_of_another_commit_does_not_count(tmp_path):
+    lines = [passed(path) for path in NEEDED]
+    folder = proof(tmp_path / "one", lines, sha="b" * 40)
+    value = refused(Git(RUNNER_CHANGE), [folder])
+    assert value["not_run"] == NEEDED
+    assert value["ignored_results"] == [
+        dict(results=str(folder), reason="another commit")
+    ]
+
+
+def test_a_log_that_names_no_security_test_is_reported(tmp_path):
+    folder = proof(tmp_path / "one", ["2 checks: 2 passed"])
+    value = refused(Git(RUNNER_CHANGE), [folder])
+    assert value["ignored_results"][0]["reason"] == "its log names no security test"
+
+
+def test_only_test_sources_are_listed_not_their_snapshots():
+    names = ["a_security_test.ts", "a_security_test.stack.test.ts"]
+    spec = release.SECURITY_PATHSPECS
+    assert all(any(fnmatch(n, pattern) for pattern in spec) for n in names)
+    assert not any(fnmatch("a_security_test.ts.snap", pattern) for pattern in spec)
+
+
+@pytest.mark.parametrize(
+    ("path", "areas"),
+    [
+        ("apps/api/src/a.ts", {"apps/api"}),
+        ("stack/compose.yml", None),
+        ("stack/postgres/init/03_sync_roles.sql", None),
+        ("stack/cerbos/config.yaml", None),
+        ("stack/testkit/testkit/__init__.py", None),
+        ("stack/runner/src/load.py", {"stack/runner"}),
+        (".github/workflows/release.yml", None),
+        ("apps/cli/src/metrics_book/assets/skills/a/SKILL.md", {"apps/cli"}),
+        ("README.md", set()),
+        ("packages/client/src/a.ts", {"apps/web"}),
+        ("templates/ecommerce/pages/a.yml", {"apps/cli"}),
+        ("docs/decisions/release.md", set()),
+        ("pnpm-lock.yaml", None),
+    ],
+)
+def test_the_area_of_a_changed_file(path, areas):
+    assert release.area_of(path) == areas
+
+
+def test_version_lines_alone_need_no_area_and_a_real_change_does():
+    bump = '-version = "1.2.2"\n+version = "1.2.3"\n'
+    git = Git({"apps/api/package.json": bump, "stack/runner/pyproject.toml": bump})
+    assert release.changed_areas(Path("."), "1.2.3", git) == set()
+    git = Git({"apps/api/package.json": bump + '+"zod": "11.2.30"\n'})
+    assert release.changed_areas(Path("."), "1.2.3", git) == {
+        "apps/api",
+        "stack/e2e",
+        "stack/tests",
+    }
+
+
+def test_a_file_that_belongs_to_no_area_needs_every_security_file():
+    value = refused(Git({"uv.lock": '+name = "x"\n'}), [])
+    assert value["required"] == FILES
+
+
+def test_a_repository_with_no_previous_tag_is_refused():
+    with pytest.raises(release.RefusedError) as error:
+        release.security_runs(Path("."), "1.2.3", [], run=Git({}, previous=""))
+    assert error.value.result["code"] == "release.no_previous_tag"
+
+
+def test_the_command_refuses_with_exit_1_and_names_the_files(capsys):
+    git = Git(RUNNER_CHANGE)
+    assert release.main(["security-runs", "1.2.3"], root=Path("."), run=git) == 1
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["value"]["not_run"] == NEEDED

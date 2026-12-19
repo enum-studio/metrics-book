@@ -12,6 +12,7 @@ import {
   teamAlertMuteResult,
   type TeamAlerts,
 } from "../services/team-alerts.js";
+import { alertResetId, alertResetShape } from "../services/alert-reset.js";
 import {
   callers,
   describe,
@@ -25,6 +26,7 @@ callers(
   "create_team_alert",
   "update_team_alert",
   "delete_team_alert",
+  "reset_team_alert",
   "team_alert_history",
 );
 
@@ -113,6 +115,29 @@ export function teamAlertRoutes(
             c.req.valid("param").id,
             { revision: c.req.valid("query").revision },
             "delete",
+            c.req.valid("query").dry_run === "true",
+          ),
+        ),
+      ),
+  );
+  routes.post(
+    "/teams/:role/alerts/:id/reset",
+    credential,
+    describe(
+      "reset_team_alert",
+      "Start a team alert over for its current period",
+      alertResetShape,
+    ),
+    validate("query", query),
+    validate("param", path.extend(alertResetId.shape)),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.reset(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param").role,
+            c.req.valid("param").id,
             c.req.valid("query").dry_run === "true",
           ),
         ),

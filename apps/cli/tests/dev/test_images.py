@@ -798,7 +798,9 @@ def test_a_dbt_path_outside_transform_is_refused_before_any_image(
 
 
 def layer(service: str) -> list[str]:
-    return ["docker", "build", "--file", f"stack/{service}.Dockerfile", "."]
+    """A command for a fake docker: it names a recipe and never builds one."""
+    recipe = f"stack/{service}.Dockerfile"
+    return ["docker", "build", "--file", recipe, "."]
 
 
 def test_the_images_after_the_jobs_image_build_at_once(tmp_path: Path) -> None:

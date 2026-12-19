@@ -71,6 +71,7 @@ const TYPE: NonNullable<Page["record_types"]>[number] = {
 const note = (id: string, author: string, text: string): Annotation => ({
   id,
   author,
+  author_name: author === "viewer" ? "Sam Reyes" : null,
   text,
   fields: { text },
   date: "2026-11-05",
@@ -168,6 +169,39 @@ it("offers Add note, and Edit and Hide on the reader's own notes alone, to a rea
   const mine = document.querySelector("[data-trend-notes] li");
   expect(mine?.textContent).toContain("My note");
   expect(mine?.querySelectorAll("button")).toHaveLength(2);
+  // Every note says who wrote it, and "Someone" where the api names nobody.
+  const [first, second] = document.querySelectorAll("[data-trend-notes] li");
+  expect(first?.textContent).toContain("Sam Reyes");
+  expect(second?.textContent).toContain("Someone");
+  expect(second?.textContent).not.toContain("ada");
+});
+
+it("keeps a note over its limit in the box, marked and unsent", async () => {
+  const requests = posted();
+  await show(WRITER, {}, undefined, true);
+  await press(document.querySelector("[data-add-note]"));
+  const text = sheet("Add note")?.querySelector("textarea");
+  if (!(text instanceof HTMLTextAreaElement)) throw new Error("no text field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(text, "x".repeat(281));
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  expect(text.getAttribute("aria-invalid")).toBe("true");
+  expect(sheet("Add note")?.textContent).toContain(
+    "1 character over the limit",
+  );
+  expect(sheet("Add note")?.querySelector("[aria-live]")?.textContent).toBe(
+    "Over the character limit",
+  );
+  await press(
+    sheetButtons("Add note").find((each) => each.textContent === "Save"),
+  );
+  expect(text.value).toHaveLength(281);
+  expect(requests.filter((each) => each.url.includes("/actions/"))).toEqual([]);
 });
 
 it("shows no note control to a reader the page offers no annotation action", async () => {

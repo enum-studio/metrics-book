@@ -29,6 +29,7 @@
   "src/services/catalog-tree.test.ts",
   "src/services/compiled-sql.test.ts",
   "src/services/dataset-outline.test.ts",
+  "src/services/channel-failures.test.ts",
   "src/services/delivery-configuration.test.ts",
   "src/services/filtered-metrics.test.ts",
   "src/services/goals-data.test.ts",
@@ -46,6 +47,7 @@
   "src/services/page-asks.test.ts",
   "src/services/page-export-conditions.test.ts",
   "src/services/page-export-periods.test.ts",
+  "src/services/page-export-address.test.ts",
   "src/services/page-export-scope.test.ts",
   "src/services/page-markdown.test.ts",
   "src/services/page-metric-names.test.ts",
@@ -73,6 +75,8 @@
   "src/services/metric-rows-plan.test.ts",
   "src/services/metric-rows-verdict.test.ts",
   "src/services/metric-rows-layout.test.ts",
+  "src/services/metric-rows-joins.test.ts",
+  "src/services/row-sieve.test.ts",
   "src/services/source-period.test.ts",
   "src/services/alert-fields.test.ts"
 ]

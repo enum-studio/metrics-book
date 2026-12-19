@@ -448,7 +448,9 @@ def test_build_cache_used_within_the_hour_stays_over_the_cap(
 def test_untagged_images_go_only_on_a_test_host_and_never_kept_or_used(
     docker: FakeDocker,
 ) -> None:
-    just_untagged = (NOW - timedelta(minutes=10)).isoformat()
+    # The clean reads the real clock, and NOW is from when this file was
+    # imported: late in a long run it is over an hour old.
+    just_untagged = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
     for name, extra, created in [
         ("left", {}, OLD),
         ("kept", {clean.KEEP: ""}, OLD),

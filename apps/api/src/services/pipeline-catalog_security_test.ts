@@ -140,6 +140,7 @@ it("shows only authorized sources and nested raw tables, and audits the read", a
     expect(await service.catalogSources(none)).toEqual({
       sources: [],
       truncated: false,
+      can_start_run: false,
     });
     expect(
       (
@@ -149,6 +150,30 @@ it("shows only authorized sources and nested raw tables, and audits the read", a
         )
       ).rows,
     ).toEqual([{ decision: "allow", status: "ok" }]);
+    // A source's owner is free text: an address reaches a browser session and
+    // never this connector, and a team handle reaches both.
+    const browser = {
+      ...viewer,
+      via: "browser" as const,
+      connection: { kind: "session" as const, id: "source-owner" },
+    };
+    for (const [owner, told] of [
+      ["Jane <jane@example.com>", undefined],
+      ["jane@example.com", undefined],
+      ["@acme/data", "@acme/data"],
+      ["Data team (@acme)", "Data team (@acme)"],
+    ] as const) {
+      await fixture.db.query(
+        "update catalog_node set attrs = attrs || jsonb_build_object('owner',$2::text) where id=$1",
+        [fixture.id.source, owner],
+      );
+      expect((await service.catalogSources(viewer)).sources[0]?.owner).toBe(
+        told,
+      );
+      expect((await service.catalogSources(browser)).sources[0]?.owner).toBe(
+        owner,
+      );
+    }
   } finally {
     await fixture.remove();
     await migrator.query(

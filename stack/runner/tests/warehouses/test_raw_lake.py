@@ -73,6 +73,19 @@ def test_each_write_disposition_lands_in_the_raw_lake_alone(
     assert not warehouse.build_path.exists()
 
 
+@pytest.mark.parametrize("strategy", ["truncate-and-insert", "insert-from-staging"])
+def test_a_table_of_the_raw_lake_is_emptied_by_either_way_to_replace_it(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    strategy: str,
+) -> None:
+    monkeypatch.setenv("DESTINATION__REPLACE_STRATEGY", strategy)
+    for rows in ([document(1, 1)], [], [document(2, 1)]):
+        load(duckdb_warehouse, tmp_path, rows, "replace")
+        assert lake_rows(duckdb_warehouse, VERSIONS) == ([(1, 1)] if rows else [])
+
+
 def test_documents_are_json_columns_in_zstd_files(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:

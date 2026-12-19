@@ -451,6 +451,7 @@ def test_list_live_budgets_names_total_and_split(budget_api) -> None:
         "key": None,
         "fields": {"value": "12345678901234567890.1250"},
         "author": "person",
+        "author_name": "Sam Reyes",
         "version": 2,
         "hidden": False,
         "metric": "net_sales",

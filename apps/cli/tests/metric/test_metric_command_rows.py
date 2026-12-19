@@ -15,6 +15,7 @@ ID = "4fca0f3e-4b1c-4d63-9d3c-0d7c5a3b9f10"
 ROWS = {
     "total": 2,
     "listed": 2,
+    "left_out": 0,
     "sum": "900719925474.0993",
     "share": None,
     "columns": [
@@ -25,10 +26,14 @@ ROWS = {
             "type": "text",
             "role": role,
             "mask": None,
+            "shown": True,
+            "link": None,
         }
         for name, role in (("order_id", "key"), ("amount", "value"))
     ],
     "hidden_columns": [],
+    "dropped_columns": [],
+    "unchecked_columns": [],
     "records": [["A\x1b[31m1", "900719925474.0992"], ["A2", "0.0001"]],
     "result_id": ID,
     "next_cursor": None,
@@ -158,6 +163,44 @@ def test_rows_text_prints_every_digit_and_no_control_characters(run: Run) -> Non
     assert "\x1b" not in stdout
 
 
+def test_rows_text_writes_a_number_in_its_fields_format(run: Run) -> None:
+    columns = ROWS["columns"]
+    assert isinstance(columns, list)
+    key, value = columns
+    number = {**key, "role": "other", "type": "number"}
+    rows = {
+        **ROWS,
+        "columns": [
+            {**number, "name": "quantity", "format": "#,##0"},
+            {**number, "name": "price", "format": "[$€]#,##0.00"},
+            {**number, "name": "weight", "format": None},
+            # An api older than the field sends none.
+            {**number, "name": "year"},
+            {**value, "type": "number", "format": "0"},
+        ],
+        "records": [
+            ["40.0000", "12.5000", "40.0000", "2026", "5.1000"],
+            ["1200.0000", "1200.0000", "12.5000", None, "0.0001"],
+        ],
+    }
+    body = {**ANSWER, "rows": rows}
+    _, stdout, _ = run("shop.sales", body=body)
+    assert '"40" | "€12.50" | "40" | "2026" | "5.1000"' in stdout
+    assert '"1,200" | "€1,200.00" | "12.5" | none | "0.0001"' in stdout
+    _, stdout, _ = run("shop.sales", "--json", body=body)
+    assert json.loads(stdout)["data"]["rows"]["records"] == rows["records"]
+
+
+def test_rows_of_a_deployment_older_than_this_mb_are_refused(run: Run) -> None:
+    """0.5.23 answers without left_out. The wire contract says so, not a crash."""
+    older = {key: value for key, value in ROWS.items() if key != "left_out"}
+    code, stdout, _ = run("shop.sales", "--json", body={**ANSWER, "rows": older})
+    assert code == 1
+    [refusal] = json.loads(stdout)["refusals"]
+    assert refusal["code"] == "remote.protocol"
+    assert "versions" in refusal["suggestion"]
+
+
 def test_rows_text_names_the_part_its_rows_come_to(run: Run) -> None:
     part = {
         "name": "discount",
@@ -180,6 +223,28 @@ def test_rows_text_names_the_part_its_rows_come_to(run: Run) -> None:
     # A metric that is its own one part has no line of its own for it.
     _, stdout, _ = run("shop.sales")
     assert "part:" not in stdout
+
+
+def test_rows_text_prints_what_a_person_sees_and_names_what_was_left_out(
+    run: Run,
+) -> None:
+    columns = ROWS["columns"]
+    assert isinstance(columns, list)
+    key, value = columns
+    rows = {
+        **ROWS,
+        "columns": [value, {**key, "shown": False}],
+        "records": [["5.00", "A1"]],
+        "dropped_columns": ["City"],
+        "unchecked_columns": ["Store"],
+    }
+    _, stdout, _ = run("shop.sales", body={**ANSWER, "rows": rows})
+    assert "dropped_columns: City" in stdout
+    assert "unchecked_columns: Store" in stdout
+    assert "5.00" in stdout
+    assert "order_id" not in stdout and "A1" not in stdout
+    _, stdout, _ = run("shop.sales", "--json", body={**ANSWER, "rows": rows})
+    assert json.loads(stdout)["data"]["rows"]["records"] == [["5.00", "A1"]]
 
 
 def test_rows_refuses_a_filter_that_is_not_a_field_and_a_value(run: Run) -> None:

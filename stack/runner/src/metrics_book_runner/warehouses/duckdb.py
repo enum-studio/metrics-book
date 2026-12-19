@@ -1297,9 +1297,9 @@ class DuckdbWarehouse(PruningWarehouse):
         )
 
     def dlt_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
-        from metrics_book.dlt_json import dlt
+        from metrics_book_runner.warehouses.duckdb_pipeline import DuckdbDestination
 
-        return dlt.destinations.duckdb(
+        return DuckdbDestination(
             credentials=resolved_credentials(
                 str(self.build_path),
                 read_only=False,

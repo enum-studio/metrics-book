@@ -48,11 +48,18 @@ from metrics_book.project.pipelines import (
     package_settings,
 )
 from metrics_book.project.schedules import maintenance_refusal
+from metrics_book.project.source_docs import FILE as SOURCE_DOC_FILE
+from metrics_book.project.source_docs import (
+    read_source_doc,
+    source_doc_problems,
+)
+from metrics_book.project.source_docs import relative as source_doc_path
 from metrics_book.project.syncs import load_syncs
 from metrics_book.project.warehouse_drops import FILE as DROPS_FILE
 from metrics_book.project.warehouse_drops import DropsError, load_drops
 from metrics_book.project.writes import SCHEMAS as WRITE_SCHEMAS
 from metrics_book.project.writes import read_writes
+from metrics_book.record_publish import published_types
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.secrets.manifest import MANIFEST_FILE, ManifestNameError
 from metrics_book.secrets.scopes import project_folder_findings
@@ -79,7 +86,7 @@ def project_of(path: Path) -> Path | None:
             or (
                 inside.parts[0] == "pipelines"
                 and len(inside.parts) == 3
-                and inside.name in ("__init__.py", PIPELINE_FILE)
+                and inside.name in ("__init__.py", PIPELINE_FILE, SOURCE_DOC_FILE)
             )
             or (inside.name == META_FILE and inside.as_posix().startswith(f"{APPS}/"))
             or any(
@@ -213,6 +220,57 @@ def raw_lake_findings(home: Path, warehouse: str) -> list[dict[str, object]]:
     return findings
 
 
+def source_doc_findings(home: Path) -> list[dict[str, object]]:
+    """Each package's catalog.json as the chain's catalog step reads it."""
+    if (home / "access/anonymous.yml").is_file():
+        # The open demo shows the words shipped with its sample data instead.
+        return []
+    packages = [
+        path.parent.name for path in sorted((home / "pipelines").glob("*/__init__.py"))
+    ]
+    try:
+        if published_types(home):
+            packages.append("records")
+    except ProjectError:
+        pass  # load_project refuses the records file under its own code.
+    findings: list[dict[str, object]] = []
+    for package in packages:
+        file = str(home / source_doc_path(package))
+        try:
+            doc = read_source_doc(home, package)
+            problems = [] if doc is None else source_doc_problems(doc)
+        except ProjectError as error:
+            findings.append(
+                {
+                    "file": file,
+                    "line": 0,
+                    "what": str(error),
+                    "code": codes.PIPELINES_CATALOG_INVALID,
+                    "field": error.field,
+                    "value": error.value,
+                    "rule": str(error),
+                    "suggestion": error.suggestion,
+                }
+            )
+            continue
+        for problem in problems:
+            field = f"{source_doc_path(package)}:{problem.field}"
+            findings.append(
+                {
+                    "file": file,
+                    "line": 0,
+                    "what": f"{field}: {problem.rule}; it is {problem.value}",
+                    "code": codes.PIPELINES_CATALOG_INVALID,
+                    "field": field,
+                    "value": problem.value,
+                    "rule": problem.rule,
+                    "suggestion": problem.suggestion,
+                    **({} if problem.shown is None else {"severity": "warning"}),
+                }
+            )
+    return findings
+
+
 def record_publish_findings(home: Path) -> list[dict[str, object]]:
     if not any((parent / ".git").exists() for parent in (home, *home.parents)):
         return []
@@ -313,8 +371,9 @@ def main(argv: list[str] | None = None) -> int:
         for pipeline_finding in [
             *pipeline_findings(home),
             *pipeline_settings_findings(home),
+            *source_doc_findings(home),
         ]:
-            failed = True
+            failed |= pipeline_finding.get("severity") != "warning"
             print(json.dumps(pipeline_finding))
         project = None
         reported = ""

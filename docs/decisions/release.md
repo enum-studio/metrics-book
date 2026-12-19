@@ -5,7 +5,7 @@ These are the Phase 10 release decisions. The release workflow and packaging are
 Before tagging the merge commit, three things pass on that commit:
 
 1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
-2. `release_dry_run.py --version <version>`, which builds the release and starts its api image (A light dry run, below).
+2. `release_dry_run.py --version <version>`, which builds the release and starts its api image, with `--native-only` on a test server (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
 
 No full suite runs at a release. `release.py verify --heavy` runs one when a maintainer asks for it: `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
@@ -23,6 +23,8 @@ E2e runs outside `mb check` because the full release proof can exceed its delibe
 
 **The dry run starts the native api image with no network and no environment.** It runs `node dist/db/migrate.js` and `node dist/main.js`, as the image's CMD does, each in a container of its own name, and passes only when each gets as far as refusing its first missing setting (`Error: <NAME> is not set`). It fails with `dry_run.api_image_start` on `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_PATH_NOT_EXPORTED` or `SyntaxError`, matched on the output rather than the exit code, and names a failed pull, a container Docker could not start and an entry past 300 seconds apart from those. 0.5.19 shipped an api image that crashed at its first import (#751): no step a tag required started the image. The check proves what the api imports at start; a module it loads later, on a request, is not covered.
 
+**On the test servers the proof is `--native-only`.** They are amd64, where the arm64 images build under emulation: on 19 December 2026 a two-platform dry run did not finish within a proof's 60 minutes, and the same commit passed with `--native-only` in 4 minutes. The release workflow still builds both platforms, each on a native runner.
+
 **One dry run at a time on a Docker host.** Its registry and builder have fixed names, so a second run refuses with `dry_run.already_running` before it makes anything, and a run removes only a registry or builder its own create made. On 17 December 2026 a second run's cleanup removed the registry of a 0.5.20 dry run in progress.
 
 Stops being right when a full suite runs before every tag.
@@ -32,6 +34,14 @@ Stops being right when a full suite runs before every tag.
 **Run `uv run pytest stack/runner/tests/jobs/incremental_chain_security_test.py` on the test VM before each release, on the commit to be tagged.** It takes one project with incremental models through real chains, from a first build to a rebuild of everything, and after each one reads the mart as two people through the api, Cerbos and anfra. On 15 December 2026 a release passed every test and locked a live project's columns on the second run of its incremental models: only a person's query showed it, and no test made one after a second chain. It is named because the release's changed areas may not include the chain, and `release.py verify --heavy`, which runs it with every security test, runs only on request. Its short test, three chains, also runs in `mb check` for a change to the chain, transform, the lineage step or its rules, publish, the DuckDB warehouse or the dbt macros `mb init` writes (`INCREMENTAL_SOURCES` in `apps/cli/src/metrics_book/checks/light.py`).
 
 Stops being right when a full suite runs before every tag.
+
+## Naming what did not run
+
+**`release.py security-runs <version>` passes on the commit to be tagged before the tag is pushed.** Give it each targeted run's result folder, copied from the server: `--results <folder>`, once per run, holding `summary.json` and `log.txt`. It names every `*_security_test` file that did not run, and exits 1 while one the release needs has not run whole and green: every file of an area changed since the previous tag, `stack/e2e` and `stack/tests` when anything in the stack changed, and the incremental chain test. A version bump alone changes no area, and a changed file that belongs to no area, such as a lockfile, a workflow or `stack/compose.yml`, needs every file. So does a change under `stack/` outside `runner`, `monitoring`, `e2e` and `tests`, since other areas' tests guard it. On 19 December 2026, 0.5.25 was tagged with three of these sets never run.
+
+A pytest file counts as run when every test that `pytest --collect-only` finds in it at this commit passed in one of the folders, so `-k`, `-m`, an end to end group, a crashed worker or a time limit leaves it partly run until the rest passes. Run with `-v -n 2` or more, which puts each result on its own line. A Vitest file counts when the default reporter marks it passed with nothing skipped. A failure or a skip in any folder given keeps the file failed. Only a folder of this commit counts. GitHub Actions cannot see the server's results, so `check-tag` does not ask: the person or agent who tags does.
+
+Stops being right when the release workflow runs the security tests itself.
 
 ## No merge queue
 

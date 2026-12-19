@@ -18,6 +18,7 @@ import type { AheadAdmission } from "./compile-ahead.js";
 import { deadlinedPool } from "./deadlined-pool.js";
 import { createOpsAction } from "./ops-action.js";
 import { createOpsBudgets } from "./ops-budgets.js";
+import { createOpsChain } from "./ops-chain.js";
 import { createOpsHealth, readCorePattern } from "./ops-health.js";
 import { createOpsJobs } from "./ops-jobs.js";
 import { createOpsQueries } from "./ops-queries.js";
@@ -71,6 +72,8 @@ export function createOpsRuntime(deps: {
     processes?: EngineProcessHealth[];
   }>;
   now?: () => number;
+  /** What the project declares that every publish sets off; a started run names how much. Nothing unless main.ts says. */
+  publishSetsOff?: { alertRules: number; syncs: number };
 }) {
   const credentialPool = deadlinedPool(deps.databaseUrl);
   const readPool = deadlinedPool(deps.databaseUrl);
@@ -270,6 +273,13 @@ export function createOpsRuntime(deps: {
       }),
     },
     opsJobs: createOpsJobs({ ...common, pool: jobPool, readPool: jobReadPool }),
+    opsChain: createOpsChain({
+      act,
+      authorizer: deps.authorizer,
+      pool: jobPool,
+      readPool: jobReadPool,
+      declared: deps.publishSetsOff ?? { alertRules: 0, syncs: 0 },
+    }),
   };
   return {
     appDeps,

@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -15,12 +16,14 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from metrics_book.project import ProjectError
-from metrics_book.project.labels import load_labels
+from metrics_book.project.labels import FILE as LABELS_FILE
+from metrics_book.project.labels import load_labels, shortened
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import POLICY_TAGS_FILE, load_policy_tags
 from metrics_book.secrets import load_manifest
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book.templates.library import library_root
+from metrics_book.text import UNSTORABLE
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.dbt import (
     KEPT_TRACES,
@@ -177,6 +180,9 @@ def hash_inputs(
         # [] for none, so an unchanged project gets the marker the API's
         # filter reach needs rewritten.
         "uncatalogued_joins": b"1",
+        # The same for the interval_joins among them, which the plan of a list of
+        # rows needs.
+        "interval_joins": b"1",
         # Bumped on each change of what a description gives its node's attributes
         # (semantic.py description_attrs) or its search text (search_text.py), so
         # an unchanged project gets both, and its embeddings, rewritten.
@@ -315,6 +321,30 @@ class Stretches:
             print("mbr: catalog_step_not_recorded", file=sys.stderr)
 
 
+def report_ignored(
+    context: JobContext,
+    stretches: "Stretches",
+    warnings: dict[str, int],
+    source_texts: Sequence[str],
+    profile_settings: Sequence[str],
+) -> None:
+    """Says what the catalog left out or shortened: in the job's log, on its
+    step and as a count on the sync. `mb check` says the same with the fix: it
+    refuses what is left out and warns of what is shortened."""
+    found = {"source_texts": source_texts, "profile_settings": profile_settings}
+    warnings.update({kind: len(lines) for kind, lines in found.items() if lines})
+    # A name from a project file can hold what Postgres refuses in the step.
+    lines = [
+        UNSTORABLE.sub("\ufffd", context.redact(line))
+        for lines in found.values()
+        for line in lines
+    ]
+    for line in lines:
+        print(f"mbr: catalog.text_ignored: {line}", file=sys.stderr)
+    if lines:
+        stretches.detail["ignored"] = lines[:20]
+
+
 def run(context: JobContext) -> None:
     digest = ""
     embedder: Embedder | None = None
@@ -333,8 +363,12 @@ def run(context: JobContext) -> None:
                 stretches.start("read catalog graph")
                 artifacts = read_artifacts(root)
         manifest, catalog = artifacts
+        ignored: list[str] = []
         sources = read_sources(
-            context.project.root, context.warehouse, context.project.stack.schedules
+            context.project.root,
+            context.warehouse,
+            context.project.stack.schedules,
+            ignored=ignored,
         )
         transform = read_dbt(
             manifest, catalog, sources, context.warehouse.sql_dialect, KEPT_TRACES
@@ -345,6 +379,14 @@ def run(context: JobContext) -> None:
             relation: name for name, relation in mart_relations(manifest).items()
         }
         warnings: dict[str, int] = {}
+        ignored += [
+            f"{LABELS_FILE}: labels.{name}.{field}: shown shortened, "
+            f"{shown} of {written} characters"
+            for name, field, shown, written in shortened(
+                load_labels(context.project.root)
+            )
+        ]
+        report_ignored(context, stretches, warnings, ignored, transform.ignored)
         folder_readmes = read_model_folders(
             context.project.root / "transform", manifest, warnings
         )

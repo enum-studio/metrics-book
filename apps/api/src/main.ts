@@ -1,3 +1,4 @@
+import { createRowsChoice } from "./services/metric-rows-choice.js";
 import { createTeamAlerts } from "./services/team-alerts.js";
 import { createAlertEditors } from "./services/alert-editors.js";
 import {
@@ -357,7 +358,18 @@ const secrets = createSecrets({
   gitSha: config.gitSha,
   baseUrl: config.publicBaseUrl,
 });
+const reverseEtl = loadReverseEtlCatalog(
+  config.projectRoot,
+  process.env.MB_SYNC_ENABLED === "1",
+  config.anonymous === null ? [] : catalog.syncExamples,
+);
 const ops = createOpsRuntime({
+  publishSetsOff: {
+    alertRules: pages.alert_rules.length,
+    syncs: reverseEtl.syncs.filter(
+      (entry) => entry.trigger === "after_publish" && !entry.example,
+    ).length,
+  },
   maskingKey: maskingKey(config.authSecret),
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
   admission: anfraAdmission,
@@ -410,11 +422,6 @@ const {
   publish_model_sql: publishModelSql,
   publish_compiled_model_sql: publishCompiledModelSql,
 } = projectSourceSettings(config.projectRoot);
-const reverseEtl = loadReverseEtlCatalog(
-  config.projectRoot,
-  process.env.MB_SYNC_ENABLED === "1",
-  config.anonymous === null ? [] : catalog.syncExamples,
-);
 /**
  * The report, model test and catalog services over one authorizer and audit
  * log: the request path's, and the pages' planner's own
@@ -613,6 +620,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({
@@ -834,6 +842,7 @@ const answerWarmUp = createAnswerWarmUp({
 warmUpRef.current = answerWarmUp;
 const teamAlerts = createTeamAlerts({
   teams,
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
@@ -842,6 +851,7 @@ const teamAlerts = createTeamAlerts({
   authorizer,
 });
 const personalAlerts = createPersonalAlerts({
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
@@ -852,6 +862,7 @@ const personalAlerts = createPersonalAlerts({
 });
 const app = createApp({
   queryLimiter: limiter,
+  rowsChoice: createRowsChoice({ pages, authorizer, datasets: catalog }),
   pageRead,
   openedPages,
   goals: createGoalsService({

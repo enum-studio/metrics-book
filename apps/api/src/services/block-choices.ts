@@ -10,6 +10,13 @@ import {
   type FilterSearch,
   type PageFilters,
 } from "@metrics-book/charts/page-filters";
+import {
+  openRowsOf,
+  openRowsPlace,
+  openRowsPrefix,
+  tableBreakdown,
+  type OpenRows,
+} from "@metrics-book/charts/table-breakdown";
 import type { PageAnswer } from "./pages.js";
 import { ServiceError } from "./service-error.js";
 
@@ -26,6 +33,106 @@ export function refuseBlockChoices(
   refuseTrendGrains(sections, search, applied);
   refuseTableSplits(sections, search);
 }
+
+type Sections = PageAnswer["sections"];
+
+/** The places of the tables, each at the split asked for, whose rows fold out. */
+const foldingTables = (sections: Sections) =>
+  sections.flatMap(({ blocks }, section) =>
+    blocks.flatMap(({ table }, block) =>
+      table !== undefined && tableBreakdown(table) !== undefined
+        ? [`${String(section)}.${String(block)}`]
+        : [],
+    ),
+  );
+
+/** Whether any of these filters says which rows of a table stand open. */
+export const opensRows = (search: FilterSearch) =>
+  Object.keys(search).some((key) => openRowsPlace(key) !== undefined);
+
+/**
+ * What names rows one by one in a search: a table opened row by row, which
+ * opening every row shortens, and any other listed rows, which go only with
+ * the table's keys.
+ */
+export function listedRows(search: FilterSearch) {
+  const places = new Set(
+    Object.keys(search).flatMap((key) => openRowsPlace(key) ?? []),
+  );
+  const tables = [...places].map((place) => {
+    const prefix = openRowsPrefix(place);
+    const { all, named } = openRowsOf(prefix, search);
+    const listed = ["open", "closed"].some(
+      (name) => [search[`${prefix}${name}`] ?? []].flat().length > 0,
+    );
+    return { opened: !all && named.length > 0, listed };
+  });
+  return {
+    opened: tables.some(({ opened }) => opened),
+    listed: tables.some(({ opened, listed }) => listed && !opened),
+  };
+}
+
+/**
+ * Refuses open rows for a place that holds no table whose rows fold out: the
+ * caller would take the closed rows for the open ones. `sections` hold each
+ * table at the split asked for. A row that is not in the table is no refusal,
+ * since a table's rows change with the period; the export says it is missing.
+ */
+export function refuseOpenRows(sections: Sections, search: FilterSearch) {
+  const places = foldingTables(sections);
+  for (const [key, given] of Object.entries(search)) {
+    const place = openRowsPlace(key);
+    if (place === undefined) continue;
+    const folds = places.includes(place);
+    const value = [given].flat().join(",").slice(0, 80);
+    if (folds && (!key.endsWith(".openall") || value === "1")) continue;
+    throw new ServiceError(
+      400,
+      "pages.open_not_offered",
+      folds
+        ? `${key} opens every row when it is 1.`
+        : `Block ${place} of this page is no table whose rows fold out.`,
+      undefined,
+      {
+        field: `filters.${key}`,
+        value,
+        rule: "A row opens in a table with a breakdown, under the table's place on the page: `open` once for each row's key, or `openall` as 1.",
+        suggestion: folds
+          ? `Use ${key}=1, or leave the key out.`
+          : places.length > 0
+            ? `Use ${places.map((each) => `${openRowsPrefix(each)}open`).join(", ")}.`
+            : "Leave the key out: no table of this page has rows that fold out.",
+      },
+    );
+  }
+}
+
+/** The open rows of one table as an export draws it, and the place their filters name. */
+export type TableOpenRows = OpenRows & { place: string };
+
+/**
+ * Each table whose rows fold out with the rows `search` opens, by the table's
+ * own inputs. Read before any block is left out, which would move its place.
+ */
+export const openRowsByTable = (
+  sections: Sections,
+  search: FilterSearch,
+): ReadonlyMap<object, TableOpenRows> =>
+  new Map(
+    foldingTables(sections).flatMap((place) => {
+      const [section = -1, block = -1] = place.split(".").map(Number);
+      const table = sections[section]?.blocks[block]?.table;
+      return table === undefined
+        ? []
+        : [
+            [
+              table,
+              { ...openRowsOf(openRowsPrefix(place), search), place },
+            ] as const,
+          ];
+    }),
+  );
 
 function refuseTableSplits(
   sections: PageAnswer["sections"],
@@ -122,7 +229,8 @@ function refuseTrendGrains(
  * The filters an export's renderer sends, with each trend's step and each
  * table's split under the name the renderer finds that block by. It sees only
  * the export's own datasets, so where two trends share a first metric and the
- * first is left out, the second loses its number.
+ * first is left out, the second loses its number. Open rows are named by their
+ * table's place, which moves up where a block or a section before it is gone.
  */
 export function renderedBlockChoices(
   sections: PageAnswer["sections"],
@@ -134,22 +242,53 @@ export function renderedBlockChoices(
   ) => boolean | PageAnswer["sections"][number]["blocks"][number] | undefined,
 ) {
   const filters = Object.fromEntries(
-    Object.entries(search).filter(([key]) => !isBlockChoiceKey(key)),
+    Object.entries(search).filter(
+      ([key]) => !isBlockChoiceKey(key) && openRowsPlace(key) === undefined,
+    ),
   );
   const keys = blockChoiceKeys(sections);
   // An empty block keeps the places, so one place names both keys.
+  const drawn = sections.map(({ blocks }, at) => ({
+    blocks: blocks.map((block, index) => {
+      const place = `${String(at)}.${String(index)}`;
+      const visible = shown(block, keys[place], place);
+      return visible === true ? block : visible || undefined;
+    }),
+  }));
   const rendered = blockChoiceKeys(
-    sections.map(({ blocks }, at) => ({
-      blocks: blocks.map((block, index) => {
-        const place = `${String(at)}.${String(index)}`;
-        const visible = shown(block, keys[place], place);
-        return visible === true ? block : visible || {};
-      }),
-    })),
+    drawn.map(({ blocks }) => ({ blocks: blocks.map((block) => block ?? {}) })),
   );
   for (const [place, key] of Object.entries(rendered)) {
     const chosen = search[keys[place] ?? key];
     if (chosen !== undefined) filters[key] = chosen;
   }
+  const places = renderedPlaces(drawn);
+  for (const [key, value] of Object.entries(search)) {
+    const place = openRowsPlace(key);
+    const moved = place === undefined ? undefined : places.get(place);
+    if (place !== undefined && moved !== undefined)
+      filters[key.replace(openRowsPrefix(place), openRowsPrefix(moved))] =
+        value;
+  }
   return filters;
+}
+
+/** Where each block stands once those left out are gone, as `sectionsInView` (pages.ts) leaves them out. */
+function renderedPlaces(
+  sections: readonly { blocks: readonly unknown[] }[],
+): Map<string, string> {
+  const places = new Map<string, string>();
+  let section = 0;
+  for (const [at, { blocks }] of sections.entries()) {
+    const kept = blocks.flatMap((block, index) =>
+      block === undefined ? [] : [index],
+    );
+    for (const [to, from] of kept.entries())
+      places.set(
+        `${String(at)}.${String(from)}`,
+        `${String(section)}.${String(to)}`,
+      );
+    if (kept.length > 0 || blocks.length === 0) section += 1;
+  }
+  return places;
 }

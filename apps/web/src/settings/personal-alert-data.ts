@@ -15,5 +15,20 @@ export const personalAlertsQuery = queryOptions({
 export const createPersonalAlert = (body: PersonalAlertInput) =>
   read(api.POST("/api/v1/me/alerts", { body }));
 
+export const resetPersonalAlert = (id: string) =>
+  read(api.POST("/api/v1/me/alerts/{id}/reset", { params: { path: { id } } }));
+
+/** Changes nothing but the limit: no check starts and nothing is sent again. */
+export const setPersonalAlertLimit = (
+  id: string,
+  max_messages: PersonalAlert["max_messages"],
+) =>
+  read(
+    api.PATCH("/api/v1/me/alerts/{id}", {
+      params: { path: { id } },
+      body: { max_messages },
+    }),
+  );
+
 export const removePersonalAlert = (id: string) =>
   read(api.DELETE("/api/v1/me/alerts/{id}", { params: { path: { id } } }));
