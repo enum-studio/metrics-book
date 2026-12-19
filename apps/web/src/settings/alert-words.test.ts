@@ -9,6 +9,7 @@ import {
   numbers,
   ruleSentence,
   type MetricFacts,
+  messageLimitText,
 } from "./alert-words";
 
 const FACTS: MetricFacts = {
@@ -93,4 +94,12 @@ it("headlines the latest change, or no number when the metric is masked", () => 
   expect(
     latestFigure({ ...preview, masked: true }, when, "value", percent),
   ).toBeNull();
+});
+
+it("says a limit for each Slack channel only where the alert posts in one", () => {
+  const limit = { count: 3, per: "week" } as const;
+  expect(messageLimitText(limit, "each person", true)).toBe(
+    "Sends each person at most 3 emails and 3 Slack messages a week, and at most 3 messages a week in each Slack channel. Metrics Book still shows everything.",
+  );
+  expect(messageLimitText(limit, "each person")).not.toContain("channel");
 });

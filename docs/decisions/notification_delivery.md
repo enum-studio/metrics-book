@@ -248,8 +248,8 @@ and it lists the values. Spec:
 - **Nobody goes quiet without that line.** The event keeps in `last_line` that it
   carried it. A limit set below what was sent already, or a last message without
   an answer from the provider, would end in silence. So over the limit, when the
-  newest confirmed message of the window did not carry the line, one `extra`
-  message goes out with it, at most one a window. A line counts only for a limit
+  newest message of the window did not carry the line or was not confirmed, one
+  `extra` message goes out with it, and never two in a row. A line counts only for a limit
   of the same kind: "the last today" does not say that the week is used up, so a
   limit changed from a day to a week says it again. So does one that was raised,
   sent more and was lowered again. If that one is not confirmed either, the

@@ -8093,9 +8093,10 @@ Daily digests and question events stay on the queue above.
   payload and no release, and its values stay untold. It counts for one person
   and channel, or one Slack channel, so nobody can use up another's. The
   constraints on both tables keep the count from 1 to 100. The queue refuses a
-  personal or team event whose state names another limit than its rule. At most
-  one message over the limit goes out in a window, to say that it is reached when
-  no confirmed one did. A person changes the limit of their own alert through
+  personal or team event whose state names another limit than its rule. A
+  message over the limit goes out only to say that it is reached, when the newest
+  one did not say so or was not confirmed, and never two in a row. Within a
+  window only a changed limit can cause another. A person changes the limit of their own alert through
   `alert_personal_limit`, which finds it by its owner and writes that field and
   their waiting messages only. The claim gives the lane the word `day`, `week` or `month` beside the handle, and
   the lane adds its own fixed line, so no text from the database reaches a

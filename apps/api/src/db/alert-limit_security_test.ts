@@ -506,6 +506,21 @@ it("lets one message over the limit say so when none before it did, and never a 
   await tell(widened, day(4));
   expect(await sendAll()).toEqual([]);
 
+  // Raised after the extra one, so a message said nothing again, and then lowered.
+  let moved = await teamRule(null);
+  for (const number of [1, 2, 3]) await tell(moved, day(number));
+  expect(await sendAll()).toHaveLength(3);
+  for (const [number, count, sent] of [
+    [4, 2, ["member email last:month"]],
+    [5, 6, ["member email"]],
+    [6, 3, ["member email last:month"]],
+    [7, 3, []],
+  ] as const) {
+    moved = await relimit(moved, { count, per: "month" });
+    await tell(moved, day(number));
+    expect(await sendAll()).toEqual(sent);
+  }
+
   // Without an answer to it either, still at most one over the limit.
   const unanswered = await teamRule({ count: 1, per: "month" });
   for (const number of [1, 2]) {
@@ -792,6 +807,32 @@ it("lets a daily digest through whatever the limit, and counts none of it", asyn
   expect(await tell(rule, day(6))).toMatchObject({ inbox: 1, digest: true });
 });
 
+it("shows in the inbox what comes up while the last message is being sent", async () => {
+  const limited = await personalRule({ count: 1, per: "month" });
+  const unlimited = await personalRule(null);
+  for (const rule of [limited, unlimited]) {
+    // A person who chose email alone for this alert.
+    await owner.query(
+      "update notification_setting set rule_channels=rule_channels||jsonb_build_object($1::text,array['email']) where user_id='member'",
+      [rule.name],
+    );
+    await tell(rule, day(1));
+    const claim = await takeMessage();
+    if (!claim) throw new Error("Missing claim");
+    await tell(rule, day(1), { groups: ["DK", "SE"] });
+    await deliver(claim);
+  }
+  const shown = async (rule: Rule) =>
+    (
+      await owner.query<{ country: string }>(
+        `select "group"->>'country' as country from notification where rule=$1 and inbox_visible order by 1`,
+        [rule.name],
+      )
+    ).rows.map(({ country }) => country);
+  expect(await shown(limited)).toEqual(["SE"]);
+  expect(await shown(unlimited)).toEqual([]);
+});
+
 async function channelCheck() {
   const run = randomUUID();
   await owner.query(
@@ -964,6 +1005,29 @@ it("says in a Slack channel that the limit is reached, and tells the admins when
   await queue(4, month, "margin_flat");
   expect(await sendChannels()).toEqual([]);
   expect(await reasonsToAdmins()).toEqual([]);
+
+  // Raised after the extra one, so a message said nothing again, and then lowered.
+  for (const [number, count, sent] of [
+    [5, 6, ["leadership"]],
+    [6, 3, ["leadership last:month"]],
+    [7, 3, []],
+  ] as const) {
+    await queue(number, { count, per: "month" }, "margin_flat");
+    expect(await sendChannels()).toEqual(sent);
+  }
+  // Raised, and then nobody knows whether the next message arrived: it told of no limit.
+  for (const [number, count, sent, result] of [
+    [1, 2, ["leadership"], "ok"],
+    [2, 2, ["leadership last:month"], "ok"],
+    [3, 5, ["leadership"], "timeout"],
+    [4, 3, ["leadership last:month"], "ok"],
+    [5, 3, [], "ok"],
+  ] as const) {
+    await queue(number, { count, per: "month" }, "margin_wide");
+    expect(await sendChannels(result)).toEqual(sent);
+  }
+  expect(await reasonsToAdmins()).toEqual(["timeout"]);
+  await owner.query("delete from notification where recipient_user_id='admin'");
 
   // Two in a row without an answer: the third is held back, and an admin hears.
   for (const number of [1, 2]) {
