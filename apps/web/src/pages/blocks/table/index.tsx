@@ -37,6 +37,7 @@ import {
   tableText as text,
   tableTotalLabel,
   tableWithout,
+  pivotHeading as label,
   type PartRefusal,
   type TableColumn,
 } from "@metrics-book/charts/page-queries";
@@ -64,7 +65,7 @@ import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { Loading } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
-import { sentence, readable, shownName } from "../../../shell/text";
+import { readable, shownName } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
 import {
   pageTarget,
@@ -123,7 +124,6 @@ import {
   type SignedInPageViewer,
 } from "../../viewer";
 
-const label = (name: string) => sentence(name.split(/[.:]/).at(-1) ?? name);
 /** A metric value the number formats can draw: a number, or decimal text. */
 const numeric = (value: unknown): value is number | `${number}` =>
   (typeof value === "number" && Number.isFinite(value)) ||

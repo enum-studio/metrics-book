@@ -2369,9 +2369,12 @@ export const pivotText = (
   return pivotLabel(value);
 };
 
-/** A field's last name part in words, the heading a pivot gives its axes. */
+/**
+ * A field's last name part in words: the heading of a pivot's axes and of a
+ * table's columns, where a record column is `record:<type>`.
+ */
 export const pivotHeading = (name: string) =>
-  sentence(name.split(".").at(-1) ?? name);
+  sentence(name.split(/[.:]/).at(-1) ?? name);
 
 /**
  * The cells of a cut answer without its last row, which the cut may have left
