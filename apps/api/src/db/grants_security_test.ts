@@ -3215,6 +3215,8 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["api_rw"],
   ],
+  ["alert_channel_current", ["jsonb"], true, "pg_catalog, pg_temp", []],
+  ["alert_channel_end", ["uuid", "text"], true, "pg_catalog, pg_temp", []],
   [
     "alert_channel_finish",
     ["uuid", "text", "jsonb"],
@@ -3264,6 +3266,7 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["api_rw"],
   ],
+  ["alert_channel_unsent", ["text"], false, "pg_catalog, pg_temp", []],
   [
     "alert_follow_up_explain",
     [
@@ -3317,6 +3320,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     true,
     "pg_catalog, pg_temp",
     ["sync_grant_consumer"],
+  ],
+  [
+    "alert_personal_limit",
+    ["text", "uuid", "jsonb", "text"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
   ],
   [
     "alert_rule_reset",
@@ -3508,7 +3518,7 @@ async function pageDeliveryFunctionPrivileges(session: pg.PoolClient) {
           where privilege_type='EXECUTE' and grantee<>proowner order by 1) as grantees
         from pg_proc where pronamespace='public'::regnamespace and
           (starts_with(proname,'action_send_') or starts_with(proname,'alert_channel_') or starts_with(proname,'alert_message_') or starts_with(proname,'notification_')
-          or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
+          or starts_with(proname,'page_export_') or proname in ('alert_follow_up_explain','alert_personal_limit','alert_rule_reset','record_apply_unchecked','page_preview_observe_catalog','declared_fields_problem','delivery_reconcile','expire_page_exports','record_fields_problem'))
         order by proname,pronargs,proargtypes`,
     )
   ).rows;
@@ -3549,6 +3559,13 @@ it.each([
   ],
   [
     "alert_channel_event",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_channel_refusal",
     [
       ["api_rw", ["SELECT"]],
       ["backup_reader", ["SELECT"]],

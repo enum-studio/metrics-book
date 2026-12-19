@@ -17,7 +17,11 @@ import { WEEK_STARTS } from "../brand/load.js";
 import type { Logger } from "../log.js";
 import { appOfClient } from "../auth/client-ids.js";
 import { jsonBytes, type AlertMessageState } from "./alert-message-render.js";
-import type { AlertWindow, createAlertService } from "./alerts.js";
+import {
+  TooManyGroups,
+  type AlertWindow,
+  type createAlertService,
+} from "./alerts.js";
 import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
@@ -30,7 +34,7 @@ import {
   type DatasetCatalog,
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
-import { readForChannel } from "./alert-channel-read.js";
+import { readForChannel, type ChannelRefusal } from "./alert-channel-read.js";
 import {
   CHANNEL_FAILURES,
   channelFailure,
@@ -38,7 +42,7 @@ import {
   PERSON_FAILURES,
 } from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
-import { linkTarget, resolveStored } from "./links.js";
+import { alertLink, linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
 import { authorizeInChunks } from "./visibility.js";
 
@@ -166,6 +170,8 @@ export const deliveryNotificationShape = z.object({
   reason: channelFailure,
   /** The reason in words, with what to do about it. */
   message: z.string(),
+  /** Nobody knows whether it arrived. */
+  uncertain: z.boolean(),
   link: z.string().nullable(),
   link_target: linkTarget,
   created_at: z.string(),
@@ -498,8 +504,9 @@ export function createNotifications(
                 id: row.id,
                 ...told,
                 metric: row.metric,
-                message: CHANNEL_FAILURES[told.reason],
-                ...resolveStored(ui, row.link as string),
+                message: CHANNEL_FAILURES[told.reason].message,
+                uncertain: CHANNEL_FAILURES[told.reason].uncertain ?? false,
+                ...alertLink(ui, told.alert, row.link as string),
                 created_at: (row.created_at as Date).toISOString(),
                 read_at: (row.read_at as Date | null)?.toISOString() ?? null,
               });
@@ -662,20 +669,30 @@ export function createNotifications(
 }
 
 /**
- * The pending checks that may be evaluated now. A saved alert is checked at
- * once. A data run asks for its check when it publishes and writes its catalog
- * after that, so its check waits for that catalog: evaluated before, a message
- * would name a generation the same run replaces. A run that ended, or whose
- * runner is gone, writes none. Its check goes ahead on the current catalog,
- * once that is this version's ($1): under another version's it would find no
- * metric and end without a word, such as when a deploy stopped the run.
+ * How long a check waits before each further try when something failed that can
+ * pass, such as a short outage. The database keeps the tries and the time, so a
+ * restart does too. Repeating a check says nothing twice: the period stays that
+ * of `requested_at`, and the inbox and the queues know what they told.
  */
-const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id
+const RETRY_AFTER = ["1 minute", "5 minutes", "15 minutes"] as const;
+
+/**
+ * The pending checks that may be evaluated now. Every check waits until the
+ * current catalog is this version's ($1), as after a deploy: under another
+ * version's it would find no metric and end without a word. A saved alert is
+ * then checked at once, also while a data run works. A data run asks for its
+ * check when it publishes and writes its catalog after that, so its check
+ * waits for that catalog too: evaluated before, a message would name a
+ * generation the same run replaces. A run that ended, or whose runner is gone,
+ * writes none, and its check goes ahead on the current one.
+ * A check that waits for any of this, or for another try, takes no place.
+ */
+const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id,c.attempts,c.failures
   from alert_check c left join run r on r.id=c.run_id
-  where c.status='pending' and (c.run_id is null or (
-    (${RUN_STATUS}<>'running' or exists (
+  where c.status='pending' and (c.not_before is null or c.not_before<=now())
+    and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)
+    and (c.run_id is null or ${RUN_STATUS}<>'running' or exists (
       select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
-    and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)))
   order by c.requested_at,c.id limit 20`;
 
 export function createAlertChecks(deps: {
@@ -757,6 +774,8 @@ export function createAlertChecks(deps: {
     states: Map<string, { period: string; state: AlertMessageState }>;
     evaluated: number;
     failures: number;
+    /** How many of the failures no later try can mend. */
+    lasting: number;
     catalogSyncId: string | null;
     sourceDigest: string | null;
     rowScoped: boolean;
@@ -816,12 +835,14 @@ export function createAlertChecks(deps: {
         states: new Map(),
         evaluated: 0,
         failures: resources.length ? 1 : 0,
+        lasting: 0,
         catalogSyncId,
         sourceDigest,
         rowScoped,
       };
     let evaluated = 0;
     let failures = 0;
+    let lasting = 0;
     const notices: Notice[] = [];
     const states = new Map<
       string,
@@ -914,6 +935,15 @@ export function createAlertChecks(deps: {
                 shown,
               );
         if (!answers) throw new Error("Personal alert evaluator unavailable");
+        // Overtaken by a newer catalog, the evaluation answers nothing, which
+        // must not pass for a number within its limit.
+        if (answers.length === 0) {
+          const { rows } = await deps.pool.query<{ id: string }>(
+            CURRENT_CATALOG,
+          );
+          if (rows[0]?.id !== catalogSyncId)
+            throw new Error("A newer catalog was published during the check");
+        }
         // Each recipient's values come from their own query, masked for them.
         // A metric masked for this recipient evaluates to null and never
         // triggers, and a query masking refused, on a breakdown dimension
@@ -980,6 +1010,7 @@ export function createAlertChecks(deps: {
         }
       } catch (error) {
         failures++;
+        if (error instanceof TooManyGroups) lasting++;
         failure(check, rule.name, error);
       }
     }
@@ -989,6 +1020,7 @@ export function createAlertChecks(deps: {
         states,
         evaluated,
         failures,
+        lasting,
         catalogSyncId,
         sourceDigest,
         rowScoped,
@@ -1014,6 +1046,7 @@ export function createAlertChecks(deps: {
       states,
       evaluated,
       failures,
+      lasting,
       catalogSyncId,
       sourceDigest,
       rowScoped,
@@ -1021,17 +1054,30 @@ export function createAlertChecks(deps: {
   }
   /**
    * Queues a project alert for each Slack channel it names. A channel that may
-   * not have it gets nothing, and the admins hear why; a number that could not
-   * be read now is a failure of the check, and the next one reads it again.
+   * not have it gets nothing, and the admins hear why. A number that could not
+   * be read now fails the check, which reads it again; after its `last` try the
+   * admins hear of that too.
    */
   async function queueForChannels(
     client: pg.PoolClient,
     check: { id: string; requested_at: Date },
     rule: CatalogAlertRule,
-  ): Promise<number> {
-    if (deps.notificationChannels?.includes("slack") !== true) return 0;
-    const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    last: boolean,
+  ): Promise<{ failures: number; lasting: number }> {
     let failures = 0;
+    let lasting = 0;
+    if (deps.notificationChannels?.includes("slack") !== true)
+      return { failures, lasting };
+    const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    /** Keeps why the channel gets nothing, or forgets it when it can be read. */
+    const refuse = (channel: string, why: ChannelRefusal | null) =>
+      client.query("select alert_channel_refused($1,$2,$3,$4,$5)", [
+        check.id,
+        channel,
+        rule.name,
+        metric,
+        why,
+      ]);
     for (const channel of new Set(
       rule.notify.flatMap((t) => channelOf(t) ?? []),
     ))
@@ -1045,16 +1091,12 @@ export function createAlertChecks(deps: {
         );
         if (read.refused === "unavailable")
           throw new Error("Channel read unavailable");
-        if (read.refused !== null) {
-          await client.query("select alert_channel_refused($1,$2,$3,$4,$5)", [
-            check.id,
-            channel,
-            rule.name,
-            metric,
-            read.refused,
-          ]);
-          continue;
+        await refuse(channel, read.refused);
+        if (read.refused === "too_many_groups") {
+          failures++;
+          lasting++;
         }
+        if (read.refused !== null) continue;
         const { answer } = read;
         const over = rankGroups(
           answer.when,
@@ -1088,8 +1130,12 @@ export function createAlertChecks(deps: {
       } catch (error) {
         failures++;
         failure(check.id, rule.name, error);
+        if (last)
+          await refuse(channel, "unavailable").catch((cause: unknown) => {
+            failure(check.id, rule.name, cause);
+          });
       }
-    return failures;
+    return { failures, lasting };
   }
   async function drain() {
     const client = await deps.pool.connect();
@@ -1108,10 +1154,23 @@ export function createAlertChecks(deps: {
         requested_at: Date;
         personal_rule_id: string | null;
         team_rule_id: string | null;
+        attempts: number;
+        failures: number;
       }>(DUE_CHECKS, [deps.gitSha]);
       for (const check of rows) {
         let evaluated = 0;
         let failures = 0;
+        // Failures no later try can mend: those each try meets again, and the
+        // follow-ups that could not be opened, which only the first one opens.
+        let lasting = 0;
+        let followUps = check.failures;
+        const retryAfter = RETRY_AFTER[check.attempts];
+        const configured =
+          check.personal_rule_id === null && check.team_rule_id === null
+            ? deps.rules.filter((rule) =>
+                check.datasets.includes(rule.metric.dataset),
+              )
+            : [];
         const deliveries: {
           rule: CatalogAlertRule;
           notice: Notice;
@@ -1135,23 +1194,11 @@ export function createAlertChecks(deps: {
             check.personal_rule_id !== null ? personal[0]?.owner : undefined;
           if (check.personal_rule_id !== null && boundOwner === undefined) {
             await client.query(
-              "update alert_check set status='passed',finished_at=now() where id=$1",
+              "update alert_check set status='passed',finished_at=now(),not_before=null where id=$1",
               [check.id],
             );
             continue;
           }
-          const configured =
-            check.personal_rule_id === null && check.team_rule_id === null
-              ? deps.rules
-                  .filter((rule) =>
-                    check.datasets.includes(rule.metric.dataset),
-                  )
-                  .map((rule) => ({
-                    rule,
-                    personal: undefined,
-                    team: undefined,
-                  }))
-              : [];
           const resolved = await recipients(
             check.id,
             configured.length > 0 || teams.length > 0
@@ -1160,7 +1207,11 @@ export function createAlertChecks(deps: {
           );
           failures += resolved.failures;
           for (const { rule, personal: scoped, team } of [
-            ...configured,
+            ...configured.map((rule) => ({
+              rule,
+              personal: undefined,
+              team: undefined,
+            })),
             ...personal.map((entry) => ({
               rule: entry.rule,
               personal: entry,
@@ -1184,6 +1235,7 @@ export function createAlertChecks(deps: {
               );
               evaluated += result.evaluated;
               failures += result.failures;
+              lasting += result.lasting;
               for (const [recipient, { period, state }] of result.states) {
                 // The inbox rows of one person and their message are queued
                 // together or not at all, so the next check sees them as new.
@@ -1252,8 +1304,6 @@ export function createAlertChecks(deps: {
               failures++;
               failure(check.id, rule.name, error);
             }
-            if (!scoped && !team)
-              failures += await queueForChannels(client, check, rule);
           }
           // A refused follow-up must never suppress a notification or another rule.
           const opened = new Map<string, string | null>();
@@ -1293,7 +1343,7 @@ export function createAlertChecks(deps: {
               if (!attached.rows[0]?.attached)
                 throw new Error("Follow-up attachment refused");
             } catch (error) {
-              failures++;
+              followUps++;
               failure(check.id, rule.name, error);
             }
           }
@@ -1301,8 +1351,28 @@ export function createAlertChecks(deps: {
           failures++;
           failure(check.id, "recipients", error);
         }
+        // After the people and outside their try: what keeps a person's read
+        // from starting must not leave a channel without a message or a reason.
+        for (const rule of configured) {
+          const queued = await queueForChannels(
+            client,
+            check,
+            rule,
+            retryAfter === undefined,
+          );
+          failures += queued.failures;
+          lasting += queued.lasting;
+        }
+        if (failures > lasting && retryAfter !== undefined) {
+          await client.query(
+            "update alert_check set attempts=attempts+1,not_before=now()+$2::interval,evaluated=$3,failures=$4 where id=$1 and status='pending'",
+            [check.id, retryAfter, evaluated, followUps],
+          );
+          continue;
+        }
+        failures += followUps;
         await client.query(
-          "update alert_check set status=$2,finished_at=now(),evaluated=$3,failures=$4 where id=$1",
+          "update alert_check set status=$2,finished_at=now(),not_before=null,evaluated=$3,failures=$4 where id=$1",
           [check.id, failures ? "failed" : "passed", evaluated, failures],
         );
       }

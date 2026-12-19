@@ -3,7 +3,7 @@ title: Alerts and notifications
 description: Watch a metric, publish a shared alert, and choose when and where notifications arrive.
 ---
 
-Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month, after each data refresh. A personal or team alert is also evaluated as soon as it is saved. Weeks follow the project's week start.
+Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month, after each data refresh. A personal or team alert is also evaluated as soon as it is saved. Right after an update of Metrics Book, that waits for the first data refresh of the new version. Weeks follow the project's week start.
 
 ## Watch a metric yourself
 
@@ -77,7 +77,11 @@ notifications:
 
 The channel gets one message per alert and period, with the groups over the limit and their numbers. A group that passes the limit later in the same period arrives as a reply in that message's thread. Text from your data cannot mention anyone. The link opens the alert in Metrics Book, where each reader signs in and sees what they have access to. Quiet hours and the daily digest are settings of a person and do not apply to a channel.
 
-Metrics Book cannot know who reads a channel. A channel therefore gets only what every signed-in person may see, which is what the role `viewer` sees, and otherwise nothing at all. Whoever reviews the alert answers for guests in the channel and for people from other companies. `mb check` refuses an alert that names a channel when:
+A channel gets only what the role `viewer` sees, and otherwise nothing at all. Anyone in the Slack channel can read it, with or without a Metrics Book account. That includes guests of your Slack workspace, who can come from outside your company. A channel shared with another organisation through Slack Connect gets nothing.
+
+Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in `.github/CODEOWNERS`. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
+
+`mb check` refuses an alert that names a channel when:
 
 - the metric is in a restricted domain, or the project's policies keep it from `viewer`;
 - the dataset has row rules, so each person sees their own rows;
@@ -90,7 +94,9 @@ The same is decided again when the alert is checked and when the message is sent
 
 ### When a channel gets nothing
 
-Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
+The alert itself says it, in **Settings > Alert rules**: "not delivered", "not confirmed" or "held back by the message limit" per channel, with the day and the reason in words. Everyone who may read the alert sees that, never a number they may not see. `mb alerts list --json` gives the same under `slack_channels`.
+
+Project admins also get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It opens the alert. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
 
 | What happened | What to do |
 |---|---|
@@ -99,11 +105,13 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 | The channel is archived | Unarchive it, or list another channel. |
 | The channel is shared with another organisation | Use a channel that only your own organisation can join. Metrics Book sends no numbers to a shared one. |
 | The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
-| Access changed, so not everyone may see the number | Notify people or roles instead. |
+| Access changed, so the role `viewer` no longer sees the number | Notify people or roles instead. |
+| The numbers could not be read | The alert is read again up to three times, after about 1, 5 and 15 minutes. The notice comes when that did not help, and the alert is checked again after the next data refresh. |
+| The alert has more than 1,000 groups | Use a breakdown with fewer groups, or watch the total. |
 
-A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
+A message that surely never left is sent again up to three times, after about 1, 5 and 15 minutes: Slack was too busy, could not be reached or did not say whether the channel can take it, or Metrics Book restarted. Any other message that Slack refused goes out at the next check, if that one looks at the same period. When Slack did not confirm a message, nobody knows whether it arrived, so it is not sent again and the notice says so.
 
-To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. This works for a personal alert and for a team's alert. A project alert changes in git.
+To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent if the latest period is still past the limit. Members who muted a team's alert keep their entries and are not told. An alert can be reset once in 10 minutes. This works for a personal alert and for a team's alert. A project alert changes in git.
 
 ## Limit an alert's messages
 
@@ -111,16 +119,23 @@ An alert can send at most a number of messages a day, week or month. Personal, t
 
 ```bash
 mb alerts create shop.sales --label "Sales drop" --change=-10% --max-messages 3/week
+mb alerts set --id ID --max-messages 1/day
 mb alerts set --team finance --id ID --expect-revision REVISION --max-messages none
 ```
 
-In `alerts/<rule_name>.yml` it is `max_messages: { count: 3, per: week }`.
+The second line changes your own alert, the third a team's. In `alerts/<rule_name>.yml` it is `max_messages: { count: 3, per: week }`.
 
 The limit counts for each person, emails and Slack messages separately, and for each Slack channel. A reply in a thread counts as a message. One that was surely refused does not. Days, weeks and months are calendar ones, in the timezone of the person's notification settings and in UTC for a Slack channel. A week starts on the project's `week_starts`.
 
-The last message that the limit allows ends with "Last message from this alert this week. More changes show in Metrics Book only." After that the inbox still records everything, and says "Slack: not sent" beside what was held back. Project admins get no notice about it. The next check of the same period in a new week sends what was held back, if it is still over the alert's limit.
+The last message that the limit allows says so: "This is the last email from this alert this week. If it fires again, you will see it in Metrics Book." In a Slack channel it is posted to the whole channel, also when it is a reply in a thread.
 
-A daily digest covers all alerts in one message, so it comes whatever the limit and uses up none of it. A changed limit holds at once. A reset starts the count over. A personal alert changed on the screen is replaced by a new one, so its count starts over too.
+After that the inbox shows each person what was held back, as unread and with "Slack: not sent" beside it. That holds for someone who turned the inbox off for the alert too. A channel has no inbox. There, the opened alert says that the limit held the message back, and the alert and its metric show the numbers.
+
+If the alert still fires for the same day, week or month when the new window starts, the next check sends it. A daily alert has usually moved on to a newer day by then, so what was held back stays in Metrics Book only.
+
+A daily digest covers all alerts in one message, so it comes whatever the limit and uses up none of it. A reset starts the count over.
+
+A changed limit holds at once, also for a message that still waits, and what was sent before it counts. If the new limit is used up already, one more message goes out to say so, at most one in each window. The same happens when nothing confirmed that the last message arrived. If that one is not confirmed either, the project admins get a notice for a Slack channel. Changing only the limit of a personal alert starts no new check. Any other change on the screen replaces it with a new alert, and its count starts over.
 
 ## Choose channels and delivery times
 

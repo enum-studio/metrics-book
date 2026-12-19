@@ -474,7 +474,12 @@ file and grants no read or write operation.
   values. An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
-  as a filter's values do, and go in no query. On a later load of that exact address, with the shared filters
+  as a filter's values do, and go in no query. An export is asked with them in
+  its `filters`: a PDF or PowerPoint keeps them in its `page_export` row until
+  that expires, and the render's URL holds them, as both do for a filter's
+  values. The export reads the parts of every row by the same queries as the
+  screen, each decided, masked and audited, and the open keys only choose what
+  is drawn. On a later load of that exact address, with the shared filters
   unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like
@@ -8001,12 +8006,19 @@ Daily digests and question events stay on the queue above.
   payload and no release, and its values stay untold. It counts for one person
   and channel, or one Slack channel, so nobody can use up another's. The
   constraints on both tables keep the count from 1 to 100. The queue refuses a
-  personal or team event whose state names another limit than its rule. The
-  claim gives the lane the word `day`, `week` or `month` beside the handle, and
+  personal or team event whose state names another limit than its rule. At most
+  one message over the limit goes out in a window, to say that it is reached when
+  no confirmed one did. A person changes the limit of their own alert through
+  `alert_personal_limit`, which finds it by its owner and writes that field and
+  their waiting messages only. The claim gives the lane the word `day`, `week` or `month` beside the handle, and
   the lane adds its own fixed line, so no text from the database reaches a
   message this way.
-- A project alert may name a Slack channel listed in `stack.yml`. Its readers
-  are not known, guests and other companies included, so it is read as a
+- A project alert may name a Slack channel listed in `stack.yml`. It gets what
+  the role `viewer` sees, and anyone in the Slack channel can read it, with or
+  without an account. That includes guests of the workspace, who can come from
+  other companies. A channel shared with another organisation through Slack
+  Connect is refused below. Posted numbers stay in Slack after access closes, and
+  people who join the channel later read them too. So the alert is read as a
   principal of kind `channel` with the role `viewer` and no attribute. Cerbos
   decides every dataset of the metric, a row rule refuses before any query runs,
   and it unmasks no policy tag, whatever the project's policies say, so a
@@ -8017,13 +8029,26 @@ Daily digests and question events stay on the queue above.
   gives the channel nothing, since a line without the number still tells that a
   limit was crossed. Every decision and query is audited under
   `channel:<name>`.
+- Who may read a project alert also reads what became of its channels, in their
+  notification settings. The same decision as for the alert itself comes first, so
+  an alert they may not read shows neither its channel nor its state. They get the
+  channel's name, a state, a time and a sentence, and never a value, a group, a
+  setting or Slack's text. On a dataset with a row rule they get a check's refusal
+  only, because a message alone tells that a limit was passed.
 - A channel's messages have a queue of their own (`alert_channel_event`). No
   role writes it: `api_rw` queues and approves and `sync_grant_consumer` takes,
   releases and finishes, through security-definer functions. The queue refuses
   a withheld state, a value behind a policy tag and a personal or team alert.
   Before each send the api decides the channel's datasets again and audits it.
-  Release ends the event when the access revision or the catalog changed since,
-  or after ten seconds.
+  Release gives nothing to the lane when the access revision or the catalog
+  changed since, or after ten seconds.
+- A channel message goes again only when nothing can have reached Slack and the
+  cause can pass: it was not released, Slack limited the rate, its address was not
+  found, or Slack did not answer about the channel. `alert_channel_end` alone
+  decides that. It drops the handle and the approval, so the old sender can release
+  and finish nothing, and the next claim is decided afresh on the access of then.
+  It allows three more tries, and none when the catalog changed. A timeout or any
+  other answer after the post left is final.
 - The database names a channel as the project does. Only `stack.yml` in the
   image gives its Slack id, the lane accepts none of a direct message, and the
   alert's file there must still name the channel. A written row cannot send a
@@ -8032,18 +8057,20 @@ Daily digests and question events stay on the queue above.
   Slack about that channel. It sends nothing unless the app is a member, the
   channel is open and no other organisation shares it, and nothing without an
   answer. Guests of the own workspace are not seen: the reviewer of the pull
-  request answers for them. Slack could change the channel between the question
+  request answers for them. A new project's `CODEOWNERS` names one for `/alerts/`,
+  and `mb check` warns an existing project whose alert names a channel without. Slack could change the channel between the question
   and the post.
 - When a channel gets nothing it should have had, every admin gets an inbox
   notice with the alert, the channel and a reason from a closed list. A message
-  that a newer catalog overtook is told too. These have none: Slack turned off in
-  `stack.yml`, before the check or while a message waits; a metric that could not
-  be read during the check, which fails the check; a message with no new value
-  left; a value found while an earlier message is being sent, which the next check
-  of the same period says; and a new value of an alert with more than 500 over its
+  that a newer catalog overtook is told too, and so is an alert that four tries of
+  its check could not read, or one with more than 1,000 groups. These have none:
+  Slack turned off in `stack.yml`, before the check or while a message waits; a
+  message with no new value left; a value found while an earlier message is being sent, which the next check
+  of the same period says; a new value of an alert with more than 500 over its
   limit, once the channel was told some; and a message that the alert's own limit
-  held back, which the last message before it said. The notice holds no value, no group and
-  none of Slack's text. One about a message that was not decided, refused or
+  held back, when a message that Slack confirmed told the channel so. When none
+  did, the admins are told (`message_limit`). The notice holds no value, no group
+  and none of Slack's text. One about a message that was not decided, refused or
   failed, at the check or the send, also tells the admin that a limit was passed.
   It is listed and counted only while its reader holds the role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows
@@ -11447,10 +11474,13 @@ requests. An enqueue failure records a failed `alert_check` step without
 undoing the publish.
 
 One API worker holds a database advisory lock while draining. LISTEN wakes
-it; a periodic scan catches lost notifications. A data run's check waits until
-that run wrote its catalog or ended, and until the current catalog is that of
-the api's own version. The scan picks it up then. The queue pins its requested
-time, so retrying a check uses the same period. Recipient assignments and
+it; a periodic scan catches lost notifications. Every check waits until the
+current catalog is that of the api's own version, because under another one it
+would find no metric and pass without having looked. A data run's check also waits
+until that run wrote its catalog or ended. The scan picks them up then. The queue pins its requested
+time, so retrying a check uses the same period. A check with a failure that can
+pass goes back to the queue at most three times. `alert_check.attempts` and
+`not_before` hold that, and no other check waits for it. Recipient assignments and
 roles come from current database access state and are resolved once per check.
 Notifications are saved before any follow-up is opened. Recipient, rule and
 follow-up failures are isolated and counted in `alert_check.failures`; a refused
@@ -11705,7 +11735,19 @@ reviewed definition and filters; a malformed window falls back to the page
 range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
 the filters). An export refuses a step `trendSteps` does not offer, and a name
 no trend has. It stores the filters under the names its renderer gives the
-trends, and the render bearer's read must equal them. A step moves a window's
+trends, and the render bearer's read must equal them. The keys of a table's open
+rows (`table.0.1.open`, `openall`, `closed`) are refused for a place without a
+table that folds out, dropped for a table the renderer does not show, and stored
+under the place it gives the table otherwise. They add no dataset, date or
+filter to the grant: the parts are read under the table's own. The renderer
+fails on any refused query with one exception. Where the job's filters open a
+row, a refused part read is left to the page, and the file is finished only if
+the page's settled marker says that it drew the refusal. The page marks its part
+reads with the `x-table-part-read` header, which the host gives no custom block a
+way to send. Only a 403 of `PART_REFUSALS` (a mask, a locked column) or of a row
+rule that the query's SQL could not prove (`forbidden` on `row_rules`) counts.
+Any other query, status or code fails the render, an ended sign-in, a limit and
+an undeclared dataset among them. A step moves a window's
 first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,
@@ -12860,8 +12902,8 @@ remain valid after downgrade.
 
 ## Resetting a personal or team alert, 19 December 2026
 
-A reset deletes the inbox rows and messages of one alert from its current period
-on, and asks for its check. `alert_rule_reset` is its only writer. The api role
+A reset deletes the inbox rows and messages of one alert for its current period,
+and asks for its check. `alert_rule_reset` is its only writer. The api role
 cannot set `reset_at`, delete a notification or write a message itself.
 
 - Who may ask. A personal alert's owner, or an editor of the team's alert who is
@@ -12870,13 +12912,19 @@ cannot set `reset_at`, delete a notification or write a message itself.
   session under impersonation and a connector token are refused. Another
   person's alert, another team's and a missing one read the same. The name of a
   project alert gets one fixed refusal, which does not say whether it exists.
-- What it can reach. One rule, by its id, and only its last complete period and
-  later. The definer bounds the date to the rule's grain, so an api bug cannot
-  clear the history of an alert.
+- What it can reach. One rule, by its id, and only two dates: the first day of
+  its last complete period and of the one after it, for a check that ran past
+  midnight. The definer bounds the first to the rule's grain, so an api bug
+  cannot clear the history of an alert, and a change from daily to monthly does
+  not turn older daily rows into the current period.
 - What it deletes of others. A team reset removes unread and read inbox rows of
-  every member for that period, which the new check writes again under each
-  member's own permissions. The answer names no count, because a count would say
-  how many members the alert told.
+  the alert's recipients for that period. The new check writes them again, under
+  each member's own permissions, if the latest period is still past the limit. It
+  keeps the rows of members who muted the alert, because checks skip them and the
+  rows would not come back. A person who has left the team since is skipped too,
+  and their rows of that period are removed for good. Messages already sent are
+  out of reach. The answer names no count, because a count would say how many
+  members the alert told. The audit row holds it.
 - Probing. The reset is decided as an edit is: the editor must be authorized for
   the metric and see every field of the alert unmasked. It changes no limit, so
   it answers no new question. `alerts.being_sent` says that a message of the
@@ -12885,9 +12933,18 @@ cannot set `reset_at`, delete a notification or write a message itself.
   refused. Both claims take a transaction lock of their lane, and the reset holds
   both before it looks, so no claim can begin until it has committed. A claim does
   not wait for the lock; the reset wakes the sender when it ends.
-- Repeats. Nothing limits how often an editor resets, so an editor can send a
-  team the same values again and again. Each reset waits for the check before it,
-  and each is in the audit with the person's name. Members can mute the alert.
+- Repeats. The definer refuses a reset within 10 minutes of the last one, by
+  `reset_at`, which the api role cannot write. So an editor can send a team the
+  same values six times an hour at most, and each reset is in the audit with the
+  person's name. No failure lifts the limit: a check can fail for one recipient
+  and still tell the others, so an exempt one could be reset as often as its check
+  ends. A check that waits for another try can be reset within the same limit, and
+  the new check replaces it. Members can mute the alert.
+- What the lists say. `last_checked_at`, `check_failed` and `check_retries` are
+  null for a withheld alert: the time of a data refresh can tell which dataset it is, and so
+  can a failure that a refresh made good.
+- A dry run. It takes the same decisions and locks, then rolls back, so it
+  deletes nothing and wakes no one. Its decision is audited.
 
 The audit rows commit with the reset, and a failed audit rolls it back.
 

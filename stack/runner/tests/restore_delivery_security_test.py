@@ -107,12 +107,13 @@ def test_recovery_terminalizes_uncertain_deliveries_without_erasing_history(
             )
             connection.execute(
                 """insert into alert_channel_event(channel,rule,period,sequence,kind,
-                status,reason,attempted_at,handle,state)
+                status,reason,attempted_at,handle,state,tries,not_before)
                 values ('leadership',%s,current_date,1,'fired',%s,
                   case when %s='done' then 'ok' when %s='failed' then 'network' end,
                   case when %s<>'pending' then now() end,
-                  case when %s='sending' then gen_random_uuid() end,'{}')""",
-                (state,) * 6,
+                  case when %s='sending' then gen_random_uuid() end,'{}',
+                  1,case when %s='pending' then now()+interval '5 minutes' end)""",
+                (state,) * 7,
             )
         action_query = "select * from action_send order by id"
         event_query = (

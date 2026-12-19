@@ -313,21 +313,27 @@ def test_an_email_is_the_api_text_with_only_the_core_link_added(providers) -> No
         }
 
 
-LAST = {
-    "day": "Last message from this alert today. "
-    "More changes show in Metrics Book only.",
-    "week": "Last message from this alert this week. "
-    "More changes show in Metrics Book only.",
-    "month": "Last message from this alert this month. "
-    "More changes show in Metrics Book only.",
-}
+WHEN = {"day": "today", "week": "this week", "month": "this month"}
 
 
-def last_block(per: str) -> dict[str, object]:
-    return {"type": "context", "elements": [text(LAST[per])]}
+def last_line(per: str, to: str) -> str:
+    """The words for each place a message goes, which has a count of its own."""
+    if to == "channel":
+        return (
+            f"This is the last message from this alert in this channel {WHEN[per]} "
+            "(UTC). If it fires again, Metrics Book shows it."
+        )
+    return (
+        f"This is the last {to} from this alert {WHEN[per]}. "
+        "If it fires again, you will see it in Metrics Book."
+    )
 
 
-@pytest.mark.parametrize("per", LAST)
+def last_block(per: str, to: str = "Slack message") -> dict[str, object]:
+    return {"type": "context", "elements": [text(last_line(per, to))]}
+
+
+@pytest.mark.parametrize("per", WHEN)
 @pytest.mark.parametrize("outcome", ["send", "withheld"])
 def test_the_last_message_a_limit_allows_ends_with_one_line_that_says_so(
     providers, per: str, outcome: str
@@ -347,8 +353,12 @@ def test_the_last_message_a_limit_allows_ends_with_one_line_that_says_so(
         if "blocks" in body:
             assert body.pop("blocks") == [*without.pop("blocks"), last_block(per)]
         else:
-            assert body.pop("text") == without.pop("text") + "\n\n" + LAST[per]
-            assert body.pop("html") == without.pop("html") + f"<p>{LAST[per]}</p>"
+            assert body.pop("text") == without.pop("text") + "\n\n" + last_line(
+                per, "email"
+            )
+            assert body.pop("html") == without.pop("html") + (
+                f"<p>{last_line(per, 'email')}</p>"
+            )
         assert body == without
 
 

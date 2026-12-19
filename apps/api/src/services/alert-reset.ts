@@ -9,11 +9,15 @@ import { notFound, ServiceError, unavailable } from "./service-error.js";
 export const alertResetId = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,250}$/u),
 });
+export const alertResetQuery = z.strictObject({
+  dry_run: z.enum(["true", "false"]).default("false"),
+});
 export const alertResetShape = z.object({
+  /** False on a dry run, which checks everything and changes nothing. */
   applied: z.boolean(),
   reset: z.boolean(),
   id: z.uuid(),
-  /** What was told for this period and later counts as untold. */
+  /** What was told for this period counts as untold. */
   period: z.iso.date(),
 });
 
@@ -34,6 +38,7 @@ export const projectAlertRefusal = () =>
     },
   );
 
+/** `detail` is when the next reset works, as the database says it. */
 const REFUSALS = {
   alert_reset_person: () =>
     new ServiceError(
@@ -77,6 +82,28 @@ const REFUSALS = {
         suggestion: "Wait a few seconds for the check to end, then reset it.",
       },
     ),
+  alert_reset_recent: (detail) => {
+    const again = new Date(detail ?? Date.now() + 600_000);
+    const minutes = Math.max(
+      1,
+      Math.ceil((again.getTime() - Date.now()) / 60_000),
+    );
+    // The next whole minute, so the time said is never too early.
+    const clock = new Date(Math.ceil(again.getTime() / 60_000) * 60_000)
+      .toISOString()
+      .slice(11, 16);
+    return new ServiceError(
+      409,
+      "alerts.reset_recently",
+      "The alert was reset less than 10 minutes ago.",
+      undefined,
+      {
+        field: "id",
+        rule: "An alert can be reset once in 10 minutes",
+        suggestion: `Reset it again in ${String(minutes)} ${minutes === 1 ? "minute" : "minutes"}, from ${clock} UTC.`,
+      },
+    );
+  },
   alert_reset_sending: () =>
     new ServiceError(
       409,
@@ -89,17 +116,21 @@ const REFUSALS = {
         suggestion: "Wait a minute for the message to end, then reset it.",
       },
     ),
-};
+} satisfies Record<string, (detail?: string) => ServiceError>;
 
 /** The refusal alert_rule_reset raised, or undefined for any other error. */
 export function resetRefusal(cause: unknown): ServiceError | undefined {
   const error = z
-    .object({ code: z.string(), constraint: z.string().optional() })
+    .object({
+      code: z.string(),
+      constraint: z.string().optional(),
+      detail: z.string().optional(),
+    })
     .safeParse(cause).data;
   if (error?.code === "P0002") return notFound("not_found");
   const name = error?.constraint;
   return name !== undefined && Object.hasOwn(REFUSALS, name)
-    ? REFUSALS[name as keyof typeof REFUSALS]()
+    ? REFUSALS[name as keyof typeof REFUSALS](error?.detail)
     : undefined;
 }
 

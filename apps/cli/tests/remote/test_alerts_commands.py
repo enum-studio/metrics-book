@@ -9,7 +9,7 @@ from transport_security_test import listener, send
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.remote import JsonValue
+from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.store import LoginToken, write_login
 
 Serve = Callable[
@@ -225,6 +225,8 @@ TEAM_ALERT = {
     "withheld": False,
     "last_checked_at": "2026-12-19T08:12:00.000Z",
     "checking": False,
+    "check_failed": False,
+    "check_retries": False,
     "filters": [],
     "by": None,
     "max_messages": None,
@@ -289,6 +291,20 @@ RESET_RESULT: dict[str, object] = {
             TEAM_RESULT,
         ),
         (
+            ["set", "--id", ALERT_ID, "--max-messages", "3/week"],
+            "PATCH",
+            f"/api/v1/me/alerts/{ALERT_ID}",
+            {"max_messages": {"count": 3, "per": "week"}},
+            {"id": ALERT_ID, "max_messages": {"count": 3, "per": "week"}},
+        ),
+        (
+            ["set", "--id", ALERT_ID, "--max-messages", "none"],
+            "PATCH",
+            f"/api/v1/me/alerts/{ALERT_ID}",
+            {"max_messages": None},
+            {"id": ALERT_ID, "max_messages": None},
+        ),
+        (
             ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
             "DELETE",
             f"{TEAM_PATH}?revision={REVISION}",
@@ -308,6 +324,21 @@ RESET_RESULT: dict[str, object] = {
             TEAM_PATH + "/reset",
             None,
             RESET_RESULT,
+        ),
+        # The API decides a dry run too, so it says what a reset would say.
+        (
+            ["reset", ALERT_ID, "--dry-run"],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance", "--dry-run"],
+            "POST",
+            TEAM_PATH + "/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
         ),
         (
             ["mute", ALERT_ID],
@@ -388,9 +419,8 @@ def test_team_alert_requests(
     [
         ["set", "shop.sales", "--team", "finance", "--label", "Sales", "--above", "10"],
         ["set", *UPDATE_OPTIONS, "--pause"],
+        ["set", "--id", ALERT_ID, "--max-messages", "3/week"],
         ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
-        ["reset", ALERT_ID],
-        ["reset", ALERT_ID, "--team", "finance"],
         ["mute", ALERT_ID],
         ["unmute", ALERT_ID],
     ],
@@ -408,6 +438,17 @@ def test_team_alert_preview_is_offline(arguments: list[str]) -> None:
     "arguments,field",
     [
         (["set", "shop.sales", "--label", "Sales", "--above", "1"], "team"),
+        (["set", "--id", ALERT_ID], "team"),
+        (["set", "--max-messages", "3/week"], "team"),
+        # A limit alone changes your own alert: nothing else is dropped in silence.
+        (
+            ["set", "--id", ALERT_ID, "--max-messages", "3/week", "--pause"],
+            "team",
+        ),
+        (
+            ["set", "--id", ALERT_ID, "--max-messages", "3/week", "--below", "0"],
+            "team",
+        ),
         (["set", "--team", "finance", "--id", ALERT_ID, "--pause"], "expect_revision"),
         (
             ["set", *UPDATE_OPTIONS, "--pause", "--resume"],
@@ -441,6 +482,8 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "max_messages",
             "last_checked_at",
             "checking",
+            "check_failed",
+            "check_retries",
         )
     }
     personal["channels"] = None
@@ -588,8 +631,20 @@ def test_team_alert_codes_are_declared_where_they_can_be_returned() -> None:
 
     for words in (["alerts", "set"], ["alerts", "list"], ["alerts", "mute"]):
         assert "alerts.not_team_editor" in codes_of(*words)
-    for code in ("project_alert", "paused", "being_checked", "being_sent"):
-        assert f"alerts.{code}" in codes_of("alerts", "reset")
+    reset_only = {
+        f"alerts.{code}"
+        for code in (
+            "project_alert",
+            "paused",
+            "being_checked",
+            "being_sent",
+            "reset_recently",
+        )
+    }
+    assert reset_only <= set(codes_of("alerts", "reset"))
+    for command, refusals in listed.items():
+        if command != "alerts reset":
+            assert not reset_only & set(refusals), command
     editors = codes_of("curation", "alert-editors", "set")
     assert "alert_editors.not_member" in editors
     assert "alert_editors.unknown_team" in editors
@@ -864,6 +919,32 @@ def test_filters_read_plainly_in_a_list() -> None:
         }
     )
     assert "orders.country in DK | SE; by orders.channel" in line
+
+
+def test_a_list_says_which_slack_channel_may_have_got_nothing() -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    def state(channel: str, state: str) -> JsonObject:
+        return {"channel": channel, "state": state, "message": None, "at": None}
+
+    line = alert_line(
+        {
+            "name": "sales_down",
+            "metric": "shop.sales",
+            "when": {"below": 100},
+            "severity": "warning",
+            "slack_channels": [
+                state("leadership", "not_sent"),
+                state("sales", "not_confirmed"),
+                state("support", "limited"),
+                state("board", "sent"),
+            ],
+        }
+    )
+    assert "Slack channel leadership not delivered" in line
+    assert "Slack channel sales not confirmed" in line
+    assert "Slack channel support held back by the message limit" in line
+    assert "board" not in line
 
 
 PREVIEW_ID = "5b4f2c1e-8d3a-4f6b-9c2e-1a7d0e9b3f42"

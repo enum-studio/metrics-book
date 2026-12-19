@@ -1810,6 +1810,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -1859,6 +1860,7 @@
                                 "report",
                                 "page",
                                 "question",
+                                "alert",
                                 "inbox"
                               ],
                               "type": "string"
@@ -2629,6 +2631,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -4516,6 +4519,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4655,6 +4659,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4762,6 +4767,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -4811,6 +4817,7 @@
               "alerts.paused",
               "alerts.being_checked",
               "alerts.being_sent",
+              "alerts.reset_recently",
               "goals.direction_without_sort",
               "goals.invalid_period",
               "alerts.invalid_period",
@@ -5001,7 +5008,9 @@
               "pages.export_off",
               "pages.export_not_yet",
               "pages.filter_needed",
+              "pages.filters_too_long",
               "pages.grain_not_offered",
+              "pages.open_not_offered",
               "pages.split_not_offered",
               "policy_tags.lineage_untagged",
               "private_key_refused",
@@ -13382,6 +13391,7 @@
                                   "dataset_closed",
                                   "row_rule",
                                   "policy_tag",
+                                  "too_many_groups",
                                   "unavailable"
                                 ],
                                 "type": "string"
@@ -13451,6 +13461,7 @@
                                   "report",
                                   "page",
                                   "question",
+                                  "alert",
                                   "inbox"
                                 ],
                                 "type": "string"
@@ -27734,6 +27745,12 @@
                               }
                             ]
                           },
+                          "check_failed": {
+                            "type": "boolean"
+                          },
+                          "check_retries": {
+                            "type": "boolean"
+                          },
                           "checking": {
                             "type": "boolean"
                           },
@@ -27899,7 +27916,9 @@
                           "by",
                           "max_messages",
                           "last_checked_at",
-                          "checking"
+                          "checking",
+                          "check_failed",
+                          "check_retries"
                         ],
                         "type": "object"
                       },
@@ -27923,6 +27942,12 @@
                           },
                           "can_edit": {
                             "type": "boolean"
+                          },
+                          "check_failed": {
+                            "type": ["boolean", "null"]
+                          },
+                          "check_retries": {
+                            "type": ["boolean", "null"]
                           },
                           "checking": {
                             "type": "boolean"
@@ -28622,7 +28647,9 @@
                           "last_fired_at",
                           "recipient_count",
                           "last_checked_at",
-                          "checking"
+                          "checking",
+                          "check_failed",
+                          "check_retries"
                         ],
                         "type": "object"
                       },
@@ -29473,12 +29500,268 @@
         ],
         "summary": "Remove a personal alert",
         "tags": ["Alerts"]
+      },
+      "patch": {
+        "operationId": "set_personal_alert_limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["max_messages"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "max_messages": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "per": {
+                              "enum": ["day", "week", "month"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["count", "per"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["id", "max_messages"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change how many messages a personal alert may send",
+        "tags": ["Alerts"]
       }
     },
     "/api/v1/me/alerts/{id}/reset": {
       "post": {
         "operationId": "reset_personal_alert",
         "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "default": "false",
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -30850,6 +31133,7 @@
                                         "report",
                                         "page",
                                         "question",
+                                        "alert",
                                         "inbox"
                                       ],
                                       "type": "string"
@@ -31283,6 +31567,35 @@
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
                           },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "limited",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "source": {
                             "enum": ["personal", "team"],
                             "type": "string"
@@ -31676,6 +31989,35 @@
                           "severity": {
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
+                          },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "limited",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
                           },
                           "source": {
                             "enum": ["personal", "team"],
@@ -32107,6 +32449,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -32205,6 +32548,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -32291,6 +32635,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -32313,6 +32658,8 @@
                                   "dataset_closed",
                                   "row_rule",
                                   "policy_tag",
+                                  "unavailable",
+                                  "too_many_groups",
                                   "no_longer_allowed",
                                   "not_reviewed",
                                   "slack_channel_unlisted",
@@ -32324,7 +32671,9 @@
                                   "slack_rights_missing",
                                   "slack_token_refused",
                                   "slack_refused",
+                                  "slack_busy",
                                   "channel_disabled",
+                                  "message_limit",
                                   "expired",
                                   "too_large",
                                   "invalid",
@@ -32337,6 +32686,9 @@
                                   "sender_failed"
                                 ],
                                 "type": "string"
+                              },
+                              "uncertain": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -32347,6 +32699,7 @@
                               "metric",
                               "reason",
                               "message",
+                              "uncertain",
                               "link",
                               "link_target",
                               "created_at",
@@ -33220,6 +33573,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -34346,6 +34700,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -49545,6 +49900,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"
@@ -51175,6 +51531,7 @@
                                           "report",
                                           "page",
                                           "question",
+                                          "alert",
                                           "inbox"
                                         ],
                                         "type": "string"
@@ -53697,6 +54054,7 @@
                               "report",
                               "page",
                               "question",
+                              "alert",
                               "inbox"
                             ],
                             "type": "string"
@@ -53959,6 +54317,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"
@@ -56705,6 +57064,12 @@
                         "can_edit": {
                           "type": "boolean"
                         },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
+                        "check_retries": {
+                          "type": ["boolean", "null"]
+                        },
                         "checking": {
                           "type": "boolean"
                         },
@@ -57397,7 +57762,9 @@
                         "last_fired_at",
                         "recipient_count",
                         "last_checked_at",
-                        "checking"
+                        "checking",
+                        "check_failed",
+                        "check_retries"
                       ],
                       "type": "object"
                     },
@@ -57999,6 +58366,12 @@
                         "can_edit": {
                           "type": "boolean"
                         },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
+                        "check_retries": {
+                          "type": ["boolean", "null"]
+                        },
                         "checking": {
                           "type": "boolean"
                         },
@@ -58691,7 +59064,9 @@
                         "last_fired_at",
                         "recipient_count",
                         "last_checked_at",
-                        "checking"
+                        "checking",
+                        "check_failed",
+                        "check_retries"
                       ],
                       "type": "object"
                     },

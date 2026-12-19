@@ -101,6 +101,8 @@ const MINE: PersonalAlert = {
   channels: ["inbox", "email"],
   last_checked_at: "2026-12-01T08:12:00.000Z",
   checking: false,
+  check_failed: false,
+  check_retries: false,
 };
 const TEAM: Alerts["teams"][number] = {
   role: "finance",
@@ -132,6 +134,8 @@ const TEAM_ALERT: Alerts["team_alerts"][number] = {
   withheld: false,
   last_checked_at: null,
   checking: false,
+  check_failed: false,
+  check_retries: false,
 };
 
 const period = (month: number, over: number, value: string | null) => ({
@@ -457,8 +461,9 @@ it("resets an opened alert after one question, and says while it is checked", as
   );
   await openAt("/settings/alerts", (client) => {
     seed(client);
-    // The harness reads nothing by itself; this list is read again.
-    client.setQueryDefaults(personalAlertsQuery.queryKey, { enabled: true });
+    // The harness reads nothing by itself; these would be read again.
+    for (const queryKey of [personalAlertsQuery.queryKey, ["alert-preview"]])
+      client.setQueryDefaults(queryKey, { enabled: true });
   });
   act(() => {
     button(MINE.label).click();
@@ -475,9 +480,13 @@ it("resets an opened alert after one question, and says while it is checked", as
     button("Reset").click();
   });
   expect(openSheet()?.textContent).toContain(
-    "You are told again if it is still over its limit.",
+    "You are told again if the latest period is still past the limit. Its entries leave your inbox first.",
   );
   expect(writes()).toEqual([]);
+  const previews = () =>
+    traffic.requests.filter((request) => request.url.includes("preview"))
+      .length;
+  const previewed = previews();
   act(() => {
     button("Reset alert").click();
   });
@@ -486,6 +495,158 @@ it("resets an opened alert after one question, and says while it is checked", as
   });
   expect(writes()).toEqual([`/api/v1/me/alerts/${MINE.id}/reset`]);
   expect(button("Reset").disabled).toBe(true);
+  // A reset changes no number, so the numbers on screen stay as they are.
+  expect(previews()).toBe(previewed);
+  traffic.done();
+});
+
+it("says that the last check failed, and to press Reset only where that works", async () => {
+  const failed = { checking: false, check_failed: true };
+  const again = "Press Reset to try again, or wait for the next data refresh.";
+  const wait = "The last check failed. Wait for the next data refresh.";
+  const retried = "The last check failed. It is tried again in a few minutes.";
+  const waiting = { ...failed, check_retries: true };
+  for (const [alerts, text] of [
+    [{ alerts: [{ ...MINE, ...failed }] }, again],
+    [{ alerts: [{ ...MINE, ...waiting }] }, retried],
+    [
+      { team_alerts: [{ ...TEAM_ALERT, ...waiting, can_edit: false }] },
+      retried,
+    ],
+    [{ alerts: [{ ...MINE, ...failed, enabled: false }] }, wait],
+    [{ team_alerts: [{ ...TEAM_ALERT, ...failed, can_edit: true }] }, again],
+    [{ team_alerts: [{ ...TEAM_ALERT, ...failed, can_edit: false }] }, wait],
+  ] as [Partial<Alerts>, string][]) {
+    await openAt("/settings/alerts", (client) => {
+      seed(client, {
+        alerts: [],
+        teams: [TEAM],
+        team_alerts: [],
+        ...alerts,
+      });
+    });
+    act(() => {
+      button(
+        alerts.alerts ? MINE.label : (TEAM_ALERT.label ?? "Missing"),
+      ).click();
+    });
+    expect(openSheet()?.textContent).toContain("The last check failed.");
+    expect(openSheet()?.textContent).toContain(text);
+    expect(openSheet()?.textContent).not.toMatch(/Checked|Checking/u);
+    // A check that waits for another try can be replaced by one that starts now.
+    if (alerts.alerts?.[0]?.enabled)
+      expect(button("Reset").disabled).toBe(false);
+    close();
+  }
+});
+
+it("reads a checked alert again until its check ends, then the inbox, and gives up after two minutes", async () => {
+  let alert = { ...MINE, checking: true };
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/me/alerts"
+      ? Response.json({ alerts: [alert], teams: [], team_alerts: [] })
+      : undefined,
+  );
+  const asked = (path: string) =>
+    traffic.requests.filter((request) => new URL(request.url).pathname === path)
+      .length;
+  const reads = () => asked("/api/v1/me/alerts");
+  const inbox = () => asked("/api/v1/me/notifications");
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const open = async () => {
+    await openAt("/settings/alerts", (client) => {
+      seed(client, { alerts: [alert], teams: [], team_alerts: [] });
+      for (const queryKey of [personalAlertsQuery.queryKey, ["notifications"]])
+        client.setQueryDefaults(queryKey, { enabled: true });
+    });
+    vi.useFakeTimers({
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+      ],
+    });
+    act(() => {
+      button(MINE.label).click();
+    });
+  };
+  await open();
+  expect(openSheet()?.textContent).toContain("Checking now");
+  await pass(8_500);
+  expect(reads()).toBe(2);
+  const before = inbox();
+  alert = { ...MINE, checking: false };
+  await pass(4_000);
+  expect(openSheet()?.textContent).toContain("Checked 1 Dec");
+  expect(inbox()).toBeGreaterThan(before);
+  const ended = reads();
+  await pass(60_000);
+  expect(reads()).toBe(ended);
+  close();
+
+  alert = { ...MINE, checking: true };
+  await open();
+  await pass(121_000);
+  expect(openSheet()?.textContent).toContain(
+    "The check is taking longer than usual.",
+  );
+  expect(openSheet()?.textContent).not.toContain("Checking now");
+  const given = reads();
+  expect(given).toBeGreaterThan(ended + 20);
+  await pass(60_000);
+  expect(reads()).toBe(given);
+  traffic.done();
+});
+
+it("reads an alert again while its failed check waits for another try, then the inbox", async () => {
+  let alert = { ...MINE, check_failed: true, check_retries: true };
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/me/alerts"
+      ? Response.json({ alerts: [alert], teams: [], team_alerts: [] })
+      : undefined,
+  );
+  const asked = (path: string) =>
+    traffic.requests.filter((request) => new URL(request.url).pathname === path)
+      .length;
+  await openAt("/settings/alerts", (client) => {
+    seed(client, { alerts: [alert], teams: [], team_alerts: [] });
+    for (const queryKey of [personalAlertsQuery.queryKey, ["notifications"]])
+      client.setQueryDefaults(queryKey, { enabled: true });
+  });
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  expect(openSheet()?.textContent).toContain(
+    "The last check failed. It is tried again in a few minutes.",
+  );
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  await pass(20_000);
+  expect(asked("/api/v1/me/alerts")).toBe(0);
+  const before = asked("/api/v1/me/notifications");
+  alert = { ...MINE, check_failed: false, check_retries: false };
+  await pass(15_000);
+  expect(asked("/api/v1/me/alerts")).toBe(1);
+  expect(openSheet()?.textContent).toContain("Checked 1 Dec");
+  expect(asked("/api/v1/me/notifications")).toBeGreaterThan(before);
+  await pass(60_000);
+  expect(asked("/api/v1/me/alerts")).toBe(1);
   traffic.done();
 });
 
@@ -522,7 +683,7 @@ it("offers a reset of a team's alert to its editors only, and shows a refusal", 
         button("Reset").click();
       });
       expect(openSheet()?.textContent).toContain(
-        "Everyone who gets this alert is told again if it is still over its limit.",
+        "Everyone who gets this alert is told again if the latest period is still past the limit. Its entries leave their inboxes first.",
       );
       act(() => {
         button("Reset alert").click();
@@ -984,6 +1145,72 @@ it("limits a team alert's messages from 1 to 100, off until it is switched on", 
   });
 });
 
+it.each([
+  { what: "only the limit in place", label: undefined, replaced: 0 },
+  { what: "any other change as a new alert", label: "Another", replaced: 1 },
+])("saves $what", async ({ label, replaced }) => {
+  vi.mocked(createPersonalAlert).mockReset().mockResolvedValue(MINE);
+  vi.mocked(removePersonalAlert).mockReset().mockResolvedValue({
+    removed: true,
+  });
+  const max_messages = { count: 2, per: "week" };
+  const traffic = answering((request) =>
+    Response.json(
+      request.method === "PATCH"
+        ? { id: MINE.id, max_messages }
+        : SPLIT_PREVIEW,
+    ),
+  );
+  await openAt("/settings/alerts", (client) => {
+    seed(client, { alerts: [MINE], teams: [], team_alerts: [] });
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  act(() => {
+    button("Edit alert").click();
+  });
+  act(() => {
+    toggle()?.click();
+  });
+  const input = count();
+  if (!input) throw new Error("Missing number of messages");
+  expect(
+    document.getElementById(input.getAttribute("aria-describedby") ?? "")
+      ?.textContent,
+  ).toContain("The last one says so");
+  expect(input.closest("fieldset")?.querySelector("legend")?.textContent).toBe(
+    "Limit messages",
+  );
+  type(input, "2");
+  const name = document.querySelector<HTMLInputElement>(
+    'dialog input[name="label"]',
+  );
+  if (!name) throw new Error("Missing label");
+  if (label !== undefined) type(name, label);
+  await act(async () => {
+    button("Save changes").click();
+    await vi.waitFor(() => {
+      expect(count()).toBeNull();
+    });
+  });
+  traffic.done();
+  const patches = traffic.requests.filter(({ method }) => method === "PATCH");
+  expect(patches).toHaveLength(1 - replaced);
+  if (patches[0]) {
+    expect(new URL(patches[0].url).pathname).toBe(
+      `/api/v1/me/alerts/${MINE.id}`,
+    );
+    expect(await patches[0].json()).toEqual({ max_messages });
+  }
+  expect(removePersonalAlert).toHaveBeenCalledTimes(replaced);
+  expect(
+    vi
+      .mocked(createPersonalAlert)
+      .mock.calls.map(([body]) => [body.label, body.max_messages]),
+  ).toEqual(replaced ? [[label, max_messages]] : []);
+});
+
 it("states the limit of an opened alert, and what it held back as no failure", async () => {
   await openAt("/settings/alerts", (client) => {
     seed(client, {
@@ -1011,7 +1238,7 @@ it("states the limit of an opened alert, and what it held back as no failure", a
   });
   const sheet = document.querySelector("dialog[open]");
   expect(sheet?.textContent).toContain(
-    "Sends each person at most 1 email and 1 Slack message a day. Metrics Book still shows everything.",
+    "Sends you at most 1 email and 1 Slack message a day. Metrics Book still shows everything.",
   );
   expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
     "Slack: not sent. This alert reached its limit of 1 message a day.",
@@ -1095,4 +1322,65 @@ it("offers templates when the reader has no alert yet", async () => {
   expect(main()?.textContent).toContain("No alerts yet");
   expect(main()?.textContent).toContain("Alert templates");
   expect(main()?.textContent).not.toContain("over the limit");
+});
+
+it("shows on the alert what became of each Slack channel it names, also from an admin's notice", async () => {
+  await openAt("/settings/alerts?alert=sales_down", (client) => {
+    seed(client);
+    client.setQueryData(notificationSettingsQuery.queryKey, {
+      ...SETTINGS,
+      rules: SETTINGS.rules.map((rule) => ({
+        ...rule,
+        slack_channels: [
+          {
+            channel: "leadership",
+            state: "not_sent" as const,
+            message: "The message could not be posted.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "sales",
+            state: "not_confirmed" as const,
+            message: "Slack did not confirm the message.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "support",
+            state: "limited" as const,
+            message: "This alert reached its limit of 3 messages a week.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "board",
+            state: "sent" as const,
+            message: null,
+            at: "2026-11-16T12:00:00Z",
+          },
+        ],
+      })),
+    });
+  });
+  const sheet = document.querySelector("dialog[open]");
+  expect(
+    Array.from(
+      sheet?.querySelectorAll("[data-channel-state]") ?? [],
+      (each) => each.textContent,
+    ),
+  ).toEqual([
+    "Slack channel leadership: not delivered, 16 Nov 2026. The message could not be posted.",
+    "Slack channel sales: not confirmed, 16 Nov 2026. Slack did not confirm the message.",
+    "Slack channel support: held back by the message limit, 16 Nov 2026. This alert reached its limit of 3 messages a week.",
+    "Slack channel board: sent, 16 Nov 2026.",
+  ]);
+  // The list says it too, so nobody has to open each alert to find out.
+  expect(
+    Array.from(
+      document.querySelectorAll("[data-channel-trouble]"),
+      (each) => each.textContent,
+    ),
+  ).toEqual([
+    "Slack channel leadership: not delivered",
+    "Slack channel sales: not confirmed",
+    "Slack channel support: held back by the message limit",
+  ]);
 });

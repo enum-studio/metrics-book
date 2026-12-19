@@ -34,6 +34,7 @@ import {
   createPersonalAlert,
   personalAlertsQuery,
   removePersonalAlert,
+  setPersonalAlertLimit,
   type PersonalAlert,
   type PersonalAlertInput,
 } from "./personal-alert-data";
@@ -126,6 +127,20 @@ function conditionOf(
   }
   if (!bound) return { below: near };
   return unit(bound) < near ? { below: near, at_least: unit(bound) } : null;
+}
+
+/** What the form reads back of a saved condition nobody touched. */
+function unchanged(when: Condition, percent: boolean) {
+  const far = farBound(when);
+  return conditionOf(
+    kindOf(when),
+    typed(when, percent && !("change" in when)),
+    far === undefined
+      ? ""
+      : String(percent ? Number((far * 100).toPrecision(12)) : far),
+    "change" in when ? when.against : "prior_period",
+    percent,
+  );
 }
 
 /** A value that settles a moment after the last change, so typing reads once. */
@@ -386,6 +401,26 @@ export function AlertEditor({
           ...(channels !== null && { channels }),
         }
       : null;
+  /** Whether the form says anything but another limit on messages. */
+  const onlyLimit = (alert: PersonalAlert) =>
+    JSON.stringify([
+      label.trim(),
+      metricName,
+      when,
+      grain,
+      filters,
+      by,
+      channels && [...channels].sort(),
+    ]) ===
+    JSON.stringify([
+      alert.label,
+      alert.metric,
+      unchanged(alert.when, percent),
+      alert.grain,
+      alert.filters,
+      alert.by,
+      alert.channels && [...alert.channels].sort(),
+    ]);
   const save = useMutation({
     mutationFn: async (): Promise<string> => {
       if (when === null) throw new Error("The alert is not complete.");
@@ -417,9 +452,13 @@ export function AlertEditor({
         const { alert } = await createTeamAlert(team.role, body);
         return `Created ${alert.label ?? label.trim()}. All ${String(alert.recipient_count)} people in ${sentence(alert.team)} get it.`;
       }
+      if (subject.kind === "personal" && onlyLimit(subject.alert)) {
+        await setPersonalAlertLimit(subject.alert.id, maxMessages);
+        return `Saved ${subject.alert.label}.`;
+      }
       const input = personalInput();
       if (input === null) throw new Error("The alert is not complete.");
-      // A personal alert has no edit of its own: the new one replaces it.
+      // Any other change of a personal alert replaces it with a new one.
       await createPersonalAlert(input);
       if (subject.kind === "personal") {
         // The new alert exists now: a failed removal must not leave the sheet
@@ -840,6 +879,7 @@ export function AlertEditor({
             </fieldset>
           )}
           <fieldset className="grid gap-2" disabled={busy}>
+            <legend className="sr-only">Limit messages</legend>
             <label className="flex items-center gap-2 justify-self-start">
               <input
                 type="checkbox"
@@ -863,13 +903,14 @@ export function AlertEditor({
                     maxLength={3}
                     value={messages}
                     aria-invalid={!messagesValid}
+                    aria-describedby={`${group}-messages`}
                     onChange={(event) => {
                       setMessages(event.target.value);
                     }}
                   />
                   <span className="text-ink-secondary">a</span>
                   <Select
-                    aria-label="Limit per"
+                    aria-label="Day, week or month"
                     value={per}
                     onChange={(event) => {
                       setPer(event.target.value as Grain);
@@ -883,14 +924,21 @@ export function AlertEditor({
                   </Select>
                 </div>
                 {messagesValid ? (
-                  <p className="text-meta text-ink-secondary">
+                  <p
+                    id={`${group}-messages`}
+                    className="text-meta text-ink-secondary"
+                  >
                     Counts emails and Slack messages separately
                     {team ? " for each person" : ""}. The last one says so.
                     Metrics Book still shows everything, and a daily digest
                     still comes.
                   </p>
                 ) : (
-                  <p className="text-worse" role="alert">
+                  <p
+                    id={`${group}-messages`}
+                    className="text-worse"
+                    role="alert"
+                  >
                     Use a whole number from 1 to 100.
                   </p>
                 )}

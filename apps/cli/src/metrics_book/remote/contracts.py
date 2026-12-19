@@ -59,6 +59,7 @@ _ALLOWED = {
     "set_alert_editors",
     "remove_personal_alert",
     "reset_personal_alert",
+    "set_personal_alert_limit",
     "reset_team_alert",
     "get_warehouse_resources",
     "set_warehouse_resources",

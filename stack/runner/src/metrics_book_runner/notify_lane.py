@@ -52,13 +52,16 @@ QUESTION_HEADLINES = {
 FALLBACK_FIRED = "An alert fired in Metrics Book."
 FALLBACK_CHANGED = "An alert changed in Metrics Book."
 # The end of the last message that an alert's own limit allows in a day, week or month.
+# Email and Slack have a count each. A Slack channel has no timezone, so its windows are
+# UTC's, and it has no inbox.
+LAST_PER = {"day": "today", "week": "this week", "month": "this month"}
 LAST_LINES = {
-    "day": "Last message from this alert today. "
-    "More changes show in Metrics Book only.",
-    "week": "Last message from this alert this week. "
-    "More changes show in Metrics Book only.",
-    "month": "Last message from this alert this month. "
-    "More changes show in Metrics Book only.",
+    "email": "This is the last email from this alert {when}. "
+    "If it fires again, you will see it in Metrics Book.",
+    "slack": "This is the last Slack message from this alert {when}. "
+    "If it fires again, you will see it in Metrics Book.",
+    "channel": "This is the last message from this alert in this channel {when} (UTC). "
+    "If it fires again, Metrics Book shows it.",
 }
 LINK_LABEL = "Open the metric"
 ALERT_LINK_LABEL = "Open the alert"
@@ -106,6 +109,8 @@ SLACK_REFUSALS = {
     "account_inactive": "slack_token_refused",
     "token_revoked": "slack_token_refused",
     "token_expired": "slack_token_refused",
+    "ratelimited": "slack_busy",
+    "rate_limited": "slack_busy",
     "fatal_error": "callback",
     "internal_error": "callback",
     "request_timeout": "callback",
@@ -550,10 +555,10 @@ def _withheld_line(link: str | None, base_url: str) -> str:
     return WITHHELD_ELSEWHERE
 
 
-def _last_line(release: Mapping[str, object]) -> str | None:
-    """What ends the last message its alert's limit allows, or nothing."""
+def _last_line(release: Mapping[str, object], to: str) -> str | None:
+    """What ends the last message its alert's limit allows there, or nothing."""
     last = release.get("last")
-    return None if last is None else LAST_LINES[str(last)]
+    return None if last is None else LAST_LINES[to].format(when=LAST_PER[str(last)])
 
 
 def _last_blocks(line: str | None) -> list[object]:
@@ -647,7 +652,7 @@ async def send_message(
         return "invalid", {}
     credential = "Bearer " + token
     reference: Reference = {}
-    last = _last_line(release)
+    last = _last_line(release, "email" if channel == "email" else "slack")
 
     if channel == "email":
         if outcome == "send":
@@ -811,7 +816,7 @@ async def send_channel_message(
     credential = "Bearer " + token
     _check_base_url(public_base_url)
     blocks = slack_payload(payload, kind)
-    last = _last_blocks(_last_line(release))
+    last = _last_blocks(_last_line(release, "channel"))
     message: dict[str, object] = {"channel": channel, **SLACK_CONSTANTS}
     if kind == "changed":
         thread = release["slack_thread"]
@@ -830,6 +835,10 @@ async def send_channel_message(
             "text": FALLBACK_CHANGED,
             "blocks": [*blocks, *last],
         }
+        if last:
+            # The channel learns only here that the alert goes quiet, and who does
+            # not follow the thread would miss it. So Slack shows it there too.
+            message["reply_broadcast"] = True
     else:
         linked = _message_link(default_ui(ui), release, public_base_url)
         if linked is not None:
@@ -868,7 +877,8 @@ async def send_channel_message(
     if result.reason == "ok" and refused:
         return refused[0], {}
     if result.status == 429:
-        return "slack_refused", {}
+        # Slack took nothing: the database lets the message wait and go again.
+        return "slack_busy", {}
     if result.reason == "invalid":
         # Slack's answer did not fit the sender, after the message left.
         return "callback", {}
@@ -894,7 +904,7 @@ async def _slack_channel(channel: str, key: str, credential: str) -> str:
             reason = _slack_refusal(parsed)
             found.append(
                 "slack_channel_unchecked"
-                if reason in ("slack_refused", "callback")
+                if reason in ("slack_refused", "slack_busy", "callback")
                 else reason
             )
             return
@@ -949,8 +959,10 @@ def _deliver_one(
     last: str | None = None,
 ) -> None:
     """Wait for the api's review of one claimed event, send what it released,
-    and finish it. Never retried: an uncertain send stays a failure. `last` is
-    the day, week or month in which the alert's limit allows no message after it."""
+    and finish it. Never sent twice here: an uncertain send stays a failure, and
+    the database alone lets a channel's message that surely never left go again,
+    under a new claim. `last` is the day, week or month in which the alert's limit
+    allows no message after it."""
     finish = f"select public.{queue}_finish(%s,%s,%s::jsonb)"
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
@@ -993,7 +1005,7 @@ def _next_event(
         or not {"handle"} <= set(claim) <= {"handle", "last"}
         or type(claim["handle"]) is not str
         or not HANDLE.fullmatch(claim["handle"])
-        or claim.get("last") not in (None, *LAST_LINES)
+        or claim.get("last") not in (None, *LAST_PER)
     ):
         raise ValueError(f"{queue}_take")
     _deliver_one(connection, queue, claim["handle"], send, claim.get("last"))

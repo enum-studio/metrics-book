@@ -9,7 +9,7 @@ import {
 } from "../../test/database.js";
 
 // The reset of 0149: one personal or team alert starts over for its current
-// period. These run on the real current month, as the function bounds it.
+// period. These run on the real current period, as the function bounds it.
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
 let owner: pg.Pool;
 let api: pg.Pool;
@@ -28,7 +28,7 @@ const SIGNATURE =
 
 type Rule = { id: string; revision: string; name: string; team: boolean };
 
-async function teamRule(role = "finance"): Promise<Rule> {
+async function teamRule(grain = "month", role = "finance"): Promise<Rule> {
   const result = (
     await api.query<{ result: { id: string; revision: string } }>(
       "select team_alert_apply('editor','editor-session','browser',null,$1,$2) as result",
@@ -40,7 +40,7 @@ async function teamRule(role = "finance"): Promise<Rule> {
           label: "Margin",
           metric: "sales.margin",
           when: { below: 38 },
-          grain: "month",
+          grain,
           severity: "warning",
         }),
       ],
@@ -53,12 +53,12 @@ async function teamRule(role = "finance"): Promise<Rule> {
     team: true,
   };
 }
-async function personalRule(person = "member"): Promise<Rule> {
+async function personalRule(grain = "month"): Promise<Rule> {
   const row = (
     await api.query<{ id: string; revision: string }>(
       `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity)
-        values($1,'Mine','sales.margin','{"below":38}','month','warning') returning id,revision`,
-      [person],
+        values('member','Mine','sales.margin','{"below":38}',$1,'warning') returning id,revision`,
+      [grain],
     )
   ).rows[0];
   if (!row) throw new Error("Missing rule");
@@ -75,11 +75,28 @@ const ownCheck = async (rule: Rule) =>
       [rule.id],
     )
   ).rows[0];
-const checked = (rule: Rule) =>
+const checked = (rule: Rule, status = "passed") =>
   owner.query(
-    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1 or personal_rule_id=$1",
+    "update alert_check set status=$2,finished_at=now() where team_rule_id=$1 or personal_rule_id=$1",
+    [rule.id, status],
+  );
+const tableOf = (rule: Rule) =>
+  rule.team ? "team_alert_rule" : "personal_alert_rule";
+/** Changes a stored rule as an edit does, and returns it at its new revision. */
+async function edited(rule: Rule, change: string): Promise<Rule> {
+  await owner.query(`update ${tableOf(rule)} set ${change} where id=$1`, [
+    rule.id,
+  ]);
+  const { rows } = await owner.query<{ revision: string }>(
+    `select revision from ${tableOf(rule)} where id=$1`,
     [rule.id],
   );
+  if (!rows[0]) throw new Error("Missing rule");
+  return { ...rule, revision: rows[0].revision };
+}
+/** The day `days` from today, in UTC as the function counts. */
+const fromToday = (days: number) =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 type Caller = {
   person?: string;
@@ -90,9 +107,13 @@ type Caller = {
   revision?: string;
   since?: string;
 };
-const reset = (rule: Rule, as: Caller = {}) => {
+const reset = (
+  rule: Rule,
+  as: Caller = {},
+  client: Pick<pg.Pool, "query"> = api,
+) => {
   const person = as.person ?? (rule.team ? "editor" : "member");
-  return api.query<{ result: { id: string; period: string } }>(
+  return client.query<{ result: { id: string; period: string } }>(
     "select alert_rule_reset($1,$2,$3,null,$4,$5,$6,$7,$8) as result",
     [
       person,
@@ -177,6 +198,27 @@ async function sendAll() {
   }
   return sent;
 }
+/** Resets and takes it back, as a dry run does. */
+async function tryReset(rule: Rule, as: Caller = {}) {
+  const client = await api.connect();
+  try {
+    await client.query("begin");
+    return (await reset(rule, as, client)).rows[0]?.result;
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+/** Whose rows of one period an alert still has, in the inbox and the queue. */
+const rowsOf = async (rule: Rule, period = CURRENT) =>
+  (
+    await owner.query<{ kind: string; person: string }>(
+      `select 'inbox' as kind,recipient_user_id as person from notification where rule=$1 and period=$2
+        union all select 'message',recipient_user_id from alert_message where rule=$1 and period=$2
+        order by 1,2`,
+      [rule.name, period],
+    )
+  ).rows.map(({ kind, person }) => `${kind} ${person}`);
 /** Everything a reset may touch, for a comparison before and after. */
 const snapshot = async (rules?: string[]) =>
   (
@@ -184,7 +226,7 @@ const snapshot = async (rules?: string[]) =>
       `select
         (select coalesce(jsonb_agg(to_jsonb(n) order by n.id),'[]') from notification n where $1::text[] is null or n.rule=any($1)) notes,
         (select coalesce(jsonb_agg(to_jsonb(m) order by m.id),'[]') from alert_message m where $1::text[] is null or m.rule=any($1)) messages,
-        (select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]') from alert_message_event e join alert_message m on m.id=e.message_id
+        (select coalesce(jsonb_agg(to_jsonb(e) order by e.message_id,e.channel,e.sequence),'[]') from alert_message_event e join alert_message m on m.id=e.message_id
           where $1::text[] is null or m.rule=any($1)) events,
         (select coalesce(jsonb_agg(to_jsonb(c) order by c.id),'[]') from alert_check c where $1::text[] is null
           or 'team_'||replace(c.team_rule_id::text,'-','')=any($1) or 'personal_'||replace(c.personal_rule_id::text,'-','')=any($1)) checks,
@@ -203,13 +245,15 @@ beforeAll(async () => {
   consumer = await worker();
   await owner.query(`insert into "user"(id,name,email,provider,email_verified_at_sign_in)
     select name,initcap(name),name||'@example.com','dev',true
-    from unnest(array['admin','editor','leaver','member','outsider']) name`);
+    from unnest(array['admin','editor','former','leaver','member','mover','outsider']) name`);
   await owner.query(`insert into session(id,user_id,token,expires_at,updated_at)
     select id||'-session',id,'synthetic-'||id,now()+interval '1 day',now() from "user"`);
   await owner.query(`insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values
     ('admin@example.com','dev','{admin,finance}','test','admin',now()),
     ('editor@example.com','dev','{finance,partners}','test','editor',now()),
+    ('former@example.com','dev','{finance}','test','former',now()),
     ('leaver@example.com','dev','{finance}','test','leaver',now()),
+    ('mover@example.com','dev','{finance}','test','mover',now()),
     ('member@example.com','dev','{finance}','test','member',now()),
     ('outsider@example.com','dev','{viewer}','test','outsider',now())`);
   for (const role of ["finance", "partners"])
@@ -220,7 +264,10 @@ beforeAll(async () => {
         JSON.stringify({
           role,
           revision: "0",
-          people: role === "finance" ? ["editor", "leaver"] : ["editor"],
+          people:
+            role === "finance"
+              ? ["editor", "former", "leaver", "mover"]
+              : ["editor"],
         }),
       ],
     );
@@ -400,7 +447,12 @@ it("writes who reset which alert with the reset, and rolls the reset back withou
           resource_id: rule.id,
           decision: "allow",
           reason: "reset",
-          after: { since: CURRENT, ...(rule.team && { role: "finance" }) },
+          after: {
+            since: CURRENT,
+            notifications: 1,
+            messages: 1,
+            ...(rule.team && { role: "finance" }),
+          },
         }),
       ),
     );
@@ -475,19 +527,319 @@ it("refuses a paused or changed alert, one being checked, and a period that is n
         code: "22023",
       });
     expect(await snapshot()).toEqual(before);
-    const table = rule.team ? "team_alert_rule" : "personal_alert_rule";
-    await owner.query(`update ${table} set enabled=false where id=$1`, [
-      rule.id,
-    ]);
-    const paused = (
-      await owner.query<{ revision: string }>(
-        `select revision from ${table} where id=$1`,
-        [rule.id],
-      )
-    ).rows[0]?.revision;
-    await expect(reset(rule, { revision: paused })).rejects.toMatchObject({
+    const paused = await edited(rule, "enabled=false");
+    await expect(reset(paused)).rejects.toMatchObject({
       constraint: "alert_reset_paused",
     });
+  }
+});
+
+it("replaces a check that waits for another try with one that starts now, but not one at work", async () => {
+  for (const rule of [await teamRule(), await personalRule()]) {
+    const waits = (not_before: string) =>
+      owner.query(
+        `update alert_check set status='pending',attempts=2,not_before=${not_before} where team_rule_id=$1 or personal_rule_id=$1`,
+        [rule.id],
+      );
+    // Its next try is due, so it may be running.
+    await waits("now()");
+    await expect(reset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_checking",
+    });
+    await waits("now()+interval '15 minutes'");
+    const before = await ownCheck(rule);
+    expect((await reset(rule)).rows[0]?.result).toMatchObject({ id: rule.id });
+    const { rows } = await owner.query(
+      "select id<>$2 as new,status,attempts,not_before from alert_check where team_rule_id=$1 or personal_rule_id=$1",
+      [rule.id, before?.id],
+    );
+    expect(rows).toEqual([
+      { new: true, status: "pending", attempts: 0, not_before: null },
+    ]);
+    // Asked again, it is the new check that stands in the way.
+    await expect(reset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_checking",
+    });
+  }
+});
+
+it("takes a day's or a week's period back to its last complete one and a day of slack", async () => {
+  for (const [grain, back] of [
+    ["day", 2],
+    ["week", 14],
+  ] as const)
+    for (const rule of [await teamRule(grain), await personalRule(grain)]) {
+      await checked(rule);
+      for (const days of [-back, 0]) {
+        const since = fromToday(days);
+        expect(await tryReset(rule, { since }), `${grain} ${since}`).toEqual({
+          id: rule.id,
+          period: since,
+        });
+      }
+      for (const days of [-back - 1, 1])
+        await expect(
+          tryReset(rule, { since: fromToday(days) }),
+          `${grain} ${String(days)}`,
+        ).rejects.toMatchObject({ code: "22023" });
+    }
+});
+
+it("leaves a daily alert's other days alone once it is monthly", async () => {
+  const days = (first: string, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      new Date(Date.parse(first) + index * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    );
+  // Every day of two months, as a daily alert tells them.
+  const periods = [...days(CURRENT, 28), ...days(month(0), 28)];
+  for (const daily of [await teamRule("day"), await personalRule("day")]) {
+    for (const person of ["member", "editor"]) {
+      await owner.query(
+        `insert into notification(recipient_user_id,rule,severity,metric,period,"group",value,withheld,link)
+          select $1,$2,'warning','sales.margin',period,'{}',30,false,'/catalog/metrics/sales/margin' from unnest($3::date[]) period`,
+        [person, daily.name, periods],
+      );
+      await owner.query(
+        `insert into alert_message(recipient_user_id,channel,rule,period)
+          select $1,'email',$2,period from unnest($3::date[]) period`,
+        [person, daily.name, periods],
+      );
+    }
+    const monthly = await edited(daily, "grain='month'");
+    await checked(monthly);
+    const request = randomUUID();
+    await reset(monthly, { request });
+    for (const table of ["notification", "alert_message"])
+      expect(
+        (
+          await owner.query<{ period: string; people: number }>(
+            `select period::text,count(*)::int as people from ${table} where rule=$1 group by period order by period`,
+            [daily.name],
+          )
+        ).rows,
+        table,
+      ).toEqual(
+        periods
+          .filter((period) => period !== CURRENT && period !== month(0))
+          .map((period) => ({ period, people: 2 })),
+      );
+    expect(
+      (
+        await owner.query<{ after: object }>(
+          `select distinct "after" from audit_event where request_id=$1`,
+          [request],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        after: {
+          since: CURRENT,
+          notifications: 4,
+          messages: 4,
+          ...(daily.team && { role: "finance" }),
+        },
+      },
+    ]);
+  }
+});
+
+it("covers the next period, for a check that ran past midnight before the reset did", async () => {
+  const rule = await teamRule("day");
+  const [before, since, next] = [-2, -1, 0].map(fromToday) as [
+    string,
+    string,
+    string,
+  ];
+  for (const period of [before, since, next])
+    await tell(rule, "member", period);
+  await checked(rule);
+  await reset(rule, { since });
+  expect(await rowsOf(rule, before)).toEqual([
+    "inbox member",
+    "message member",
+  ]);
+  expect(await rowsOf(rule, since)).toEqual([]);
+  expect(await rowsOf(rule, next)).toEqual([]);
+});
+
+it("keeps what a member who muted the alert was told, and waits for no message of theirs", async () => {
+  const rule = await teamRule();
+  await tell(rule, "member");
+  // Theirs is being sent while they mute the alert.
+  expect(await take()).toBeDefined();
+  await tell(rule, "editor");
+  await api.query(
+    "select team_alert_mute_apply('member','member-session','browser',null,$1,$2,true)",
+    [randomUUID(), rule.id],
+  );
+  await checked(rule);
+  const request = randomUUID();
+  await reset(rule, { request });
+  expect(await rowsOf(rule)).toEqual(["inbox member", "message member"]);
+  expect(
+    (
+      await owner.query(
+        `select "after"->'notifications' as notifications,"after"->'messages' as messages from audit_event
+          where request_id=$1 and action='team_alert_reset'`,
+        [request],
+      )
+    ).rows,
+  ).toEqual([{ notifications: 1, messages: 1 }]);
+  expect(await tell(rule, "editor")).toEqual({ inbox: 1, events: [FIRST] });
+});
+
+it("takes one reset in 10 minutes, also after the alert's own check failed", async () => {
+  for (const rule of [await teamRule(), await personalRule()]) {
+    await checked(rule);
+    await reset(rule);
+    await tell(rule);
+    await checked(rule);
+    const before = await snapshot([rule.name]);
+    const refusal: unknown = await reset(rule).catch((cause: unknown) => cause);
+    expect(refusal).toMatchObject({
+      code: "23514",
+      constraint: "alert_reset_recent",
+    });
+    // It says when the next one works.
+    const wait =
+      Date.parse(String((refusal as { detail?: string }).detail)) - Date.now();
+    expect(wait).toBeGreaterThan(8 * 60_000);
+    expect(wait).toBeLessThanOrEqual(10 * 60_000 + 5_000);
+    expect(await snapshot([rule.name])).toEqual(before);
+
+    // A failed check is tried again by itself, so it lifts no limit.
+    await checked(rule, "failed");
+    await expect(tryReset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_recent",
+    });
+    await checked(rule);
+    await owner.query(
+      `update ${tableOf(rule)} set reset_at=now()-interval '9 minutes' where id=$1`,
+      [rule.id],
+    );
+    await expect(reset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_recent",
+    });
+    await owner.query(
+      `update ${tableOf(rule)} set reset_at=now()-interval '10 minutes' where id=$1`,
+      [rule.id],
+    );
+    expect((await reset(rule)).rows[0]?.result).toMatchObject({ id: rule.id });
+  }
+});
+
+it("refuses an editor who was removed from the editors, and one who left the team", async () => {
+  const rule = await teamRule();
+  await tell(rule);
+  await checked(rule);
+  for (const person of ["former", "mover"])
+    expect(await tryReset(rule, { person })).toMatchObject({ id: rule.id });
+  const before = await snapshot([rule.name]);
+  const set = async () =>
+    (
+      await owner.query<{ revision: string; people: string[] }>(
+        `select s.revision::text,array(select e.user_id from team_alert_editor e where e.role=s.role order by 1) as people
+          from team_alert_editor_set s where s.role='finance'`,
+      )
+    ).rows[0];
+  const current = await set();
+  await api.query(
+    "select alert_editors_apply('admin','admin-session','web',null,$1,$2)",
+    [
+      randomUUID(),
+      JSON.stringify({
+        role: "finance",
+        revision: current?.revision,
+        people: current?.people.filter((person) => person !== "former"),
+      }),
+    ],
+  );
+  await expect(reset(rule, { person: "former" })).rejects.toMatchObject({
+    code: "42501",
+    constraint: "team_alert_editor_required",
+  });
+  await owner.query(
+    "update access_assignment set roles='{viewer}' where accepted_user_id='mover'",
+  );
+  expect((await set())?.people).not.toContain("mover");
+  await expect(reset(rule, { person: "mover" })).rejects.toMatchObject({
+    code: "42501",
+    constraint: "team_alert_member_required",
+  });
+  // A row left behind gives no right to someone outside the team.
+  await owner.query(
+    "insert into team_alert_editor(role,user_id,added_by) values('finance','mover','test')",
+  );
+  await expect(reset(rule, { person: "mover" })).rejects.toMatchObject({
+    code: "42501",
+    constraint: "team_alert_member_required",
+  });
+  await owner.query("delete from team_alert_editor where user_id='mover'");
+  expect(await snapshot([rule.name])).toEqual(before);
+});
+
+it("puts one new entry in a daily digest in place of the one that waited", async () => {
+  await owner.query(
+    "update notification_setting set digest='daily' where user_id='member'",
+  );
+  try {
+    const rule = await personalRule();
+    const waiting = async () =>
+      (
+        await owner.query<{ id: string; status: string; later: boolean }>(
+          `select n.id,d.status,d.due_at>now() as later from notification_delivery d
+            join notification n on n.id=d.notification_id where n.rule=$1 and d.channel='email'`,
+          [rule.name],
+        )
+      ).rows;
+    expect(await tell(rule)).toEqual({ inbox: 1, events: [] });
+    const [first, ...rest] = await waiting();
+    expect(rest).toEqual([]);
+    expect(first).toMatchObject({ status: "pending", later: true });
+    await checked(rule);
+    await reset(rule);
+    expect(await waiting()).toEqual([]);
+    expect(await tell(rule)).toEqual({ inbox: 1, events: [] });
+    const again = await waiting();
+    expect(again).toMatchObject([{ status: "pending", later: true }]);
+    expect(again[0]?.id).not.toBe(first?.id);
+    expect(await take()).toBeUndefined();
+  } finally {
+    await owner.query(
+      "update notification_setting set digest='off' where user_id='member'",
+    );
+  }
+});
+
+it("drops a message that quiet hours hold back, and holds the new one back too", async () => {
+  await owner.query(
+    `update notification_setting set quiet_start=to_char((now() at time zone 'UTC')-interval '1 hour','HH24:MI'),
+      quiet_end=to_char((now() at time zone 'UTC')+interval '2 hours','HH24:MI') where user_id='member'`,
+  );
+  try {
+    const rule = await personalRule();
+    const held = async () =>
+      (
+        await owner.query<{ status: string; later: boolean }>(
+          "select status,due_at>now()+interval '1 hour' as later from alert_message_event where rule=$1",
+          [rule.name],
+        )
+      ).rows;
+    expect(await tell(rule)).toEqual({ inbox: 1, events: [FIRST] });
+    expect(await held()).toEqual([{ status: "pending", later: true }]);
+    await checked(rule);
+    await reset(rule);
+    expect(await held()).toEqual([]);
+    expect(await tell(rule)).toEqual({ inbox: 1, events: [FIRST] });
+    expect(await held()).toEqual([{ status: "pending", later: true }]);
+    // A reset sends nothing into the quiet hours.
+    expect(await take()).toBeUndefined();
+  } finally {
+    await owner.query(
+      "update notification_setting set quiet_start=null,quiet_end=null where user_id='member'",
+    );
   }
 });
 

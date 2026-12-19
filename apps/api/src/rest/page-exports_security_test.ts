@@ -451,6 +451,25 @@ it("refuses a trend's step the page does not offer, before any data read or job"
   }
   expect(runtime.reads).toEqual([]);
 });
+it("refuses open rows of a table the page does not have, before any data read or job", async () => {
+  const { app, runtime } = application();
+  for (const format of ["markdown", "pdf"]) {
+    const result = await post(
+      app,
+      "sales/overview",
+      cookie,
+      format,
+      undefined,
+      { "table.9.9.open": "DK" },
+    );
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({
+      error: "pages.open_not_offered",
+      field: "filters.table.9.9.open",
+    });
+  }
+  expect(runtime.reads).toEqual([]);
+});
 it("records the export decision before the first query", async () => {
   const { app, runtime } = application();
   const recorded: string[] = [];

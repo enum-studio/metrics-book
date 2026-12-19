@@ -16,9 +16,9 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `get_metric_rows` | `name`, optional `from`, `to`, `filters`, `part`, `page_size` | `POST /metrics/{name}/rows` |
 | `list_alert_recipients` | Optional `cursor` | `GET /me/alert-recipients` |
 | `list_personal_alerts` | none | `GET /me/alerts` |
-| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity` and `channels` | `POST /me/alerts` |
+| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity`, `channels` and `max_messages` | `POST /me/alerts` |
 | `remove_personal_alert` | `id` | `DELETE /me/alerts/{id}` |
-| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity` and `notify` | None |
+| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity`, `notify` and `max_messages` | None |
 | `get_dataset`   | `name`, optional `fields` to read in full, each `model.field` | `GET /datasets/{name}`, which gives every field in full |
 | `get_term`      | `name` or alias                                         | `GET /terms/{name}`                  |
 | `trace_lineage` | `node`, `direction`, `level`, optional `depth`          | `GET /lineage/{node}`                |
@@ -183,7 +183,8 @@ For a shared alert, select any combination of the metric business owner, yoursel
 `max_messages` limits an alert's emails and Slack messages. It is `null` for no
 limit, or `{count, per}` with `count` from 1 to 100 and `per` one of `day`,
 `week` and `month`. It is optional when a personal or team alert is created, and
-in a PATCH `null` removes it. In the inbox's `undelivered`, the reason
+in a PATCH `null` removes it. A personal alert's PATCH takes nothing else: the
+alert keeps its id, what it sent counts, and no check starts. In the inbox's `undelivered`, the reason
 `message_limit` marks a message that the limit held back.
 
 | Method | Path | Request | Response |
@@ -191,8 +192,9 @@ in a PATCH `null` removes it. In the inbox's `undelivered`, the reason
 | POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity`; optional `max_messages` | `{applied, alert}` |
 | PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `max_messages`, `enabled` | `{applied, alert}` |
 | DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
-| POST | `/api/v1/me/alerts/{id}/reset` | None | `{applied, reset, id, period}` |
-| POST | `/api/v1/teams/{role}/alerts/{id}/reset` | None | `{applied, reset, id, period}` |
+| PATCH | `/api/v1/me/alerts/{id}` | `max_messages` | `{id, max_messages}` |
+| POST | `/api/v1/me/alerts/{id}/reset` | Optional query parameter `dry_run=true`; no body | `{applied, reset, id, period}` |
+| POST | `/api/v1/teams/{role}/alerts/{id}/reset` | Optional query parameter `dry_run=true`; no body | `{applied, reset, id, period}` |
 | GET | `/api/v1/teams/{role}/alerts/{id}/history` | None | `{history: [{actor: {id, name}, action, at, before, after, withheld}]}`; newest 100 |
 | PUT | `/api/v1/me/team-alerts/{id}/mute` | `{muted: boolean}` | `{applied, id, muted}` |
 | GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, declared, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
@@ -208,15 +210,27 @@ refuse non-members with `alert_editors.not_member` and stale revisions with
 `access.stale_revision`. CLI editor changes need `access:write` and otherwise
 return `access.scope_required`. MCP's tool set is unchanged.
 
-A reset makes an alert start over from `period`, the first day of its last
-complete period. It deletes what the alert told for that period and later, and
-asks for a check now, so its people are told again if it is still over its
-limit. A personal alert takes its owner, a team's alert an editor. It is refused
-with `alerts.paused`, `alerts.being_checked` while the alert's own check waits,
-`alerts.being_sent` while a message is on its way, and `alerts.project_alert`
-for anything but the id of a personal or team alert. In both lists of alerts,
-`last_checked_at` is the newest finished check, by the alert's own check or a
-data refresh, and `checking` says that its own check waits.
+A reset makes an alert start over for `period`, the first day of its last
+complete period, and asks for a check now. Its people are told again if the
+latest period is still past the limit. Inbox entries of the current period are
+removed, and messages not sent yet are dropped. Slack messages and emails
+already sent stay, and a new message is sent. Members who muted a team's alert
+keep their entries and are not told.
+
+A personal alert takes its owner, a team's alert an editor. It is refused
+with `alerts.paused`, `alerts.being_checked` while the alert's own check is due or runs,
+`alerts.being_sent` while a message is on its way, `alerts.reset_recently`
+within 10 minutes of its last reset, and `alerts.project_alert` for anything but
+the id of a personal or team alert. A check that failed and waits for another
+try does not stand in the way: the reset replaces it. With `dry_run=true` the same refusals apply, nothing changes, and
+`applied` and `reset` are false.
+
+In both lists of alerts, `last_checked_at` is when a check last passed, the
+alert's own or a data refresh's. `checking` says that its own check is due or
+runs. `check_failed` says that its own last check failed and no data refresh has
+checked it since, or that it is tried again. `check_retries` says that it is
+tried again by itself, within about 15 minutes. `last_checked_at`,
+`check_failed` and `check_retries` are null for a withheld alert.
 
 Team roles in route paths match `^[a-z][a-z0-9_]*$` and contain at most 63
 characters. Invalid roles return `invalid_input`. Times in team alert responses,

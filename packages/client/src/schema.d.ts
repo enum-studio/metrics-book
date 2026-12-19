@@ -1180,7 +1180,8 @@ export interface paths {
     delete: operations["remove_personal_alert"];
     options?: never;
     head?: never;
-    patch?: never;
+    /** Change how many messages a personal alert may send */
+    patch: operations["set_personal_alert_limit"];
     trace?: never;
   };
   "/api/v1/me/alerts/{id}/reset": {
@@ -3298,6 +3299,7 @@ export interface components {
               | "report"
               | "page"
               | "question"
+              | "alert"
               | "inbox";
           } | null;
           metric_count?: number;
@@ -3317,6 +3319,7 @@ export interface components {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             } | null;
             target_name: string;
@@ -3476,6 +3479,7 @@ export interface components {
           | "report"
           | "page"
           | "question"
+          | "alert"
           | "inbox";
       } | null;
       metric: string;
@@ -3952,6 +3956,7 @@ export interface components {
             | "report"
             | "page"
             | "question"
+            | "alert"
             | "inbox";
         } | null;
       };
@@ -3998,6 +4003,7 @@ export interface components {
             | "report"
             | "page"
             | "question"
+            | "alert"
             | "inbox";
         } | null;
       };
@@ -4032,6 +4038,7 @@ export interface components {
           | "report"
           | "page"
           | "question"
+          | "alert"
           | "inbox";
       } | null;
       target: string;
@@ -4054,6 +4061,7 @@ export interface components {
         | "alerts.paused"
         | "alerts.being_checked"
         | "alerts.being_sent"
+        | "alerts.reset_recently"
         | "goals.direction_without_sort"
         | "goals.invalid_period"
         | "alerts.invalid_period"
@@ -4244,7 +4252,9 @@ export interface components {
         | "pages.export_off"
         | "pages.export_not_yet"
         | "pages.filter_needed"
+        | "pages.filters_too_long"
         | "pages.grain_not_offered"
+        | "pages.open_not_offered"
         | "pages.split_not_offered"
         | "policy_tags.lineage_untagged"
         | "private_key_refused"
@@ -8400,7 +8410,13 @@ export interface operations {
             channels: {
               channel: string;
               refused:
-                | ("dataset_closed" | "row_rule" | "policy_tag" | "unavailable")
+                | (
+                    | "dataset_closed"
+                    | "row_rule"
+                    | "policy_tag"
+                    | "too_many_groups"
+                    | "unavailable"
+                  )
                 | null;
               would_send: boolean;
             }[];
@@ -8426,6 +8442,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               };
               metric: string;
@@ -14828,6 +14845,8 @@ export interface operations {
             alerts: {
               by: string | null;
               channels: ("inbox" | "email" | "slack")[] | null;
+              check_failed: boolean;
+              check_retries: boolean;
               checking: boolean;
               enabled: boolean;
               filters: {
@@ -14867,6 +14886,8 @@ export interface operations {
             team_alerts: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;
@@ -15432,9 +15453,159 @@ export interface operations {
       };
     };
   };
-  reset_personal_alert: {
+  set_personal_alert_limit: {
     parameters: {
       query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          max_messages: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            max_messages: {
+              count: number;
+              /** @enum {string} */
+              per: "day" | "week" | "month";
+            } | null;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  reset_personal_alert: {
+    parameters: {
+      query?: {
+        dry_run?: "true" | "false";
+      };
       header?: never;
       path: {
         id: string;
@@ -16377,6 +16548,7 @@ export interface operations {
                     | "report"
                     | "page"
                     | "question"
+                    | "alert"
                     | "inbox";
                 };
                 metric: string;
@@ -16551,6 +16723,14 @@ export interface operations {
               name: string;
               /** @enum {string} */
               severity: "info" | "warning" | "critical";
+              slack_channels?: {
+                at: string | null;
+                channel: string;
+                message: string | null;
+                /** @enum {string} */
+                state:
+                  "sent" | "waiting" | "limited" | "not_sent" | "not_confirmed";
+              }[];
               /** @enum {string} */
               source?: "personal" | "team";
               team?: string;
@@ -16714,6 +16894,14 @@ export interface operations {
               name: string;
               /** @enum {string} */
               severity: "info" | "warning" | "critical";
+              slack_channels?: {
+                at: string | null;
+                channel: string;
+                message: string | null;
+                /** @enum {string} */
+                state:
+                  "sent" | "waiting" | "limited" | "not_sent" | "not_confirmed";
+              }[];
               /** @enum {string} */
               source?: "personal" | "team";
               team?: string;
@@ -16914,6 +17102,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   metric: string;
@@ -16948,6 +17137,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   /** Format: uuid */
@@ -16979,6 +17169,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   message: string;
@@ -16989,6 +17180,8 @@ export interface operations {
                     | "dataset_closed"
                     | "row_rule"
                     | "policy_tag"
+                    | "unavailable"
+                    | "too_many_groups"
                     | "no_longer_allowed"
                     | "not_reviewed"
                     | "slack_channel_unlisted"
@@ -17000,7 +17193,9 @@ export interface operations {
                     | "slack_rights_missing"
                     | "slack_token_refused"
                     | "slack_refused"
+                    | "slack_busy"
                     | "channel_disabled"
+                    | "message_limit"
                     | "expired"
                     | "too_large"
                     | "invalid"
@@ -17011,6 +17206,7 @@ export interface operations {
                     | "http"
                     | "callback"
                     | "sender_failed";
+                  uncertain: boolean;
                 }
             )[];
             unread_count: number;
@@ -17471,6 +17667,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               } | null;
               position: number;
@@ -18298,6 +18495,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               } | null;
               name: string | null;
@@ -25791,6 +25989,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             /** @description Output columns this caller sees masked, one entry per masked policy tag, with the mask applied. Absent when nothing is masked. */
@@ -26679,6 +26878,7 @@ export interface operations {
                     | "report"
                     | "page"
                     | "question"
+                    | "alert"
                     | "inbox";
                 } | null;
               };
@@ -28166,6 +28366,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             metrics: string[];
@@ -28294,6 +28495,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             metrics: string[];
@@ -29863,6 +30065,8 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;
@@ -30331,6 +30535,8 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
+              check_retries: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;

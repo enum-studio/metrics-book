@@ -20,7 +20,13 @@ const generation = randomUUID();
 const day = (number: number) => `2026-11-${String(number).padStart(2, "0")}`;
 
 type Limit = { count: number; per: "day" | "week" | "month" } | null;
-type Rule = { id: string; revision: string; name: string; limit: Limit };
+type Rule = {
+  id: string;
+  revision: string;
+  name: string;
+  limit: Limit;
+  personal?: true;
+};
 
 const applyTeam = async (change: object) => {
   const result = (
@@ -60,6 +66,25 @@ async function relimit(rule: Rule, limit: Limit): Promise<Rule> {
   });
   return { ...rule, revision, limit };
 }
+
+/** An alert of the member's own. */
+async function personalRule(limit: Limit): Promise<Rule> {
+  const { rows } = await api.query<{ id: string; revision: string }>(
+    `insert into personal_alert_rule(user_id,label,metric,condition,grain,severity,max_messages)
+      values('member','Mine','sales.margin','{"below":38}','day','warning',$1) returning id,revision`,
+    [limit && JSON.stringify(limit)],
+  );
+  if (!rows[0]) throw new Error("Missing rule");
+  const name = `personal_${rows[0].id.replaceAll("-", "")}`;
+  return { ...rows[0], name, limit, personal: true };
+}
+const setPersonalLimit = async (rule: Rule, limit: unknown, who = "member") =>
+  (
+    await api.query<{ changed: boolean }>(
+      "select alert_personal_limit($1,$2,$3::jsonb,'monday') as changed",
+      [who, rule.id, limit === null ? null : JSON.stringify(limit)],
+    )
+  ).rows[0]?.changed;
 
 const stateLimit = (limit: Limit) =>
   limit && { ...limit, week_starts: "monday" };
@@ -107,7 +132,7 @@ async function tell(
     await api.query<{
       result: { digest: boolean; events: { channel: string; kind: string }[] };
     }>(
-      `select alert_message_queue((select id from alert_check where team_rule_id=$1),$2,$3,$4,$5,$6,$7) as result`,
+      `select alert_message_queue((select id from alert_check where $1 in (team_rule_id,personal_rule_id)),$2,$3,$4,$5,$6,$7) as result`,
       [
         rule.id,
         person,
@@ -115,7 +140,7 @@ async function tell(
         period,
         inbox.rows.map(({ id }) => id),
         state(groups, rule.limit, {
-          team_rule_id: rule.id,
+          [rule.personal ? "personal_rule_id" : "team_rule_id"]: rule.id,
           rule_revision: rule.revision,
           ...options.state,
         }),
@@ -430,7 +455,10 @@ it("does not count a message that was surely refused, and counts one that may ha
   ] as const) {
     await tell(rule, day(first), options);
     expect(await sendAll("timeout")).toHaveLength(1);
+    // Nobody knows that the last line arrived, so one more says it, and no more.
     await tell(rule, day(first + 1), options);
+    expect(await sendAll()).toEqual([expect.stringContaining("last:month")]);
+    await tell(rule, day(first + 2), options);
     expect(await sendAll()).toEqual([]);
   }
 
@@ -444,6 +472,122 @@ it("does not count a message that was surely refused, and counts one that may ha
   ]);
   await tell(replies, day(22), slack);
   expect(await sendAll()).toEqual(["member slack last:month"]);
+});
+
+it("lets one message over the limit say so when none before it did, and never a second", async () => {
+  // Limited only after three messages that said nothing of a limit.
+  let rule = await teamRule(null);
+  for (const number of [1, 2, 3]) await tell(rule, day(number));
+  expect(await sendAll()).toHaveLength(3);
+  rule = await relimit(rule, { count: 2, per: "month" });
+  await tell(rule, day(4));
+  expect(await sendAll()).toEqual(["member email last:month"]);
+  await tell(rule, day(5));
+  // A worse severity is held back too: the person was told of the limit.
+  expect(
+    await tell(rule, day(6), { state: { severity: "critical" } }),
+  ).toMatchObject({ kinds: ["email fired"] });
+  expect(await sendAll()).toEqual([]);
+
+  // Without an answer to it either, still at most one over the limit.
+  const unanswered = await teamRule({ count: 1, per: "month" });
+  for (const number of [1, 2]) {
+    await tell(unanswered, day(number));
+    expect(await sendAll("timeout")).toEqual(["member email last:month"]);
+  }
+  for (const number of [3, 4]) {
+    await tell(unanswered, day(number));
+    expect(await sendAll()).toEqual([]);
+  }
+  expect(
+    (
+      await owner.query(
+        `select e.last_line from alert_message_event e join alert_message m on m.id=e.message_id where m.rule=$1 order by m.period`,
+        [unanswered.name],
+      )
+    ).rows,
+  ).toEqual([
+    { last_line: "within" },
+    { last_line: "extra" },
+    { last_line: null },
+    { last_line: null },
+  ]);
+
+  // One over the limit that was surely refused told nobody, so the next may.
+  const refused = await teamRule({ count: 1, per: "month" });
+  for (const [number, result] of [
+    [1, "timeout"],
+    [2, "provider_refused"],
+    [3, "ok"],
+  ] as const) {
+    await tell(refused, day(number));
+    expect(await sendAll(result)).toEqual(["member email last:month"]);
+  }
+  await tell(refused, day(4));
+  expect(await sendAll()).toEqual([]);
+});
+
+it("shows a held-back alert unread in the inbox of a person who left the inbox out", async () => {
+  const rule = await personalRule({ count: 1, per: "month" });
+  for (const number of [1, 2]) await tell(rule, day(number));
+  // The inbox rows of a person who chose email alone.
+  await owner.query("update notification set inbox_visible=false");
+  expect(await sendAll()).toEqual(["member email last:month"]);
+  expect(
+    (
+      await owner.query(
+        `select period::text,inbox_visible as shown,read_at is null as unread
+          from notification where rule=$1 order by period`,
+        [rule.name],
+      )
+    ).rows,
+  ).toEqual([
+    { period: day(1), shown: false, unread: true },
+    { period: day(2), shown: true, unread: true },
+  ]);
+});
+
+it("changes the limit of a person's own alert in place, with the messages that wait", async () => {
+  let rule = await personalRule({ count: 1, per: "month" });
+  const stored = async () =>
+    (
+      await owner.query<{ limit: Limit; revision: string; checks: unknown }>(
+        `select r.max_messages as limit,r.revision,
+            (select jsonb_agg(to_jsonb(c)) from alert_check c where c.personal_rule_id=r.id) as checks
+          from personal_alert_rule r where r.id=$1`,
+        [rule.id],
+      )
+    ).rows[0];
+  const before = await stored();
+  await tell(rule, day(1));
+  await tell(rule, day(2));
+  const raised: Limit = { count: 2, per: "month" };
+  expect(await setPersonalLimit(rule, raised)).toBe(true);
+  // No new revision, so nothing told is told again, and no check is asked for.
+  expect(await stored()).toEqual({ ...before, limit: raised });
+  expect(await sendAll()).toEqual(["member email", "member email last:month"]);
+  // A check that read the old limit is refused, so its next try reads the new one.
+  await expect(tell(rule, day(9))).rejects.toMatchObject({ code: "22023" });
+
+  rule = { ...rule, limit: raised };
+  await tell(rule, day(3));
+  expect(await setPersonalLimit(rule, null)).toBe(true);
+  expect(await sendAll()).toEqual(["member email"]);
+  rule = { ...rule, limit: null };
+  await tell(rule, day(4));
+  expect(await setPersonalLimit(rule, { count: 1, per: "month" })).toBe(true);
+  expect(await sendAll()).toEqual([]);
+
+  // Only its owner's, and only within the bounds.
+  expect(await setPersonalLimit(rule, null, "editor")).toBe(false);
+  const team = await teamRule({ count: 1, per: "month" });
+  expect(await setPersonalLimit(team, null)).toBe(false);
+  for (const limit of BAD_LIMITS)
+    await expect(setPersonalLimit(rule, limit)).rejects.toMatchObject({
+      code: "23514",
+      constraint: "personal_alert_rule_max_messages",
+    });
+  expect((await stored())?.limit).toEqual({ count: 1, per: "month" });
 });
 
 it("tells in a new window what the limit held back, and keeps one held event", async () => {
@@ -718,6 +862,127 @@ it("limits each Slack channel on its own, in UTC, and tells no admin", async () 
   expect(await sendChannels()).toEqual(["leadership"]);
 });
 
+const channelEvents = async () =>
+  (
+    await owner.query<{ event: string }>(
+      `select channel||' '||period||' '||status||' '||coalesce(reason,'-')||' '||tries||case when not_before is null then '' else ' waits' end as event
+        from alert_channel_event order by channel,period,sequence`,
+    )
+  ).rows.map(({ event }) => event);
+const reasonsToAdmins = async () =>
+  (
+    await owner.query<{ reason: string }>(
+      `select "group"->>'reason' as reason from notification where kind='delivery' and recipient_user_id='admin' order by 1`,
+    )
+  ).rows.map(({ reason }) => reason);
+const dueNow = () =>
+  owner.query(
+    "update alert_channel_event set not_before=now()-interval '1 second' where status='pending' and not_before is not null",
+  );
+
+it("says in a Slack channel that the limit is reached, and tells the admins when nobody knows it did", async () => {
+  const check = await channelCheck();
+  const queue = (number: number, limit: Limit, rule = "margin_low") =>
+    api.query("select alert_channel_queue($1,'leadership',$2,$3,$4)", [
+      check,
+      rule,
+      day(number),
+      state(["DK"], limit),
+    ]);
+  const one: Limit = { count: 1, per: "month" };
+  // A limit set below what was sent already.
+  for (const number of [1, 2, 3]) await queue(number, null);
+  expect(await sendChannels()).toHaveLength(3);
+  await queue(4, one);
+  expect(await sendChannels()).toEqual(["leadership last:month"]);
+  await queue(5, one);
+  expect(await sendChannels()).toEqual([]);
+  expect(await reasonsToAdmins()).toEqual([]);
+
+  // Two in a row without an answer: the third is held back, and an admin hears.
+  for (const number of [1, 2]) {
+    await queue(number, one, "margin_high");
+    expect(await sendChannels("timeout")).toEqual(["leadership last:month"]);
+  }
+  expect(await reasonsToAdmins()).toEqual(["timeout"]);
+  for (const number of [3, 4]) {
+    await queue(number, one, "margin_high");
+    expect(await sendChannels()).toEqual([]);
+  }
+  expect(await reasonsToAdmins()).toEqual(["message_limit", "timeout"]);
+});
+
+it("counts a message that is tried again only once it may have arrived", async () => {
+  const check = await channelCheck();
+  const limit: Limit = { count: 2, per: "month" };
+  const queue = (channel: string, number: number) =>
+    api.query("select alert_channel_queue($1,$2,'margin_low',$3,$4)", [
+      check,
+      channel,
+      day(number),
+      state(["DK"], limit),
+    ]);
+  await queue("leadership", 1);
+  expect(await sendChannels("address")).toEqual(["leadership"]);
+  expect(await channelEvents()).toEqual([
+    "leadership 2026-11-01 pending - 1 waits",
+  ]);
+  // While it waits, others go out and the limit counts only them.
+  await queue("sales_team", 1);
+  await queue("leadership", 2);
+  expect((await sendChannels()).toSorted()).toEqual([
+    "leadership",
+    "sales_team",
+  ]);
+  await dueNow();
+  expect(await sendChannels("slack_busy")).toEqual(["leadership last:month"]);
+  await queue("leadership", 3);
+  expect(await sendChannels()).toEqual(["leadership last:month"]);
+  // The one that waited is over the limit now: held back for good, not tried again.
+  await dueNow();
+  expect(await sendChannels()).toEqual([]);
+  expect(await channelEvents()).toEqual([
+    "leadership 2026-11-01 failed message_limit 2",
+    "leadership 2026-11-02 done ok 0",
+    "leadership 2026-11-03 done ok 0",
+    "sales_team 2026-11-01 done ok 0",
+  ]);
+  expect(await reasonsToAdmins()).toEqual([]);
+
+  // Its values stay untold, so a check after the window queues them again.
+  await owner.query(
+    "update alert_channel_event set attempted_at=now()-interval '40 days',released_at=now()-interval '40 days' where attempted_at is not null",
+  );
+  await queue("leadership", 1);
+  expect(await sendChannels()).toEqual(["leadership"]);
+});
+
+it("has one list of the reasons after which a channel was surely told nothing", async () => {
+  const { rows } = await owner.query<{ reason: string }>(
+    `select reason from regexp_matches(pg_get_constraintdef((select oid from pg_constraint where conname='alert_channel_event_reason')),'''([a-z_]+)''::text','g') found(match),
+      lateral (select match[1] as reason) r where public.alert_channel_unsent(reason) order by 1`,
+  );
+  expect(rows.map(({ reason }) => reason)).toEqual([
+    "address",
+    "channel_disabled",
+    "invalid",
+    "slack_busy",
+    "slack_channel_archived",
+    "slack_channel_missing",
+    "slack_channel_not_member",
+    "slack_channel_shared",
+    "slack_channel_unchecked",
+    "slack_channel_unlisted",
+    "slack_refused",
+    "slack_rights_missing",
+    "slack_token_refused",
+  ]);
+  expect(
+    (await owner.query("select public.alert_channel_unsent(null) as unsent"))
+      .rows,
+  ).toEqual([{ unsent: false }]);
+});
+
 it("keeps the new functions from every role that does not need them", async () => {
   expect(
     (
@@ -727,10 +992,17 @@ it("keeps the new functions from every role that does not need them", async () =
               where has_function_privilege(role,oid,'EXECUTE')) as roles,
             has_function_privilege('public',oid,'EXECUTE') as public
           from pg_proc where pronamespace='public'::regnamespace
-            and proname in ('alert_max_messages_valid','alert_message_limit_valid','alert_limit_start') order by 1`,
+            and proname in ('alert_max_messages_valid','alert_message_limit_valid','alert_limit_start','alert_channel_unsent','alert_personal_limit') order by 1`,
       )
     ).rows,
   ).toEqual([
+    {
+      name: "alert_channel_unsent",
+      definer: false,
+      config: ["search_path=pg_catalog, pg_temp"],
+      roles: [],
+      public: false,
+    },
     {
       name: "alert_limit_start",
       definer: false,
@@ -752,39 +1024,113 @@ it("keeps the new functions from every role that does not need them", async () =
       roles: [],
       public: false,
     },
+    {
+      name: "alert_personal_limit",
+      definer: true,
+      config: ["search_path=pg_catalog, pg_temp"],
+      roles: ["api_rw"],
+      public: false,
+    },
   ]);
 });
 
-it("goes back to the queue of 0149 with its down migration", async () => {
+/** Every function, constraint and column, with who may use it. */
+const shape = async (client: pg.Client) =>
+  (
+    await client.query<{ item: string }>(
+      `select 'function '||oid::regprocedure||' '||md5(pg_get_functiondef(oid))||' '||coalesce(proacl::text,'') as item
+          from pg_proc where pronamespace='public'::regnamespace and prokind='f'
+            and not exists (select from pg_depend d where d.objid=pg_proc.oid and d.deptype='e')
+        union all select 'constraint '||conrelid::regclass||' '||conname||' '||pg_get_constraintdef(oid)
+          from pg_constraint where connamespace='public'::regnamespace and conrelid<>0
+        union all select 'column '||table_name||' '||column_name||' '||data_type||' '||is_nullable
+          from information_schema.columns where table_schema='public'
+        union all select 'grant '||table_name||' '||column_name||' '||grantee||' '||privilege_type
+          from information_schema.column_privileges where table_schema='public'
+        order by 1`,
+    )
+  ).rows.map(({ item }) => item);
+
+it("goes back to the schema of 0149 with its down migration, and keeps what it can of the data", async () => {
+  let before: string[] = [];
+  await withMigrationDatabase(
+    "alert_reset_shape",
+    "0149_alert_reset",
+    async ({ owner: migrating, migrateUp }) => {
+      await migrateUp();
+      before = await shape(migrating);
+    },
+  );
+  expect(before.some((item) => item.includes("alert_channel_take()"))).toBe(
+    true,
+  );
   await withMigrationDatabase(
     "alert_message_limit",
     "0150_alert_message_limit",
     async ({ owner: migrating, migrateUp }) => {
-      const shape = async () =>
-        (
-          await migrating.query<{ shape: string }>(
-            `select md5(string_agg(pg_get_functiondef(oid)||coalesce(proacl::text,''),'' order by oid::regprocedure::text)) as shape
-              from pg_proc where pronamespace='public'::regnamespace and proname like '%alert%'`,
-          )
-        ).rows[0]?.shape;
-      const columns = async () =>
-        (
-          await migrating.query(
-            "select from information_schema.columns where table_schema='public' and column_name='max_messages'",
-          )
-        ).rowCount;
-      const before = await shape();
       await migrateUp();
-      expect(await columns()).toBe(2);
-      expect(await shape()).not.toBe(before);
+      const added = (await shape(migrating)).filter(
+        (item) => !before.includes(item),
+      );
+      for (const name of [
+        "max_messages",
+        "last_line",
+        "alert_channel_unsent",
+        "alert_personal_limit",
+        "'message_limit'",
+      ])
+        expect(added.some((item) => item.includes(name))).toBe(true);
+      await migrating.query(
+        `insert into "user"(id,name,email) values('member','Member','member@example.com')`,
+      );
+      const held = JSON.stringify({
+        metric: "sales.margin",
+        message_limit: { count: 1, per: "day", week_starts: "monday" },
+      });
+      await migrating.query(
+        `with message as (
+            insert into alert_message(recipient_user_id,channel,rule,period,sequence,state)
+              values('member','email','margin_low','2026-11-02',1,$1) returning id)
+          insert into alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,status,reason,due_at,state)
+            select id,1,'member','email','margin_low','fired','failed','message_limit',now(),$1::jsonb from message`,
+        [held],
+      );
+      await migrating.query(
+        `insert into alert_channel_event(channel,rule,period,sequence,kind,status,reason,state)
+          values('leadership','margin_low','2026-11-02',1,'fired','failed','message_limit',$1)`,
+        [held],
+      );
+      await migrating.query(
+        `insert into team_alert_change(rule_id,role,action,actor,"before","after")
+          values(gen_random_uuid(),'finance','update','member','{"label":"A","max_messages":null}','{"label":"B","max_messages":{"count":1,"per":"day"}}')`,
+      );
       const down = await readFile(
         "drizzle/down/0150_alert_message_limit.sql",
         "utf8",
       );
       for (const statement of down.split("--> statement-breakpoint"))
         if (statement.trim()) await migrating.query(statement);
-      expect(await columns()).toBe(0);
-      expect(await shape()).toBe(before);
+      expect(await shape(migrating)).toEqual(before);
+      expect(
+        (
+          await migrating.query(
+            `select reason,state from alert_message_event
+              union all select reason,state from alert_channel_event
+              union all select null,state from alert_message order by 1 nulls last`,
+          )
+        ).rows,
+      ).toEqual([
+        { reason: "recipient_unavailable", state: { metric: "sales.margin" } },
+        { reason: "superseded", state: { metric: "sales.margin" } },
+        { reason: null, state: { metric: "sales.margin" } },
+      ]);
+      expect(
+        (
+          await migrating.query(
+            `select "before" as was,"after" as is from team_alert_change`,
+          )
+        ).rows,
+      ).toEqual([{ was: { label: "A" }, is: { label: "B" } }]);
     },
   );
 });

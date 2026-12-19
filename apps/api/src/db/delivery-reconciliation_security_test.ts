@@ -431,6 +431,52 @@ it("ends channel messages of a Slack that is off and abandoned sends, and expire
   });
 });
 
+it("lets a channel message that was lost before its release go again, and ends one lost after it", async () => {
+  await transaction(async (client) => {
+    const generation = randomUUID();
+    await client.query(
+      "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 day',now()+interval '1 day')",
+      [generation],
+    );
+    await client.query(`insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) values
+      ('dataset:lost_sends','dataset','semantic','lost_sends','lost_sends','{lost_sends}',jsonb_build_object('semantic_source_digest',repeat('a',64))),
+      ('metric:lost_sends.margin','metric','semantic','margin','lost_sends','{lost_sends}','{}')`);
+    await client.query(
+      "update delivery_configuration set channels='{email,slack}'",
+    );
+    await client.query(
+      `insert into alert_channel_event(channel,rule,period,sequence,kind,state,status,attempted_at,released_at,handle)
+        select 'leadership',rule,current_date,1,'fired',jsonb_build_object('metric','lost_sends.margin',
+            'catalog_sync_id',$1::text,'semantic_source_digest',repeat('a',64)),
+          'sending',now()-interval '61 seconds',case when rule='released' then now()-interval '61 seconds' end,gen_random_uuid()
+          from unnest(array['released','unreleased']) rule`,
+      [generation],
+    );
+    await reconcile(client);
+    const { rows } = await client.query(
+      "select rule,status,reason,tries,not_before>now() as waits,handle from alert_channel_event order by rule",
+    );
+    expect(rows).toEqual([
+      {
+        rule: "released",
+        status: "failed",
+        reason: "sender_failed",
+        tries: 0,
+        waits: null,
+        handle: expect.any(String) as string,
+      },
+      {
+        rule: "unreleased",
+        status: "pending",
+        reason: null,
+        tries: 1,
+        waits: true,
+        handle: null,
+      },
+    ]);
+  });
+});
+
 it("bounds one pass to 100 actions and keeps the remaining rows pending for the next pass", async () => {
   await transaction(async (client) => {
     for (let index = 0; index < 101; index++) await enqueue(client, "removed");

@@ -118,9 +118,20 @@ const GRAIN_NOUN: Record<Grain, string> = {
   week: "week",
   month: "month",
 };
-/** How many messages an alert may send, as a sentence. The inbox has no limit. */
-export const messageLimitText = ({ count, per }: MessageLimit) =>
-  `Sends each person at most ${counted(count, "email")} and ${counted(count, "Slack message")} a ${per}. Metrics Book still shows everything.`;
+/**
+ * How many messages an alert may send, as a sentence: to the reader alone, to
+ * each person, and to each Slack channel it posts in. Metrics Book has no limit.
+ */
+export function messageLimitText(
+  { count, per }: MessageLimit,
+  to: "you" | "each person",
+  channels = false,
+) {
+  const posts = channels
+    ? `, and at most ${counted(count, "message")} a ${per} in each Slack channel`
+    : "";
+  return `Sends ${to} at most ${counted(count, "email")} and ${counted(count, "Slack message")} a ${per}${posts}. Metrics Book still shows everything.`;
+}
 
 export const GRAIN_ADVERB: Record<Grain, string> = {
   day: "daily",

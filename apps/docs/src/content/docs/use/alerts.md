@@ -23,7 +23,7 @@ The alert is checked as soon as you save it, so you hear at once if the number i
 
 Each alert in the list shows its recent trend against the limit and its latest number, in red when it is over. Open one to see which values are over now, and change it with Edit alert.
 
-An opened alert says when it was last checked. Press Reset to start it over: it is checked again now, and everyone who gets it is told again if it is still over its limit. What it told for the current period leaves their inbox first. You can reset your own alerts, and a team's alert if you are one of its editors.
+An opened alert says when it was last checked, or that its last check failed. A failed check is tried again by itself after a few minutes. Press Reset to start it over: it is checked again now, and everyone who gets it is told again if the latest period is still past the limit. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent. You can reset your own alerts, and a team's alert if you are one of its editors, once in 10 minutes.
 
 ## Read your alerts newest first
 
@@ -43,7 +43,11 @@ Without the digest, an alert that watches several values, such as each country, 
 
 In the alert's form, switch on Limit messages and choose a number a day, week or month, such as 3 a week. It counts emails and Slack messages separately, and each person on their own. In a team's alert the limit is set by its editors.
 
-The last message says that more changes show in Metrics Book only. Alerts still lists everything, and says "Slack: not sent" or "Email: not sent" beside what the limit held back. In a new week it is sent after all, if the next check still finds the same period over its limit. A daily digest comes whatever the limit.
+The last message says that it is the last. Alerts shows what the limit held back as unread, with "Slack: not sent" or "Email: not sent" beside it, also when In app is off for the alert.
+
+If the alert still applies to the same day, week or month when the new week starts, the next check sends it. A daily alert has usually moved on to a newer day by then, so what was held back stays in Alerts only. A daily digest comes whatever the limit.
+
+You can change the limit at any time. It holds at once, and what was sent before counts. If the new limit is used up already, one more message comes to say so.
 
 ## Turn an alert off for yourself
 

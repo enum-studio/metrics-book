@@ -10,24 +10,21 @@ $$;
 revoke all on function public.alert_max_messages_valid(jsonb) from public;
 grant execute on function public.alert_max_messages_valid(jsonb) to api_rw;
 --> statement-breakpoint
-ALTER TABLE "alert_channel_event" DROP CONSTRAINT "alert_channel_event_reason";
---> statement-breakpoint
-ALTER TABLE "alert_message_event" DROP CONSTRAINT "alert_message_event_reason";
---> statement-breakpoint
-ALTER TABLE "personal_alert_rule" ADD COLUMN "max_messages" jsonb;
---> statement-breakpoint
-ALTER TABLE "team_alert_rule" ADD COLUMN "max_messages" jsonb;
---> statement-breakpoint
-ALTER TABLE "alert_channel_event" ADD CONSTRAINT "alert_channel_event_reason" CHECK ("alert_channel_event"."reason" is null or "alert_channel_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','message_limit'));
---> statement-breakpoint
-ALTER TABLE "alert_message_event" ADD CONSTRAINT "alert_message_event_reason" CHECK ("alert_message_event"."reason" is null or "alert_message_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed','message_limit'));
---> statement-breakpoint
-ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_max_messages" CHECK ("personal_alert_rule"."max_messages" is null or public.alert_max_messages_valid("personal_alert_rule"."max_messages"));
---> statement-breakpoint
+ALTER TABLE "alert_channel_event" DROP CONSTRAINT "alert_channel_event_reason";--> statement-breakpoint
+ALTER TABLE "alert_message_event" DROP CONSTRAINT "alert_message_event_reason";--> statement-breakpoint
+ALTER TABLE "alert_channel_event" ADD COLUMN "last_line" text;--> statement-breakpoint
+ALTER TABLE "alert_message_event" ADD COLUMN "last_line" text;--> statement-breakpoint
+ALTER TABLE "personal_alert_rule" ADD COLUMN "max_messages" jsonb;--> statement-breakpoint
+ALTER TABLE "team_alert_rule" ADD COLUMN "max_messages" jsonb;--> statement-breakpoint
+ALTER TABLE "alert_channel_event" ADD CONSTRAINT "alert_channel_event_last_line" CHECK ("alert_channel_event"."last_line" is null or "alert_channel_event"."last_line" in ('within','extra'));--> statement-breakpoint
+ALTER TABLE "alert_channel_event" ADD CONSTRAINT "alert_channel_event_reason" CHECK ("alert_channel_event"."reason" is null or "alert_channel_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy','message_limit'));--> statement-breakpoint
+ALTER TABLE "alert_message_event" ADD CONSTRAINT "alert_message_event_last_line" CHECK ("alert_message_event"."last_line" is null or "alert_message_event"."last_line" in ('within','extra'));--> statement-breakpoint
+ALTER TABLE "alert_message_event" ADD CONSTRAINT "alert_message_event_reason" CHECK ("alert_message_event"."reason" is null or "alert_message_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed','message_limit'));--> statement-breakpoint
+ALTER TABLE "personal_alert_rule" ADD CONSTRAINT "personal_alert_rule_max_messages" CHECK ("personal_alert_rule"."max_messages" is null or public.alert_max_messages_valid("personal_alert_rule"."max_messages"));--> statement-breakpoint
 ALTER TABLE "team_alert_rule" ADD CONSTRAINT "team_alert_rule_max_messages" CHECK ("team_alert_rule"."max_messages" is null or public.alert_max_messages_valid("team_alert_rule"."max_messages"));
 --> statement-breakpoint
--- 0075 grants api_rw insert on named columns only. A personal alert's limit is set when it
--- is made, as its filters are, so there is no update grant.
+-- 0075 grants api_rw insert on named columns only. The limit of a personal alert is set with
+-- it and changed by the function below, so there is no update grant.
 grant insert (max_messages) on public.personal_alert_rule to api_rw;
 --> statement-breakpoint
 -- A team alert's history and revision count its limit.
@@ -112,6 +109,29 @@ language sql stable parallel safe set search_path=pg_catalog,pg_temp as $$
       array['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],message_limit->>'week_starts')-1) as shift) w
 $$;
 revoke all on function public.alert_limit_start(jsonb,text,timestamptz) from public;
+--> statement-breakpoint
+-- The owner changes nothing but the limit of their alert. Its revision stays, so what it told
+-- stays told and no check is asked for. A message that still waits follows the new limit, and
+-- the queue reads the rule under the same lock. False when the alert is not this person's.
+create function public.alert_personal_limit(owner_id text,target uuid,new_limit jsonb,week_starts text) returns boolean
+language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
+declare waiting jsonb;
+begin
+  update public.personal_alert_rule r set max_messages=new_limit where r.id=target and r.user_id=owner_id;
+  if not found then return false; end if;
+  waiting=coalesce(new_limit||jsonb_build_object('week_starts',week_starts),'null'::jsonb);
+  if not public.alert_message_limit_valid(waiting) then
+    raise exception 'alert message limit does not fit' using errcode='22023';
+  end if;
+  update public.alert_message_event e set state=e.state||jsonb_build_object('message_limit',waiting)
+    where e.recipient_user_id=owner_id and e.rule='personal_'||replace(target::text,'-','') and e.status='pending';
+  perform pg_notify('notification_delivery','');
+  return true;
+end $$;
+--> statement-breakpoint
+revoke all on function public.alert_personal_limit(text,uuid,jsonb,text) from public;
+--> statement-breakpoint
+grant execute on function public.alert_personal_limit(text,uuid,jsonb,text) to api_rw;
 --> statement-breakpoint
 -- As 0144 wrote it, with the limit in the state and what it held back queued again.
 create or replace function public.alert_message_queue(check_id uuid,recipient text,rule_name text,target_period date,
@@ -226,7 +246,8 @@ begin
     if not found then return nothing; end if;
   end if;
   -- The limit a message carries is the rule's own. A call that says another one fails, so
-  -- that no message goes out, or is held back, under a limit nobody set.
+  -- that no message goes out, or is held back, under a limit nobody set. A limit changed
+  -- while the check ran fails it too, and its next try reads the new one.
   if (personal_id is not null or team_id is not null) and (
       select r.max_messages from public.personal_alert_rule r where r.id=personal_id
       union all select r.max_messages from public.team_alert_rule r where r.id=team_id)
@@ -356,11 +377,12 @@ end $$;
 --> statement-breakpoint
 -- As 0144 wrote it, with the alert's limit. It is counted here, under the lock of every
 -- claim and in the window the message would go out in, so no two checks and no quiet hours
--- can pass it. `last` says that the claimed message is the last one the limit allows.
+-- can pass it. `last` says that the claimed message tells the person it is the last one, and
+-- `last_line` keeps that: 'within' the limit, or the one 'extra' over it.
 create or replace function public.alert_message_take() returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare chosen public.alert_message_event; claim uuid=gen_random_uuid(); observed timestamptz=clock_timestamp();
-  allowed jsonb; used integer; last text;
+  allowed jsonb; used integer; said boolean; extra boolean; line text;
 begin
   if not pg_try_advisory_xact_lock(hashtextextended('alert_message',0)) then return null; end if;
   update public.alert_message_event e set status='failed',reason='sender_failed',review_pending=false,payload=null
@@ -401,10 +423,12 @@ begin
       order by e.due_at,e.message_id,e.sequence for update skip locked limit 1;
     if not found then return null; end if;
     allowed=nullif(chosen.state->'message_limit','null'::jsonb);
+    line=null;
     exit when allowed is null;
     -- What was sent in this window, or may have been, over every period of the alert. A
     -- reason listed here proves that nothing was posted. A reset starts the count over.
-    select count(*) into used from public.alert_message m join public.alert_message_event e on e.message_id=m.id
+    select count(*),coalesce(bool_or(e.last_line is not null and e.status='done'),false),coalesce(bool_or(e.last_line='extra'),false)
+      into used,said,extra from public.alert_message m join public.alert_message_event e on e.message_id=m.id
       where m.recipient_user_id=chosen.recipient_user_id and m.channel=chosen.channel and m.rule=chosen.rule
         and e.released_at is not null and coalesce(e.reason,'') not in ('address','channel_disabled',
           'slack_user_not_found','slack_user_changed','provider_refused')
@@ -413,23 +437,50 @@ begin
             where s.user_id=chosen.recipient_user_id),'UTC'),observed),
           (select p.reset_at from public.personal_alert_rule p where p.id::text=chosen.state->>'personal_rule_id'),
           (select r.reset_at from public.team_alert_rule r where r.id::text=chosen.state->>'team_rule_id'));
-    if used<(allowed->>'count')::integer then
-      if used+1=(allowed->>'count')::integer then last=allowed->>'per'; end if;
-      exit;
-    end if;
+    -- The last message the limit allows says that it is the last. When none that said so is
+    -- known to have arrived, as after a limit that was lowered or a send without an answer,
+    -- one more goes out to say it, at most one a window.
+    line=case when used+1=(allowed->>'count')::integer then 'within'
+      when used>=(allowed->>'count')::integer and not said and not extra then 'extra' end;
+    exit when used<(allowed->>'count')::integer or line is not null;
     -- Never released, so it told nobody, and a check in a later window queues it again. One
     -- such event a message is enough: a check every hour must not add one every hour.
-    update public.alert_message_event e set status='failed',reason='message_limit'
+    update public.alert_message_event e set status='failed',reason='message_limit',last_line=null
       where e.message_id=chosen.message_id and e.sequence=chosen.sequence;
     delete from public.alert_message_event e where e.message_id=chosen.message_id and e.sequence<chosen.sequence
       and e.status='failed' and e.reason='message_limit' and e.state->'metric'=chosen.state->'metric'
       and e.state->'severity'=chosen.state->'severity';
+    -- The inbox is where a held-back alert is seen, so it is there, unread, also for a person
+    -- who left the inbox out of this alert's channels.
+    update public.notification n set inbox_visible=true from public.alert_message m
+      where m.id=chosen.message_id and n.recipient_user_id=m.recipient_user_id and n.rule=m.rule and n.period=m.period
+        and n.kind='alert' and n.metric=chosen.state->>'metric' and n.severity=chosen.state->>'severity' and not n.inbox_visible;
   end loop;
-  update public.alert_message_event e set status='sending',attempted_at=observed,handle=claim,review_pending=true,
+  update public.alert_message_event e set status='sending',attempted_at=observed,handle=claim,review_pending=true,last_line=line,
     access_revision=(select a.revision from public.access_state a where a.id)
     where e.message_id=chosen.message_id and e.sequence=chosen.sequence;
-  return jsonb_strip_nulls(jsonb_build_object('handle',claim,'last',last));
+  return jsonb_strip_nulls(jsonb_build_object('handle',claim,'last',case when line is not null then allowed->>'per' end));
 end $$;
+--> statement-breakpoint
+-- After these reasons nothing can have reached Slack: the values count as untold, and the
+-- message uses up none of a limit. The one list for both.
+create function public.alert_channel_unsent(why text) returns boolean
+language sql immutable parallel safe set search_path=pg_catalog,pg_temp as $$
+  select coalesce(why in ('invalid','address','channel_disabled','slack_channel_unlisted','slack_channel_missing',
+    'slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked',
+    'slack_rights_missing','slack_token_refused','slack_refused','slack_busy'),false)
+$$;
+revoke all on function public.alert_channel_unsent(text) from public;
+--> statement-breakpoint
+-- As 0148 wrote it, with its list of reasons in alert_channel_unsent.
+create or replace function public.alert_channel_told(channel_name text,rule_name text,target_period date,current_state jsonb) returns jsonb
+language sql stable security definer set search_path=pg_catalog,pg_temp as $$
+  select coalesce(jsonb_agg(distinct v->'group'),'[]'::jsonb)
+    from public.alert_channel_event e cross join lateral jsonb_array_elements(e.state->'over') v
+    where (e.channel,e.rule,e.period)=(channel_name,rule_name,target_period) and e.released_at is not null
+      and not public.alert_channel_unsent(e.reason)
+      and e.state->'metric'=current_state->'metric' and e.state->'severity'=current_state->'severity';
+$$;
 --> statement-breakpoint
 -- As 0148 wrote it, with the limit in the state and what it held back queued again.
 create or replace function public.alert_channel_queue(check_id uuid,channel_name text,rule_name text,target_period date,current_state jsonb) returns boolean
@@ -487,12 +538,14 @@ begin
         where dep.name<>n.dataset and p.attrs->'row_scoped' is distinct from 'false'::jsonb
       );
   if not found then
-    -- The alert was read before the catalog changed, and no other check may follow: a
-    -- value the channel was never told is said to the admins.
+    -- The alert was read before the catalog changed. A value the channel was never told
+    -- fails the check, which then reads the alert again. On the current catalog the
+    -- dataset has a row rule, which no later read changes.
+    if public.alert_channel_current(current_state) then return false; end if;
     told=public.alert_channel_told(channel_name,rule_name,target_period,current_state);
     if exists (select from jsonb_array_elements(current_state->'over') c
         where not exists (select from jsonb_array_elements(told) p where p=c->'group')) then
-      perform public.alert_channel_notice(channel_name,rule_name,metric_name,'not_reviewed');
+      raise exception 'a newer catalog was published during the check' using errcode='40001';
     end if;
     return false;
   end if;
@@ -542,48 +595,54 @@ end $$;
 create or replace function public.alert_channel_take() returns jsonb
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare chosen public.alert_channel_event; lost record; claim uuid=gen_random_uuid(); observed timestamptz=clock_timestamp();
-  allowed jsonb; used integer; last text;
+  allowed jsonb; used integer; said boolean; extra boolean; line text;
 begin
   if not pg_try_advisory_xact_lock(hashtextextended('alert_channel_event',0)) then return null; end if;
-  for lost in update public.alert_channel_event e set status='failed',review_pending=false,payload=null,
-      reason=case when e.released_at is null then 'not_reviewed' else 'sender_failed' end
-    where e.status='sending' and e.attempted_at<observed-interval '1 minute'
-    returning e.channel,e.rule,e.reason,e.state->>'metric' as metric
+  for lost in select e.handle,case when e.released_at is null then 'not_reviewed' else 'sender_failed' end as reason
+    from public.alert_channel_event e where e.status='sending' and e.attempted_at<observed-interval '1 minute'
+    order by e.attempted_at for update skip locked
   loop
-    perform public.alert_channel_notice(lost.channel,lost.rule,lost.metric,lost.reason);
+    perform public.alert_channel_end(lost.handle,lost.reason);
   end loop;
   loop
     -- What waited two days is ended by reconciliation. An alert with a limit sends one
     -- message at a time to a channel, as to a person.
     select e.* into chosen from public.alert_channel_event e
       where e.status='pending' and e.created_at>=observed-interval '48 hours'
+        and (e.not_before is null or e.not_before<=observed)
         and not (jsonb_typeof(e.state->'message_limit') is not distinct from 'object' and exists (
           select from public.alert_channel_event o where o.channel=e.channel and o.rule=e.rule and o.status='sending'))
       order by e.created_at,e.channel,e.rule,e.period for update skip locked limit 1;
     if not found then return null; end if;
     allowed=nullif(chosen.state->'message_limit','null'::jsonb);
+    line=null;
     exit when allowed is null;
-    -- A message counts exactly when alert_channel_told counts its values as told. A channel
-    -- has no timezone, so its windows are UTC's.
-    select count(*) into used from public.alert_channel_event e
+    -- What was sent in this window, or may have been, over every period of the alert. It
+    -- counts exactly when alert_channel_told counts its values as told, so a message that is
+    -- tried again is counted afresh. A channel has no timezone, so its windows are UTC's.
+    select count(*),coalesce(bool_or(e.last_line is not null and e.status='done'),false),coalesce(bool_or(e.last_line='extra'),false)
+      into used,said,extra from public.alert_channel_event e
       where e.channel=chosen.channel and e.rule=chosen.rule and e.released_at is not null
-        and coalesce(e.reason,'') not in ('invalid','channel_disabled','slack_channel_unlisted','slack_channel_missing',
-          'slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked',
-          'slack_rights_missing','slack_token_refused','slack_refused')
+        and not public.alert_channel_unsent(e.reason)
         and e.attempted_at>=public.alert_limit_start(allowed,'UTC',observed);
-    if used<(allowed->>'count')::integer then
-      if used+1=(allowed->>'count')::integer then last=allowed->>'per'; end if;
-      exit;
-    end if;
-    -- The alert's own limit is no failure: no admin is told.
-    update public.alert_channel_event e set status='failed',reason='message_limit'
+    -- The last one says that it is the last, or one more does, as for a person.
+    line=case when used+1=(allowed->>'count')::integer then 'within'
+      when used>=(allowed->>'count')::integer and not said and not extra then 'extra' end;
+    exit when used<(allowed->>'count')::integer or line is not null;
+    -- Final, also for one that was tried before: a later check queues its values again.
+    update public.alert_channel_event e set status='failed',reason='message_limit',not_before=null,last_line=null
       where (e.channel,e.rule,e.period,e.sequence)=(chosen.channel,chosen.rule,chosen.period,chosen.sequence);
     delete from public.alert_channel_event e where (e.channel,e.rule,e.period)=(chosen.channel,chosen.rule,chosen.period)
       and e.sequence<chosen.sequence and e.status='failed' and e.reason='message_limit'
       and e.state->'metric'=chosen.state->'metric' and e.state->'severity'=chosen.state->'severity';
+    -- The alert's own limit is no failure, and the channel was told of it. When nobody knows
+    -- whether it was, the admins hear that a message was held back.
+    if not said then
+      perform public.alert_channel_notice(chosen.channel,chosen.rule,chosen.state->>'metric','message_limit');
+    end if;
   end loop;
-  update public.alert_channel_event e set status='sending',attempted_at=observed,handle=claim,review_pending=true,
+  update public.alert_channel_event e set status='sending',not_before=null,attempted_at=observed,handle=claim,review_pending=true,last_line=line,
     access_revision=(select a.revision from public.access_state a where a.id)
     where (e.channel,e.rule,e.period,e.sequence)=(chosen.channel,chosen.rule,chosen.period,chosen.sequence);
-  return jsonb_strip_nulls(jsonb_build_object('handle',claim,'last',last));
+  return jsonb_strip_nulls(jsonb_build_object('handle',claim,'last',case when line is not null then allowed->>'per' end));
 end $$;

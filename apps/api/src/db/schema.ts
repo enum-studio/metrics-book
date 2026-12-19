@@ -3187,6 +3187,9 @@ export const alertCheck = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     evaluated: integer("evaluated").notNull().default(0),
     failures: integer("failures").notNull().default(0),
+    /** Tries that met a failure that can pass; another waits until `not_before`. */
+    attempts: integer("attempts").notNull().default(0),
+    notBefore: timestamp("not_before", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -3204,6 +3207,10 @@ export const alertCheck = pgTable(
     check(
       "alert_check_counts",
       sql`${table.evaluated}>=0 and ${table.failures}>=0`,
+    ),
+    check(
+      "alert_check_attempts",
+      sql`${table.attempts} between 0 and 3 and (${table.notBefore} is null or ${table.status}='pending')`,
     ),
     check(
       "alert_check_datasets",
@@ -3712,6 +3719,8 @@ export const alertMessageEvent = pgTable(
     state: jsonb("state").notNull(),
     payload: jsonb("payload"),
     emailDay: date("email_day"),
+    /** The message said it is the last its limit allows: `within` the limit, or the one `extra` over it. */
+    lastLine: text("last_line"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3748,6 +3757,10 @@ export const alertMessageEvent = pgTable(
     check(
       "alert_message_event_reason",
       sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed','message_limit')`,
+    ),
+    check(
+      "alert_message_event_last_line",
+      sql`${table.lastLine} is null or ${table.lastLine} in ('within','extra')`,
     ),
     check(
       "alert_message_event_lifecycle",
@@ -3810,6 +3823,9 @@ export const alertChannelEvent = pgTable(
     kind: text("kind").notNull(),
     status: text("status").notNull().default("pending"),
     reason: text("reason"),
+    /** Sends that surely never left; the next waits until `not_before`. */
+    tries: integer("tries").notNull().default(0),
+    notBefore: timestamp("not_before", { withTimezone: true }),
     attemptedAt: timestamp("attempted_at", { withTimezone: true }),
     handle: uuid("handle"),
     reviewPending: boolean("review_pending").notNull().default(false),
@@ -3820,6 +3836,8 @@ export const alertChannelEvent = pgTable(
     payload: jsonb("payload"),
     slackChannel: text("slack_channel"),
     slackTs: text("slack_ts"),
+    /** The message said it is the last its limit allows: `within` the limit, or the one `extra` over it. */
+    lastLine: text("last_line"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3844,11 +3862,19 @@ export const alertChannelEvent = pgTable(
     ),
     check(
       "alert_channel_event_reason",
-      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','message_limit')`,
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy','message_limit')`,
+    ),
+    check(
+      "alert_channel_event_last_line",
+      sql`${table.lastLine} is null or ${table.lastLine} in ('within','extra')`,
     ),
     check(
       "alert_channel_event_lifecycle",
       sql`(${table.status}='pending' and ${table.reason} is null and ${table.attemptedAt} is null and ${table.handle} is null) or (${table.status}='sending' and ${table.reason} is null and ${table.attemptedAt} is not null and ${table.handle} is not null) or (${table.status}='done' and ${table.reason}='ok' and ${table.attemptedAt} is not null) or (${table.status}='failed' and ${table.reason} is not null and ${table.reason}<>'ok')`,
+    ),
+    check(
+      "alert_channel_event_tries",
+      sql`${table.tries} between 0 and 3 and (${table.notBefore} is null or ${table.status}='pending')`,
     ),
     check(
       "alert_channel_event_state",
@@ -3871,6 +3897,41 @@ export const alertChannelEvent = pgTable(
     uniqueIndex("alert_channel_event_open")
       .on(table.channel, table.rule, table.period)
       .where(sql`${table.status} in ('pending','sending')`),
+  ],
+);
+
+/**
+ * Why the last check of a project alert sent nothing to a channel it names:
+ * one row per channel and alert, gone once a check could read it again. It
+ * holds no period, value or group. The functions of 0148 are the only writers.
+ */
+export const alertChannelRefusal = pgTable(
+  "alert_channel_refusal",
+  {
+    channel: text("channel").notNull(),
+    rule: text("rule").notNull(),
+    reason: text("reason").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "alert_channel_refusal_pk",
+      columns: [table.channel, table.rule],
+    }),
+    check(
+      "alert_channel_refusal_channel",
+      sql`${table.channel} ~ '^[a-z][a-z0-9_]{0,39}$'`,
+    ),
+    check(
+      "alert_channel_refusal_rule",
+      sql`${table.rule} ~ '^[a-z][a-z0-9_]{0,249}$'`,
+    ),
+    check(
+      "alert_channel_refusal_reason",
+      sql`${table.reason} in ('dataset_closed','row_rule','policy_tag','unavailable','too_many_groups')`,
+    ),
   ],
 );
 

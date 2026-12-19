@@ -43,8 +43,8 @@ def test_alert(
     omit the number, change and group values. The failures count reports refused
     evaluations, which cannot be treated as quiet rules. Channels says for each
     Slack channel the rule names whether it would get the alert, or why it gets
-    nothing: dataset_closed, row_rule, policy_tag or unavailable. It is empty
-    with --as.
+    nothing: dataset_closed, row_rule, policy_tag, too_many_groups or
+    unavailable. It is empty with --as.
 
     Example: mb alerts test net_sales_down --dry-run --json
     """
@@ -98,6 +98,12 @@ def list_recipients(
 @refusing("alerts list", TEAM_CODES)
 def list_alerts(url: UrlOption = None, json_output: JsonOption = False) -> None:
     """List personal, team and project rules with edit and mute status.
+
+    A project rule that names Slack channels has `slack_channels`: for each the
+    `state` of its newest message (sent, waiting, limited, not_sent or
+    not_confirmed), a `message` in words and `at`. `limited` was held back by the
+    alert's own message limit. Without the number itself, so a quiet channel is
+    never taken for a quiet metric.
 
     Example: mb alerts list --json
     """
@@ -205,7 +211,7 @@ MAX_MESSAGES = re.compile(r"^([1-9][0-9]?|100)/(day|week|month)$")
 MAX_MESSAGES_HELP = (
     "At most this many emails and this many Slack messages of the alert, per "
     "person and per calendar day, week or month, such as 3/week. none means no "
-    "limit. The inbox always keeps everything."
+    "limit. The inbox always shows what was held back, unread."
 )
 
 
@@ -255,6 +261,13 @@ def describe_filters(row: JsonObject) -> str:
     return "; ".join(parts)
 
 
+SLACK_TROUBLE = {
+    "limited": "held back by the message limit",
+    "not_sent": "not delivered",
+    "not_confirmed": "not confirmed",
+}
+
+
 def alert_line(row: JsonObject) -> str:
     """One readable line per alert; withheld rows name no metric or number."""
     if row.get("withheld") is True:
@@ -277,6 +290,13 @@ def alert_line(row: JsonObject) -> str:
         )
         if on
     ]
+    channels = row.get("slack_channels")
+    for channel in channels if isinstance(channels, list) else []:
+        if isinstance(channel, dict) and channel["state"] in SLACK_TROUBLE:
+            flags.append(
+                f"Slack channel {channel['channel']} "
+                f"{SLACK_TROUBLE[str(channel['state'])]}"
+            )
     return "  " + "  ".join(part for part in (*parts, ", ".join(flags)) if part)
 
 
@@ -435,8 +455,8 @@ def create_alert(
     A range: --above 50 --at-most 100 (the top is included), or
     --below 50 --at-least 10.
     --max-messages 3/week sends at most 3 emails and 3 Slack messages a calendar
-    week. The last one says so, and the inbox keeps everything. A daily digest
-    still comes.
+    week. The last one says so, and the inbox shows what was held back, unread. A
+    daily digest still comes.
     """
     condition = alert_condition(
         above, below, change, against, at_most=at_most, at_least=at_least
@@ -692,37 +712,61 @@ def remove_alert(
     )
 
 
+RESET_CODES = (
+    *codes.REMOTE_CODES,
+    codes.ALERTS_NOT_TEAM_EDITOR,
+    codes.ALERTS_STALE_REVISION,
+    *codes.ALERT_RESET_CODES,
+)
+
+
 @app.command("reset")
-@refusing("alerts reset", (codes.USAGE, *TEAM_CODES))
+@refusing("alerts reset", (codes.USAGE, *RESET_CODES))
 def reset_alert(
     alert_id: Annotated[str, typer.Argument(help="Alert ID from mb alerts list.")],
     team: Annotated[
         str | None, typer.Option(help="Team role; omit for personal.")
     ] = None,
-    dry_run: DryRunOption = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="Ask the API whether the reset works; change nothing."
+        ),
+    ] = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Start an alert over for its current period and check it again now.
 
-    Everyone who gets the alert is told again if it is still over its limit. The
-    inbox entries and messages of the current period are removed first; older
-    periods, the definition and the team's history stay. A team reset needs
-    --team and an alert editor. Refused while the alert is paused, is being
-    checked or has a message being sent: wait for its check, which alerts list
-    shows as checking. A project alert changes in git and cannot be reset.
+    Everyone who gets the alert is told again if the latest period is still past
+    its limit. Inbox entries of the current period are removed, and messages not
+    sent yet are dropped. Slack messages and emails already sent stay, and a new
+    message is sent. Older periods, the definition and the team's history stay.
+    Members who muted the alert keep their entries and are not told.
+
+    A team reset needs --team and an alert editor. It messages the whole team:
+    agents run it only when a person asks. Refused while the alert is paused, is
+    being checked or has a message being sent, and within 10 minutes of its last
+    reset. alerts list shows checking, check_failed and check_retries: a failed
+    check that retries is tried again by itself within about 15 minutes. A
+    project alert changes in git and cannot be reset.
+
+    --dry-run calls the API, which makes every one of these checks and changes
+    nothing: applied is false.
     Example: mb alerts reset ALERT_ID --json
     """
     parameters = {"id": alert_id}
     if team is not None:
         parameters["role"] = team
+    reply = remote_client(url).call(
+        "reset_team_alert" if team is not None else "reset_personal_alert",
+        path_parameters=parameters,
+        parameters={"dry_run": "true"} if dry_run else None,
+    )
     answer(
         "alerts reset",
-        personal_request(
-            "reset_team_alert" if team is not None else "reset_personal_alert",
-            url=url,
-            parameters=parameters,
-            dry_run=dry_run,
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
         ),
         json_output,
     )
@@ -752,9 +796,13 @@ def set_alert(
     metric: Annotated[
         str | None, typer.Argument(help="Qualified metric on create only.")
     ] = None,
-    team: Annotated[str | None, typer.Option(help="Team role; required.")] = None,
+    team: Annotated[
+        str | None,
+        typer.Option(help="Team role; required, except for a personal alert's limit."),
+    ] = None,
     alert_id: Annotated[
-        str | None, typer.Option("--id", help="Existing team alert ID.")
+        str | None,
+        typer.Option("--id", help="Existing alert ID; a team's, or yours for a limit."),
     ] = None,
     expect_revision: Annotated[
         str | None, typer.Option(help="Current alert revision for a change.")
@@ -827,9 +875,10 @@ def set_alert(
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    """Create or change a team alert as an appointed editor. Dry-run is local.
+    """Create or change a team alert, or limit your own. Dry-run is local.
 
-    Change with --id and --expect-revision. Pause and resume affect everyone.
+    An appointed editor changes a team alert, with --id and --expect-revision. Pause
+    and resume affect everyone.
     Example: mb alerts set shop.sales --team finance --label Sales --below 38 --json
     A range: --above 50 --at-most 100 (the top is included), or --below 50
     --at-least 10. Two severities of one metric are two alerts, never a second metric.
@@ -839,11 +888,38 @@ def set_alert(
     model.field watch part of a metric or each value of one dimension.
     --max-messages 3/week limits each person's emails and Slack messages of this
     alert, each on its own, and applies at once. --max-messages none removes it.
+    Your own alert takes the limit alone, without --team: what it sent counts, and
+    nothing is checked or sent again. mb alerts set --id ID --max-messages 3/week --json
     """
     if team is None:
-        usage(
-            "team", "Supply --team ROLE, or use mb alerts create for a personal alert."
+        others = (
+            *(metric, expect_revision, label, above, below, at_most, at_least),
+            *(change, against, grain, severity, filter_, by),
         )
+        flags = (outside_expected, pause, resume, no_filters, no_by)
+        if (
+            alert_id is None
+            or max_messages is None
+            or any(flags)
+            or any(value is not None for value in others)
+        ):
+            usage(
+                "team",
+                "Supply --team ROLE, or use mb alerts create for a personal alert. "
+                "An existing one takes --id ID with --max-messages 3/week alone.",
+            )
+        answer(
+            "alerts set",
+            personal_request(
+                "set_personal_alert_limit",
+                url=url,
+                dry_run=dry_run,
+                parameters={"id": alert_id},
+                body={"max_messages": parse_max_messages(max_messages)},
+            ),
+            json_output,
+        )
+        return
     if pause and resume:
         usage("enabled", "Choose --pause or --resume.")
     if filter_ and no_filters:

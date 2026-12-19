@@ -931,7 +931,7 @@ mb alerts create [OPTIONS] METRIC
 - `--channel VALUE`: Repeat inbox, email or slack, or use none. Omit to inherit defaults.
 - `--filter VALUE`: Keep rows whose dimension is this value, as model.field=value. Repeat the flag for more; the same field repeated means is one of. A comma is part of the value, not a list. A value with no rows in a period never triggers the alert.
 - `--by VALUE`: Check each value of one dimension (model.field) on its own. A breakdown over 1000 values fails each check; filter it first.
-- `--max-messages VALUE`: At most this many emails and this many Slack messages of the alert, per person and per calendar day, week or month, such as 3/week. none means no limit. The inbox always keeps everything.
+- `--max-messages VALUE`: At most this many emails and this many Slack messages of the alert, per person and per calendar day, week or month, such as 3/week. none means no limit. The inbox always shows what was held back, unread.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -970,7 +970,7 @@ mb alerts history ALERT_ID --team finance --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts list`
 
@@ -995,7 +995,7 @@ mb alerts list --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts mute`
 
@@ -1021,7 +1021,7 @@ mb alerts mute ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts preview`
 
@@ -1115,7 +1115,7 @@ mb alerts remove ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts reset`
 
@@ -1130,7 +1130,7 @@ mb alerts reset [OPTIONS] ALERT_ID
 **Options**
 
 - `--team VALUE`: Team role; omit for personal.
-- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--dry-run`: Ask the API whether the reset works; change nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
@@ -1142,11 +1142,11 @@ mb alerts reset ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alerts.reset_recently`, `usage`.
 
 ### `mb alerts set`
 
-Create or change a team alert as an appointed editor. Dry-run is local.
+Create or change a team alert, or limit your own. Dry-run is local.
 
 **Usage**
 
@@ -1156,8 +1156,8 @@ mb alerts set [OPTIONS] [METRIC]
 
 **Options**
 
-- `--team VALUE`: Team role; required.
-- `--id VALUE`: Existing team alert ID.
+- `--team VALUE`: Team role; required, except for a personal alert's limit.
+- `--id VALUE`: Existing alert ID; a team's, or yours for a limit.
 - `--expect-revision VALUE`: Current alert revision for a change.
 - `--label VALUE`: Notification label; required on create.
 - `--above VALUE`: Trigger above this value.
@@ -1175,7 +1175,7 @@ mb alerts set [OPTIONS] [METRIC]
 - `--no-filters`: Remove every filter on a change. Default: `false`.
 - `--by VALUE`: Check each value of one dimension (model.field) on its own. A breakdown over 1000 values fails each check; filter it first.
 - `--no-by`: Remove the breakdown on a change. Default: `false`.
-- `--max-messages VALUE`: At most this many emails and this many Slack messages of the alert, per person and per calendar day, week or month, such as 3/week. none means no limit. The inbox always keeps everything.
+- `--max-messages VALUE`: At most this many emails and this many Slack messages of the alert, per person and per calendar day, week or month, such as 3/week. none means no limit. The inbox always shows what was held back, unread.
 - `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
@@ -1188,7 +1188,7 @@ mb alerts set shop.sales --team finance --label Sales --below 38 --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts test`
 
@@ -1241,7 +1241,7 @@ mb alerts unmute ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ## auth
 

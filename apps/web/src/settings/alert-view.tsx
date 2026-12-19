@@ -30,10 +30,10 @@ import {
   useSavedAlert,
 } from "./alert-reset";
 import type { RuleShape } from "./alert-row";
+import { ChannelStates } from "./channel-states";
+import type { ChannelState } from "./notification-data";
 import {
   counted,
-  messageLimitText,
-  type MessageLimit,
   namedPeriod,
   useMetricFacts,
   useNumbers,
@@ -49,9 +49,11 @@ export type OpenRule = {
   input: AlertPreviewInput | null;
   /** What it is limited to, in words. */
   filtersText?: string;
-  /** How many messages it may send; null or absent means no limit. */
-  messageLimit?: MessageLimit | null;
+  /** How many messages it may send, in words; absent means no limit. */
+  messageLimit?: string;
   onEdit?: () => void;
+  /** What became of the message to each Slack channel it names. */
+  channels?: readonly ChannelState[];
   /** Opened from a notification's link on the period it was sent for. */
   period?: string;
 };
@@ -206,7 +208,7 @@ export function AlertView({
   onClose: () => void;
 }) {
   const preview = usePreview(rule.input);
-  const saved = useSavedAlert(rule.name);
+  const { alert: saved, slow } = useSavedAlert(rule.name);
   const reset = useReset();
   const facts = useMetricFacts(rule.shape.metric);
   const format = useNumbers(preview.data?.format ?? facts?.format);
@@ -257,11 +259,9 @@ export function AlertView({
   const checks = (
     <>
       {rule.messageLimit && (
-        <p className="text-meta text-ink-secondary">
-          {messageLimitText(rule.messageLimit)}
-        </p>
+        <p className="text-meta text-ink-secondary">{rule.messageLimit}</p>
       )}
-      <LastChecked alert={saved} />
+      <LastChecked alert={saved} slow={slow} />
       <Refused error={reset.error} />
     </>
   );
@@ -300,6 +300,7 @@ export function AlertView({
       }
     >
       <div className="grid gap-5">
+        <ChannelStates channels={rule.channels ?? []} />
         {rule.input === null ? (
           <p className="text-ink-secondary">
             This alert watches whether its metric leaves the expected range,

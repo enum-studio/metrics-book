@@ -216,6 +216,7 @@ const deps = {
     recipients: unreachable,
     list: unreachable,
     create: unreachable,
+    setLimit: unreachable,
     remove: unreachable,
     reset: unreachable,
   },

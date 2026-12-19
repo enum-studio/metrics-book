@@ -1216,7 +1216,7 @@ it("generates the catalog, query, report and export routes from their validated 
   const spec = await generateSpecs(app, {
     exclude: [/^(?!\/api\/v1\/).*/, /\/admin\//],
   });
-  expect(Object.keys(spec.paths)).toHaveLength(40);
+  expect(Object.keys(spec.paths)).toHaveLength(41);
   expect(spec.paths["/api/v1/catalog/sources"]?.get?.operationId).toBe(
     "list_catalog_sources",
   );

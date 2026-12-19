@@ -358,7 +358,9 @@ rule 1 and Production put off limits (`env`, `printenv`, `sops` decrypting,
 `docker exec`, `docker compose config`, `exec` and `run`, `mb ops rollback`, and
 force pushes). They differ in how much of that they hold:
 
-- Claude Code (`.claude/settings.json`) holds all of that list. A command is
+- Claude Code (`.claude/settings.json`) holds all of that list. Its ask rules name
+  how a command starts (`mb`, `uv run mb`, `sudo`, `timeout`, an absolute path),
+  so `VAR=1 mb secrets set` and an `mb` call sent over ssh run unasked. A command is
   matched by its opening words, so `bash -c env` passes, and the Read deny stops
   the Read tool. A `Read(...)` deny does not stop `cat`, `cp` or `python -c`
   through Bash; these commands ask today because they are outside the allow list.

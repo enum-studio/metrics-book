@@ -3,6 +3,8 @@
 update public.team_alert_change set "before"="before"-'max_messages',"after"="after"-'max_messages'
   where "before" ? 'max_messages' or "after" ? 'max_messages';
 --> statement-breakpoint
+drop function public.alert_personal_limit(text,uuid,jsonb,text);
+--> statement-breakpoint
 create or replace function public.team_alert_apply(person_id text,session_id text,channel text,client text,request uuid,change jsonb) returns jsonb
 language plpgsql security definer set search_path=pg_catalog,public as $$
 declare team text=change->>'role'; operation text=change->>'kind'; prior public.team_alert_rule; result public.team_alert_rule;
@@ -330,6 +332,17 @@ begin
   return jsonb_build_object('handle',claim);
 end $$;
 --> statement-breakpoint
+create or replace function public.alert_channel_told(channel_name text,rule_name text,target_period date,current_state jsonb) returns jsonb
+language sql stable security definer set search_path=pg_catalog,pg_temp as $$
+  select coalesce(jsonb_agg(distinct v->'group'),'[]'::jsonb)
+    from public.alert_channel_event e cross join lateral jsonb_array_elements(e.state->'over') v
+    where (e.channel,e.rule,e.period)=(channel_name,rule_name,target_period) and e.released_at is not null
+      and coalesce(e.reason,'') not in ('invalid','address','channel_disabled','slack_channel_unlisted','slack_channel_missing',
+        'slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked',
+        'slack_rights_missing','slack_token_refused','slack_refused','slack_busy')
+      and e.state->'metric'=current_state->'metric' and e.state->'severity'=current_state->'severity';
+$$;
+--> statement-breakpoint
 create or replace function public.alert_channel_queue(check_id uuid,channel_name text,rule_name text,target_period date,current_state jsonb) returns boolean
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare
@@ -384,12 +397,14 @@ begin
         where dep.name<>n.dataset and p.attrs->'row_scoped' is distinct from 'false'::jsonb
       );
   if not found then
-    -- The alert was read before the catalog changed, and no other check may follow: a
-    -- value the channel was never told is said to the admins.
+    -- The alert was read before the catalog changed. A value the channel was never told
+    -- fails the check, which then reads the alert again. On the current catalog the
+    -- dataset has a row rule, which no later read changes.
+    if public.alert_channel_current(current_state) then return false; end if;
     told=public.alert_channel_told(channel_name,rule_name,target_period,current_state);
     if exists (select from jsonb_array_elements(current_state->'over') c
         where not exists (select from jsonb_array_elements(told) p where p=c->'group')) then
-      perform public.alert_channel_notice(channel_name,rule_name,metric_name,'not_reviewed');
+      raise exception 'a newer catalog was published during the check' using errcode='40001';
     end if;
     return false;
   end if;
@@ -435,29 +450,34 @@ language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare chosen public.alert_channel_event; lost record; claim uuid=gen_random_uuid(); observed timestamptz=clock_timestamp();
 begin
   if not pg_try_advisory_xact_lock(hashtextextended('alert_channel_event',0)) then return null; end if;
-  for lost in update public.alert_channel_event e set status='failed',review_pending=false,payload=null,
-      reason=case when e.released_at is null then 'not_reviewed' else 'sender_failed' end
-    where e.status='sending' and e.attempted_at<observed-interval '1 minute'
-    returning e.channel,e.rule,e.reason,e.state->>'metric' as metric
+  for lost in select e.handle,case when e.released_at is null then 'not_reviewed' else 'sender_failed' end as reason
+    from public.alert_channel_event e where e.status='sending' and e.attempted_at<observed-interval '1 minute'
+    order by e.attempted_at for update skip locked
   loop
-    perform public.alert_channel_notice(lost.channel,lost.rule,lost.metric,lost.reason);
+    perform public.alert_channel_end(lost.handle,lost.reason);
   end loop;
   -- What waited two days is ended by reconciliation.
   select e.* into chosen from public.alert_channel_event e
     where e.status='pending' and e.created_at>=observed-interval '48 hours'
+      and (e.not_before is null or e.not_before<=observed)
     order by e.created_at,e.channel,e.rule,e.period for update skip locked limit 1;
   if not found then return null; end if;
-  update public.alert_channel_event e set status='sending',attempted_at=observed,handle=claim,review_pending=true,
+  update public.alert_channel_event e set status='sending',not_before=null,attempted_at=observed,handle=claim,review_pending=true,
     access_revision=(select a.revision from public.access_state a where a.id)
     where (e.channel,e.rule,e.period,e.sequence)=(chosen.channel,chosen.rule,chosen.period,chosen.sequence);
   return jsonb_build_object('handle',claim);
 end $$;
+--> statement-breakpoint
+drop function public.alert_channel_unsent(text);
 --> statement-breakpoint
 -- What a limit held back told nobody. Under these reasons it still counts as untold and
 -- nobody is told that a send failed.
 update public.alert_message_event set reason='recipient_unavailable' where reason='message_limit';
 --> statement-breakpoint
 update public.alert_channel_event set reason='superseded' where reason='message_limit';
+--> statement-breakpoint
+-- The older api has no words for this notice.
+delete from public.notification where kind='delivery' and "group"->>'reason'='message_limit';
 --> statement-breakpoint
 update public.alert_message_event set state=state-'message_limit' where state ? 'message_limit';
 --> statement-breakpoint
@@ -471,7 +491,11 @@ alter table public.alert_message_event add constraint "alert_message_event_reaso
 --> statement-breakpoint
 alter table public.alert_channel_event drop constraint alert_channel_event_reason;
 --> statement-breakpoint
-alter table public.alert_channel_event add constraint "alert_channel_event_reason" CHECK ("alert_channel_event"."reason" is null or "alert_channel_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused'));
+alter table public.alert_channel_event add constraint "alert_channel_event_reason" CHECK ("alert_channel_event"."reason" is null or "alert_channel_event"."reason" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy'));
+--> statement-breakpoint
+alter table public.alert_message_event drop column last_line;
+--> statement-breakpoint
+alter table public.alert_channel_event drop column last_line;
 --> statement-breakpoint
 drop function public.alert_limit_start(jsonb,text,timestamptz);
 --> statement-breakpoint

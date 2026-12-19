@@ -18,6 +18,9 @@ const PERIOD = "2026-11-02";
 const FUNCTIONS: [string, string[]][] = [
   ["alert_channel_notice(text,text,text,text)", []],
   ["alert_channel_refused(uuid,text,text,text,text)", ["api_rw"]],
+  ["alert_channel_current(jsonb)", []],
+  ["alert_channel_end(uuid,text)", []],
+  ["alert_check_restart()", []],
   ["alert_channel_told(text,text,date,jsonb)", ["api_rw"]],
   ["alert_channel_queue(uuid,text,text,date,jsonb)", ["api_rw"]],
   ["alert_channel_approve(uuid,text,jsonb)", ["api_rw"]],
@@ -123,6 +126,44 @@ async function send(result = "ok", reference: object = POSTED) {
   await finish(handle, result, reference);
   return released;
 }
+/** Makes what waits for another try due now. */
+const due = () =>
+  owner.query(
+    "update alert_channel_event set not_before=now()-interval '1 second' where not_before is not null",
+  );
+/** The minutes until the next try, rounded, for each event that waits for one. */
+const waits = async () =>
+  (
+    await owner.query<{ tries: number; minutes: number }>(
+      "select tries,round(extract(epoch from not_before-now())/60)::int as minutes from alert_channel_event where status='pending'",
+    )
+  ).rows;
+/** Ends each try the same way until none is left, and checks the waits between them. */
+async function exhaust(
+  reason: string,
+  end: (handle: string) => Promise<unknown>,
+) {
+  await owner.query("delete from notification where kind='delivery'");
+  expect(await queue(["DK"])).toBe(true);
+  const handles: string[] = [];
+  for (const [index, minutes] of [1, 5, 15, null].entries()) {
+    const handle = await take();
+    if (!handle) throw new Error("Missing claim");
+    handles.push(handle);
+    await end(handle);
+    if (minutes === null) break;
+    expect(await waits()).toEqual([{ tries: index + 1, minutes }]);
+    // Not due yet, nothing told yet, and the old claim can send nothing.
+    expect(await take()).toBeUndefined();
+    expect(await notices()).toEqual([]);
+    expect(await release(handle)).toEqual({ send: false });
+    await due();
+  }
+  expect(new Set(handles).size).toBe(4);
+  expect((await events()).at(-1)).toMatchObject({ status: "failed", reason });
+  expect(await notices()).toEqual([notice(reason)]);
+  expect(await take()).toBeUndefined();
+}
 const events = async () =>
   (
     await owner.query<Record<string, unknown>>(
@@ -170,6 +211,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await owner.query("delete from alert_channel_event");
+  await owner.query("delete from alert_channel_refusal");
   await owner.query("delete from notification");
   await owner.query(
     `update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','false') where id='dataset:sales'`,
@@ -182,17 +224,19 @@ afterAll(async () => {
   await isolated.close();
 });
 
-it("lets no role write the table and each function run only for its role", async () => {
-  const tables = await owner.query(
-    `select role,privilege from unnest($1::text[]) role
-      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) privilege
-      where has_table_privilege(role,'public.alert_channel_event',privilege) order by role,privilege`,
-    [ROLES],
-  );
-  expect(tables.rows).toEqual([
-    { role: "api_rw", privilege: "SELECT" },
-    { role: "backup_reader", privilege: "SELECT" },
-  ]);
+it("lets no role write the tables and each function run only for its role", async () => {
+  for (const table of ["alert_channel_event", "alert_channel_refusal"]) {
+    const tables = await owner.query(
+      `select role,privilege from unnest($1::text[]) role
+        cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) privilege
+        where has_table_privilege(role,'public.'||$2,privilege) order by role,privilege`,
+      [ROLES, table],
+    );
+    expect(tables.rows).toEqual([
+      { role: "api_rw", privilege: "SELECT" },
+      { role: "backup_reader", privilege: "SELECT" },
+    ]);
+  }
   for (const [signature, allowed] of FUNCTIONS) {
     const { rows } = await owner.query(
       `select array(select role from unnest($1::text[]) role where has_function_privilege(role,p.oid,'EXECUTE') order by role) as roles,
@@ -317,7 +361,109 @@ it("tells the admins a refusal of the policy, and only a reason it knows", async
   await expect(refuse("row_rule")).rejects.toMatchObject({ code: "42501" });
 });
 
-it("sends nothing the api refused, could not decide, or decided before access or the catalog changed, and tells the admins", async () => {
+it("keeps why a channel got nothing until a check can read the alert again", async () => {
+  const found = (why: string | null) =>
+    api.query(
+      "select alert_channel_refused($1,'leadership','margin_low','sales.margin',$2)",
+      [check, why],
+    );
+  const kept = async () =>
+    (
+      await api.query<Record<string, unknown>>(
+        "select channel,rule,reason from alert_channel_refusal",
+      )
+    ).rows;
+  await found("unavailable");
+  await found("too_many_groups");
+  expect(await kept()).toEqual([
+    { channel: "leadership", rule: "margin_low", reason: "too_many_groups" },
+  ]);
+  expect(await notices()).toEqual([
+    notice("too_many_groups"),
+    notice("unavailable"),
+  ]);
+  await found(null);
+  expect(await kept()).toEqual([]);
+  expect(await notices()).toHaveLength(2);
+});
+
+it("gives a check all its tries again when its alert is saved, and keeps a wait on a pending check alone", async () => {
+  await api.query(
+    "update alert_check set attempts=3,not_before=now()+interval '15 minutes' where id=$1",
+    [check],
+  );
+  await expect(
+    api.query(
+      "update alert_check set status='failed',finished_at=now() where id=$1",
+      [check],
+    ),
+  ).rejects.toMatchObject({ code: "23514" });
+  await expect(
+    api.query("update alert_check set attempts=4 where id=$1", [check]),
+  ).rejects.toMatchObject({ code: "23514" });
+  // As the trigger of a saved alert does.
+  const { rows } = await owner.query(
+    "update alert_check set id=gen_random_uuid() where id=$1 returning attempts,not_before",
+    [check],
+  );
+  expect(rows).toEqual([{ attempts: 0, not_before: null }]);
+});
+
+it.each(["address", "slack_busy", "slack_channel_unchecked"])(
+  "sends again after %s, which surely posted nothing, at most three more times",
+  async (reason) => {
+    await exhaust(reason, async (handle) => {
+      await approve(handle);
+      expect(await release(handle)).toMatchObject({ send: true });
+      await finish(handle, reason);
+    });
+    // Nothing was told, so a later check of the same period queues it again.
+    expect(await queue(["DK"])).toBe(true);
+    expect(await send()).toMatchObject({ kind: "fired", slack_thread: null });
+    expect(await queue(["DK"])).toBe(false);
+  },
+);
+
+it.each(["timeout", "network", "http", "callback", "redirect"])(
+  "never sends again after %s, which may have posted",
+  async (reason) => {
+    await queue(["DK"]);
+    await send(reason);
+    expect((await events())[0]).toMatchObject({ status: "failed", reason });
+    expect(await take()).toBeUndefined();
+    expect(await queue(["DK"])).toBe(false);
+  },
+);
+
+it("sends the newest state after a wait, and ends a wait whose catalog was replaced", async () => {
+  await queue(["DK"]);
+  await send("slack_busy");
+  expect(await queue(["DK", "SE"])).toBe(true);
+  expect(await waits()).toEqual([{ tries: 1, minutes: 1 }]);
+  await due();
+  expect(await send()).toMatchObject({ kind: "fired" });
+  expect(await queue(["DK", "SE"])).toBe(false);
+  const newer = randomUUID();
+  await queue(["DK", "SE", "NO"]);
+  const handle = await take();
+  if (!handle) throw new Error("Missing claim");
+  await owner.query(
+    "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 hour',now()+interval '1 hour')",
+    [newer],
+  );
+  try {
+    await approve(handle, "failed");
+    expect((await events()).at(-1)).toMatchObject({
+      status: "failed",
+      reason: "not_reviewed",
+    });
+    expect(await notices()).toEqual([notice("not_reviewed")]);
+  } finally {
+    await owner.query("delete from catalog_sync where id=$1", [newer]);
+  }
+});
+
+it("sends nothing the api refused or decided before the catalog changed, and tells the admins", async () => {
   const ended = async (
     reason: string,
     change: (claimed: string) => Promise<unknown>,
@@ -334,21 +480,9 @@ it("sends nothing the api refused, could not decide, or decided before access or
     expect(await notices()).toEqual(told ? [notice(reason)] : []);
   };
   await ended("no_longer_allowed", (claimed) => approve(claimed, "refused"));
-  await ended("not_reviewed", (claimed) => approve(claimed, "failed"));
-  await ended("not_reviewed", async (claimed) => {
-    await approve(claimed);
-    await owner.query("update access_state set revision=revision+1");
-  });
-  await ended("not_reviewed", async (claimed) => {
-    await owner.query(
-      "update alert_channel_event set attempted_at=now()-interval '11 seconds' where handle=$1",
-      [claimed],
-    );
-    await approve(claimed);
-  });
   await ended("superseded", (claimed) => approve(claimed, "nothing"), false);
   const newer = randomUUID();
-  // No later check need follow a run's own catalog, so this is told too.
+  // No later check need follow a deploy's own catalog, so this is told too.
   await ended("not_reviewed", async (claimed) => {
     await approve(claimed);
     await owner.query(
@@ -356,11 +490,42 @@ it("sends nothing the api refused, could not decide, or decided before access or
       [newer],
     );
   });
-  // An evaluation on the older catalog is not queued at all, and is told.
+  // An evaluation on the older catalog is not queued at all: the check reads it again.
   await owner.query("delete from notification where kind='delivery'");
-  expect(await queue(["DK"])).toBe(false);
-  expect(await notices()).toEqual([notice("not_reviewed")]);
+  await expect(queue(["DK"])).rejects.toMatchObject({ code: "40001" });
+  expect(await notices()).toEqual([]);
   await owner.query("delete from catalog_sync where id=$1", [newer]);
+});
+
+it("decides again what the api could not decide, or decided on access that changed since, and tells the admins when no try is left", async () => {
+  const ends: ((claimed: string) => Promise<unknown>)[] = [
+    (claimed) => approve(claimed, "failed"),
+    async (claimed) => {
+      await approve(claimed);
+      await owner.query("update access_state set revision=revision+1");
+    },
+    async (claimed) => {
+      await owner.query(
+        "update alert_channel_event set attempted_at=now()-interval '11 seconds' where handle=$1",
+        [claimed],
+      );
+      await approve(claimed);
+    },
+    // The lane gave up waiting, or was lost before it released anything.
+    (claimed) => finish(claimed, "sender_failed"),
+    async (claimed) => {
+      await owner.query(
+        "update alert_channel_event set attempted_at=now()-interval '2 minutes' where handle=$1",
+        [claimed],
+      );
+      expect(await take()).toBeUndefined();
+    },
+  ];
+  for (const end of ends)
+    await exhaust("not_reviewed", async (claimed) => {
+      await end(claimed);
+      expect(await release(claimed)).toEqual({ send: false });
+    });
 });
 
 it.each([
@@ -380,7 +545,7 @@ it.each([
   ).rejects.toMatchObject({ code: "22023" });
 });
 
-it("says nothing about an overtaken check whose values the channel was told", async () => {
+it("fails an overtaken check only for a value the channel was not told", async () => {
   await queue(["DK"]);
   await send();
   const newer = randomUUID();
@@ -390,8 +555,7 @@ it("says nothing about an overtaken check whose values the channel was told", as
   );
   expect(await queue(["DK"])).toBe(false);
   expect(await notices()).toEqual([]);
-  expect(await queue(["DK", "SE"])).toBe(false);
-  expect(await notices()).toEqual([notice("not_reviewed")]);
+  await expect(queue(["DK", "SE"])).rejects.toMatchObject({ code: "40001" });
   await owner.query("delete from catalog_sync where id=$1", [newer]);
 });
 
@@ -399,6 +563,7 @@ it("queues nothing for a dataset with a row rule", async () => {
   await owner.query(
     `update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true') where id='dataset:sales'`,
   );
+  // Not a check to repeat: the catalog is the current one.
   expect(await queue(["DK"])).toBe(false);
   expect(await events()).toEqual([]);
 });
@@ -441,27 +606,6 @@ it("ends a lost send without repeating it, and tells the admins", async () => {
   expect(await notices()).toEqual([notice("sender_failed")]);
   await finish(handle, "ok", POSTED);
   expect((await events())[0]).toMatchObject({ reason: "sender_failed" });
-});
-
-it("tells the admins that a message the api never released was not sent, and queues it again", async () => {
-  for (const end of [
-    (handle: string) => finish(handle, "sender_failed"),
-    async () => {
-      await owner.query(
-        "update alert_channel_event set attempted_at=now()-interval '2 minutes' where status='sending'",
-      );
-      expect(await take()).toBeUndefined();
-    },
-  ]) {
-    await owner.query("delete from notification where kind='delivery'");
-    expect(await queue(["DK"])).toBe(true);
-    const handle = await take();
-    if (!handle) throw new Error("Missing claim");
-    await end(handle);
-    expect((await events()).at(-1)).toMatchObject({ reason: "not_reviewed" });
-    expect(await notices()).toEqual([notice("not_reviewed")]);
-  }
-  expect(await queue(["DK"])).toBe(true);
 });
 
 it("waits for a send that is ending before it decides what the next message is", async () => {
@@ -526,10 +670,13 @@ it("goes back without a trace of a channel", async () => {
       expect(await definition()).toBe(before);
       const left = await database.query(
         `select (select count(*)::int from notification) as notices,
-          (select count(*)::int from pg_proc where proname like 'alert\\_channel\\_%') as functions,
-          to_regclass('public.alert_channel_event') as "table"`,
+          (select count(*)::int from pg_proc where proname like 'alert\\_channel\\_%' or proname='alert_check_restart') as functions,
+          to_regclass('public.alert_channel_event') as "table",to_regclass('public.alert_channel_refusal') as refusals,
+          (select count(*)::int from information_schema.columns where table_name='alert_check' and column_name in ('attempts','not_before')) as columns`,
       );
-      expect(left.rows).toEqual([{ notices: 0, functions: 0, table: null }]);
+      expect(left.rows).toEqual([
+        { notices: 0, functions: 0, table: null, refusals: null, columns: 0 },
+      ]);
     },
   );
 });

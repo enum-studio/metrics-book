@@ -57,6 +57,7 @@ alerts.not_team_editor
 alerts.paused
 alerts.policies_outdated
 alerts.project_alert
+alerts.reset_recently
 alerts.stale_revision
 alerts.team_limit
 alerts.unknown_dimension
