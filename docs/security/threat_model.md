@@ -771,9 +771,9 @@ file and grants no read or write operation.
     which the list's own filter reads over the same way. That date goes where an
     interval join stands beside a join on the way. A dimension that is worked
     out from another model is held to all of this too, by the models its
-    definition reads. The way there has to be sure from the row and from the
-    dimension's own model, and one that names a metric or another model's measure
-    is left out.
+    definition reads. There the way from the dimension's own model has to be sure,
+    as anfra takes no other, and the way from the row does not count. One that
+    names a metric or another model's measure is left out.
     An entity page's label is never filled in by default where it, its key or the
     id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a

@@ -214,14 +214,12 @@ class Reads:
     unsure: tuple[Unsure, ...] = ()
 
 
-def reads_of(
-    blocks: Sequence[AmlBlock], dataset: AmlBlock, source: str, column: AmlField
-) -> Reads:
-    """The joins from the rows of `source` to the other models a dimension is
-    worked out from, and what is not sure of them. One way alone may lead to such a
-    model, from the rows and from the dimension's own model both. Rows that are
-    added up for it may lead to its own model instead. No way tells the rows of a
-    metric or of another model's measure. The api decides the same
+def reads_of(blocks: Sequence[AmlBlock], dataset: AmlBlock, column: AmlField) -> Reads:
+    """The joins to the other models a dimension is worked out from, and what is
+    not sure of them. One way alone may lead from the model of a definition to one
+    it names. The way from the rows does not count, as anfra does not take it. Rows
+    that are added up may lead to the definition's model instead. No way tells the
+    rows of a metric or of another model's measure. The api decides the same
     (metric-rows-layout.ts)."""
     models = {model.lower(): model for model in dataset.models}
     written = {
@@ -233,8 +231,7 @@ def reads_of(
         and (owner := field.model or block.name) in dataset.models
     }
     metrics = {f.name.lower() for f in dataset.fields if f.kind == "metric"}
-    owner = column.model or column.owner
-    read, seen = set[str](), set[tuple[bool, str]]()
+    read, seen = set[tuple[str, str]](), set[tuple[bool, str]]()
     unsure: list[Unsure] = []
     waiting = [column]
     while waiting:
@@ -256,20 +253,21 @@ def reads_of(
             elif at is None:
                 if "." in name:
                     unsure.append(Unsure(name))
-            elif at not in seen:
-                seen.add(at)
-                read.add(models[at[1].partition(".")[0]])
-                waiting.append(written[at])
+            else:
+                read.add((models[home], models[at[1].partition(".")[0]]))
+                if at not in seen:
+                    seen.add(at)
+                    waiting.append(written[at])
     joins: list[Join] = []
-    for model in sorted(read - {owner}):
-        there = way_to(dataset, source, model)
-        on = way_to(dataset, owner, model)
-        back = way_to(dataset, model, owner)
-        if there and there.only and on and on.only:
-            joins += [*there.joins, *on.joins]
+    for start, model in sorted(read):
+        if start == model:
+            continue
+        on = way_to(dataset, start, model)
+        back = way_to(dataset, model, start)
+        if on and on.only:
+            joins += on.joins
         elif not (back and back.only):
-            start, way = (owner, on) if not (on and on.only) else (source, there)
-            unsure.append(Unsure(model, start, way or Way((), only=False)))
+            unsure.append(Unsure(model, start, on or Way((), only=False)))
     return Reads(tuple(dict.fromkeys(joins)), tuple(dict.fromkeys(unsure)))
 
 
@@ -558,7 +556,7 @@ def choices(
             refusing = [
                 dataset.name
                 for dataset, way in ways
-                if way.only and reads_of(blocks, dataset, model.name, field).unsure
+                if way.only and reads_of(blocks, dataset, field).unsure
             ]
             if len(refusing) == sum(way.only for _, way in ways):
                 refused.append(
@@ -580,15 +578,6 @@ def choices(
                     # The datasets where mb check refuses it, as what it is worked
                     # out from is reached over no one way.
                     "refused_in": refusing,
-                    # The counted fields whose lists leave it out for that alone.
-                    "left_out_of_counts": [
-                        f"{join.source}.{join.source_field}"
-                        for dataset, _ in ways
-                        if dataset.name not in refusing
-                        for join in counted_joins(blocks, dataset, model)
-                        if way_from_counted(dataset, join, owner)
-                        and reads_of(blocks, dataset, join.source, field).unsure
-                    ],
                 }
             )
         possible.append(

@@ -386,19 +386,24 @@ than none, so what is not known counts against a column:
   to it, and where an interval join stands beside a join on the way: the filter may
   take that one, which finds a row many days.
 
-**A column worked out from another model is held to the same rule.** A dimension of
-the orders may be their city's name. It is taken only where one way alone leads to
-every model its definition reads, through the fields it names, both from the rows and
-from the dimension's own model. So a customer's country is never the one an order
-ships to. anfra refuses a dataset where the dimension's own model does not lead
-there. A definition may also add up the rows of a model that leads to its own. One
-that names a metric or another model's measure is left out, as no way tells which
-rows that adds up. A measure of its own model is followed as a field is. A join the metric sets does not count here, as anfra works a dimension out over
-the dataset's own joins. Masks, row rules and joins that lose a row decide it as they
-decide a column of that model. `mb check` refuses it with `unreachable_field`, and
-notes where a distinct count's list alone leaves it out (`rows_unused`).
-`mb metric columns` lists it under `not_possible`, or names the datasets that refuse
-it in `refused_in`.
+**A column worked out from another model is taken where exactly one sure way, over
+active joins, leads from the model of its definition to each model that definition
+reads.** A dimension of the customers may be the country they live in. The way from
+the rows does not count for that part, so an order's list shows the country of its
+customer also where the orders lead to the country they ship to. anfra takes the same
+way, refuses the column where there is none, and takes the one written first of two
+joins between the same two models
+(`apps/cli/tests/semantic_rules/test_rows_ways_against_anfra.py`). So with an interval
+join or one with another operator beside the plain one, the column is left out.
+
+A definition is followed through the fields it names and the measures of their own
+model, each from its own model on. It may also add up the rows of a model that leads
+to its own. One that names a metric or another model's measure is left out, as no way
+tells which rows that adds up. A join the metric sets does not count here, as anfra
+works a dimension out over the dataset's own joins. Masks, row rules and joins that
+lose a row decide it as they decide a column of that model. `mb check` refuses it with
+`unreachable_field`. `mb metric columns` lists it under `not_possible`, or names the
+datasets that refuse it in `refused_in`.
 
 **A distinct count's columns are those of the thing counted.** Its list is read
 from the rows that name the thing: a count of ordering customers joins from the

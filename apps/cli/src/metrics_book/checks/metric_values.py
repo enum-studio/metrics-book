@@ -432,7 +432,7 @@ def _row_findings(
                         f"{name} can keep it for a metric of another dataset",
                     )
                     continue
-                unsure = reads_of(blocks, dataset, name, described[column]).unsure
+                unsure = reads_of(blocks, dataset, described[column]).unsure
                 for each in unsure:
                     rule, steps = _worked_out(column, each, dataset.name)
                     refuse(
@@ -447,13 +447,7 @@ def _row_findings(
                 if owner != name:
                     joined.setdefault((dataset.name, rows), []).append(column)
                 for join in counted_joins(blocks, dataset, models[name]):
-                    if (
-                        column != rows
-                        and way_from_counted(dataset, join, owner)
-                        and not reads_of(
-                            blocks, dataset, join.source, described[column]
-                        ).unsure
-                    ):
+                    if column != rows and way_from_counted(dataset, join, owner):
                         counted = f"{join.source}.{join.source_field}"
                         joined.setdefault((dataset.name, counted), []).append(column)
             if reached:
@@ -527,7 +521,6 @@ def _unused_notes(
     choice: Chosen,
     own: Collection[str],
     blocks: Sequence[AmlBlock],
-    described: Mapping[str, AmlField],
     path: Path,
 ) -> Iterator[Finding]:
     """A choice no list, or not every list, can show. The metrics of `own` choose
@@ -555,28 +548,6 @@ def _unused_notes(
                 if owner != choice.model and not way_to(dataset, choice.model, owner):
                     continue
                 if way_from_counted(dataset, join, owner):
-                    field = described.get(column)
-                    # What no list of the model takes is refused, and no note.
-                    if (
-                        field
-                        and not reads_of(blocks, dataset, choice.model, field).unsure
-                    ):
-                        for each in reads_of(
-                            blocks, dataset, join.source, field
-                        ).unsure:
-                            rule, _ = _worked_out(column, each, dataset.name)
-                            yield Finding(
-                                codes.METRIC_VALUES_ROWS_UNUSED,
-                                choice.setting,
-                                column,
-                                f"In {dataset.name} a list of what {counted} counts "
-                                f"leaves {column} out. {rule}. A note: it does not "
-                                "fail the check",
-                                "Nothing has to change. To show it there too, leave "
-                                f"one active way from {each.start} to {each.read} in "
-                                f"{dataset.name}",
-                                str(path),
-                            )
                     continue
                 yield Finding(
                     codes.METRIC_VALUES_ROWS_UNUSED,
@@ -633,7 +604,7 @@ def row_notes(root: Path) -> list[Finding]:
     for choice in every_choice(document):
         name = choice.model
         own = chosen_by_metric(document, name)
-        found += _unused_notes(choice, own, blocks, described, path)
+        found += _unused_notes(choice, own, blocks, path)
         for column in choice.columns:
             owner = column.partition(".")[0]
             field = described.get(column)
@@ -642,7 +613,7 @@ def row_notes(root: Path) -> list[Finding]:
                 way = way_to(dataset, name, owner)
                 if way is None:
                     continue
-                read = reads_of(blocks, dataset, name, field).joins if field else ()
+                read = reads_of(blocks, dataset, field).joins if field else ()
                 taken = dict.fromkeys((*way.joins, *read))
                 if lossy := [str(join) for join in taken if not join.keeps_rows]:
                     losing[dataset.name] = lossy

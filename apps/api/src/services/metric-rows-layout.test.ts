@@ -752,33 +752,61 @@ describe("the columns a project chooses", () => {
       expect(shownOf(reading("orders", ["staff.name"]))).toBe(false);
     });
 
-    it("is taken only where its own model leads there too", () => {
-      // An order has a city of its own, beside its customer's.
+    it("goes the way of its own model alone, whatever else the rows lead to", () => {
+      // An order ships to a city of its own, beside its customer's home.
       const customers = reading("customers", ["cities.name"]);
       const homes = {
         ...customers,
-        orders: [...(customers.orders ?? []), field("city_id")],
+        orders: [
+          ...(customers.orders ?? []),
+          field("city_id"),
+          field("buyer_home", { reads: ["customers.worked_out"] }),
+        ],
         cities: [key("city_id"), field("name")],
       };
-      const at = "customers.worked_out";
-      const over = (...more: string[][]) =>
-        [
-          { model: "orders" },
-          { model: "orders", counted: "orders.customer_id" },
-        ].map((part) =>
-          lay(part, homes, "days.day", false, choosing(at), "all", [
-            ...joins,
-            ...joinsFrom(more),
-          ])?.columns.some((each) => each.field === at),
+      const lives = ["customers.country", "cities.city_id"];
+      const ships = ["orders.city_id", "cities.city_id"];
+      const over = (
+        more: string[][],
+        told: Partial<Parameters<typeof lay>[7]> = {},
+      ) =>
+        ["customers.worked_out", "orders.buyer_home"].flatMap((at) =>
+          [
+            { model: "orders" },
+            { model: "orders", counted: "orders.customer_id" },
+          ].map((part) =>
+            lay(
+              part,
+              homes,
+              "days.day",
+              false,
+              choosing(at),
+              "all",
+              [...joins, ...joinsFrom(more)],
+              {
+                truncated: false,
+                unsure_joins: [],
+                interval_joins: [],
+                ...told,
+              },
+            )?.columns.some((each) => each.field === at),
+          ),
         );
-      expect(over(["customers.country", "cities.city_id"])).toEqual([
-        true,
-        true,
-      ]);
-      expect(over(["orders.city_id", "cities.city_id"])).toEqual([
-        false,
-        false,
-      ]);
+      // A list of the customers counted shows no column of the orders.
+      const shown = [true, true, true, false];
+      const none = [false, false, false, false];
+      expect(over([lives])).toEqual(shown);
+      expect(over([lives, ships])).toEqual(shown);
+      expect(over([ships])).toEqual(none);
+      for (const [pair, expected] of [
+        [["orders", "cities"], shown],
+        [["customers", "cities"], none],
+      ] as const)
+        for (const told of ["interval_joins", "unsure_joins"])
+          expect(
+            over([lives], { [told]: [pair] }),
+            `${told} of ${pair.join(" and ")}`,
+          ).toEqual(expected);
     });
 
     it("is left out where it names a metric, another's measure or nothing known", () => {

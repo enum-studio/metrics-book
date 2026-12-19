@@ -6,6 +6,7 @@ import type { RowsChoice } from "./metric-rows-choice.js";
 import { type Joins, joinsOf, type Step } from "./metric-rows-joins.js";
 import {
   type How,
+  type ModelPair,
   namesRead,
   type Part,
   type RowList,
@@ -340,50 +341,44 @@ export function layOut(
     });
   };
   /**
-   * The other models a field's definition reads, through the fields it names and
-   * the measures of their own model, or null where it names a metric, another
-   * model's measure or what the catalog does not hold.
+   * Each step from a model to another that a field's definition takes, through
+   * the fields it names and the measures of their own model, or null where it
+   * names a metric, another model's measure or what the catalog does not hold.
    */
-  const modelsRead = (at: string): string[] | null => {
+  const readsOver = (at: string): ModelPair[] | null => {
     // A set yields what is added to it while it is walked.
     const read = new Set([at]);
+    const steps = new Map<string, ModelPair>();
     for (const each of read) {
       const named = namedBy(each);
       if (named === null) return null;
       for (const name of named) {
-        if (!fields.has(name) && modelOf(name) !== modelOf(each)) return null;
+        const [from, to] = [modelOf(each), modelOf(name)];
+        if (!fields.has(name) && to !== from) return null;
         read.add(name);
+        if (to !== from) steps.set(`${from} ${to}`, [from, to]);
       }
     }
-    const found = new Set([...read].map(modelOf));
-    found.delete(modelOf(at));
-    return [...found];
+    return [...steps.values()];
   };
   type Way = { model: string; steps: readonly Step[] };
   /**
-   * The way to a field's model and to each model its definition reads, or null
-   * where one of them is not sure: a dimension of the orders that is their
-   * city's name is taken as the city's name is. The model has to be reached from
-   * the field's own as well: a customer's country is not the one an order ships
-   * to. A definition may also add up the rows of a model that leads to the
-   * field's own, which loses no row.
+   * The way to a field's model and those its definition takes on from there, or
+   * null where one is not sure. Only the way from the model that names a field
+   * decides, as anfra takes no other: a customer's country is not the one an
+   * order ships to, though the orders lead to both. A definition may also add up
+   * the rows of a model that leads to its own, which loses no row.
    */
   const waysTo = (at: string): Way[] | null => {
     const own = wayTo(at);
-    const read = modelsRead(at);
+    const read = readsOver(at);
     if (own === null || read === null) return null;
-    const owner = modelOf(at);
-    const ways: Way[] = [{ model: owner, steps: own }];
-    for (const model of read) {
+    const ways: Way[] = [{ model: modelOf(at), steps: own }];
+    for (const [from, model] of read) {
       if (!catalogued) return null;
-      const there = declared.way(part.model, model);
-      const on = declared.way(owner, model);
-      const back = declared.way(model, owner);
-      if (there?.only && on?.only)
-        ways.push({
-          model,
-          steps: [...new Set([...there.steps, ...on.steps])],
-        });
+      const on = declared.way(from, model);
+      const back = declared.way(model, from);
+      if (on?.only) ways.push({ model, steps: on.steps });
       else if (back?.only)
         ways.push({
           model,

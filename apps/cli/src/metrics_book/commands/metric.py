@@ -543,8 +543,8 @@ def columns(
     those of the thing counted. left_out_of_metrics names the metrics whose lists
     leave them out, as with_relationships sets a join that may lead to another
     row there. A column worked out from another model has refused_in, the datasets
-    where mb check refuses it, and a left_out_of_counts of its own. Models and
-    columns a list cannot take come last, with the reason.
+    where mb check refuses it. Models and columns a list cannot take come last, with
+    the reason.
 
     Example: mb metric columns fct_orders_base__order_lines --json
 
@@ -685,9 +685,6 @@ def _columns_lines(found: list[dict[str, Any]]) -> list[str]:
                 told.append(f"{gets} without {names}")
             if column["refused_in"]:
                 told.append(f"refused by mb check in {', '.join(column['refused_in'])}")
-            if column["left_out_of_counts"]:
-                counts = ", ".join(column["left_out_of_counts"])
-                told.append(f"left out of a list of what {counts} counts")
             lines.append(f"  {column['column']}: {'; '.join(filter(None, told))}")
     return lines
 

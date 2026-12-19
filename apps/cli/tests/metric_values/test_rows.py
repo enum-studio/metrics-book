@@ -563,28 +563,39 @@ def not_possible(project: Path, model_name: str) -> dict[str, object]:
     return {each["column"]: each["reason"] for each in refused if "column" in each}
 
 
-def test_refuses_a_dimension_its_own_model_has_no_one_way_for(
+def test_takes_a_worked_out_dimension_over_its_own_models_way_alone(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A buy's own country is not its buyer's."""
+    """A buyer's country is the one the buyer lives in, not the one a buy ships to.
+    test_rows_ways_against_anfra.py shows what anfra does with each shape."""
     answering(monkeypatch)
     own = ("buyers", "@aql countries.country")
-    worked_out(project, *own, BUYER, LIVES)
-    assert check_root(choose(project, buys=["buyers.worked"])) == []
-    assert not_possible(project, "buys") == {}
-    for joins, start, several in (
-        ((BUYER, SHIPS), "buyers", False),
-        ((BUYER, SHIPS, LIVES.replace("true", "false")), "buyers", False),
-        ((BUYER, SHIPS, LIVES), "buys", True),
+    for joins in ((BUYER, LIVES), (BUYER, LIVES, SHIPS), (SHIPS, LIVES, BUYER)):
+        worked_out(project, *own, *joins)
+        semantic = choose(project, buys=["buyers.worked"], buyers=["buyers.worked"])
+        assert check_root(semantic) == []
+        assert row_notes(semantic) == []
+        assert not_possible(project, "buys") == {}
+        # One worked out from that goes on from the buyers as well.
+        path = project / "semantic/shop.aml"
+        far = "dimension far { type: 'text' definition: @aql buyers.worked ;; }"
+        path.write_text(
+            path.read_text().replace("Model buys {\n", f"Model buys {{\n{far}\n")
+        )
+        assert check_root(choose(project, buys=["buys.far"])) == []
+    for joins, several in (
+        ((BUYER, SHIPS), "none does"),
+        ((BUYER, SHIPS, LIVES.replace("true", "false")), "none does"),
+        ((BUYER, LIVES, LIVES.replace(">", ">=")), "several do, over"),
     ):
         worked_out(project, *own, *joins)
         [finding] = check_root(choose(project, buys=["buyers.worked"]))
         assert finding.code == "metric_values.unreachable_field"
         assert (
-            f"worked out from countries, so one way alone may lead there from {start}"
+            "worked out from countries, so one way alone may lead there from buyers"
             in finding.rule
         )
-        assert ("several do" in finding.rule) is several
+        assert several in finding.rule
         assert finding.suggestion
         # And the command an agent picks from does not offer it.
         assert not_possible(project, "buys") == {"buyers.worked": "worked_out_unsure"}
@@ -641,30 +652,6 @@ def test_columns_says_where_a_worked_out_one_is_refused(project: Path) -> None:
         if column["column"] == "buyers.worked"
     ]
     assert found["refused_in"] == ["shut"]
-
-
-def test_notes_a_worked_out_column_a_distinct_counts_list_leaves_out(
-    project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The buyers lead to their country one way, and their buys two."""
-    answering(monkeypatch)
-    worked_out(project, "buyers", "@aql countries.country", BUYER, LIVES, SHIPS)
-    semantic = choose(project, buyers=["buyers.worked"])
-    assert check_root(semantic) == []
-    [note] = row_notes(semantic)
-    assert (note.code, note.value) == ("metric_values.rows_unused", "buyers.worked")
-    assert "what buys.buyer_id counts leaves buyers.worked out" in note.rule
-    models = columns(project, "buyers")["models"]
-    assert isinstance(models, list)
-    found = {
-        column["column"]: column["left_out_of_counts"]
-        for each in models
-        for column in each["columns"]
-    }
-    assert found["buyers.worked"] == ["buys.buyer_id"]
-    assert found["buyers.name"] == []
-    worked_out(project, "buyers", "@aql countries.country", BUYER, LIVES)
-    assert row_notes(choose(project, buyers=["buyers.worked"])) == []
 
 
 def test_notes_a_two_way_join_a_column_is_worked_out_over(project: Path) -> None:
