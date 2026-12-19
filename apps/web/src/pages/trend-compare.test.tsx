@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { tileQuery } from "./blocks/data";
 import { pageQuery } from "./data";
 import { pageFilters } from "./filters";
+import { calendarDate } from "../shell/dates";
 import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
 
 type Rows = [string, number][];
@@ -86,6 +87,8 @@ const PREVIOUS: Rows = Array.from({ length: 11 }, (_, index) => [
   100 + index,
 ]);
 
+/** A month as the table writes it, however the machine abbreviates it. */
+const monthName = (date: string) => calendarDate(date, "month");
 const open = async (current: Rows, search = "", previous = PREVIOUS) => {
   served.parts = {
     "trend:0:current": current,
@@ -129,21 +132,26 @@ const rows = () =>
 
 it("sets last year's values against their own months where the history starts later", async () => {
   await open(CURRENT, "?trend.0.0.view=table");
-  expect(rows()).toEqual([
-    ["Nov 2025", "210", "No value", "No value"],
-    ["Dec 2025", "211", "No value", "No value"],
-    ["Jan 2026", "212", "100", "+112.0%"],
-    ["Feb 2026", "213", "101", "+110.9%"],
-    ["Mar 2026", "214", "102", "+109.8%"],
-    ["Apr 2026", "215", "103", "+108.7%"],
-    ["May 2026", "216", "104", "+107.7%"],
-    ["Jun 2026", "217", "105", "+106.7%"],
-    ["Jul 2026", "218", "106", "+105.7%"],
-    ["Aug 2026", "219", "107", "+104.7%"],
-    ["Sep 2026", "220", "108", "+103.7%"],
-    ["Oct 2026", "221", "109", "+102.8%"],
-    ["Nov 2026", "222", "110", "+101.8%"],
-  ]);
+  // Last year's history starts in January, so November and December have none.
+  const lastYear = [
+    "No value",
+    "No value",
+    ...PREVIOUS.map(([, value]) => value),
+  ];
+  const changes = [
+    ["No value", "No value", "+112.0%", "+110.9%", "+109.8%", "+108.7%"],
+    ["+107.7%", "+106.7%", "+105.7%", "+104.7%", "+103.7%", "+102.8%"],
+    ["+101.8%"],
+  ].flat();
+  expect(rows()).toEqual(
+    CURRENT.map(([date, value], index) => [
+      // November is still running.
+      `${monthName(date)}${index === 12 ? " to date" : ""}`,
+      String(value),
+      String(lastYear[index]),
+      changes[index],
+    ]),
+  );
 });
 
 it("says no change only from 0 to 0, not where a value is missing", async () => {
@@ -160,9 +168,9 @@ it("says no change only from 0 to 0, not where a value is missing", async () => 
     ],
   );
   expect(rows()).toEqual([
-    ["Jan 2026", "0", "0", "No change"],
-    ["Feb 2026", "5", "0", "No value"],
-    ["Mar 2026", "7", "No value", "No value"],
+    [monthName(month(12)), "0", "0", "No change"],
+    [monthName(month(13)), "5", "0", "No value"],
+    [monthName(month(14)), "7", "No value", "No value"],
   ]);
 });
 
