@@ -12,6 +12,7 @@ import {
   removedPersonalAlertShape,
   type createPersonalAlerts,
 } from "../services/personal-alerts.js";
+import { alertResetId, alertResetShape } from "../services/alert-reset.js";
 import {
   callers,
   describe,
@@ -28,6 +29,7 @@ callers(
   "list_personal_alerts",
   "create_personal_alert",
   "remove_personal_alert",
+  "reset_personal_alert",
 );
 
 export function personalAlertRoutes(
@@ -145,6 +147,32 @@ export function personalAlertRoutes(
           {
             "cache-control": "no-store",
           },
+        ),
+      ),
+  );
+  routes.post(
+    "/me/alerts/:id/reset",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe(
+      "reset_personal_alert",
+      "Start a personal alert over for its current period",
+      alertResetShape,
+    ),
+    validate("query", emptyQuery),
+    validate("param", alertResetId),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.reset(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param").id,
+          ),
+          200,
+          { "cache-control": "no-store" },
         ),
       ),
   );

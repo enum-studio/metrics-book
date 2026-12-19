@@ -517,6 +517,10 @@ ALERTS_NOT_TEAM_EDITOR: Final = "alerts.not_team_editor"
 ALERTS_STALE_REVISION: Final = "alerts.stale_revision"
 ALERTS_TEAM_LIMIT: Final = "alerts.team_limit"
 ALERTS_NO_CHANGE: Final = "alerts.no_change"
+ALERTS_PROJECT_ALERT: Final = "alerts.project_alert"
+ALERTS_PAUSED: Final = "alerts.paused"
+ALERTS_BEING_CHECKED: Final = "alerts.being_checked"
+ALERTS_BEING_SENT: Final = "alerts.being_sent"
 ALERTS_INVALID_PERIOD: Final = "alerts.invalid_period"
 ALERT_EDITORS_NOT_MEMBER: Final = "alert_editors.not_member"
 ALERT_EDITORS_UNKNOWN_TEAM: Final = "alert_editors.unknown_team"
@@ -525,6 +529,10 @@ TEAM_ALERT_CODES: Final = (
     ALERTS_STALE_REVISION,
     ALERTS_TEAM_LIMIT,
     ALERTS_NO_CHANGE,
+    ALERTS_PROJECT_ALERT,
+    ALERTS_PAUSED,
+    ALERTS_BEING_CHECKED,
+    ALERTS_BEING_SENT,
     ALERT_EDITORS_NOT_MEMBER,
     ALERT_EDITORS_UNKNOWN_TEAM,
 )

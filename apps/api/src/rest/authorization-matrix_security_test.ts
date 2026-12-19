@@ -440,6 +440,7 @@ function appWith(audit: AuditLog, auth = account.built.auth) {
     }),
     teamAlerts: createTeamAlerts({
       teams: [],
+      weekStarts: "monday",
       pool: teamPool,
       audit,
       authorizer,
@@ -563,6 +564,12 @@ function routes(): ({
     {
       path: `/teams/viewer/alerts/${teamRule.id}?revision=${teamRule.revision}`,
       method: "DELETE",
+      allowed: [],
+      status: writeStatus,
+    },
+    {
+      path: `/teams/viewer/alerts/${teamRule.id}/reset`,
+      method: "POST",
       allowed: [],
       status: writeStatus,
     },
@@ -1362,6 +1369,7 @@ it("documents the team alert authorization surface", async () => {
     ["/api/v1/teams/{role}/alerts", "post", "create_team_alert"],
     ["/api/v1/teams/{role}/alerts/{id}", "patch", "update_team_alert"],
     ["/api/v1/teams/{role}/alerts/{id}", "delete", "delete_team_alert"],
+    ["/api/v1/teams/{role}/alerts/{id}/reset", "post", "reset_team_alert"],
     ["/api/v1/teams/{role}/alerts/{id}/history", "get", "team_alert_history"],
     ["/api/v1/me/team-alerts/{id}/mute", "put", "mute_team_alert"],
   ] as const) {

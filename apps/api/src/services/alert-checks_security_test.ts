@@ -1493,6 +1493,46 @@ it("evaluates personal rules immediately as the creator and never delivers to a 
       [check.id],
     );
     expect(reads.rows).toEqual([{ principal_id: creator.id }]);
+    const told = async () =>
+      (
+        await pool.query<{ id: string }>(
+          "select id from notification where personal_rule_id=$1",
+          [created.id],
+        )
+      ).rows.map((note) => note.id);
+    const first = await told();
+    // Asked again without a reset, the same value tells no one.
+    await migrator.query(
+      "update alert_check set status='pending',finished_at=null,requested_at=$2 where personal_rule_id=$1",
+      [created.id, NOW],
+    );
+    await worker.drain();
+    expect(await told()).toEqual(first);
+    const session = `reset-${randomUUID()}`;
+    await migrator.query(
+      "insert into session(id,user_id,token,expires_at,updated_at) values($1,$2,$1,now()+interval '1 hour',now())",
+      [session, creator.id],
+    );
+    // The fixture's clock stands in an older week, which a reset today leaves
+    // alone: its value moves to a period this one covers.
+    const today = new Date().toISOString().slice(0, 10);
+    await migrator.query("update notification set period=$2 where id=any($1)", [
+      first,
+      today,
+    ]);
+    await pool.query(
+      "select alert_rule_reset($1,$2,'browser',null,$3,null,$4,$5,$6)",
+      [creator.id, session, randomUUID(), created.id, created.revision, today],
+    );
+    expect(await told()).toEqual([]);
+    await migrator.query(
+      "update alert_check set requested_at=$2 where personal_rule_id=$1 and status='pending'",
+      [created.id, NOW],
+    );
+    await worker.drain();
+    const again = await told();
+    expect(again).toHaveLength(1);
+    expect(again).not.toEqual(first);
     await pool.query(
       "update personal_alert_rule set enabled=false where id=$1 and user_id=$2",
       [created.id, creator.id],

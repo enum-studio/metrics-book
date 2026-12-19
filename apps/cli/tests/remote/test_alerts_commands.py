@@ -219,6 +219,8 @@ TEAM_ALERT = {
     "last_fired_at": None,
     "recipient_count": 12,
     "withheld": False,
+    "last_checked_at": "2026-12-19T08:12:00.000Z",
+    "checking": False,
     "filters": [],
     "by": None,
 }
@@ -227,6 +229,12 @@ TEAM_ALERT = {
 UPDATE_OPTIONS = ["--team", "finance", "--id", ALERT_ID, "--expect-revision", REVISION]
 TEAM_PATH = f"/api/v1/teams/finance/alerts/{ALERT_ID}"
 TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
+RESET_RESULT: dict[str, object] = {
+    "applied": True,
+    "reset": True,
+    "id": ALERT_ID,
+    "period": "2026-12-18",
+}
 
 
 @pytest.mark.parametrize(
@@ -281,6 +289,20 @@ TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
             f"{TEAM_PATH}?revision={REVISION}",
             None,
             {"applied": True, "removed": True, "id": ALERT_ID},
+        ),
+        (
+            ["reset", ALERT_ID],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset",
+            None,
+            RESET_RESULT,
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance"],
+            "POST",
+            TEAM_PATH + "/reset",
+            None,
+            RESET_RESULT,
         ),
         (
             ["mute", ALERT_ID],
@@ -361,6 +383,8 @@ def test_team_alert_requests(
         ["set", "shop.sales", "--team", "finance", "--label", "Sales", "--above", "10"],
         ["set", *UPDATE_OPTIONS, "--pause"],
         ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
+        ["reset", ALERT_ID],
+        ["reset", ALERT_ID, "--team", "finance"],
         ["mute", ALERT_ID],
         ["unmute", ALERT_ID],
     ],
@@ -408,6 +432,8 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "enabled",
             "filters",
             "by",
+            "last_checked_at",
+            "checking",
         )
     }
     personal["channels"] = None
@@ -555,6 +581,8 @@ def test_team_alert_codes_are_declared_where_they_can_be_returned() -> None:
 
     for words in (["alerts", "set"], ["alerts", "list"], ["alerts", "mute"]):
         assert "alerts.not_team_editor" in codes_of(*words)
+    for code in ("project_alert", "paused", "being_checked", "being_sent"):
+        assert f"alerts.{code}" in codes_of("alerts", "reset")
     editors = codes_of("curation", "alert-editors", "set")
     assert "alert_editors.not_member" in editors
     assert "alert_editors.unknown_team" in editors

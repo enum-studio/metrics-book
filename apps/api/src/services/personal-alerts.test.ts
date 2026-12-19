@@ -29,6 +29,7 @@ it("answers a condition the database refuses with a 400, not unavailable", async
     datasets: {} as never,
     authorizer: {} as never,
     available: ["inbox"],
+    weekStarts: "monday",
   });
   await expect(
     service.create(

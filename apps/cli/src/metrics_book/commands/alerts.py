@@ -20,6 +20,7 @@ TEAM_CODES = (*codes.REMOTE_CODES, *codes.TEAM_ALERT_CODES)
 app = typer.Typer(
     help="List personal, team and project alerts. Create personal alerts; "
     "appointed team alert editors use set --team to change team alerts. "
+    "Reset an alert to check it again now and tell its people again. "
     "Members can mute team alerts for themselves. Project alerts change in git."
 )
 
@@ -641,6 +642,42 @@ def remove_alert(
             url=url,
             parameters=parameters,
             query=query,
+            dry_run=dry_run,
+        ),
+        json_output,
+    )
+
+
+@app.command("reset")
+@refusing("alerts reset", (codes.USAGE, *TEAM_CODES))
+def reset_alert(
+    alert_id: Annotated[str, typer.Argument(help="Alert ID from mb alerts list.")],
+    team: Annotated[
+        str | None, typer.Option(help="Team role; omit for personal.")
+    ] = None,
+    dry_run: DryRunOption = False,
+    url: UrlOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Start an alert over for its current period and check it again now.
+
+    Everyone who gets the alert is told again if it is still over its limit. The
+    inbox entries and messages of the current period are removed first; older
+    periods, the definition and the team's history stay. A team reset needs
+    --team and an alert editor. Refused while the alert is paused, is being
+    checked or has a message being sent: wait for its check, which alerts list
+    shows as checking. A project alert changes in git and cannot be reset.
+    Example: mb alerts reset ALERT_ID --json
+    """
+    parameters = {"id": alert_id}
+    if team is not None:
+        parameters["role"] = team
+    answer(
+        "alerts reset",
+        personal_request(
+            "reset_team_alert" if team is not None else "reset_personal_alert",
+            url=url,
+            parameters=parameters,
             dry_run=dry_run,
         ),
         json_output,

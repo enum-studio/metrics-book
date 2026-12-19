@@ -2090,7 +2090,10 @@ closes the follow-up in one write.
 edit permission and mute status. Personal alerts belong to you; project alerts
 change in git. Only appointed alert editors who are team members can create,
 change, pause or remove a team alert with `mb alerts set --team ROLE` and
-`mb alerts remove ID --team ROLE --expect-revision REVISION`. Members can mute
+`mb alerts remove ID --team ROLE --expect-revision REVISION`. `mb alerts reset ID`
+checks your own alert again now and tells you again if it is still over its
+limit; with `--team ROLE` an editor does it for everyone the team's alert tells.
+`last_checked_at` and `checking` in the list say when each was last checked. Members can mute
 one for themselves with `mb alerts mute ID`. Admins replace a team's editors
 with `mb curation alert-editors set ROLE --people EMAIL --expect-revision N`,
 or `--clear` to remove all editors. This curation write needs the person's

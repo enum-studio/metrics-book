@@ -23,6 +23,8 @@ The alert is checked as soon as you save it, so you hear at once if the number i
 
 Each alert in the list shows its recent trend against the limit and its latest number, in red when it is over. Open one to see which values are over now, and change it with Edit alert.
 
+An opened alert says when it was last checked. Press Reset to start it over: it is checked again now, and everyone who gets it is told again if it is still over its limit. What it told for the current period leaves their inbox first. You can reset your own alerts, and a team's alert if you are one of its editors.
+
 ## Read your alerts newest first
 
 The bell in the left column opens [Alerts](app:/inbox): what fired for you, newest first. "Mark read" clears one, and "Mark all read" clears them all. An alert that fired for several values, such as one per country, shows as one entry for its period, with each value listed underneath and its own "Mark read". "Older alerts" loads more.

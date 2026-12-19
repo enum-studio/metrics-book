@@ -3318,6 +3318,13 @@ const PAGE_DELIVERY_FUNCTIONS = [
     ["sync_grant_consumer"],
   ],
   [
+    "alert_rule_reset",
+    ["text", "text", "text", "text", "uuid", "text", "uuid", "uuid", "date"],
+    true,
+    "pg_catalog, pg_temp",
+    ["api_rw"],
+  ],
+  [
     "declared_fields_problem",
     ["text", "jsonb", "jsonb"],
     false,

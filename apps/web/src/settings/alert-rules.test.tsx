@@ -98,6 +98,8 @@ const MINE: PersonalAlert = {
   by: COUNTRY,
   enabled: true,
   channels: ["inbox", "email"],
+  last_checked_at: "2026-12-01T08:12:00.000Z",
+  checking: false,
 };
 const TEAM: Alerts["teams"][number] = {
   role: "finance",
@@ -126,6 +128,8 @@ const TEAM_ALERT: Alerts["team_alerts"][number] = {
   last_fired_at: null,
   recipient_count: 4,
   withheld: false,
+  last_checked_at: null,
+  checking: false,
 };
 
 const period = (month: number, over: number, value: string | null) => ({
@@ -422,6 +426,134 @@ it("opens an alert with each country past the limit and lists only its follow-up
   expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
     "Slack: not confirmed. Nothing confirmed that the message arrived.",
   );
+});
+
+/** Answers the list with `alerts`, and a reset with what `reset` says. */
+const resetting = (alerts: () => Alerts, reset: () => Response) =>
+  answering((request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname.endsWith("/reset")) return reset();
+    return pathname === "/api/v1/me/alerts"
+      ? Response.json(alerts())
+      : undefined;
+  });
+const openSheet = () => document.querySelector("dialog[open]");
+
+it("resets an opened alert after one question, and says while it is checked", async () => {
+  let alert = MINE;
+  const traffic = resetting(
+    () => ({ alerts: [alert], teams: [], team_alerts: [] }),
+    () => {
+      alert = { ...MINE, checking: true };
+      return Response.json({
+        applied: true,
+        reset: true,
+        id: MINE.id,
+        period: "2026-11-01",
+      });
+    },
+  );
+  await openAt("/settings/alerts", (client) => {
+    seed(client);
+    // The harness reads nothing by itself; this list is read again.
+    client.setQueryDefaults(personalAlertsQuery.queryKey, { enabled: true });
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  expect(openSheet()?.textContent).toMatch(
+    /Checked 1 Dec, \d\d:12\. Checked again after each data refresh\./u,
+  );
+  const writes = () =>
+    traffic.requests
+      .filter((request) => request.method === "POST")
+      .map((request) => new URL(request.url).pathname)
+      .filter((path) => path.endsWith("/reset"));
+  act(() => {
+    button("Reset").click();
+  });
+  expect(openSheet()?.textContent).toContain(
+    "You are told again if it is still over its limit.",
+  );
+  expect(writes()).toEqual([]);
+  act(() => {
+    button("Reset alert").click();
+  });
+  await vi.waitFor(() => {
+    expect(openSheet()?.textContent).toContain("Checking now");
+  });
+  expect(writes()).toEqual([`/api/v1/me/alerts/${MINE.id}/reset`]);
+  expect(button("Reset").disabled).toBe(true);
+  traffic.done();
+});
+
+it("offers a reset of a team's alert to its editors only, and shows a refusal", async () => {
+  const team = { ...TEAM_ALERT, filters: [] };
+  for (const can_edit of [false, true]) {
+    const alerts: Alerts = {
+      alerts: [],
+      teams: [TEAM],
+      team_alerts: [{ ...team, can_edit }],
+    };
+    const traffic = resetting(
+      () => alerts,
+      () =>
+        Response.json(
+          {
+            error: "alerts.being_sent",
+            message: "A message of this alert is being sent right now.",
+          },
+          { status: 409 },
+        ),
+    );
+    await openAt("/settings/alerts", (client) => {
+      seed(client, alerts);
+    });
+    act(() => {
+      button(TEAM_ALERT.label ?? "").click();
+    });
+    expect(openSheet()?.textContent).toContain(
+      "Checked after each data refresh.",
+    );
+    if (can_edit) {
+      act(() => {
+        button("Reset").click();
+      });
+      expect(openSheet()?.textContent).toContain(
+        "Everyone who gets this alert is told again if it is still over its limit.",
+      );
+      act(() => {
+        button("Reset alert").click();
+      });
+      await vi.waitFor(() => {
+        expect(openSheet()?.textContent).toContain(
+          "A message of this alert is being sent right now.",
+        );
+      });
+    } else expect(openSheet()?.textContent).not.toContain("Reset");
+    traffic.done();
+    close();
+  }
+});
+
+it("offers no reset and no check time on a project's alert or a paused one", async () => {
+  await openAt("/settings/alerts", (client) => {
+    seed(client, {
+      alerts: [{ ...MINE, enabled: false }],
+      teams: [],
+      team_alerts: [],
+    });
+  });
+  for (const name of [MINE.label, "Sales down"]) {
+    act(() => {
+      button(name).click();
+    });
+    expect(openSheet()?.textContent).toContain("See the numbers");
+    expect(openSheet()?.textContent).not.toMatch(/Reset|Checked|Checking/u);
+    act(() => {
+      button("Close").click();
+    });
+  }
 });
 
 it("reads a linked alert's notifications by its rule and period, every page", async () => {

@@ -46,6 +46,7 @@ const deps = {
   datasets,
   authorizer,
   teams: ["finance", "partners"],
+  weekStarts: "monday",
 };
 const service = createTeamAlerts(deps);
 const editors = createAlertEditors({
@@ -192,6 +193,7 @@ it("refuses every editor write to non-editors, including admins, with a named ed
       ["POST", "/teams/finance/alerts", body],
       ["PATCH", `/teams/finance/alerts/${id}`, { revision, enabled: false }],
       ["DELETE", `/teams/finance/alerts/${id}`, { revision }],
+      ["POST", `/teams/finance/alerts/${id}/reset`, undefined],
     ] as const) {
       const response = await request(who, method, path, value);
       expect(response.status).toBe(403);
@@ -208,6 +210,7 @@ it("makes hidden history, writes and mutes indistinguishable from missing", asyn
     ["GET", "/history", undefined],
     ["PATCH", "", { revision, enabled: false }],
     ["DELETE", "", { revision }],
+    ["POST", "/reset", undefined],
   ] as const) {
     const hidden = await request(
       "outsider",
@@ -287,6 +290,149 @@ it("mutes only the caller and validates dry runs without saving rule, mute or hi
       })
     ).status,
   ).toBe(200);
+});
+it("says when an alert was last checked: by its own check, or by a data run of its dataset since it exists", async () => {
+  const listed = async () =>
+    z
+      .object({ team_alerts: z.array(teamAlertShape) })
+      .parse(await (await request("member", "GET", "/me/alerts")).json())
+      .team_alerts.find((alert) => alert.id === id);
+  // Saved a moment ago and not checked yet.
+  expect(await listed()).toMatchObject({
+    last_checked_at: null,
+    checking: true,
+  });
+  const own = new Date(Date.now() - 60_000).toISOString();
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=$2 where team_rule_id=$1",
+    [id, own],
+  );
+  expect(await listed()).toMatchObject({
+    last_checked_at: own,
+    checking: false,
+  });
+  const runs: string[] = [];
+  const checkedByRun = async (dataset: string, at: string) => {
+    const run = randomUUID();
+    runs.push(run);
+    await migrator.query(
+      "insert into run(id,job,trigger,git_sha,status) values($1,'chain','manual','test','passed')",
+      [run],
+    );
+    await migrator.query(
+      "insert into alert_check(run_id,datasets,status,finished_at) values($1,array[$2],'passed',$3)",
+      [run, dataset, at],
+    );
+  };
+  try {
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await checkedByRun("another_dataset", later);
+    // A run that ended before the alert was made said nothing about it.
+    await migrator.query(
+      "update alert_check set finished_at=null,status='pending' where team_rule_id=$1",
+      [id],
+    );
+    await checkedByRun("team_sales", "2026-01-01T00:00:00.000Z");
+    expect(await listed()).toMatchObject({
+      last_checked_at: null,
+      checking: true,
+    });
+    await checkedByRun("team_sales", later);
+    expect(await listed()).toMatchObject({ last_checked_at: later });
+  } finally {
+    await migrator.query("delete from run where id=any($1)", [runs]);
+  }
+});
+it("resets a team alert for an editor only, with the reason in the audit, and changes nothing on a dry run", async () => {
+  const path = `/teams/finance/alerts/${id}/reset`;
+  const state = async () =>
+    (
+      await pool.query<{ reset: boolean; status: string; revision: string }>(
+        `select r.reset_at is not null as reset,c.status,r.revision from team_alert_rule r
+          join alert_check c on c.team_rule_id=r.id where r.id=$1`,
+        [id],
+      )
+    ).rows[0];
+  const pending = await request("editor", "POST", path);
+  expect(pending.status).toBe(409);
+  expect(await pending.json()).toMatchObject({ error: "alerts.being_checked" });
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1",
+    [id],
+  );
+  const dry = await request("editor", "POST", `${path}?dry_run=true`);
+  expect(await dry.json()).toMatchObject({ applied: false, reset: false, id });
+  expect(await state()).toEqual({ reset: false, status: "passed", revision });
+
+  const foreign = await app.request(`/api/v1${path}`, {
+    method: "POST",
+    headers: {
+      cookie: people.editor?.cookie ?? "",
+      origin: "https://other.invalid",
+    },
+  });
+  expect(foreign.status).toBe(403);
+  const done = await request("editor", "POST", path);
+  expect(done.status, await done.clone().text()).toBe(200);
+  expect(await done.json()).toMatchObject({ applied: true, reset: true, id });
+  expect(await state()).toEqual({ reset: true, status: "pending", revision });
+  expect(
+    (
+      await pool.query(
+        `select action,decision,reason from audit_event where resource_id=$1 and principal_id=$2
+          and reason='reset' order by action,decision`,
+        [id, people.editor?.principal.id],
+      )
+    ).rows,
+  ).toEqual([
+    { action: "team_alert_decision", decision: "allow", reason: "reset" },
+    // The dry run decided too, and reset nothing.
+    { action: "team_alert_decision", decision: "allow", reason: "reset" },
+    { action: "team_alert_decision", decision: "deny", reason: "reset" },
+    { action: "team_alert_reset", decision: "allow", reason: "reset" },
+  ]);
+
+  // A project alert changes in git, whether or not one has this name.
+  const project = await request(
+    "editor",
+    "POST",
+    "/teams/finance/alerts/sales_drop/reset",
+  );
+  expect(project.status).toBe(409);
+  expect(await project.json()).toMatchObject({
+    error: "alerts.project_alert",
+    field: "id",
+  });
+});
+it("refuses a reset by an editor who may not query the metric", async () => {
+  const denied: Authorizer = {
+    ...authorizer,
+    authorize: async (...args) =>
+      args[1] === "query"
+        ? args[2].map(() => false)
+        : authorizer.authorize(...args),
+  };
+  const editor = people.editor?.principal;
+  if (!editor) throw new Error("Missing editor");
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1",
+    [id],
+  );
+  await expect(
+    createTeamAlerts({ ...deps, authorizer: denied }).reset(
+      editor,
+      randomUUID(),
+      "finance",
+      id,
+    ),
+  ).rejects.toMatchObject({ status: 404, code: "metric_not_found" });
+  expect(
+    (
+      await pool.query("select status from alert_check where team_rule_id=$1", [
+        id,
+      ])
+    ).rows,
+  ).toEqual([{ status: "passed" }]);
 });
 it("refuses threshold probing by an editor who cannot query the metric", async () => {
   const member = people.member?.principal;

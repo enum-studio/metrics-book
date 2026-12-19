@@ -147,6 +147,7 @@ REFUSALS += [
 REMOTE_ARGV = {
     "goals show": "goals show",
     "alerts set": "alerts set shop.sales --team finance --label Sales --below 38",
+    "alerts reset": "alerts reset 11111111-1111-4111-8111-111111111111",
     "alerts mute": "alerts mute 11111111-1111-4111-8111-111111111111",
     "alerts unmute": "alerts unmute 11111111-1111-4111-8111-111111111111",
     "alerts history": (

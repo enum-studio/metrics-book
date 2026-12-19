@@ -102,6 +102,8 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 
 A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
 
+To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. This works for a personal alert and for a team's alert. A project alert changes in git.
+
 ## Choose channels and delivery times
 
 **Settings > Notifications** controls your default channels and overrides for individual personal and shared rules. Inbox is the default. Email and Slack appear when the deployment enables them. Use your own browser or CLI sign-in to change your preferences.

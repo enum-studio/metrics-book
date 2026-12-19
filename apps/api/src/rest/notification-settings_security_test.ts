@@ -104,6 +104,7 @@ const personal = createPersonalAlerts({
   audit,
   datasets,
   available: ["inbox", "email"],
+  weekStarts: "monday",
   catalog,
 });
 const app = createApp({
@@ -578,6 +579,8 @@ it("lists only active recipient IDs and email addresses for signed-in people", a
   expect(people).toContainEqual({ id: active.id, email: active.email });
   expect(people.map((person) => person.id)).not.toContain(banned.id);
 });
+/** What a list says about an alert that was just saved. */
+const unchecked = { last_checked_at: null, checking: true };
 it("creates a personal alert for only the signed-in person and uses per-rule channels", async () => {
   const owner = await signIn(built, ["viewer"]);
   const other = await signIn(built, ["viewer"]);
@@ -622,7 +625,11 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
   expect(body).toMatchObject({ ...rule, enabled: true, severity: "warning" });
   expect(
     await (await from(app, route, { headers: { cookie: owner } })).json(),
-  ).toEqual({ alerts: [body], teams: [], team_alerts: [] });
+  ).toEqual({
+    alerts: [{ ...z.looseObject({}).parse(body), ...unchecked }],
+    teams: [],
+    team_alerts: [],
+  });
   expect(
     await (await from(app, route, { headers: { cookie: other } })).json(),
   ).toEqual({ alerts: [], teams: [], team_alerts: [] });
@@ -652,6 +659,86 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
   expect(
     await (await from(app, path, { headers: { cookie: owner } })).json(),
   ).toMatchObject({ rule_channels: {} });
+});
+
+it("resets a personal alert for its owner only, between its checks, and says so in the audit", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const route = "/api/v1/me/alerts";
+  const headers = {
+    cookie: owner,
+    origin: BASE,
+    "content-type": "application/json",
+  };
+  const created = await from(app, route, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      label: "Orders watch",
+      metric: "notification_visible.orders",
+      when: { below: 10 },
+      grain: "month",
+    }),
+  });
+  const { id } = z
+    .object({ id: z.uuid() })
+    .parse(JSON.parse(await created.text()));
+  const reset = (cookie: string, target = id, origin = BASE) =>
+    from(app, `${route}/${target}/reset`, {
+      method: "POST",
+      headers: { cookie, origin },
+    });
+  const state = async () =>
+    (
+      await pool.query<{ reset: boolean; status: string }>(
+        `select r.reset_at is not null as reset,c.status from personal_alert_rule r
+          join alert_check c on c.personal_rule_id=r.id where r.id=$1`,
+        [id],
+      )
+    ).rows[0];
+  const refused = async (response: Response, status: number, error: string) => {
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error });
+  };
+  await refused(await reset(owner), 409, "alerts.being_checked");
+  await migrator.query(
+    "update alert_check set status='passed',finished_at='2026-12-01T08:12:00Z' where personal_rule_id=$1",
+    [id],
+  );
+  expect(
+    await (await from(app, route, { headers: { cookie: owner } })).json(),
+  ).toMatchObject({
+    alerts: [
+      { id, last_checked_at: "2026-12-01T08:12:00.000Z", checking: false },
+    ],
+  });
+  // Another person's alert reads as one that does not exist.
+  const hidden = await reset(other);
+  expect(hidden.status).toBe(404);
+  expect(await hidden.json()).toEqual(
+    await (await reset(other, crypto.randomUUID())).json(),
+  );
+  expect((await reset(owner, id, "https://other.invalid")).status).toBe(403);
+  await refused(await reset(owner, "sales_drop"), 409, "alerts.project_alert");
+  expect(await state()).toEqual({ reset: false, status: "passed" });
+
+  const done = await reset(owner);
+  expect(done.status, await done.clone().text()).toBe(200);
+  expect(await done.json()).toMatchObject({ applied: true, reset: true, id });
+  expect(await state()).toEqual({ reset: true, status: "pending" });
+  expect(
+    (
+      await pool.query(
+        "select action,reason from audit_event where resource_id=$1 and reason='reset' and decision='allow'",
+        [id],
+      )
+    ).rows,
+  ).toEqual([{ action: "reset", reason: "reset" }]);
+
+  await pool.query("update personal_alert_rule set enabled=false where id=$1", [
+    id,
+  ]);
+  await refused(await reset(owner), 409, "alerts.paused");
 });
 
 it("requires explicit MCP consent to create and remove personal alerts", async () => {
@@ -753,7 +840,11 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
   const { id } = z.object({ id: z.uuid() }).parse(created.structuredContent);
   expect(
     (await call(read.accessToken, "list_personal_alerts")).structuredContent,
-  ).toEqual({ alerts: [created.structuredContent] });
+  ).toEqual({
+    alerts: [
+      { ...z.looseObject({}).parse(created.structuredContent), ...unchecked },
+    ],
+  });
   expect(
     await call(read.accessToken, "remove_personal_alert", { id }),
   ).toMatchObject({

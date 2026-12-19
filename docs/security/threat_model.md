@@ -12823,6 +12823,39 @@ deliveries and hides their inbox rows before dropping team columns, so they
 cannot become unguarded project notifications. Historical system audit actors
 remain valid after downgrade.
 
+## Resetting a personal or team alert, 19 December 2026
+
+A reset deletes the inbox rows and messages of one alert from its current period
+on, and asks for its check. `alert_rule_reset` is its only writer. The api role
+cannot set `reset_at`, delete a notification or write a message itself.
+
+- Who may ask. A personal alert's owner, or an editor of the team's alert who is
+  still a member. The definer reads the live session, the ban, impersonation,
+  membership and editor set itself, under the same locks as a team edit. A
+  session under impersonation and a connector token are refused. Another
+  person's alert, another team's and a missing one read the same. The name of a
+  project alert gets one fixed refusal, which does not say whether it exists.
+- What it can reach. One rule, by its id, and only its last complete period and
+  later. The definer bounds the date to the rule's grain, so an api bug cannot
+  clear the history of an alert.
+- What it deletes of others. A team reset removes unread and read inbox rows of
+  every member for that period, which the new check writes again under each
+  member's own permissions. The answer names no count, because a count would say
+  how many members the alert told.
+- Probing. The reset is decided as an edit is: the editor must be authorized for
+  the metric and see every field of the alert unmasked. It changes no limit, so
+  it answers no new question. `alerts.being_sent` says that a message of the
+  alert is on its way, which an editor who may read the metric can work out.
+- The sender's answer. While a message is `sending` on either queue the reset is
+  refused. Both claims take a transaction lock of their lane, and the reset holds
+  both before it looks, so no claim can begin until it has committed. A claim does
+  not wait for the lock; the reset wakes the sender when it ends.
+- Repeats. Nothing limits how often an editor resets, so an editor can send a
+  team the same values again and again. Each reset waits for the check before it,
+  and each is in the audit with the person's name. Members can mute the alert.
+
+The audit rows commit with the reset, and a failed audit rolls it back.
+
 ## Filters and one breakdown on personal and team alerts, 16 December 2026
 
 A personal or team rule may store `filters`, at most 5 `{field, values}` entries

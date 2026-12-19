@@ -135,6 +135,19 @@ and it lists the values. Spec:
   never got it. A run that ended without a catalog, or whose runner is gone,
   holds up no check. The runner's lock on its run tells which one is gone, so
   there is no time limit to choose.
+- **A reset makes an alert start over for its current period.** The owner of a
+  personal alert, or an editor of a team's, asks for it. `alert_rule_reset`
+  deletes what the alert told for its last complete period and later, the inbox
+  rows and the messages alike, and asks for its check as saving does. The same
+  values then count as untold, so everyone who gets the alert is told once more
+  if it is still over its limit. Older periods, the rule, its revision and a
+  team's history stay: nothing was edited. `reset_at` on the rule keeps when.
+  There is no cap on resets. The audit names who asked for each.
+- **A reset never deletes a message that is being sent.** The sender's answer
+  would be lost, and nobody would know whether the message arrived. So the reset
+  is refused until it ends. It takes the locks of both claims before it looks,
+  so no message starts being sent between the look and the delete. A paused
+  alert and one whose own check waits are refused too.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. A timeout counts as told, and so does one of Slack's
