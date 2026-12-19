@@ -423,12 +423,30 @@ shows of the package:
 }
 ```
 
-`owner` is at most 128 characters, `description` and each grain at most 512, and
-`labels` holds at most 20 names, each once. No other key is read. `mb check`
-refuses anything else (`pipelines.catalog_invalid`). These are words, so a run
-never fails on them: it publishes, leaves out each key with anything wrong in it
-(one long grain drops every grain) and reports it in the job's log and as a
-catalog warning.
+`owner` is at most 256 characters, `description` and each grain at most 4,000, and
+`labels` holds at most 20 names, each once. No other key is read.
+
+These are words, so a run never fails on them:
+
+- A longer `owner`, `description` or grain is cut at its last whole word, ends
+  with "…" and is published. The run reports it as "shown shortened, N of M
+  characters", and `mb check` warns of it without failing.
+- Anything else wrong (a type, a character the database cannot store, an unknown
+  key, too many labels, a file that is not JSON) is left out: the whole key, so
+  one grain that is not text drops every grain. `mb check` refuses it
+  (`pipelines.catalog_invalid`).
+
+Both are in the job's log and count as catalog warnings.
+
+The catalog cuts other long texts the same way, and none of them fails a run:
+
+- A label's `description` and `applies_when` in `labels.yml` show 500 characters.
+  `mb check` warns of a longer one.
+- A dbt test's description shows 2,000 characters, a model folder's summary 300
+  and a quality score's title 300.
+- Search holds the first 100,000 bytes of a description, and an embedding
+  provider gets the first 8,000 bytes of a text. The description itself stays
+  whole.
 
 ## Checks
 

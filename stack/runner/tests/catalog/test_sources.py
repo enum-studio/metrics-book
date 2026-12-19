@@ -193,20 +193,46 @@ def test_resource_grain_disposition_and_primary_key() -> None:
     assert "primary_key" not in graph.nodes["raw_column:raw_shop.orders.amount"].attrs
 
 
-def test_a_refused_text_is_left_out_and_named_with_the_field_and_length() -> None:
+def test_a_refused_key_is_left_out_and_a_long_text_is_shortened() -> None:
     from metrics_book_runner.catalog.graph import Node
     from metrics_book_runner.catalog.sources import apply_source_docs
 
     graph = Graph([Node("source:shop", "source", "source", "shop")])
 
     refused = apply_source_docs(
-        graph, "shop", {"owner": "@shop/data", "description": "d" * 600}
+        graph,
+        "shop",
+        {"owner": 7, "description": "word " * 1000, "grains": {"a": 1, "b": "g"}},
     )
 
     assert refused == [
-        "pipelines/shop/catalog.json: description: is at most 512 characters; "
-        "it is 600; the run leaves out all of `description`"
+        "pipelines/shop/catalog.json: owner: is text of at most 256 characters; "
+        "it is int; the run leaves out all of `owner`",
+        "pipelines/shop/catalog.json: description: shown shortened, 4000 of 5000 "
+        "characters",
+        "pipelines/shop/catalog.json: grains.a: is text of at most 4000 characters; "
+        "it is int; the run leaves out all of `grains`",
     ]
     source = graph.nodes["source:shop"]
-    assert source.attrs["owner"] == "@shop/data"
-    assert source.description is None
+    assert "owner" not in source.attrs
+    assert source.description is not None
+    assert source.description.endswith("word…")
+
+
+@pytest.mark.parametrize("length", [3999, 4000, 4001, 1_000_000])
+def test_a_grain_of_any_length_reaches_its_table(length: int) -> None:
+    from metrics_book_runner.catalog.graph import Node
+    from metrics_book_runner.catalog.sources import apply_source_docs
+
+    graph = Graph(
+        [
+            Node("source:shop", "source", "source", "shop"),
+            Node("raw_table:raw_shop.orders", "raw_table", "raw", "orders"),
+        ]
+    )
+
+    apply_source_docs(graph, "shop", {"grains": {"orders": "g" * length}})
+
+    shown = graph.nodes["raw_table:raw_shop.orders"].description
+    assert shown is not None
+    assert len(shown) == min(length, 4000)

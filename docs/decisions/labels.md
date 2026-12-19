@@ -19,6 +19,9 @@ Martin asked for this on 29 November 2026 and delegated the design. The
 - **Definitions change in git** (rule 6). No MCP tool, API route or screen adds or
   removes a label. A label is declared in `labels.yml` with a `description` and
   `applies_when`, so an agent knows when to use it, and an optional `color`.
+  Both texts show 500 characters in the catalog. A longer one is cut at a word
+  and `mb check` warns: it never refuses the project, so a long sentence stops no
+  run.
 - **Each resource keeps its labels in its own file**, in the slot its format
   already has. A dbt node uses `config.meta.labels` (or `meta.labels`), AML uses
   `@tag('label:<name>')`, a report or folder uses `labels:` in `_meta.yaml`, and a

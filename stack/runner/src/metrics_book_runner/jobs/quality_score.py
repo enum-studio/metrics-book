@@ -33,6 +33,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from metrics_book.quality.score import DIMENSIONS, resource_scores, rollup
+from metrics_book.text import cut
 from metrics_book_runner.artifacts import (
     ArtifactError,
     build_evidence,
@@ -73,6 +74,9 @@ CHECK_KEYS = (
 PERIOD_HOURS = {"minute": 1 / 60, "hour": 1, "day": 24}
 # Edges that only mention another node read nothing from it.
 NOT_READ = ("mentions",)
+
+# quality_score_label_check's limit, in characters.
+LABEL_LIMIT = 300
 
 
 @dataclass(frozen=True)
@@ -497,7 +501,9 @@ def write(
                         "build_sha = excluded.build_sha, computed_at = now()",
                         (
                             *identity,
-                            resource["label"],
+                            # A metric's label or a page's title, cut to
+                            # quality_score_label_check's limit.
+                            cut(resource["label"], LABEL_LIMIT),
                             resource["area"],
                             resource["weight"],
                             whole(row["score"]),

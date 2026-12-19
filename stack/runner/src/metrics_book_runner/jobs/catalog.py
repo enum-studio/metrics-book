@@ -16,13 +16,14 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from metrics_book.project import ProjectError
-from metrics_book.project.labels import load_labels
+from metrics_book.project.labels import FILE as LABELS_FILE
+from metrics_book.project.labels import load_labels, shortened
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import POLICY_TAGS_FILE, load_policy_tags
-from metrics_book.project.source_docs import UNSTORABLE
 from metrics_book.secrets import load_manifest
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book.templates.library import library_root
+from metrics_book.text import UNSTORABLE
 from metrics_book_runner.artifacts import read_file
 from metrics_book_runner.catalog.dbt import (
     KEPT_TRACES,
@@ -327,8 +328,9 @@ def report_ignored(
     source_texts: Sequence[str],
     profile_settings: Sequence[str],
 ) -> None:
-    """Says what the catalog left out: in the job's log, on its step and as a
-    count on the sync. `mb check` refuses the same, with the fix."""
+    """Says what the catalog left out or shortened: in the job's log, on its
+    step and as a count on the sync. `mb check` says the same with the fix: it
+    refuses what is left out and warns of what is shortened."""
     found = {"source_texts": source_texts, "profile_settings": profile_settings}
     warnings.update({kind: len(lines) for kind, lines in found.items() if lines})
     # A name from a project file can hold what Postgres refuses in the step.
@@ -377,6 +379,13 @@ def run(context: JobContext) -> None:
             relation: name for name, relation in mart_relations(manifest).items()
         }
         warnings: dict[str, int] = {}
+        ignored += [
+            f"{LABELS_FILE}: labels.{name}.{field}: shown shortened, "
+            f"{shown} of {written} characters"
+            for name, field, shown, written in shortened(
+                load_labels(context.project.root)
+            )
+        ]
         report_ignored(context, stretches, warnings, ignored, transform.ignored)
         folder_readmes = read_model_folders(
             context.project.root / "transform", manifest, warnings

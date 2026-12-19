@@ -1177,8 +1177,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   measure, or anything else the definition holds that is not known. It fails
   nothing.
 - 2026-12-19: `pipelines.catalog_invalid` added. `mb check` refuses a
-  `pipelines/<name>/catalog.json` a run cannot use in full: a value over its
-  length, more than 20 labels, an unknown key or a file that is not JSON.
+  `pipelines/<name>/catalog.json` a run cannot use in full: a wrong type, more
+  than 20 labels, an unknown key or a file that is not JSON. A text over its
+  length is a warning: a run shows it shortened.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
 - 2026-12-18: `ops.confirmation_required` and `ops.write_required` added.

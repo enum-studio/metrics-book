@@ -85,6 +85,40 @@ def test_openai_splits_into_batches_of_64_and_adds_the_tokens_up() -> None:
     assert embedded.tokens == 4 * 130
 
 
+@pytest.mark.parametrize("length", [7999, 8000, 8001, 1_000_000])
+def test_a_long_text_is_cut_only_in_what_is_sent(length: int) -> None:
+    text = "x" * length
+    texts = [text, "orders"]
+
+    for provider, build in (("openai", openai), ("gemini", gemini)):
+        replay = Replay(provider)
+        build(replay).embed(texts, "document")
+
+        (body,) = replay.bodies()
+        sent = (
+            body["input"]
+            if provider == "openai"
+            else [
+                each["content"]["parts"][0]["text"].removeprefix("title: none | text: ")
+                for each in body["requests"]
+            ]
+        )
+        assert sent == [text if length <= 8000 else "x" * 7997 + "…", "orders"]
+    assert texts == [text, "orders"]
+
+
+def test_a_request_of_long_arabic_texts_stays_under_the_byte_ceiling() -> None:
+    replay = Replay("openai")
+    texts = ["كلمة " * 200_000] * 64
+
+    embedded = openai(replay).embed_with_usage(texts, "document")
+
+    sizes = [[len(text.encode()) for text in body["input"]] for body in replay.bodies()]
+    assert len(sizes) == 2
+    assert sum(len(each) for each in sizes) == len(embedded.vectors) == 64
+    assert all(max(each) <= 8000 and sum(each) <= 300_000 for each in sizes)
+
+
 def test_openai_puts_vectors_back_in_input_order_by_index() -> None:
     answer = Replay("openai").openai_answer(2)
     answer["data"].reverse()

@@ -401,10 +401,11 @@ same file sets `timeout_minutes`, `buffer_max_items`, `file_max_bytes` and
 `.metrics_book/standards/pipelines.md`, Before the load.
 
 `pipelines/<name>/catalog.json` says what the catalog shows of a source:
-`owner` (at most 128 characters), `description` and `grains` (512 each) and
-`labels` (20). `mb check` refuses more; a run publishes anyway, leaves that
-whole key out and reports it. Rules: `.metrics_book/standards/pipelines.md`, What the catalog
-says of a source.
+`owner` (256 characters), `description` and `grains` (4,000 each) and `labels`
+(20). A longer text is published cut, ending with "…", and `mb check` only warns.
+Anything else wrong is refused by `mb check` and left out by a run. Long label
+texts (500) are cut the same way. Rules: `.metrics_book/standards/pipelines.md`,
+What the catalog says of a source.
 
 For models:
 
