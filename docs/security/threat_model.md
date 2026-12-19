@@ -9644,7 +9644,15 @@ Only core.yml supplies core credentials. Project entries must have exactly
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares
 for a registered destination adapter;
 `SOURCES__SAMPLE_ECOMMERCE__*` remains core-only.
-The reserved names remain a second layer. Projects cannot configure another
+The reserved names remain a second layer behind that rule, which refuses every
+other name. Two tests hold the list to what they read: the interpolations and
+service environments of the two base compose files, the images' `ENV` lines, three
+entrypoint scripts, what a warehouse passes its steps, and the names in the code
+of the api and the runner, through a constant, a helper's argument or a child's
+environment too. They do not read the warehouse gateway's compose file, a name
+matched by its prefix such as `BETTER_AUTH_*`, the Postgres init scripts or the
+CLI's own dbt runs. No pull request gate, light run or release check passes
+without the two tests. Projects cannot configure another
 consumer or influence process loading, DNS resolution or core service settings.
 A project cannot replace API origins, process modes, proxy trust, authorization
 or query destinations, project roots or provider selection through secrets.yml.
