@@ -5594,6 +5594,8 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   could not read. An output label with the dimension's name is not the dimension;
   every other occurrence of the name counts as it, another model's field of that
   name included, because a function a query declares can give a model any name.
+  So a dimension that is denied, or whose columns cannot be told, refuses those
+  queries too.
   Only the end of a longer listed field's name does not count.
   A row rule on such a dimension refuses every query of a caller masked for
   its tag, as a row rule on a masked column does.

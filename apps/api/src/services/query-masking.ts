@@ -1998,7 +1998,7 @@ async function readMasking(
         if (!texts.some((text) => namesDimension(text, name, words))) continue;
         await decide([...tags, ...unfit]);
         const denied = unfit.flatMap((tag) => masked.get(tag) ?? [])[0];
-        if (denied) throw refusal("masked_field_denied", field, denied);
+        if (denied) throw unplaceable(field, denied, true);
         const policy = tags.flatMap((tag) => masked.get(tag) ?? [])[0];
         if (!policy) continue;
         const reads = await dimensionReads(field, compile);
@@ -2696,17 +2696,18 @@ async function dimensionReads(
   }
 }
 
-const unplaceable = (field: string, policy: TagPolicy) =>
+/** Refuses a query that names a masked dimension in any use at all. */
+const unplaceable = (field: string, policy: TagPolicy, unfit = false) =>
   new ServiceError(
     403,
-    "masked_field_filter",
-    `${field} carries the policy tag ${policy.tag}, which is masked for you, and the api cannot tell which columns it reads.`,
+    unfit ? "masked_field_denied" : "masked_field_filter",
+    `${field} carries the policy tag ${policy.tag}, which is masked for you, and ${unfit ? "its mask does not fit the field" : "the api cannot tell which columns it reads"}.`,
     undefined,
     {
       field,
       value: policy.tag,
       rule: `${policy.tag}: ${policy.description ?? "no description is published"}. A query names a masked field only where its mask can be checked.`,
-      suggestion: `Leave ${field} out of the query.`,
+      suggestion: `Leave ${field} out of the query, and any other field or value written ${field.slice(field.indexOf(".") + 1)}: the api cannot tell them apart.`,
     },
   );
 

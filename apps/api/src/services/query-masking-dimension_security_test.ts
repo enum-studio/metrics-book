@@ -282,9 +282,13 @@ describe("a tagged dimension whose tag sits on no column", () => {
     const selected = await outcome(
       `${through("zz_channel_plain")}explore { dimensions { c: pick(${orders}) } }`,
     );
-    const shown = "rows" in selected ? selected.rows.flat() : [];
-    for (const value of shown) expect(value).toMatch(/^h_[0-9a-f]{16}$/);
-    expect(shown.length > 0 || "refused" in selected).toBe(true);
+    expect(selected).toEqual({
+      rows: expect.arrayContaining([
+        [expect.stringMatching(/^h_[0-9a-f]{16}$/)],
+      ]) as unknown,
+      ran: 1,
+    });
+    expect(JSON.stringify(selected)).not.toContain(real);
   });
 
   // The selected expression is refused before its filter is checked.
@@ -424,6 +428,14 @@ describe("a tagged dimension whose tag sits on no column", () => {
           `explore { dimensions { c: ${PLAIN} } filters { ${COUNTRY} == 'DK' } }`,
         ),
       ).toEqual({ refused: "masked_field_filter", ran: 0 });
+      // A tag whose mask does not fit that column denies it by name too.
+      await migrator.query(
+        `update catalog_node set attrs = attrs || '{"policy_tags_unfit":["pii"]}'::jsonb where id = $1`,
+        [id],
+      );
+      expect(
+        await outcome(`explore { dimensions { c: ${PLAIN}, s: ${COUNTRY} } }`),
+      ).toEqual({ refused: "masked_field_denied", ran: 0 });
     } finally {
       await migrator.query("delete from catalog_node where id = $1", [id]);
     }
@@ -446,6 +458,10 @@ describe("a tagged dimension whose tag sits on no column", () => {
     await run(viewer(), plain);
     await run(viewer(), `explore { measures { n: count_distinct(${PLAIN}) } }`);
     expect(asked.probes).toBe(1);
+    // Another anfra process may serve another definition of it.
+    queries.forgetDefinitions?.();
+    await run(viewer(), plain);
+    expect(asked.probes).toBe(2);
   });
 
   it("leaves a filter on another field alone", async () => {
