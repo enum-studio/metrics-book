@@ -12,8 +12,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from metrics_book.project import parse_yaml, validate
-from metrics_book.text import cut
+from metrics_book.project import ProjectError, parse_yaml, validate
+from metrics_book.text import UNSTORABLE, cut
 
 FILE = "labels.yml"
 PREFIX = "label:"
@@ -97,12 +97,22 @@ def shortened(labels: Mapping[str, Label]) -> list[tuple[str, str, int, int]]:
 def load_labels(root: Path) -> dict[str, Label]:
     """The labels `labels.yml` declares, by name; none without the file.
 
-    A file that breaks the schema raises ProjectError naming the key."""
+    A file that breaks the schema, or a text with a character the database
+    cannot store, raises ProjectError naming the key."""
     path = root / FILE
     if not path.is_file():
         return {}
     document = parse_yaml(FILE, path.read_text(newline=""))
     validate(FILE, document, "labels")
+    for name, entry in document["labels"].items():
+        for text in TEXTS:
+            if UNSTORABLE.search(entry[text]):
+                raise ProjectError(
+                    f"{FILE}: labels.{name}.{text} holds no NUL or unpaired surrogate",
+                    field=f"{FILE}:labels.{name}.{text}",
+                    value="a character the database cannot store",
+                    suggestion=f"Retype labels.{name}.{text}.",
+                )
     return {
         name: Label(
             name,

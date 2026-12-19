@@ -1,4 +1,5 @@
-"""A label's long description is shown shortened: nothing refuses the project."""
+"""A label's long description is shown shortened: nothing refuses the project.
+A character the database cannot store is refused."""
 
 import json
 from pathlib import Path
@@ -39,3 +40,15 @@ def test_a_long_label_loads_whole_and_the_check_only_warns(
     assert finding["severity"] == "warning"
     assert finding["field"] == "labels.yml:labels.shopify.description"
     assert f"shown shortened, {shown} of {length} characters" in finding["rule"]
+
+
+@pytest.mark.parametrize("text", ["a\x00b", "a\ud800b"])
+def test_text_the_database_cannot_store_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    root = project(tmp_path, text)
+
+    assert main([str(root / "labels.yml")]) == 1
+    (finding,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert finding["code"] == "labels.invalid"
+    assert finding["field"] == "labels.yml:labels.shopify.description"

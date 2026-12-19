@@ -8,14 +8,13 @@ and only warns of what is shortened
 """
 
 import json
-import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from metrics_book.project import ProjectError
 from metrics_book.project.labels import NAME
 from metrics_book.project.syncs import safe_input
-from metrics_book.text import cut
+from metrics_book.text import UNSTORABLE, cut
 
 FILE = "catalog.json"
 KEYS = ("owner", "description", "grains", "labels")
@@ -25,8 +24,6 @@ GRAIN_MAX = 4000
 LABELS_MAX = 20
 # A key or a label comes from the file, so a message shows only this much of it.
 SHOWN = 64
-# What Postgres refuses in text and in JSON.
-UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 
 @dataclass(frozen=True)

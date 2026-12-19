@@ -1,6 +1,10 @@
-"""The one way a text that is too long is cut."""
+"""The one way a text that is too long is cut, and what no text may hold."""
+
+import re
 
 ELLIPSIS = "…"
+# What Postgres refuses in text and in JSON.
+UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 
 def cut(text: str, limit: int, *, in_bytes: bool = False) -> str:

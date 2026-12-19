@@ -44,8 +44,10 @@ that is `pii` or not a category. A run now publishes all of it:
   "…". The run reports how much is shown, and `mb check` warns without failing.
 - A label's `description` and `applies_when` are cut at 500 characters the same
   way. `mb check` used to refuse them and now warns.
-- Search holds and embeds only the start of a very large text. The text itself
-  stays whole.
+- Search embeds the first 8,000 bytes of a node's text, so a 12 KB description
+  that went whole before is now cut. A text already embedded keeps its vector
+  until it changes. Search holds the first 100,000 bytes of a description. The
+  text itself stays whole.
 - What cannot be used at all is left out and reported: a wrong type, an unknown
   key, more than 20 labels, a bad profile setting. `mb check` refuses these,
   naming the file, the field and what to change.
