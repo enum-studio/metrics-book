@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { type Tree, treeQuery } from "../api/catalog";
 import { ApiError } from "../api/client";
 import { brandQuery, type Brand } from "../shell/brand";
@@ -11,6 +11,29 @@ import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "./test-open";
 import { FILL_LAYOUT } from "./test-layouts";
 
 afterEach(close);
+
+it("leaves a guide's buttons their words and usage chip on a phone, where a dashboard's are icons", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: 375 < Number(/width < (\d+)px/u.exec(query)?.[1]),
+  }));
+  const drawn = async (kind: Page["kind"]) => {
+    await openAt("/pages/sales/overview", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        kind,
+        exports: ["pdf"],
+      });
+    });
+    const actions = document.querySelector(".page-actions, .filter-actions");
+    const said = ["data-labels", "data-counts"].map((name) =>
+      actions?.getAttribute(name),
+    );
+    close();
+    return said;
+  };
+  expect(await drawn("dashboard")).toEqual(["icons", "hidden"]);
+  expect(await drawn("guide")).toEqual([null, null]);
+});
 
 it("says a missing or hidden page was not found, with a way on, not a reload", async () => {
   await openAt("/pages/sales/missing", (client) => {

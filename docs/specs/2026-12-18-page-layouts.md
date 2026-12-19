@@ -1063,6 +1063,24 @@ the slice that says so.
    paragraph pointing here), and `layouts.core_changed`.
 7. **A guide's reading layout** as the core's `guide`, when it is asked for.
 
+### Notes for the later slices
+
+- **`data-part` and `data-row` are taken.** Tables, their rows and the profit
+  and loss block already use both attributes for their own styling
+  (`apps/web/src/shell/data-table.tsx`, `data-parts.css`, `styles.css`). Pick
+  other public hooks, or rename those, before the stylesheet makes the hooks a
+  contract. The rows use `data-mb-row`.
+- **The body's columns go with slice 3.** It adds `in`, `class` and
+  `two_thirds` to the page schema, and the web app has to draw them.
+- **Slice 4 needs slice 3's `class`**, and a security review.
+- **Slice 5 has parts to reuse:** the parser in
+  `apps/cli/src/metrics_book/kit/css.py` for `mb styles`, and resvg, which the
+  brand icons already draw with, for the previews.
+- **A project's layout can leave a part out of every row.** The web app puts it
+  last; `layouts.part_missing` has to refuse that before projects write layouts.
+- **`mb-bar` on a page that scrolls is not one slim bar.** Make it work or
+  refuse it.
+
 ## Decisions settled in review
 
 Agreed with Martin and the coordinating session on 18 December 2026:

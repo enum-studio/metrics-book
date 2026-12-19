@@ -352,6 +352,18 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "restricted_domain_datasets": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "description": "How many datasets each restricted domain has.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "roles": {
             "items": {
               "additionalProperties": false,
@@ -437,6 +449,18 @@
                   "minimum": -9007199254740991,
                   "type": "integer"
                 },
+                "restricted_domain_datasets": {
+                  "additionalProperties": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
                 "restricted_domains": {
                   "items": {
                     "type": "string"
@@ -473,7 +497,7 @@
                   "type": "string"
                 },
                 "target_folders": {
-                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                   "items": {
                     "type": "string"
                   },
@@ -495,6 +519,7 @@
                 "datasets",
                 "restricted_datasets",
                 "restricted_domains",
+                "restricted_domain_datasets",
                 "pages",
                 "reports",
                 "actions",
@@ -514,7 +539,13 @@
             "type": "boolean"
           }
         },
-        "required": ["roles", "datasets", "restricted_datasets", "truncated"],
+        "required": [
+          "roles",
+          "datasets",
+          "restricted_datasets",
+          "restricted_domain_datasets",
+          "truncated"
+        ],
         "type": "object"
       },
       "ActionFields": {
@@ -1810,6 +1841,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -1859,6 +1891,7 @@
                                 "report",
                                 "page",
                                 "question",
+                                "alert",
                                 "inbox"
                               ],
                               "type": "string"
@@ -2629,6 +2662,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -4516,6 +4550,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4655,6 +4690,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4762,6 +4798,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -10286,6 +10323,18 @@
                       "minimum": -9007199254740991,
                       "type": "integer"
                     },
+                    "restricted_domain_datasets": {
+                      "additionalProperties": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "description": "How many datasets each restricted domain has.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "roles": {
                       "description": "Each role the person holds and what it opens alone, so a right is given by the roles that list it.",
                       "items": {
@@ -10360,6 +10409,18 @@
                             "minimum": -9007199254740991,
                             "type": "integer"
                           },
+                          "restricted_domain_datasets": {
+                            "additionalProperties": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "restricted_domains": {
                             "items": {
                               "type": "string"
@@ -10390,7 +10451,7 @@
                             "type": "string"
                           },
                           "target_folders": {
-                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                             "items": {
                               "type": "string"
                             },
@@ -10412,6 +10473,7 @@
                           "datasets",
                           "restricted_datasets",
                           "restricted_domains",
+                          "restricted_domain_datasets",
                           "pages",
                           "reports",
                           "actions",
@@ -10526,6 +10588,18 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "restricted_domain_datasets": {
+                          "additionalProperties": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
                         "restricted_domains": {
                           "items": {
                             "type": "string"
@@ -10537,7 +10611,7 @@
                           "type": "boolean"
                         },
                         "target_folders": {
-                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                           "items": {
                             "type": "string"
                           },
@@ -10550,6 +10624,7 @@
                         "datasets",
                         "restricted_datasets",
                         "restricted_domains",
+                        "restricted_domain_datasets",
                         "pages",
                         "reports",
                         "actions",
@@ -10563,6 +10638,13 @@
                     "truncated": {
                       "description": "True when the person holds more roles than one answer lists.",
                       "type": "boolean"
+                    },
+                    "unread_target_folders": {
+                      "description": "Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -10572,10 +10654,12 @@
                     "suspended",
                     "roles",
                     "together",
+                    "unread_target_folders",
                     "hidden_policy_tags",
                     "row_limits",
                     "datasets",
                     "restricted_datasets",
+                    "restricted_domain_datasets",
                     "truncated",
                     "attributes",
                     "assignments"
@@ -13450,6 +13534,7 @@
                                   "report",
                                   "page",
                                   "question",
+                                  "alert",
                                   "inbox"
                                 ],
                                 "type": "string"
@@ -30481,6 +30566,7 @@
                                         "report",
                                         "page",
                                         "question",
+                                        "alert",
                                         "inbox"
                                       ],
                                       "type": "string"
@@ -30891,6 +30977,34 @@
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
                           },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "source": {
                             "enum": ["personal", "team"],
                             "type": "string"
@@ -31262,6 +31376,34 @@
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
                           },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "source": {
                             "enum": ["personal", "team"],
                             "type": "string"
@@ -31574,6 +31716,34 @@
                           "rule": {
                             "type": ["string", "null"]
                           },
+                          "undelivered": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": ["email", "slack"],
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "uncertain": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "reason",
+                                "message",
+                                "uncertain"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "unread": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -31670,6 +31840,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31768,6 +31939,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31854,6 +32026,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31903,6 +32076,9 @@
                                   "sender_failed"
                                 ],
                                 "type": "string"
+                              },
+                              "uncertain": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -31913,6 +32089,7 @@
                               "metric",
                               "reason",
                               "message",
+                              "uncertain",
                               "link",
                               "link_target",
                               "created_at",
@@ -32786,6 +32963,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -33912,6 +34090,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -37985,7 +38164,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -38075,7 +38254,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -40787,7 +40965,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -40877,7 +41055,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -49180,6 +49357,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"
@@ -50810,6 +50988,7 @@
                                           "report",
                                           "page",
                                           "question",
+                                          "alert",
                                           "inbox"
                                         ],
                                         "type": "string"
@@ -52375,7 +52554,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -52465,7 +52644,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52718,7 +52896,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -52808,7 +52986,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -53015,7 +53192,7 @@
                             "type": "string"
                           },
                           "author_name": {
-                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
                             "type": ["string", "null"]
                           },
                           "created_at": {
@@ -53105,7 +53282,6 @@
                           "key",
                           "fields",
                           "author",
-                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -53350,6 +53526,7 @@
                               "report",
                               "page",
                               "question",
+                              "alert",
                               "inbox"
                             ],
                             "type": "string"
@@ -53611,6 +53788,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"

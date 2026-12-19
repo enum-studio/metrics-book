@@ -4,7 +4,7 @@ import { createAuthorizer } from "../access/authorize.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import pg from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   BASE,
   build,
@@ -29,6 +29,7 @@ import { logger } from "../../test/log-sink.js";
 import { createApp } from "../app.js";
 import type { CatalogAlertRule } from "../access/page-catalog.js";
 import { createAuditLog } from "../audit/audit-log.js";
+import { channelStates } from "../services/channel-states.js";
 import { createNotificationSettings } from "../services/notification-settings.js";
 import { createCatalogService } from "../services/catalog.js";
 import { createPersonalAlerts } from "../services/personal-alerts.js";
@@ -959,4 +960,195 @@ it("refuses a malformed range in the database itself and keeps older forms", asy
     );
   }
   expect(ids).toHaveLength(6);
+});
+
+describe("what became of an alert's Slack channels", () => {
+  const named = (rule: CatalogAlertRule, ...channels: string[]) => ({
+    ...rule,
+    notify: ["viewer", ...channels.map((name) => `channel:${name}`)],
+  });
+  const rules = [
+    named(firstRule, "leadership", "sales"),
+    secondRule,
+    named(privateRule, "leadership"),
+  ];
+  const serving = (available: string[]) =>
+    createApp({
+      pool,
+      auth: built.auth,
+      logger,
+      gitSha,
+      notificationSettings: createNotificationSettings(pool, audit, available, {
+        rules,
+        gitSha,
+        datasets,
+        authorizer,
+        catalog,
+      }),
+    });
+  const answered = z.object({
+    rules: z.array(
+      z.object({
+        name: z.string(),
+        slack_channels: z.array(z.record(z.string(), z.unknown())).optional(),
+      }),
+    ),
+  });
+  /** What a viewer reads, by alert, and the whole answer as text. */
+  async function read(available = ["inbox", "slack"]) {
+    const cookie = await signIn(built, ["viewer"]);
+    const response = await from(serving(available), path, {
+      headers: { cookie },
+    });
+    const text = await response.text();
+    const { rules: shown } = answered.parse(JSON.parse(text));
+    return {
+      text,
+      channels: Object.fromEntries(
+        shown.map((rule) => [rule.name, rule.slack_channels]),
+      ),
+    };
+  }
+  const AT = "2026-11-16T06:00:00.000Z";
+  const event = (
+    rule: string,
+    channel: string,
+    sequence: number,
+    status: string,
+    reason: string | null,
+    metric = "notification_visible.orders",
+  ) =>
+    migrator.query(
+      `insert into alert_channel_event(channel,rule,period,sequence,kind,status,reason,tries,attempted_at,state,created_at)
+        values($1,$2,'2026-11-15',$3::int,'fired',$4,$5,case when $4='pending' then 1 else 0 end,
+          case when $4<>'pending' then $6::timestamptz end,
+          jsonb_build_object('metric',$7::text,'over',jsonb_build_array(jsonb_build_object('group',jsonb_build_object('country','Secretland'),'value','987654'))),
+          $6::timestamptz+make_interval(secs=>$3::int))`,
+      [channel, rule, sequence, status, reason, AT, metric],
+    );
+  const refuse = (rule: string, channel: string, reason: string) =>
+    migrator.query(
+      "insert into alert_channel_refusal(rule,channel,reason,checked_at) values($1,$2,$3,$4)",
+      [rule, channel, reason, AT],
+    );
+  afterEach(async () => {
+    await migrator.query("delete from alert_channel_event");
+    await migrator.query("delete from alert_channel_refusal");
+  });
+
+  it("tells who may read the alert the newest state per channel, in words and without a value or a group", async () => {
+    await event(firstRule.name, "leadership", 1, "done", "ok");
+    await event(
+      firstRule.name,
+      "leadership",
+      2,
+      "failed",
+      "slack_token_refused",
+    );
+    await event(firstRule.name, "leadership", 3, "failed", "superseded");
+    await event(firstRule.name, "sales", 1, "failed", "timeout");
+    const { text, channels } = await read();
+    expect(channels[firstRule.name]).toEqual([
+      {
+        channel: "leadership",
+        state: "not_sent",
+        message:
+          "The message could not be posted. Your admin has been told why.",
+        at: AT,
+      },
+      {
+        channel: "sales",
+        state: "not_confirmed",
+        message:
+          "Slack did not confirm the message, and it is not sent again. Look in the channel.",
+        at: AT,
+      },
+    ]);
+    expect(channels[secondRule.name]).toBeUndefined();
+    expect(text).not.toMatch(/Secretland|987654|stack\.yml|mb secrets/u);
+  });
+
+  it("shows a refusal of the last check, a message that waits and one that was sent", async () => {
+    await event(firstRule.name, "leadership", 1, "done", "ok");
+    await event(firstRule.name, "sales", 1, "pending", null);
+    expect((await read()).channels[firstRule.name]).toMatchObject([
+      { channel: "leadership", state: "sent", message: null },
+      {
+        channel: "sales",
+        state: "waiting",
+        message: "The message could not be posted yet. It is tried again.",
+      },
+    ]);
+    await refuse(firstRule.name, "leadership", "unavailable");
+    await refuse(firstRule.name, "sales", "row_rule");
+    expect((await read()).channels[firstRule.name]).toEqual([
+      {
+        channel: "leadership",
+        state: "not_sent",
+        message:
+          "The numbers could not be read at the last check, so nobody knows whether this alert should have fired.",
+        at: AT,
+      },
+      {
+        channel: "sales",
+        state: "not_sent",
+        message:
+          "Nothing is posted there, because not everyone in the channel may see these numbers.",
+        at: AT,
+      },
+    ]);
+  });
+
+  it("names no alert, channel or state of an alert the reader may not read, nor a message about another metric", async () => {
+    await event(
+      privateRule.name,
+      "leadership",
+      1,
+      "failed",
+      "timeout",
+      "notification_visible.private",
+    );
+    await refuse(privateRule.name, "leadership", "dataset_closed");
+    await event(
+      firstRule.name,
+      "leadership",
+      1,
+      "failed",
+      "timeout",
+      "notification_visible.private",
+    );
+    const { text, channels } = await read();
+    expect(Object.keys(channels)).toEqual([firstRule.name, secondRule.name]);
+    expect(channels[firstRule.name]).toBeUndefined();
+    expect(text).not.toContain("notification_private");
+    expect(text).not.toContain("leadership");
+  });
+
+  it("does not tell that a message exists where each reader sees their own rows", async () => {
+    const [rule] = rules;
+    if (!rule) throw new Error("Missing rule");
+    await event(rule.name, "leadership", 1, "failed", "timeout");
+    expect(
+      await channelStates(pool, [{ rule, messages: false }], true),
+    ).toEqual(new Map());
+    await refuse(rule.name, "leadership", "row_rule");
+    expect(
+      (await channelStates(pool, [{ rule, messages: false }], true)).get(
+        rule.name,
+      ),
+    ).toMatchObject([{ channel: "leadership", state: "not_sent" }]);
+  });
+
+  it("says that nothing is posted while Slack is turned off", async () => {
+    await event(firstRule.name, "leadership", 1, "done", "ok");
+    expect((await read(["inbox"])).channels[firstRule.name]).toMatchObject([
+      { channel: "leadership", state: "not_sent", at: null },
+      {
+        channel: "sales",
+        state: "not_sent",
+        message:
+          "Messages to Slack are turned off, so nothing is posted there.",
+      },
+    ]);
+  });
 });

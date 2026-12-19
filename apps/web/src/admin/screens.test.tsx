@@ -175,6 +175,7 @@ const ROLE = {
   datasets: 0,
   restricted_datasets: 0,
   restricted_domains: [],
+  restricted_domain_datasets: {},
   pages: [],
   reports: [],
   actions: [],
@@ -191,6 +192,7 @@ const ROLE = {
 const ROLES = {
   datasets: 4,
   restricted_datasets: 1,
+  restricted_domain_datasets: { finance: 1 },
   truncated: false,
   roles: [
     {
@@ -214,6 +216,7 @@ const ROLES = {
       datasets: 4,
       restricted_datasets: 1,
       restricted_domains: ["finance"],
+      restricted_domain_datasets: { finance: 1 },
     },
     { ...ROLE, role: "viewer", datasets: 3 },
     {
@@ -1459,6 +1462,7 @@ it("shows what a person can do as the api answers it, and what gives each right"
     row_limits: [{ attribute: "region", values: ["eu"], datasets: ["sales"] }],
     datasets: 4,
     restricted_datasets: 1,
+    restricted_domain_datasets: { finance: 1 },
     truncated: false,
   };
   await openPeople(

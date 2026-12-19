@@ -1871,9 +1871,12 @@ file and grants no read or write operation.
   person and `read_access`, and each allowed read of a well-formed id names it
   in the audit. It takes the roles and attributes `access_person` gives the
   person's next request, asks Cerbos what they open together and what each role
-  opens alone, and shows the rules that give them. A folder's targets are
-  decided as the write itself is, and a row limit shows only where a row rule
-  reads the person's attribute. It decides nothing and grants nothing; a
+  opens alone, and shows the rules that give them. A folder's targets are what
+  the policies let their roles write. The write also refuses a metric whose
+  value is withheld from them: the answer does not check that, and every screen
+  says so beside the folder. It also asks to query the metric's dataset: the
+  answer names the folders whose datasets their roles together query none of. A
+  row limit shows only where a row rule reads the person's attribute. It decides nothing and grants nothing; a
   suspended person holds no role and opens nothing. An id that is nobody's
   answers 404 before Cerbos is asked about that person, and a Cerbos failure
   refuses the answer. One admin asks at most 60 times a minute, and each api
@@ -8108,6 +8111,12 @@ Daily digests and question events stay on the queue above.
   gives the channel nothing, since a line without the number still tells that a
   limit was crossed. Every decision and query is audited under
   `channel:<name>`.
+- Who may read a project alert also reads what became of its channels, in their
+  notification settings. The same decision as for the alert itself comes first, so
+  an alert they may not read shows neither its channel nor its state. They get the
+  channel's name, a state, a time and a sentence, and never a value, a group, a
+  setting or Slack's text. On a dataset with a row rule they get a check's refusal
+  only, because a message alone tells that a limit was passed.
 - A channel's messages have a queue of their own (`alert_channel_event`). No
   role writes it: `api_rw` queues and approves and `sync_grant_consumer` takes,
   releases and finishes, through security-definer functions. The queue refuses
@@ -11571,7 +11580,10 @@ requests. An enqueue failure records a failed `alert_check` step without
 undoing the publish.
 
 One API worker holds a database advisory lock while draining. LISTEN wakes
-it; a periodic scan catches lost notifications. The queue pins its requested
+it; a periodic scan catches lost notifications. Every check waits until the
+current catalog is that of the api's own version, because under another one it
+would find no metric and pass without having looked. A data run's check also waits
+until that run wrote its catalog or ended. The scan picks them up then. The queue pins its requested
 time, so retrying a check uses the same period. A check with a failure that can
 pass goes back to the queue at most three times. `alert_check.attempts` and
 `not_before` hold that, and no other check waits for it. Recipient assignments and

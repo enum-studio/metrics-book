@@ -360,7 +360,7 @@ follow_up: {records: metric_follow_up, assign: owner}
 ```
 
 - Rules are checked after each chain run that refreshes the metric's
-  dataset, by the jobs lane, as a data request: Cerbos decides it and
+  dataset, once that run has written its catalog, by the jobs lane, as a data request: Cerbos decides it and
   `audit_event` records it.
 - A notification is built for each recipient as that person: a number they
   may not see is left out and the notification carries only the link. A
