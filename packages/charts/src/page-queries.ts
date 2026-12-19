@@ -120,17 +120,20 @@ export const KEY_NUMBERS_MAX = 8;
 /**
  * The home's key numbers: the metrics the project names for it, in its order,
  * else its north stars in catalog order, and only metrics the reader's
- * catalog lists. A named metric it does not list is skipped.
+ * catalog lists. A named metric it does not list is skipped, and so is one the
+ * API says the reader may not see (`hidden`), before the first eight are taken.
  */
 export function keyNumbers<
   T extends { dataset: string; name: string; tier: string | null },
 >(
   visible: readonly T[],
   named: readonly { dataset: string; metric: string }[] | undefined,
+  hidden: readonly { dataset: string; metric: string }[] = [],
 ): T[] {
   const listed = new Map(
     visible.map((metric) => [`${metric.dataset}.${metric.name}`, metric]),
   );
+  for (const each of hidden) listed.delete(`${each.dataset}.${each.metric}`);
   const leads =
     named === undefined
       ? [...listed.values()].filter((metric) => metric.tier === "north_star")
@@ -1004,7 +1007,16 @@ export function tableDataset(
 }
 
 /** The figures one dataset answers for a table (`figureAql`), each once, in column order. */
-export type TablePart = { dataset: string; metrics: string[] };
+export type TablePart = {
+  dataset: string;
+  metrics: string[];
+  /**
+   * The figure whose date the page's period narrows this dataset by, its
+   * first. None when it answers no figure, and none on a table with
+   * `period: false`, which every path reads without a period.
+   */
+  dated: string | undefined;
+};
 
 /**
  * The datasets a table reads: its main one first, which decides the rows and
@@ -1014,16 +1026,19 @@ export function tableParts(
   inputs: Readonly<Record<string, unknown>>,
   main: string,
 ): [TablePart, ...TablePart[]] {
-  const parts: [TablePart, ...TablePart[]] = [{ dataset: main, metrics: [] }];
+  const parts: [TablePart, ...TablePart[]] = [
+    { dataset: main, metrics: [], dated: undefined },
+  ];
   for (const column of columnsOf(inputs)) {
     if (column.kind !== "metric") continue;
     const dataset = column.dataset ?? main;
     let part = parts.find((each) => each.dataset === dataset);
     if (part === undefined) {
-      part = { dataset, metrics: [] };
+      part = { dataset, metrics: [], dated: undefined };
       parts.push(part);
     }
     if (!part.metrics.includes(column.name)) part.metrics.push(column.name);
+    if (inputs.period !== false) part.dated ??= column.name;
   }
   return parts;
 }
@@ -1114,14 +1129,15 @@ export async function tableDatasetOrder(
 }
 
 /**
- * What a table says of the dates it covers, where the page lists a period the
- * rows do not follow: `mb build` writes `dates` on it. The screen, the Markdown
- * and the PDF print the same words, since a reader there cannot tell otherwise.
+ * What a table says of the dates it covers: always with `period: false`, and
+ * where the page lists a period the rows do not follow, which `mb build` marks
+ * with `dates`. The screen, the Markdown and the PDF print the same words, since
+ * a reader there cannot tell otherwise.
  */
 export const tableDatesText = (
   inputs: Readonly<Record<string, unknown>>,
 ): string | undefined =>
-  inputs.dates === "all"
+  inputs.period === false || inputs.dates === "all"
     ? "All dates"
     : inputs.dates === "rows"
       ? "Rows from all dates"
@@ -1141,6 +1157,7 @@ function blockDates(block: Readonly<Record<string, unknown>>) {
       (inputs.period === false || inputs.dates === "own")
     )
       return "drawing";
+    if (kind === "table" && inputs.period === false) return "all";
     if (drawnByScript(inputs)) return "period";
     if (kind === "table" && inputs.dates === "all") return "all";
   }
@@ -1625,7 +1642,7 @@ export function tableComparison(
     change === undefined ? [] : [change.of],
   );
   if (changing.length === 0) return [];
-  return tableParts(inputs, main).flatMap(({ dataset, metrics }) => {
+  return tableParts(inputs, main).flatMap(({ dataset, metrics, dated: by }) => {
     const own = changing.filter((each) => (each.dataset ?? main) === dataset);
     const shown = metrics.filter((name) =>
       own.some((each) => each.name === name),
@@ -1637,6 +1654,7 @@ export function tableComparison(
       {
         dataset,
         metrics: read,
+        dated: by,
         changing: shown,
         beside: dataset === main ? rowNames(inputs, key) : [],
       },

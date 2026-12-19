@@ -555,7 +555,8 @@ def page_catalog_json(project_root: Path) -> str:
                     # A limited first metric may disappear for a reader. Keep
                     # declared controls until the API knows which metric leads.
                     follows.append(
-                        any(dated for _, _, dated in periods) or script is not None
+                        any(dated for _, _, dated in periods)
+                        or (script is not None and table.get("period") is not False)
                     )
                     splits = table_splits(table)
                     for split, own in zip_longest(splits, split_tables(table)):

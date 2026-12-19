@@ -921,8 +921,8 @@ it("shows a person's teams apart from their access, by the names the sidebar use
     ),
   ]);
   expect(choices).toEqual([
-    ["Access", "admin", "viewer", "ops_reader"],
     ["Team", "leads", "support"],
+    ["Access", "admin", "viewer", "ops_reader"],
   ]);
   // One list to the api, in which each picker changes only its own.
   act(() => box("support")?.click());
@@ -933,6 +933,40 @@ it("shows a person's teams apart from their access, by the names the sidebar use
       roles: ["leads", "viewer", "support", "ops_reader"],
     }),
   ]);
+});
+
+it("folds the budget owner roles into one group the search opens", async () => {
+  const owners = ["sales", "marketing", "finance", "legal", "supply", "people"];
+  await openPeople([person("ann@example.test")], [], "/admin/people", [
+    [
+      accessRolesQuery.queryKey,
+      {
+        ...ROLES,
+        roles: [
+          ...ROLES.roles,
+          ...owners.map((team) => ({ ...ROLE, role: `${team}_budget_owner` })),
+        ],
+      },
+    ],
+  ]);
+  press("Add person");
+  const group = front().querySelector("details");
+  expect(group?.querySelector("summary")?.textContent).toBe(
+    "Budget owners6 roles",
+  );
+  expect(group?.open).toBe(false);
+  expect(group?.querySelectorAll("label")).toHaveLength(6);
+  const find = front().querySelector<HTMLInputElement>(
+    'input[aria-label="Find an access role"]',
+  );
+  type(find, "legal");
+  expect(group?.open).toBe(true);
+  expect(group?.querySelectorAll("label")).toHaveLength(1);
+  act(() => box("legal_budget_owner")?.click());
+  type(find, "");
+  expect(group?.querySelector("summary")?.textContent).toBe(
+    "Budget owners6 roles, 1 ticked",
+  );
 });
 
 it("shows no teams where the project declares none", async () => {

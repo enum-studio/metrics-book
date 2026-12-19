@@ -336,7 +336,9 @@ home:
     - ecommerce_profit.total_expected_contribution_profit_excl_vat
 ```
 
-A reader sees only the metrics their access lets them see, and a person who has chosen key numbers of their own sees those instead. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+A reader sees only the numbers their access lets them see: a metric whose value is hidden from them is left out, and the next one moves up, so no tile is empty. A person who has chosen key numbers of their own sees those instead, with "Hidden for you" on one whose value is hidden from them. Without `home`, the home shows the project's `tier:north_star` metrics. `mb check` refuses a metric the catalog does not list, a repeat and more than 8, and suggests the nearest metric name.
+
+A team's own numbers lead its members' home instead. Where [the home of a team](#curate-a-teams-home) holds metrics, those are its members' key numbers, in the team's order, under a title that names the team, such as "Key numbers · Sales and marketing". Someone in two teams sees the team the Team switcher shows, or the first in `shell.yml` when none is picked. `home.metrics` is for everyone else: a reader in no team, a team whose home holds no metric the reader may see, and the demo's visitor.
 
 ## Choose what the web app serves
 
@@ -358,7 +360,7 @@ Link kinds are `metric` ({dataset}, {name}), `dataset`, `term` and `model` ({nam
 
 The teams are the names under `teams:` on the groups in `shell.yml`, in that order. Each is also a role: give it to the team's people in **People**. A role that no group names as a team gives access only, so it has no home and no alert editors. An admin can add a Page to a team's shortcuts as soon as it is deployed. Open **Teams** in **Settings**, select the team and enter a **Heading**. Choose **Page** under **Item kind**, enter `sales/overview` in **Target**, then select **Add item**. Use **Up** and **Down** to order links and **Save** to apply the change. You can also pin areas, metrics and HTML reports. Link to an entity Page from its table using the row's key. If another admin saves first, use **Reload team** before saving.
 
-A curated home can hold up to 50 items. It resolves links using the current reader's access. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`. See the [team curation commands](/docs/reference/cli/commands/#curation).
+A curated home can hold up to 50 items. It resolves links using the current reader's access. Its metrics lead the home of the team's members as [key numbers](#choose-the-homes-key-numbers): the first 8 the member may see, with a value, a change and a trend. They are not repeated as cards under Your team, where its pages, areas and reports stay. Use **Impersonate** beside their name in **People** to check what the team member sees under Your team on their home and in the sidebar. The CLI can also read a resolved home with `mb curation home --json`, where each team lists its `key_numbers`. See the [team curation commands](/docs/reference/cli/commands/#curation).
 
 ## Join datasets in a table
 
@@ -381,6 +383,8 @@ A table shows one row per entity, with metric columns from more than one dataset
 - The period narrows each dataset on its own date from `semantic/metric_values.yml`. A dataset with no date there shows its numbers for all time, as it does in a table of its own.
 - The first metric of the main dataset ties the rows to the period. Without one, or with one that has no date in `semantic/metric_values.yml`, the table lists rows of every date. It then says "All dates", or "Rows from all dates" when a column of another dataset still follows the period. The Markdown, `get_page`, the PDF and the PowerPoint say the same.
 - `mb check` warns with `pages.table_period` about such a table on a Page that lists a period filter, and names a metric to add. If the table is meant to list every date, write `period: false` on it.
+- `period: false` reads the whole table without a period, also when its metrics have a date: the rows, the columns of other datasets, the totals and the rows a reader opens. Use it for a list of how things stand now, such as open orders. The screen, the CSV, `get_page` and every export agree, the table says "All dates" unless a script draws it, and the Page's other filters still narrow it. `mb check` refuses `change` on such a table with `pages.table_change`, because a change compares two periods.
+- A Page that lists no period filter still narrows its tables to the shell's default period. Write `period: false` on a table there that should not follow it.
 - When nothing on a Page follows the period, the Page leaves out the period and comparison filters. A saved view or a link that still carries a period opens the Page as usual.
 - Each other dataset is one more query toward the Page's limit of 40. A table one dataset answers runs one query, as before.
 - A reader who may not open one of the other datasets sees the table without its columns, and nothing says they were there: not the screen, the CSV, an export or `get_page`. Without the dataset that decides the rows there is no table.
