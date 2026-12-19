@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**`mb check` refuses what the catalog step would.** A source's
+`pipelines/<name>/catalog.json` with an `owner` over 128 characters, a
+`description` or grain over 512, more than 20 labels or a key it does not hold,
+and a model or column with a profile setting out of range, passed `mb check` and
+then failed the chain after the numbers were published. `mb check` now names the
+file, the field and what to change. A project these rules refuse already fails
+its chain, so there is nothing to migrate.
 
 ## 0.5.24 (2026-12-19)
 

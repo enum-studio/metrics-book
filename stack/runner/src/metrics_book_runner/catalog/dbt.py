@@ -28,6 +28,11 @@ from metrics_book.column_lineage import (
 )
 from metrics_book.dbt_profile import write_profile
 from metrics_book.project.labels import meta_labels
+from metrics_book.project.profile_settings import (
+    approved_category_labels,
+    column_setting_problems,
+    model_setting_problems,
+)
 from metrics_book_runner.artifacts import (
     ArtifactError,
     ArtifactTargetMismatchError,
@@ -50,10 +55,6 @@ from metrics_book_runner.catalog.graph import (
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs.transform import DBT, TARGET_NAME, attached_model
 from metrics_book_runner.warehouses import manifest_mart_nodes, model_layer
-from metrics_book_runner.warehouses.model_profile import (
-    PROFILE_ROLES,
-    approved_category_labels,
-)
 
 DOCS_STEP = "dbt docs generate"
 # dbt's selector for the tests a YAML file declares, such as not_null.
@@ -959,18 +960,13 @@ def _add_model(
     attrs["labels"] = meta_labels(model)
     profile = model["meta"].get("metrics_book", {})
     if isinstance(profile, dict):
-        if "profile_every_hours" in profile:
-            hours = profile["profile_every_hours"]
-            if type(hours) is not int or not 1 <= hours <= 720:
-                raise ArtifactError(
-                    "profile_every_hours must be an integer from 1 to 720"
-                )
-            attrs["profile_every_hours"] = hours
-        if "profile_on_publish" in profile:
-            enabled = profile["profile_on_publish"]
-            if type(enabled) is not bool:
-                raise ArtifactError("profile_on_publish must be a boolean")
-            attrs["profile_on_publish"] = enabled
+        for problem in model_setting_problems(profile):
+            raise ArtifactError(
+                f"model {model['name']}: meta.metrics_book.{problem.key} {problem.rule}"
+            )
+        for key in ("profile_every_hours", "profile_on_publish"):
+            if key in profile:
+                attrs[key] = profile[key]
     model_node = dbt_model_id(model["name"])
     graph.add_node(
         Node(
@@ -997,12 +993,13 @@ def _add_model(
             ):
                 role = "identifier"
             profile_meta = meta.get("metrics_book")
-            if isinstance(profile_meta, dict) and "profile_role" in profile_meta:
-                role = profile_meta["profile_role"]
-                if not isinstance(role, str) or role not in PROFILE_ROLES:
+            if isinstance(profile_meta, dict):
+                for problem in column_setting_problems(profile_meta):
                     raise ArtifactError(
-                        "column profile_role must name a supported role"
+                        f"model {model['name']}, column {name}: "
+                        f"meta.metrics_book.{problem.key} {problem.rule}"
                     )
+                role = profile_meta.get("profile_role", role)
             if isinstance(profile_meta, dict) and "profile_categories" in profile_meta:
                 labels = approved_category_labels(profile_meta["profile_categories"])
                 if (

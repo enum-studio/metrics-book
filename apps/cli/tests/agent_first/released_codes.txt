@@ -482,6 +482,7 @@ perf_rules_stale
 pins.limit
 pins.order_invalid
 pins.revision_conflict
+pipelines.catalog_invalid
 pipelines.column_conflict
 pipelines.pseudonymize_key
 pipelines.pseudonymize_value

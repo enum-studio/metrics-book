@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from metrics_book.project.labels import Label
+from metrics_book.project.source_docs import SourceDocsError
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.reports import read_reports
 from metrics_book_runner.catalog.search_text import search_text
@@ -94,7 +95,7 @@ def test_pipeline_labels_reach_the_source_node() -> None:
 def test_malformed_pipeline_labels_are_refused(labels: object) -> None:
     graph = Graph([Node("source:shop", "source", "source", "shop")])
 
-    with pytest.raises(ValueError, match="labels"):
+    with pytest.raises(SourceDocsError, match="labels"):
         apply_source_docs(graph, "shop", {"labels": labels})
 
 

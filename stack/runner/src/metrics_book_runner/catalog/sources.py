@@ -23,8 +23,11 @@ from dlt.common.destination import Destination
 from dlt.common.schema.utils import get_root_table
 
 from metrics_book.project import Schedule
-from metrics_book.project.labels import names
-from metrics_book.project.syncs import safe_input
+from metrics_book.project.source_docs import (
+    SourceDocsError,
+    read_source_doc,
+    source_doc_problems,
+)
 from metrics_book.record_publish import published_types
 from metrics_book.templates.library import library_root
 from metrics_book_runner.catalog.graph import (
@@ -78,17 +81,16 @@ def read_sources(
         try:
             _add_tables(graph, package, tables)
             if (project_root / "access/anonymous.yml").is_file():
+                shipped = library_root() / "ecommerce/source_catalog.json"
                 doc = (
-                    library_root() / "ecommerce/source_catalog.json"
-                    if package == "sample_ecommerce"
+                    json.loads(shipped.read_text())
+                    if package == "sample_ecommerce" and shipped.is_file()
                     else None
                 )
             else:
-                doc = safe_input(
-                    project_root, f"pipelines/{package}/catalog.json", optional=True
-                )
-            if doc is not None and doc.is_file():
-                apply_source_docs(graph, package, json.loads(doc.read_text()))
+                doc = read_source_doc(project_root, package)
+            if doc is not None:
+                apply_source_docs(graph, package, doc)
 
         except GraphError:
             raise malformed(tables) from None
@@ -96,31 +98,13 @@ def read_sources(
 
 
 def apply_source_docs(graph: Graph, package: str, doc: object) -> None:
-    if not isinstance(doc, dict) or set(doc) - {
-        "owner",
-        "description",
-        "grains",
-        "labels",
-    }:
-        raise ValueError("Invalid pipeline catalog metadata")
+    if problems := source_doc_problems(doc):
+        raise SourceDocsError(package, problems[0])
+    assert isinstance(doc, dict)
     labels = doc.get("labels", [])
-    if not isinstance(labels, list) or names(labels) != labels or len(labels) > 20:
-        raise ValueError("Invalid pipeline catalog labels")
     owner = doc.get("owner")
     description = doc.get("description")
     grains = doc.get("grains", {})
-    if (
-        (owner is not None and (not isinstance(owner, str) or len(owner) > 128))
-        or (
-            description is not None
-            and (not isinstance(description, str) or len(description) > 512)
-        )
-        or not isinstance(grains, dict)
-        or any(
-            not isinstance(value, str) or len(value) > 512 for value in grains.values()
-        )
-    ):
-        raise ValueError("Invalid pipeline catalog owner, description or grain")
     source = graph.nodes[source_id(package)]
     graph.nodes[source.id] = replace(
         source,
