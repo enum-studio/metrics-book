@@ -70,7 +70,8 @@ mb ops refresh-status --url https://metrics.example.com --json
 It loads every source, rebuilds the models and publishes the reports, as a scheduled run does. Publishing checks the alert rules, which can send alerts, and starts the syncs that follow a publish, which send rows to outside systems. The answer counts both.
 
 - The shipped policy lets an admin start a run. An existing project gets that rule with `mb access policies sync`. A project can give `run` to another role in `access/policies/ops.yaml`; that role needs `read` there too.
-- One run is pending or running at a time. Another is refused with the open run's request id.
+- One run is pending or running at a time. While a run goes, the scheduled one included, another is refused with the open run's request id.
+- A run started by hand that is still going when a planned run is due takes its place: the planned run does not start. The missed-schedule alert `metrics_book_job_deadline_missed` can then fire although the data is fresh.
 - `mb ops refresh-status` and `mb ops refresh --dry-run` say beforehand why a start would be refused.
 - If a planned run would fall inside the usual duration of a run, or a rollback is being served, the command refuses and prints the exact command that confirms it. Nothing is sent until then. An open rollback refuses.
 - A person may ask 5 times an hour. Everyone together may start `manual_runs_per_day` runs in one UTC day: 10 by default, 0 to 100 in `stack.yml`. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer. A chain started with `mbr run chain` on the host counts toward the day, and is not refused by it.

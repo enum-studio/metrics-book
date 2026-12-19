@@ -95,6 +95,9 @@ whole chain from **Catalog > Data sources** or with `mb ops refresh`, and reads 
 `mb ops refresh-status`. The shipped policy gives it to admins.
 `manual_runs_per_day` in `stack.yml` bounds everybody together, 10 by default, and 0
 turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
+While a run goes, such as the nightly one, a start is refused. A run by hand that is
+still going when a planned run is due takes its place, and the planned run does not
+start. The command asks you to confirm that first.
 
 **Choose more of the look.** Large headings, bold tiles, filled choices and card tables
 are new settings. A page layout can also say more about a page's header. Left out, a
