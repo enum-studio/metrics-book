@@ -1092,7 +1092,7 @@ it("opens the budget owners for a person who holds one, and keeps it when closed
     ],
   );
   press("ann@example.test");
-  press("Change roles", front());
+  press("Change access", front());
   const group = front().querySelector("details");
   expect(group?.open).toBe(true);
   expect(group?.querySelector("summary")?.textContent).toBe(
