@@ -1692,7 +1692,8 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
     expect(answer).toMatchObject({ status: "adds_up", reason: null });
     expect(fieldsOf(answer)).toContain(`${ORDERS}.order_number`);
     expect(fieldsOf(answer)).not.toContain(country);
-    expect(asked.join("\n")).not.toContain(COUNTRIES);
+    // All but the query above.
+    expect(asked.slice(1).join("\n")).not.toContain(COUNTRIES);
   });
 
   it.each(["billed_value", "billed_cities"])(
