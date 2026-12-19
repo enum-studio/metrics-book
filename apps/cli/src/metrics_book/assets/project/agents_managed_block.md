@@ -124,7 +124,7 @@ current month (`records.period_closed`): a year or quarter budget changes in
 git once its first month closes. A closed period that has no target is filled
 with `--backfill` (below); one that has a target never changes. With `edit: owner` and `owners_from: [budget]`,
 the metric's tag `budget:<team>` names who writes it: a person holding the role
-`<team>_budget_owner`, assigned through People or `mb access` like
+`<team>_budget_owner`, assigned through Access or `mb access` like
 `<domain>_viewer`, and admin. A service account never writes a budget. With
 `owners: true` in `actions/set_budget.yml`, a new team is a tag in git and a
 role assignment, never a policy edit. Assign a role

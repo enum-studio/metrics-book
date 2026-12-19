@@ -63,7 +63,7 @@ If it is an error-level test, nothing publishes: the run stops before publish, a
 
 ### Who can change who sees what?
 
-Admins, in People or with `mb access`, signed in as themselves. From the CLI a change needs its own `access:write` grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access. See [Access policies](/docs/guides/access-policies/).
+Admins, in Access or with `mb access`, signed in as themselves. From the CLI a change needs its own `access:write` grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access. See [Access policies](/docs/guides/access-policies/).
 
 ### Do I redeploy when someone joins?
 

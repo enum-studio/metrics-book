@@ -10439,7 +10439,7 @@ record attached to a metric period and a write decided by a metric tag
   `record_type.yaml` grants write to `budget_owner` and admin, and its
   `writers` rule no longer applies to an `edit: owner` type, so the roles of
   an action that writes budgets do not set them. A new team is a tag in git
-  and a role assignment through People or `mb access`, under `access:write`
+  and a role assignment through Access or `mb access`, under `access:write`
   and transactional audit; no policy changes.
 - **The basis comes from Cerbos.** The two rules that allow an owner write,
   `budget_owner_write` and `admin_write`, output the roles the allow rested
@@ -10822,7 +10822,7 @@ in this model continue to apply.
   block says agents do not run access-changing commands unless a person tells
   them to; that instruction governs conduct, not credential use. Rule 14's
   wording stays "No agent holds a production credential that can write."
-  Its access and curation exception is changes made by a person through People,
+  Its access and curation exception is changes made by a person through Access,
   the curation screen or `mb`, with their own sign-in and transactional audit.
   CLI changes need explicit `access:write`; a read login cannot change either.
   Agents run access-changing or curation-changing commands only when a person

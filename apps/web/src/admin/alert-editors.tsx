@@ -81,7 +81,7 @@ function EditorForm({ initial }: { initial: EditorSet }) {
     >
       {adds && !members.length && (
         <EmptyState title="No team members">
-          Give a person this role in People first.
+          Give a person this role in Access first.
         </EmptyState>
       )}
       <div className="grid min-w-0 gap-2">
@@ -204,7 +204,7 @@ function EditorForm({ initial }: { initial: EditorSet }) {
           suggestion={
             save.error instanceof ApiError &&
             save.error.kind === "alert_editors.not_member"
-              ? "Only members of this team can be alert editors. Give the person this role in People first."
+              ? "Only members of this team can be alert editors. Give the person this role in Access first."
               : undefined
           }
         />

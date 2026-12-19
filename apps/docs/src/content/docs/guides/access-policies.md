@@ -7,7 +7,7 @@ Access has two parts: assignments establish the caller's roles, and Cerbos polic
 
 ## Assign a person
 
-An admin uses People or `mb access` to match a verified email address, an organisation domain or a provider's group to roles and policy attributes. Each assignment names its provider and exactly one of `email`, `domain` or `idp_group`. Domain rules require the provider to prove membership of that organisation; an email suffix alone is not proof. Use an email assignment for an address at a public mail provider.
+An admin uses Access or `mb access` to match a verified email address, an organisation domain or a provider's group to roles and policy attributes. Each assignment names its provider and exactly one of `email`, `domain` or `idp_group`. Domain rules require the provider to prove membership of that organisation; an email suffix alone is not proof. Use an email assignment for an address at a public mail provider.
 
 For a new deployment, the operator first [stages the first admin locally](/docs/deploy/#bootstrap-first-admin). Once that person has signed in, they can manage other people's access. An admin can inspect assignments with a normal read login:
 
@@ -100,7 +100,7 @@ Deploy the tested policies and service-account declarations together. The API as
 
 ## Restrict rows with an assigned attribute
 
-Suppose a sales rep covers two business units. Give the rep dataset query access, assign those two values to their `business_units` attribute in People, and add this permission to the dataset's AML.
+Suppose a sales rep covers two business units. Give the rep dataset query access, assign those two values to their `business_units` attribute in Access, and add this permission to the dataset's AML.
 
 ```aml
 permission partner_units {

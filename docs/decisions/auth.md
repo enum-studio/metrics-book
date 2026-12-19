@@ -236,7 +236,7 @@ one of them, and a client is linked only to `/api/mcp`.
   at the next request (`credentialPrincipal`) or refresh (`requireLiveGrant`,
   admit). The cost: the facts a sign-in proved (verified email, domain, IdP
   groups) are read again only at a sign-in, so a person offboarded at the IdP
-  keeps a connector for up to 30 days. Removing them in People, or revoking
+  keeps a connector for up to 30 days. Removing them in Access, or revoking
   the connection, ends it at once. Better Auth's `revoke-sessions` and
   `revoke-other-sessions` end browser sessions only; Sign out everywhere is
   what ends connectors. Writes the database checks (`record_apply`,
