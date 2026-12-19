@@ -422,17 +422,26 @@ const showTables = (
   ) => ReturnType<typeof answerOf>,
   names: ValueNames = {},
   descriptions?: Page["descriptions"],
+  metrics?: Page["metric_descriptors"],
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      ...(metrics && { metric_descriptors: metrics }),
       value_names: names,
       ...(descriptions && { descriptions }),
       sections: [{ blocks: tables.map((table) => ({ table })) }],
     });
     for (const table of tables)
       client.setQueryData(
-        tableQuery(table, FILTERS, null, undefined, "person:viewer").queryKey,
+        tableQuery(
+          table,
+          FILTERS,
+          null,
+          undefined,
+          "person:viewer",
+          metrics?.items,
+        ).queryKey,
         answer(table),
       );
   });
@@ -1023,6 +1032,28 @@ it("says which dates a table covers, and opens on a period its page no longer of
       close();
     }
   }
+});
+
+it("heads a column that has no name of its own with the metric's label, as a tile does", async () => {
+  await showTables(
+    [PLAIN],
+    () => answerOf([{ "shop.name": "Amber", sales: 20 }]),
+    {},
+    undefined,
+    {
+      viewer: "person:viewer",
+      items: {
+        "shop.sales": {
+          label: "Total net sales excl VAT DKK",
+          format: "#,##0",
+          tags: [],
+          values: null,
+        },
+      },
+    },
+  );
+  const heading = [...document.querySelectorAll("thead th button")].at(-1);
+  expect(heading?.textContent).toBe("Total net sales excl VAT DKK");
 });
 
 it("says what a heading means without reading anything, and the heading still sorts", async () => {

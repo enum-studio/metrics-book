@@ -53,7 +53,7 @@ import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
 import { isLocked, Loading, LOCKED_TEXT } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
-import { sentence, readable } from "../../../shell/text";
+import { sentence, readable, shownName } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
 import {
   pageTarget,
@@ -217,12 +217,22 @@ function SplitTable({
     index === 0 && shownLabel !== undefined
       ? shownLabel
       : tableSortName(column);
-  // A column's heading: the page's own words when it gives them, else the
-  // name in words. Display only: sorting, CSV and the catalog keep the name.
-  const heading = (column: (typeof declared)[number], index: number): string =>
-    column.change !== undefined
-      ? `${heading(column.change.of, index)} ${against(filters.compare)}`
-      : (column.label ?? label(sortName(column, index)));
+  // A column's heading: the page's own words when it gives them (the page's
+  // answer puts a metric's short name there too), else a metric's label as a
+  // tile reads it, else the name in words. Display only: sorting, CSV and the
+  // catalog keep the name.
+  const heading = (
+    column: (typeof declared)[number],
+    index: number,
+  ): string => {
+    if (column.change !== undefined)
+      return `${heading(column.change.of, index)} ${against(filters.compare)}`;
+    if (column.label !== undefined) return column.label;
+    if (column.kind !== "metric") return label(sortName(column, index));
+    const metric = figureMetric(column.name);
+    const governed = descriptors?.[`${column.dataset ?? ""}.${metric}`]?.label;
+    return shownName({ label: governed ?? null }, metric);
+  };
   // Explain the change threshold or the metric behind a display label.
   const about = (column: TableColumn) => {
     if (column.change?.min !== undefined)
