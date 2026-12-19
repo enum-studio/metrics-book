@@ -151,11 +151,16 @@ function freshnessGraph(
   allowed: CatalogVisibility,
   unrestricted: readonly string[],
   publication: string,
+  hiddenMetrics: boolean,
 ): FreshnessGraph {
   const visible = new Map(
     graph
       .visible(allowed)
-      .filter((node) => FRESHNESS_KINDS.has(node.kind) && !node.hidden)
+      .filter(
+        (node) =>
+          FRESHNESS_KINDS.has(node.kind) &&
+          (!node.hidden || (hiddenMetrics && node.kind === "metric")),
+      )
       .map((node) => [node.id, node]),
   );
   const eligible = new Map<string, GraphNode>();
@@ -220,6 +225,8 @@ function freshnessGraph(
 /**
  * The rows DATA_FRESHNESS_STATEMENT answers, walked on the kept graph.
  * catalog-graph_security_test.ts holds the two to the same rows.
+ * `hiddenMetrics` also reads the metrics the catalog does not list, under the
+ * same visibility: for an answer that names inputs and never a metric.
  */
 export function freshnessRows(
   graph: CatalogGraph,
@@ -228,10 +235,12 @@ export function freshnessRows(
   unrestricted: readonly string[],
   limit: number,
   publication: string,
+  hiddenMetrics = false,
 ): Observation[] {
   const { eligible, inputs } = graph.kept(
-    `freshness\u0000${visibilityKey(allowed)}\u0000${JSON.stringify([...unrestricted].sort())}\u0000${publication}`,
-    () => freshnessGraph(graph, allowed, unrestricted, publication),
+    `freshness\u0000${visibilityKey(allowed)}\u0000${JSON.stringify([...unrestricted].sort())}\u0000${publication}\u0000${String(hiddenMetrics)}`,
+    () =>
+      freshnessGraph(graph, allowed, unrestricted, publication, hiddenMetrics),
   );
   // The statement's limit counts the roots too.
   const reached = new Set<string>();
@@ -270,6 +279,7 @@ export async function readDataFreshness(
   roots: string[],
   unrestricted: string[],
   publication: string,
+  hiddenMetrics = false,
 ): Promise<Map<string, DataFreshness>> {
   const result = new Map<string, DataFreshness>();
   if (!roots.length || !unrestricted.length) return result;
@@ -280,6 +290,7 @@ export async function readDataFreshness(
     unrestricted,
     NODE_LIMIT + 1,
     publication,
+    hiddenMetrics,
   );
   if (rows.length > NODE_LIMIT) return result;
   const nodes = new Map(

@@ -768,6 +768,7 @@ function catalogService(
     allowed: CatalogVisibility,
     roots: string[],
     served?: Freshness,
+    hiddenMetrics = false,
   ): Promise<Map<string, DataFreshness>> {
     if (
       !roots.length ||
@@ -786,7 +787,14 @@ function catalogService(
     const unscoped = allowed[0].filter(
       (name) => queryable.has(name) && catalog.rowRules?.(name).length === 0,
     );
-    return readDataFreshness(db, allowed, roots, unscoped, publication.run_id);
+    return readDataFreshness(
+      db,
+      allowed,
+      roots,
+      unscoped,
+      publication.run_id,
+      hiddenMetrics,
+    );
   }
 
   /** One request's reads, all against one snapshot, so a sync between two of them cannot mix graphs. */
@@ -1773,9 +1781,17 @@ function catalogService(
         (allowed) =>
           snapshot(async (db) => {
             const roots = names.slice(0, 64).map((name) => `metric:${name}`);
-            // The statement keeps only the metrics and inputs this principal
-            // may see: a hidden metric answers like one without evidence.
-            const found = await dataFreshnessFor(db, principal, allowed, roots);
+            // The read keeps only the metrics and inputs this principal may
+            // see. A page may draw a metric the catalog does not list, and
+            // the answer names inputs alone, so its evidence counts.
+            const found = await dataFreshnessFor(
+              db,
+              principal,
+              allowed,
+              roots,
+              undefined,
+              true,
+            );
             const answer = mergePageFreshness(roots, found, Date.now());
             return {
               answer,
