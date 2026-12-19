@@ -5,6 +5,7 @@ import type { ResourceKind, ResourceRef } from "../shell/resource-kind";
 import { dayHeading } from "../shell/dates";
 import { LINK_CARD_TARGET, LinkCard } from "../shell/link-card";
 import { ErrorState, Loading, RefusalState } from "../shell/states";
+import { isUnlisted } from "../catalog/metric/unlisted";
 import { usePerson } from "../shell/use-person";
 import { AskButton } from "./ask";
 import {
@@ -72,7 +73,7 @@ export function QuestionsSection(props: ResourceRef) {
     ...verifiedAnswersQuery(kind ?? "metric", props.target),
     ...(asks ? {} : { enabled: false }),
   });
-  if (!asks) return null;
+  if (!asks || isUnlisted(query.error)) return null;
   const verified = answers.data?.answers ?? [];
   const withAnswer = new Set(verified.map((answer) => answer.question_id));
   // A question whose verified answer is printed above is not listed twice.

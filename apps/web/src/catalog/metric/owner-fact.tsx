@@ -3,6 +3,7 @@ import { sentence } from "../../shell/text";
 import { meQuery } from "../../shell/theme";
 import { isTemplateLibraryId } from "./identity";
 import { OwnerLine, ownersQuery } from "./ownership";
+import { isUnlisted } from "./unlisted";
 
 /** The signed-in directory's owners for a metric, once a person is signed in. */
 function useDirectoryOwners(name: string) {
@@ -10,7 +11,16 @@ function useDirectoryOwners(name: string) {
   const me = useQuery({ ...meQuery, enabled: !library });
   const signedIn = !library && me.data && me.data.kind !== "anonymous";
   const owners = useQuery({ ...ownersQuery(name), enabled: signedIn === true });
-  return { library, owners: signedIn ? owners.data : undefined };
+  return {
+    library,
+    owners: signedIn ? owners.data : undefined,
+    unlisted: isUnlisted(owners.error),
+  };
+}
+
+/** Whether the api keeps no owners for the metric, as for a hidden one. */
+export function useUnlisted(name: string): boolean {
+  return useDirectoryOwners(name).unlisted;
 }
 
 /** Whether OwnerFact names an owner rather than "Not assigned". */
