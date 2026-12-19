@@ -677,7 +677,8 @@ def load_in_child(
         dataset_name=f"raw_{package}",
     )
     # A run-level format overrides the record resource's preferred writer in
-    # the pinned dlt, breaking empty JSONL tables on DuckDB.
+    # the pinned dlt, which keeps a record type's declared columns without a row
+    # on every warehouse.
     loader_file_format = (
         warehouse.dlt_loader_file_format if records_input is None else None
     )
