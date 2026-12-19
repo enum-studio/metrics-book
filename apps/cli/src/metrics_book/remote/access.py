@@ -1,5 +1,6 @@
 import json
 import string
+from collections.abc import Callable
 from pathlib import Path
 
 from metrics_book.output import codes
@@ -191,7 +192,6 @@ def _listed(rights: JsonObject, key: str) -> list[str]:
 
 # What a person reads for each list of a role's rights, in the page's order.
 RIGHTS = (
-    ("restricted_domains", "Reads restricted data"),
     ("policy_tags", "Sees hidden values"),
     ("pages", "Opens pages"),
     ("reports", "Opens reports"),
@@ -201,6 +201,36 @@ RIGHTS = (
     ("ops_actions", "Operations"),
     ("admin_actions", "Admin"),
 )
+
+
+def _domain_count(rights: JsonObject, domain: str) -> int | None:
+    """How many datasets of a restricted domain these rights open. None where
+    the api does not count them, as one before 0.5.25."""
+    counts = rights.get("restricted_domain_datasets")
+    if not isinstance(counts, dict):
+        return None
+    return int(str(counts.get(domain, 0)))
+
+
+def _domain_lines(
+    data: JsonObject,
+    together: JsonObject,
+    held: list[JsonObject],
+    line: Callable[[str, str, list[str]], str],
+) -> list[str]:
+    """Each restricted domain, with how many of its datasets where not all open."""
+    lines = []
+    for domain in _listed(together, "restricted_domains"):
+        opens = _domain_count(together, domain)
+        total = _domain_count(data, domain)
+        listed = [r for r in held if domain in _listed(r, "restricted_domains")]
+        # A role that opens all they do gives it alone; else each gives a part.
+        alone = [r for r in listed if _domain_count(r, domain) == opens]
+        part = opens is not None and total is not None and opens < total
+        value = f"{domain}, {opens} of {total} datasets" if part else domain
+        givers = [str(r["role"]) for r in alone or listed]
+        lines.append(line("Reads restricted data", value, givers))
+    return lines
 
 
 def person_text(data: JsonObject) -> str:
@@ -230,6 +260,7 @@ def person_text(data: JsonObject) -> str:
                 [str(role["role"]) for role in held if role["datasets"]],
             )
         )
+    lines += _domain_lines(data, together, held, line)
     for key, label in RIGHTS:
         lines += [
             line(

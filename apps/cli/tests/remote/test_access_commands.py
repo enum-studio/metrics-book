@@ -173,6 +173,7 @@ RIGHTS: JsonObject = {
     "datasets": 0,
     "restricted_datasets": 0,
     "restricted_domains": [],
+    "restricted_domain_datasets": {},
     "pages": [],
     "reports": [],
     "actions": [],
@@ -236,6 +237,51 @@ def test_person_text_names_the_roles_that_give_each_right() -> None:
     # Past the listed roles, one of them may give it alone.
     assert "a role past the first ones listed" in person_text(
         {**data, "truncated": True}
+    )
+
+
+def test_person_text_counts_a_restricted_domain_open_in_part() -> None:
+    def opens(role: str, domain: str, count: int) -> JsonObject:
+        return {
+            **RIGHTS,
+            "role": role,
+            "datasets": count,
+            "restricted_domains": [domain],
+            "restricted_domain_datasets": {domain: count},
+        }
+
+    data: JsonObject = {
+        "email": "dina@example.com",
+        "suspended": False,
+        "datasets": 4,
+        "restricted_domain_datasets": {"finance": 3, "people": 1},
+        "roles": [
+            opens("finance_viewer", "finance", 1),
+            opens("auditor", "finance", 1),
+            opens("people_viewer", "people", 1),
+        ],
+        "together": {
+            **RIGHTS,
+            "datasets": 3,
+            "restricted_domains": ["finance", "people"],
+            "restricted_domain_datasets": {"finance": 2, "people": 1},
+        },
+        "hidden_policy_tags": [],
+        "attributes": {},
+        "row_limits": [],
+        "assignments": [],
+        "truncated": False,
+    }
+    assert person_text(data).splitlines()[-2:] == [
+        "Reads restricted data: finance, 2 of 3 datasets (finance_viewer, auditor)",
+        "Reads restricted data: people (people_viewer)",
+    ]
+    # An api before 0.5.25 counts no domain, and each is named as before.
+    together: JsonObject = {**RIGHTS, "restricted_domains": ["finance"]}
+    del together["restricted_domain_datasets"]
+    old: JsonObject = {**data, "together": together}
+    assert person_text(old).splitlines()[-1] == (
+        "Reads restricted data: finance (finance_viewer, auditor)"
     )
 
 

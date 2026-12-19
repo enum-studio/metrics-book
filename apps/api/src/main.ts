@@ -1102,6 +1102,8 @@ const app = createApp({
     accessRoles: createAccessRoles({
       pool: limiterPool,
       authorizer,
+      logger,
+      queries,
       datasets: catalog,
       pages,
       reports,

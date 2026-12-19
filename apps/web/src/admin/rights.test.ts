@@ -17,6 +17,7 @@ const role = (name: string, over: Partial<Role> = {}): Role => ({
   datasets: 0,
   restricted_datasets: 0,
   restricted_domains: [],
+  restricted_domain_datasets: {},
   pages: [],
   reports: [],
   actions: [],
@@ -44,6 +45,7 @@ const finance = role("finance_viewer", {
   datasets: 2,
   restricted_datasets: 2,
   restricted_domains: ["finance"],
+  restricted_domain_datasets: { finance: 2 },
 });
 const orders = role("sales__orders_budget_owner", {
   source: "target_folder",
@@ -62,6 +64,7 @@ const access = (over: Partial<PersonAccess>) =>
       datasets: 9,
       restricted_datasets: 2,
       restricted_domains: ["finance"],
+      restricted_domain_datasets: { finance: 2 },
       pages: ["Home"],
       target_folders: ["sales.orders"],
     },
@@ -70,6 +73,8 @@ const access = (over: Partial<PersonAccess>) =>
     attributes: {},
     datasets: 12,
     restricted_datasets: 5,
+    // Finance has more than they read, and one domain is closed to them.
+    restricted_domain_datasets: { finance: 4, people: 1 },
     truncated: false,
     ...over,
   }) as PersonAccess;
@@ -82,10 +87,10 @@ const lines = (
   ).map(({ label, value, through }) => [label, value, through]);
 
 it("says the single rights beside a role in words, and leaves the role out", () => {
-  expect(extrasOf([viewer, finance, orders], [{ market: ["DK"] }])).toBe(
-    "Reads Finance. Sets targets for Sales › Orders. Market: DK",
-  );
-  expect(extrasOf([viewer], [])).toBe("");
+  expect(
+    extrasOf([viewer, finance, orders], [{ market: ["DK"] }], { finance: 2 }),
+  ).toBe("Reads Finance. Sets targets for Sales › Orders. Market: DK");
+  expect(extrasOf([viewer], [], {})).toBe("");
 });
 
 it("says nothing of a right the role's own answer does not hold", () => {
@@ -93,7 +98,7 @@ it("says nothing of a right the role's own answer does not hold", () => {
     source: "hidden_values",
     scope: "salary",
   });
-  expect(extrasOf([hidden], [])).toBe("");
+  expect(extrasOf([hidden], [], {})).toBe("");
   expect(
     extrasOf(
       [
@@ -101,44 +106,74 @@ it("says nothing of a right the role's own answer does not hold", () => {
         { ...orders, target_folders: [] },
       ],
       [],
+      { finance: 2 },
     ),
   ).toBe("");
+});
+
+it("does not say a domain is read where only some of its datasets open", () => {
+  const people = { ...finance, scope: "people", role: "people_viewer" };
+  const all = {
+    ...people,
+    restricted_domains: ["people"],
+    restricted_domain_datasets: { people: 1 },
+  };
+  expect(extrasOf([finance, all], [], { finance: 3, people: 1 })).toBe(
+    "Reads data in Finance. Reads People",
+  );
 });
 
 it("names what gives each right, and leaves out what every viewer opens", () => {
   expect(lines()).toEqual([
     ["Reads", "All open data", "Viewer, Everyone at example.test"],
-    ["Reads", "2 of 5 restricted datasets, in Finance", "finance_viewer"],
+    ["Reads", "2 of 4 datasets in Finance", "Given to this person"],
     ["Hidden from them", "Salary", ""],
     ["Sets targets for", "Sales › Orders", "Given to this person"],
   ]);
 });
 
-it("names a domain only where every restricted dataset is open to them", () => {
-  expect(lines({ restricted_datasets: 2 })).toContainEqual([
+it("names a domain that is open in full, and counts one open in part", () => {
+  expect(lines({ restricted_domain_datasets: { finance: 2 } })).toContainEqual([
     "Reads",
     "Finance",
     "Given to this person",
   ]);
-  const together = { ...access({}).together, restricted_datasets: 1 };
-  const one = { ...finance, restricted_datasets: 1 };
+  // Two roles that each give a part are both named.
+  const part = {
+    datasets: 1,
+    restricted_datasets: 1,
+    restricted_domains: ["finance"],
+    restricted_domain_datasets: { finance: 1 },
+  };
   expect(
-    lines({
-      roles: [viewer, one, orders],
-      together,
-      restricted_datasets: 3,
-    }),
+    lines({ roles: [{ ...finance, ...part }, role("auditor", part)] }),
   ).toContainEqual([
     "Reads",
-    "1 of 3 restricted datasets, in Finance",
-    "finance_viewer",
+    "2 of 4 datasets in Finance",
+    "auditor and given to this person",
+  ]);
+});
+
+it("counts the restricted datasets of no domain apart", () => {
+  const bare = { restricted_datasets: 1, datasets: 1 };
+  const said = lines({
+    roles: [viewer, finance, role("auditor", bare)],
+    together: { ...access({}).together, restricted_datasets: 3 },
+    restricted_datasets: 4,
+    restricted_domain_datasets: { finance: 2 },
+  });
+  expect(said).toContainEqual(["Reads", "Finance", "Given to this person"]);
+  expect(said).toContainEqual([
+    "Reads",
+    "1 of 2 restricted datasets",
+    "auditor",
   ]);
 });
 
 it("names the sign-in rule too when a rule of their own gives the same role", () => {
   const both = ["viewer", "finance_viewer"];
   const said = lines({
-    restricted_datasets: 2,
+    restricted_domain_datasets: { finance: 2 },
     assignments: [
       rule({ roles: both }),
       rule({ email: null, idp_group: "finance", roles: both }),
@@ -146,7 +181,7 @@ it("names the sign-in rule too when a rule of their own gives the same role", ()
   });
   expect(said).toContainEqual([
     "Reads",
-    "7 open datasets",
+    "All open data",
     "Viewer, given to this person and Group finance",
   ]);
   expect(said).toContainEqual([
@@ -198,7 +233,7 @@ it("leaves out what every viewer opens only for someone who is a viewer", () => 
   ).toEqual([]);
 });
 
-it("names the attribute that a right comes with, and no role where none matters", () => {
+it("names the attribute that a right comes with, and any role where no one of them matters", () => {
   const report = { reports: ["Board pack"] };
   const base = [viewer, finance, orders];
   const together = { ...access({}).together, ...report };
@@ -212,7 +247,7 @@ it("names the attribute that a right comes with, and no role where none matters"
   );
   // Every role they hold gives it: taking a role away would not take it.
   const all = [viewer, finance, orders].map((each) => ({ ...each, ...report }));
-  expect(opens(all)).toBe("Their Market attribute, not a role");
+  expect(opens(all)).toBe("Their Market attribute, with any of their roles");
   // One role also gives it by itself.
   expect(opens(all, [viewer, { ...finance, ...report }, orders])).toBe(
     "finance_viewer, and their Market attribute",
@@ -239,6 +274,7 @@ it("says all data and its parts when no single role opens all of it", () => {
       roles: [viewer, finance],
       datasets: 9,
       restricted_datasets: 2,
+      restricted_domain_datasets: { finance: 2 },
       hidden_policy_tags: [],
       together: { ...access({}).together, target_folders: [] },
     }),

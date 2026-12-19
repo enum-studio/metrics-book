@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { z } from "zod";
+import type { Logger } from "../log.js";
 import type { ProjectAccess } from "../access/project-access.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -11,10 +12,12 @@ import {
 import { decideTags } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
-import type { DatasetCatalog } from "./query.js";
+import type { ReadPool } from "./catalog.js";
+import type { DatasetCatalog, QueryService } from "./query.js";
 import { matchedOwnerRoles, writeRecordTypeResource } from "./record-store.js";
 import { SECRET_SECTION } from "./secrets.js";
 import { withoutLabelTags } from "../access/labels.js";
+import { createTargetAccess } from "./target-access.js";
 import { authorizeInChunks } from "./visibility.js";
 
 /** Most roles one answer describes, and how many are asked about at a time. */
@@ -44,6 +47,8 @@ const ROLE_SOURCES = [
   "assignment",
 ] as const;
 
+const domainCounts = z.record(z.string(), z.number().int());
+
 /** What a role, or a person's roles together, open. */
 const rightsShape = z.object({
   admin_actions: z
@@ -60,6 +65,9 @@ const rightsShape = z.object({
   restricted_datasets: z.number().int(),
   /** The restricted domains it reads a dataset of. */
   restricted_domains: z.array(z.string()),
+  restricted_domain_datasets: domainCounts.describe(
+    "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+  ),
   /** Titles of the pages it opens; a sub page goes with its page. */
   pages: z.array(z.string()),
   reports: z.array(z.string()),
@@ -73,7 +81,7 @@ const rightsShape = z.object({
   target_folders: z
     .array(z.string())
     .describe(
-      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target.",
     ),
   secrets: z
     .boolean()
@@ -127,6 +135,9 @@ export const accessRolesResult = z
     datasets: z.number().int(),
     /** How many of them belong to a restricted domain. */
     restricted_datasets: z.number().int(),
+    restricted_domain_datasets: domainCounts.describe(
+      "How many datasets each restricted domain has.",
+    ),
     /** True when the project names more roles than one answer describes. */
     truncated: z.boolean(),
   })
@@ -162,6 +173,9 @@ export const heldRightsShape = z.object({
     .number()
     .int()
     .describe("How many of them belong to a restricted domain."),
+  restricted_domain_datasets: domainCounts.describe(
+    "How many datasets each restricted domain has.",
+  ),
   truncated: z
     .boolean()
     .describe("True when the person holds more roles than one answer lists."),
@@ -203,14 +217,22 @@ export function folderRoles(tagged: string): [role: string, folder: string][] {
  * what they open together, and what each role opens by itself.
  */
 export function createAccessRoles(deps: {
-  pool: Pick<Pool, "query">;
+  pool: Pick<Pool, "query"> & ReadPool;
   authorizer: Authorizer;
+  logger: Logger;
+  /** Decides whether a metric's value, and so its targets, reach the person. */
+  queries?: Pick<QueryService, "metricReading">;
   datasets: Pick<DatasetCatalog, "names" | "attributes" | "rowRules">;
   pages: Pick<PageCatalog, "pages" | "shell" | "actions" | "record_types">;
   reports: ReportCatalog;
   access: Pick<ProjectAccess, "serviceAccounts">;
 }) {
-  const { pool, authorizer, pages, reports } = deps;
+  const { pool, authorizer, pages, reports, logger } = deps;
+  const targetAccess = createTargetAccess({
+    pool,
+    authorizer,
+    ...(deps.queries && { queries: deps.queries }),
+  });
   const pageResource = pageResourceOf(pages);
   const teams = declaredTeams(pages);
   const actionResources = pages.actions.map(actionResource);
@@ -258,12 +280,17 @@ export function createAccessRoles(deps: {
       }));
   });
 
-  /** The folders a role can own, each with one metric in it to ask about. */
+  type Folder = {
+    folder: string;
+    /** The write of one metric in it, which stands for the policies. */
+    write: AccessResource;
+    run: AccessResource;
+    /** Every metric with targets in it: each value may be withheld. */
+    metrics: Set<string>;
+  };
+  /** The folders a role can own. */
   const readFolders = async () => {
-    const folders = new Map<
-      string,
-      { folder: string; write: AccessResource; run: AccessResource }
-    >();
+    const folders = new Map<string, Folder>();
     if (targets.length === 0) return folders;
     const { rows } = await pool.query<{ id: string; tags: unknown }>(
       "select id, attrs->'tags' as tags from catalog_node where kind = 'metric' and id = any($1::text[])",
@@ -282,8 +309,12 @@ export function createAccessRoles(deps: {
       for (const key of owners_from)
         for (const tag of metric_tags)
           if (tag.startsWith(`${key}:`))
-            for (const [role, folder] of folderRoles(tag.slice(key.length + 1)))
-              if (!folders.has(role))
+            for (const [role, folder] of folderRoles(
+              tag.slice(key.length + 1),
+            )) {
+              const found = folders.get(role);
+              if (found) found.metrics.add(metric);
+              else
                 folders.set(role, {
                   folder,
                   run,
@@ -292,7 +323,9 @@ export function createAccessRoles(deps: {
                     metric,
                     metric_tags,
                   }),
+                  metrics: new Set([metric]),
                 });
+            }
     }
     return folders;
   };
@@ -304,6 +337,13 @@ export function createAccessRoles(deps: {
     attr.domain !== ""
       ? [attr.domain]
       : [];
+
+  const countByDomain = (of: readonly AccessResource[]) => {
+    const counts = new Map<string, number>();
+    for (const domain of of.flatMap(domainOf))
+      counts.set(domain, (counts.get(domain) ?? 0) + 1);
+    return Object.fromEntries(counts);
+  };
 
   /** What the project has to give, read once for every role of an answer. */
   const readProject = async () => {
@@ -370,13 +410,32 @@ export function createAccessRoles(deps: {
         });
 
   /**
+   * Whether a metric's value reaches this person, as the write asks before it
+   * sets a target (refuseBlindTarget in actions.ts). A value nobody can decide
+   * right now counts as withheld: the write would fail too.
+   */
+  const reads = (principal: Principal, metric: string) =>
+    targetAccess(principal, metric).then(
+      ({ refusal }) => refusal === null,
+      (error: unknown) => {
+        logger.warn(
+          "Whether a metric's target may be set could not be decided",
+          { error: error instanceof Error ? error.name : typeof error },
+        );
+        return false;
+      },
+    );
+
+  /**
    * Whether this person sets the targets of a folder, decided as the write
    * itself is (decideWrite in record-store.ts): the allow must rest on a role
-   * that owns it, and the action must be theirs to run.
+   * that owns it, the action must be theirs to run, and no metric's value in
+   * it may be withheld from them.
    */
   const setsTargets = async (
     principal: Principal,
-    { write, run }: { write: AccessResource; run: AccessResource },
+    { write, run, metrics }: Folder,
+    open: (metric: string) => Promise<boolean>,
   ) => {
     const decision = (await authorizer.decide?.(principal, "write", write)) ?? {
       allowed: false,
@@ -388,7 +447,10 @@ export function createAccessRoles(deps: {
     )
       return false;
     const [runs = false] = await authorizer.authorize(principal, "run", [run]);
-    return runs;
+    if (!runs) return false;
+    // One after another, and no further than the first withheld value.
+    for (const metric of metrics) if (!(await open(metric))) return false;
+    return true;
   };
 
   /** What these roles and attributes open, as Cerbos decides it. */
@@ -431,9 +493,18 @@ export function createAccessRoles(deps: {
       authorizeInChunks(authorizer, principal, "run", actionResources),
       authorizeInChunks(authorizer, principal, "write", recordResources),
       (async () => {
+        // A folder and the folders below it share their metrics.
+        const asked = new Map<string, Promise<boolean>>();
+        const open = (metric: string) => {
+          const before = asked.get(metric);
+          if (before !== undefined) return before;
+          const reading = reads(principal, metric);
+          asked.set(metric, reading);
+          return reading;
+        };
         const sets: string[] = [];
         for (const each of owned)
-          if (await setsTargets(principal, each)) sets.push(each.folder);
+          if (await setsTargets(principal, each, open)) sets.push(each.folder);
         return sets;
       })(),
       authorizeInChunks(authorizer, principal, "query", datasets),
@@ -460,6 +531,7 @@ export function createAccessRoles(deps: {
       restricted_datasets: open.filter(({ attr }) => attr.restricted === true)
         .length,
       restricted_domains: [...new Set(open.flatMap(domainOf))].sort(),
+      restricted_domain_datasets: countByDomain(open),
       pages: ownPages
         .filter((_, index) => viewed[index] === true)
         .map(({ title }) => title),
@@ -508,6 +580,7 @@ export function createAccessRoles(deps: {
     datasets: datasets.length,
     restricted_datasets: datasets.filter(({ attr }) => attr.restricted === true)
       .length,
+    restricted_domain_datasets: countByDomain(datasets),
   });
 
   const read = async (): Promise<AccessRoles> => {
