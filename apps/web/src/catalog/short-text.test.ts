@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { shortText } from "./short-text";
+
+const names: Record<string, string> = { orders_sold: "Number of orders sold" };
+const named = (key: string) => names[key];
+
+it("reads a metric link as the metric's name, and leaves other text alone", () => {
+  expect(shortText("Every sale in [[orders_sold]] except gifts.", named)).toBe(
+    "Every sale in Number of orders sold except gifts.",
+  );
+  expect(shortText("Sum of [[net_sales]] and [1] more.")).toBe(
+    "Sum of Net sales and [1] more.",
+  );
+});
+
+it("reads a link a list's cut left open", () => {
+  expect(shortText("Every sale in [[orders_sold", named)).toBe(
+    "Every sale in Number of orders sold",
+  );
+  expect(shortText("Every sale in [[orders_sold]", named)).toBe(
+    "Every sale in [[orders_sold]",
+  );
+});

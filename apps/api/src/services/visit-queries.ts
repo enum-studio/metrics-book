@@ -16,6 +16,8 @@ import type { PageReadCatalog } from "./page-read.js";
 import type { createPageService } from "./pages.js";
 import type { QueryInput } from "./query.js";
 import { DEFAULT_UI, served } from "./ui-core.js";
+import type { TeamNumbers } from "./team-numbers.js";
+import type { NumberRef } from "./hidden-numbers.js";
 
 // What a person's browser asks when they open a page with its default
 // filters, for whoever asks ahead of them: the warm-up (answer-warm-up.ts)
@@ -110,6 +112,18 @@ export function oneAtATime(queries: ValuesQueries): ValuesQueries {
   };
 }
 
+/** A home's list less the numbers hidden from this reader, as long as a home leads with. */
+export function homeNumbers(
+  list: readonly NumberRef[],
+  hidden: readonly NumberRef[],
+): NumberRef[] {
+  return keyNumbers(
+    list.map(({ dataset, metric }) => ({ dataset, name: metric, tier: null })),
+    list,
+    hidden,
+  ).map(({ dataset, name }) => ({ dataset, metric: name }));
+}
+
 /** Each of one reader's home tiles as a read to run, top left first. */
 export type HomeReads = (
   principal: Principal,
@@ -138,6 +152,8 @@ export function createHomeReads(deps: {
     }>;
   };
   queries: ValuesQueries;
+  /** The key numbers of the teams a reader's roles hold, beside the project's. */
+  teamNumbers?: TeamNumbers["ofRoles"];
   /** The metric values service over the queries it is given: one at a time. */
   values(
     queries: ValuesQueries,
@@ -146,23 +162,30 @@ export function createHomeReads(deps: {
   if (!served(deps.shell.ui ?? DEFAULT_UI, "home")) return undefined;
   const values = deps.values(oneAtATime(deps.queries));
   return async (principal, requestId) => {
-    const [shell, tree] = await Promise.all([
-      deps.pages.getShell(principal, requestId),
+    const [shell, tree, teams] = await Promise.all([
+      deps.pages.getShell(principal, requestId, { home: true }),
       deps.catalog.catalogTree(principal),
+      deps.teamNumbers?.(principal, requestId) ?? [],
     ]);
-    return keyNumbers(
-      tree.domains.flatMap(({ metrics }) => metrics),
-      shell.home?.metrics,
-    ).map(
-      ({ dataset, name }) =>
-        () =>
-          values.read(
-            principal,
-            `${dataset}.${name}`,
-            { compare: HOME_TILE_VIEW.compare },
-            undefined,
-            requestId,
-          ),
+    const visible = tree.domains.flatMap(({ metrics }) => metrics);
+    // The project's list and each held team's: a member's home shows one.
+    const targets = new Set(
+      [
+        keyNumbers(visible, shell.home?.metrics, shell.home_hidden),
+        ...teams.map((team) => keyNumbers(visible, team)),
+      ].flatMap((list) =>
+        list.map(({ dataset, name }) => `${dataset}.${name}`),
+      ),
+    );
+    return [...targets].map(
+      (target) => () =>
+        values.read(
+          principal,
+          target,
+          { compare: HOME_TILE_VIEW.compare },
+          undefined,
+          requestId,
+        ),
     );
   };
 }

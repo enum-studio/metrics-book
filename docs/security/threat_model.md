@@ -645,7 +645,15 @@ file and grants no read or write operation.
   service's own message, which that reader got before as the answer to the whole
   export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
-  names no metric of a hidden dataset. Each home tile with a number makes
+  names no metric of a hidden dataset. `GET /api/v1/shell` also leaves out a
+  number the reader may not see: one `withheldMetric` refuses, as a page read
+  does, or one in a dataset they may not query. It audits the withheld ones as
+  a page read does. When the project names no key numbers, the answer's
+  `home_hidden` names the `tier:north_star` metrics a home must drop, each one
+  the reader's catalog tree already lists. `GET /api/v1/me/pins` marks such a
+  pinned metric `hidden` by the same function (`services/hidden-numbers.ts`).
+  Neither is the control on the value: a query of it is still decided and
+  refused. Test: `page-read_security_test.ts`. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and
   is decided and audited there like any values read; the browser paces
   them two at a time and retries a 429 after its `Retry-After`, at most
@@ -9656,7 +9664,15 @@ Only core.yml supplies core credentials. Project entries must have exactly
 `DESTINATION__<destination>__API_KEY|TOKEN` name a sync in `syncs.yml` declares
 for a registered destination adapter;
 `SOURCES__SAMPLE_ECOMMERCE__*` remains core-only.
-The reserved names remain a second layer. Projects cannot configure another
+The reserved names remain a second layer behind that rule, which refuses every
+other name. Two tests hold the list to what they read: the interpolations and
+service environments of the two base compose files, the images' `ENV` lines, three
+entrypoint scripts, what a warehouse passes its steps, and the names in the code
+of the api and the runner, through a constant, a helper's argument or a child's
+environment too. They do not read the warehouse gateway's compose file, a name
+matched by its prefix such as `BETTER_AUTH_*`, the Postgres init scripts or the
+CLI's own dbt runs. No pull request gate, light run or release check passes
+without the two tests. Projects cannot configure another
 consumer or influence process loading, DNS resolution or core service settings.
 A project cannot replace API origins, process modes, proxy trust, authorization
 or query destinations, project roots or provider selection through secrets.yml.
@@ -11621,6 +11637,12 @@ pins no dates for that block's datasets anywhere on the page, even if a
 waterfall or another block uses one of them. The render can read every date
 in those datasets, as the requester can on screen. The dataset list, required filters, row
 rules and masks still apply. No request or script can set this option.
+A table whose reviewed page file says `period: false` is read without a period,
+so the export pins no dates for the datasets that table reads either: its own, as
+the reader's chosen split has it, and those of its metric columns. A split that
+is not open lifts nothing. The dates go for those datasets on the whole page, so
+a waterfall or another block that reads one of them is not pinned there either.
+The same limits still apply, and no request, saved view or script can set it.
 
 On a dataset with date pins, the waterfall's opening balance can use the
 preceding day. If measures use different date fields, each waterfall query

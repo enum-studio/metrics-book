@@ -951,7 +951,12 @@ it("draws two columns of one metric apart, and sorts by the limited one's label"
 
 it("describes the date scope of empty rows", async () => {
   await showTables(
-    [{ ...PLAIN, dates: "all" }, { ...PLAIN, dates: "rows" }, PLAIN],
+    [
+      { ...PLAIN, dates: "all" },
+      { ...PLAIN, dates: "rows" },
+      { ...PLAIN, period: false },
+      PLAIN,
+    ],
     () => answerOf([]),
   );
   expect(
@@ -959,6 +964,7 @@ it("describes the date scope of empty rows", async () => {
       (state) => state.textContent,
     ),
   ).toEqual([
+    expect.stringContaining("No rows across all dates."),
     expect.stringContaining("No rows across all dates."),
     expect.stringContaining("No rows across all dates."),
     expect.stringContaining("No rows in this period."),
