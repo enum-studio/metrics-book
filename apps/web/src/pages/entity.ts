@@ -2,7 +2,13 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { valueName, type ValueNames } from "@metrics-book/charts";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
 import { runQuery, type Page } from "./data";
-import { asQueryFilters, isMaskedRefusal, type Chosen } from "./narrowing";
+import {
+  asQueryFilters,
+  cellText,
+  MOST,
+  readNarrowed,
+  type Chosen,
+} from "./narrowing";
 import {
   entityPagePath,
   keySegment,
@@ -39,9 +45,6 @@ export const linkedPage = (link: string, key: string) =>
 export const entityHead = (path: string) =>
   path.slice(0, path.indexOf("]") + 1);
 
-/** A list this long can be cut: a search then asks the warehouse too. */
-const MOST = 1000;
-
 /** The entities the reader may see, at most 1,000, through the query every block uses. */
 const entities = (
   parameter: EntityParameter,
@@ -66,7 +69,8 @@ const entities = (
       if (parameter.choices === undefined)
         return { entities: [], cut: false, masked: false, by: [] };
       const { dataset, label } = parameter.choices;
-      const list = (narrowing: readonly Chosen[]) =>
+      // A long list is cut at 1,000, and a search then asks the warehouse too.
+      const { answer, by: narrowed } = await readNarrowed(by, (narrowing) =>
         runQuery(
           client,
           signal,
@@ -78,30 +82,21 @@ const entities = (
             sorts: [],
             dateDrills: [],
           },
-        );
-      let narrowing = by;
-      let answer;
-      try {
-        answer = await list(narrowing);
-      } catch (error) {
-        // A masked field cannot narrow: the whole list is read instead.
-        if (narrowing.length === 0 || !isMaskedRefusal(error)) throw error;
-        narrowing = [];
-        answer = await list(narrowing);
-      }
+        ),
+      );
       const masked = (column: string) =>
         answer.masked_fields?.some(({ field }) => field === column) === true;
       const { fields, records } = answer.result;
-      const cell = (row: (typeof records)[number], column: string) => {
-        const value: unknown = row[fields.indexOf(column)];
-        return ["string", "number", "boolean"].includes(typeof value)
-          ? String(value)
-          : "";
-      };
       const found = new Map<string, Entity>();
+      // A key no filter can hold leaves the list short of one value.
+      let dropped = false;
       for (const row of records) {
-        const key = cell(row, "entity_key");
-        const shown = masked("entity_name") ? "" : cell(row, "entity_name");
+        const value: unknown = row[fields.indexOf("entity_key")];
+        const key = cellText(value) ?? "";
+        dropped ||= value !== null && cellText(value) === null;
+        const shown = masked("entity_name")
+          ? ""
+          : (cellText(row[fields.indexOf("entity_name")]) ?? "");
         if (key !== "" && !found.has(key))
           found.set(key, { key, name: shown === "" ? key : shown });
       }
@@ -110,10 +105,32 @@ const entities = (
         entities: masked("entity_key") ? [] : [...found.values()],
         cut: records.length >= MOST,
         masked: masked("entity_key"),
-        by: narrowing.map((each) => each.name),
+        by: narrowed,
+        ...(dropped && { dropped }),
       };
     },
   });
+
+/**
+ * An entity list as the narrowing judges it: by its keys, and whole unless it is
+ * cut, its keys are masked or one of them is no filter's value.
+ */
+export const keyList = (
+  list:
+    | {
+        entities: readonly Entity[];
+        cut: boolean;
+        masked: boolean;
+        by: readonly string[];
+        dropped?: boolean;
+      }
+    | undefined,
+) =>
+  list && {
+    values: list.entities.map(({ key }) => key),
+    by: list.by,
+    whole: !list.cut && !list.masked && !list.dropped,
+  };
 
 /** A needed filter's values as the entity lists read them: keys, with no name of their own. */
 export const neededParameter = ({

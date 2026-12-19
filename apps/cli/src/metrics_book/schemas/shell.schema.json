@@ -108,6 +108,11 @@
           "narrowed": {
             "type": "boolean",
             "description": "A dimension filter's list is narrowed by the other chosen filters on attributes of the same rows. false lists every value."
+          },
+          "under": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The dimension filter this one is under, as subcategory is under category. It never narrows that filter's list, nor any above it."
           }
         },
         "required": ["name"],
@@ -120,7 +125,14 @@
               },
               "required": ["kind"]
             },
-            "then": { "not": { "required": ["narrowed"] } }
+            "then": {
+              "not": {
+                "anyOf": [
+                  { "required": ["narrowed"] },
+                  { "required": ["under"] }
+                ]
+              }
+            }
           },
           {
             "if": {

@@ -31,14 +31,27 @@ export const asked = {
   datasets: 0,
 };
 
-/** Answers the list queries from ROWS; `refuse` masks a field, `many` fills a narrowed list to its limit. */
-export const server = { refuse: "", many: false };
+/**
+ * Answers the list queries from ROWS. A filter on the `refuse` field is refused
+ * with `code`, `fails` breaks every narrowed read, and `many` fills a narrowed
+ * list to its limit.
+ */
+export const server = {
+  refuse: "",
+  code: "masked_field_filter",
+  fails: false,
+  many: false,
+};
 
 export function forgetAsked() {
   asked.lists.length = 0;
   asked.datasets = 0;
-  server.refuse = "";
-  server.many = false;
+  Object.assign(server, {
+    refuse: "",
+    code: "masked_field_filter",
+    fails: false,
+    many: false,
+  });
 }
 
 export async function answer(request: Request): Promise<Response> {
@@ -63,8 +76,13 @@ export async function answer(request: Request): Promise<Response> {
   });
   if (filters.some((each) => each.field === server.refuse))
     return Response.json(
-      { code: "masked_field_filter", message: "That field is masked." },
+      { code: server.code, message: "You cannot filter on that field." },
       { status: 403 },
+    );
+  if (server.fails && filters.length > 0)
+    return Response.json(
+      { code: "warehouse.unavailable", message: "The warehouse is away." },
+      { status: 503 },
     );
   const kept = ROWS.filter((row) =>
     filters.every((each) => each.values.includes(row[column(each.field)])),
@@ -96,9 +114,22 @@ const FILTERS = ["period", "compare", "category", "subcategory", "level"];
 
 export async function openClasses(
   search: string,
-  /** The page reads nothing without a subcategory, or without one of them. */
-  needed?: "several" | "one",
+  {
+    needed,
+    under,
+  }: {
+    /** The page reads nothing without a subcategory, or without one of them. */
+    needed?: "several" | "one";
+    /** The filter the subcategory is under. */
+    under?: "category";
+  } = {},
 ) {
+  const subcategory = {
+    name: "subcategory",
+    kind: "dimension" as const,
+    dimension: "classes.subcategory",
+    ...(under !== undefined && { under }),
+  };
   const opened = await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(shellQuery.queryKey, {
       ...SHELL,
@@ -109,11 +140,7 @@ export async function openClasses(
           kind: "dimension",
           dimension: "classes.category",
         },
-        {
-          name: "subcategory",
-          kind: "dimension",
-          dimension: "classes.subcategory",
-        },
+        subcategory,
         // Opens on a default, on another model: it narrows nothing here.
         {
           name: "level",
@@ -136,13 +163,7 @@ export async function openClasses(
             kind: "dimension" as const,
             dimension: "classes.category",
           },
-          {
-            name: "subcategory",
-            kind: "dimension" as const,
-            dimension: "classes.subcategory",
-            needed,
-            choices: { dataset: "shop" },
-          },
+          { ...subcategory, needed, choices: { dataset: "shop" } },
         ],
       }),
     });

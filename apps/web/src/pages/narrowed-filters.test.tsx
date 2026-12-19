@@ -74,7 +74,7 @@ it("narrows a menu, keeps and marks the value that does not fit, and shows all u
   expect(router.state.location.href).toBe(address);
 });
 
-it("narrows each of two filters on one model by the other, so neither can strand a reader", async () => {
+it("narrows each of two filters on one model by the other where neither is under the other", async () => {
   await openClasses("?category=Yoga&subcategory=Pilates");
   await open("category");
   expect(rows()).toEqual(["Yoga"]);
@@ -83,35 +83,109 @@ it("narrows each of two filters on one model by the other, so neither can strand
   expect(rows()).toEqual(["Pools", "Yoga"]);
 });
 
-it("marks the other chip after the reader's change, and Remove takes only that value", async () => {
-  const { router } = await openClasses(
-    "?category=Yoga&subcategory=%5B%22Mats%22%2C%22Pilates%22%5D",
-  );
+it("keeps every value in the list of the filter another is under", async () => {
+  await openClasses("?category=Yoga&subcategory=Pilates", {
+    under: "category",
+  });
   await open("category");
+  expect(rows()).toEqual(["Pools", "Yoga"]);
+  expect(status()).toBe("");
+  expect(button(popover(), "Show all")).toBeUndefined();
+  expect(asked.lists).toEqual([{ field: "classes.category", by: [] }]);
+  // Changing the child never marks its parent.
+  await press(chip("category").querySelector(".dim-open"));
+  await open("subcategory");
+  expect(rows()).toEqual(["Mats", "Pilates"]);
+  await press(option("Mats"));
+  expect(chip("category").textContent).not.toContain("no match");
+});
+
+/** One value of each category; unticking Yoga leaves Mats without one. */
+const BOTH =
+  "?category=%5B%22Yoga%22%2C%22Pools%22%5D&subcategory=%5B%22Mats%22%2C%22Swimming%22%5D";
+
+it("removes only the value that no longer fits from a needed filter", async () => {
+  const { router } = await openClasses(BOTH, { needed: "several" });
+  await open("category");
+  await press(option("Yoga"));
+  const remove = button(chip("subcategory"), "Remove");
+  expect(remove?.getAttribute("aria-label")).toBe(
+    "Remove Mats from Subcategory, no match",
+  );
+  await press(remove);
+  expect(router.state.location.search).toMatchObject({
+    subcategory: ["Swimming"],
+  });
+  expect(chip("subcategory").textContent).not.toContain("no match");
+});
+
+it("leaves Remove off a phone where one value is chosen, since the cross does it", async () => {
+  await openClasses("?category=Yoga&subcategory=Pilates");
+  await switchToPools();
+  expect(button(chip("subcategory"), "Remove")?.className).toContain(
+    "max-sm:hidden",
+  );
+});
+
+it("puts a value left out last while searching, so Enter does not take it", async () => {
+  await openClasses("?category=Pools&subcategory=Pilates", {
+    needed: "several",
+  });
+  await open("subcategory");
   await press(button(popover(), "Show all"));
-  await press(option("Pools"));
+  expect(rows()).toEqual(["Pilatesno match", "Mats", "Swimming"]);
+  const box = popover()?.querySelector("input[type=search]");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(box, "i");
+    box?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  expect(rows()).toEqual(["Swimming", "Pilatesno match"]);
+});
+
+it.each([undefined, "several"] as const)(
+  "offers Show all when the narrowed read fails (needed: %s)",
+  async (needed) => {
+    server.fails = true;
+    await openClasses("?category=Pools&subcategory=Pilates", {
+      ...(needed !== undefined && { needed }),
+    });
+    await open("subcategory");
+    expect(popover()?.textContent).toContain("Narrowed by Category");
+    expect(rows()).toEqual([]);
+    await press(button(popover(), "Show all"));
+    expect(rows()).toEqual(["Mats", "Pilates", "Swimming"]);
+    expect(popover()?.textContent).not.toContain("warehouse");
+    expect(popover()?.textContent).not.toContain("no match");
+  },
+);
+
+it("marks the other chip after the reader's change, and Remove takes only that value", async () => {
+  const { router } = await openClasses(BOTH);
+  await open("category");
   await press(option("Yoga"));
   const subcategory = chip("subcategory");
   expect(subcategory.querySelector("[role=status]")?.textContent).toBe(
-    "Subcategory, Mats and Pilates: no match",
+    "Subcategory, Mats: no match",
   );
   expect(chip("category").textContent).not.toContain("no match");
-  // One list read for each change that narrows a chosen filter.
+  // One list read for the change that narrows a chosen filter.
   expect(
     asked.lists.filter((each) => each.field === "classes.subcategory"),
-  ).toEqual([
-    { field: "classes.subcategory", by: ["classes.category=Yoga|Pools"] },
-    { field: "classes.subcategory", by: ["classes.category=Pools"] },
-  ]);
+  ).toEqual([{ field: "classes.subcategory", by: ["classes.category=Pools"] }]);
   const remove = button(subcategory, "Remove");
   expect(remove?.getAttribute("aria-label")).toBe(
-    "Remove Mats and Pilates from Subcategory, no match",
+    "Remove Mats from Subcategory, no match",
   );
+  expect(remove?.className).not.toContain("max-sm:hidden");
   await press(remove);
-  expect(router.state.location.search).not.toHaveProperty("subcategory");
-  expect(document.querySelector("fieldset [data-filter=subcategory]")).toBe(
-    null,
-  );
+  expect(router.state.location.search).toMatchObject({
+    subcategory: ["Swimming"],
+  });
+  expect(chip("subcategory").textContent).not.toContain("no match");
 });
 
 it("marks nothing where the narrowed list is cut", async () => {
@@ -185,10 +259,9 @@ it("keeps the mark when the reader removes a filter the address does not hold", 
 });
 
 it("takes choosing what is already chosen as no change", async () => {
-  const { router } = await openClasses(
-    "?category=Pools&subcategory=Pilates",
-    "one",
-  );
+  const { router } = await openClasses("?category=Pools&subcategory=Pilates", {
+    needed: "one",
+  });
   const address = router.state.location.href;
   await open("subcategory");
   await press(button(popover(), "Show all"));
@@ -203,7 +276,9 @@ it("takes choosing what is already chosen as no change", async () => {
 });
 
 it("marks a needed filter's chip from its own list, and offers no way to empty it", async () => {
-  await openClasses("?category=Yoga&subcategory=Pilates", "several");
+  await openClasses("?category=Yoga&subcategory=Pilates", {
+    needed: "several",
+  });
   await switchToPools();
   expect(
     chip("subcategory").querySelector("[role=status]")?.textContent,

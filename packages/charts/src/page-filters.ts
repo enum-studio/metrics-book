@@ -9,6 +9,8 @@ export type ShellFilter = {
   needed?: "one" | "several" | undefined;
   /** False where the filter's list is never narrowed by the other chosen filters. */
   narrowed?: boolean | undefined;
+  /** The filter this one is under: it never narrows that one, nor anything above it. */
+  under?: string | undefined;
   /** Where a needed filter's values are listed, when the reader may query it. */
   choices?: { dataset: string } | undefined;
 };

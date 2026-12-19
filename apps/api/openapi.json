@@ -45134,6 +45134,9 @@
                           "show": {
                             "const": "always",
                             "type": "string"
+                          },
+                          "under": {
+                            "type": "string"
                           }
                         },
                         "required": ["name", "kind"],
@@ -54783,6 +54786,9 @@
                           },
                           "narrowed": {
                             "type": "boolean"
+                          },
+                          "under": {
+                            "type": "string"
                           }
                         },
                         "required": ["name", "kind"],

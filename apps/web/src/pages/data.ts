@@ -17,8 +17,10 @@ import {
 import type { PageFilters, Range } from "./filters";
 import {
   asQueryFilters,
-  isMaskedRefusal,
+  cellText,
+  MOST,
   offers,
+  readNarrowed,
   type Chosen,
 } from "./narrowing";
 import type { QueryAnswer } from "./page-read";
@@ -353,14 +355,9 @@ export const optionsSourceQuery = (
     },
   });
 
-/** A list of this many values may be cut, so a value it lacks proves nothing. */
-const MOST_OPTIONS = 1000;
-
 /**
- * What a dimension filter offers: its distinct values, narrowed by `by`. A
- * field masked for the reader cannot narrow: the api refuses the filter, and
- * the whole list is read instead. `whole` says a value that is not listed
- * really has none.
+ * What a dimension filter offers: its distinct values, narrowed by `by` where
+ * the api takes it. `whole` says a value that is not listed really has none.
  */
 export const optionsQuery = (
   dimension: string,
@@ -373,7 +370,7 @@ export const optionsQuery = (
     retry: false,
     queryFn: async ({ client, signal }) => {
       if (dataset === undefined) return { values: [], by: [], whole: false };
-      const list = (narrowing: readonly Chosen[]) =>
+      const { answer, by: narrowed } = await readNarrowed(by, (narrowing) =>
         runQuery(
           client,
           signal,
@@ -387,23 +384,17 @@ export const optionsQuery = (
                 sorts: [],
                 dateDrills: [],
               },
-        );
-      let narrowing = by;
-      let answer;
-      try {
-        answer = await list(narrowing);
-      } catch (error) {
-        if (narrowing.length === 0 || !isMaskedRefusal(error)) throw error;
-        narrowing = [];
-        answer = await list(narrowing);
-      }
+        ),
+      );
       const rows: readonly (readonly unknown[])[] = answer.result.records;
+      const cells = rows.map((row) => row[0]);
       return {
-        values: rows
-          .map((row) => row[0])
-          .filter((value) => typeof value === "string"),
-        by: narrowing.map((each) => each.name),
-        whole: rows.length < MOST_OPTIONS && !answer.masked_fields?.length,
+        values: cells.map(cellText).filter((value) => value !== null),
+        by: narrowed,
+        whole:
+          rows.length < MOST &&
+          !answer.masked_fields?.length &&
+          cells.every((cell) => cell === null || cellText(cell) !== null),
       };
     },
   });

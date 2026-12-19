@@ -39,8 +39,10 @@ import {
 import { NarrowedLine } from "./narrowed-line";
 import {
   chosenFilters,
+  narrowedBy,
   narrowersOf,
   noteChange,
+  outsideOf,
   type Chosen,
 } from "./narrowing";
 import { periodText } from "./print-mode";
@@ -246,12 +248,8 @@ function ValueList({
     enabled: ready && showsAll,
   });
   const options = showsAll ? whole : narrow;
-  const narrowedBy = narrow.data?.by ?? [];
-  const outside =
-    narrowedBy.length > 0
-      ? chosen.filter((each) => !narrow.data?.values.includes(each))
-      : [];
-  const marked = narrow.data?.whole ? outside : [];
+  const narrowing = narrowedBy(narrow, by);
+  const { outside, marked } = outsideOf(chosen, narrow.data);
   const listed = options.data && [
     ...outside,
     ...options.data.values.filter((each) => !outside.includes(each)),
@@ -274,7 +272,7 @@ function ValueList({
         }}
       />
       <NarrowedLine
-        by={narrowedBy}
+        by={narrowing}
         all={showsAll}
         showAll={() => {
           setShowsAll(true);
@@ -289,13 +287,13 @@ function ValueList({
         </p>
       )}
       {options.data?.values.length === 0 &&
-        (showsAll || narrowedBy.length === 0) && (
+        (showsAll || narrowing.length === 0) && (
           <p className="pop-note">No values to choose from.</p>
         )}
       {options.data !== undefined &&
         (options.data.values.length > 0
           ? shown.length === 0
-          : !showsAll && narrowedBy.length > 0) && (
+          : !showsAll && narrowing.length > 0) && (
           <p className="pop-note">No value matches.</p>
         )}
       {shown.map((each) => (
@@ -565,7 +563,9 @@ function DimensionChip({
       {outside.length > 0 && (!needed || outside.length < chosen.length) && (
         <button
           type="button"
-          className="dim-remove"
+          // On a phone the chip has no room for it, and with one value its
+          // cross does the same.
+          className={`dim-remove${chosen.length === 1 && !needed ? " max-sm:hidden" : ""}`}
           aria-label={`Remove ${outside.map(nameOf).join(" and ")} from ${name}, no match`}
           onClick={() => {
             const kept = chosen.filter((value) => !outside.includes(value));
@@ -1066,6 +1066,7 @@ export function FilterBar({
   actions?: ReactNode;
 }) {
   const entity = useEntityName(page.parameter, useValueNames());
+  const shell = useQuery(shellQuery);
   const sentinel = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFieldSetElement>(null);
   const { stuck, headingPast } = useStuck(sentinel, bar, aboveHeading);
@@ -1104,7 +1105,9 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
-        <ChosenContext value={chosenFilters(shown, values.dimensions)}>
+        <ChosenContext
+          value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
+        >
           <FilterChips
             shown={shown}
             values={values}

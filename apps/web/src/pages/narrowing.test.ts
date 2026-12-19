@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   changedSince,
+  chosenFilters,
   namesText,
   narrowersOf,
   parentModels,
@@ -118,6 +119,24 @@ it("narrows nothing where the filter is switched off, names itself or is not in 
     [],
   );
   expect(narrows(filter("calendar"), "products.category")).toEqual([]);
+});
+
+it("never narrows the filter another is under, nor anything above that", () => {
+  const category = filter("products.category", { under: "categories.name" });
+  const subcategory = filter("products.subcategory", {
+    under: "products.category",
+  });
+  const declared = [filter("categories.name"), category, subcategory];
+  // The page lists only the lowest: the chain is read from all of them.
+  const by = chosenFilters(
+    [subcategory],
+    { "products.subcategory": ["x"] },
+    declared,
+  );
+  expect(by[0]?.above).toEqual(["products.category", "categories.name"]);
+  expect(narrowersOf(DATASET, category, by)).toEqual([]);
+  // Any other filter is still narrowed by it.
+  expect(narrowersOf(DATASET, filter("lines.size"), by)).toEqual(by);
 });
 
 it("takes only the filters the reader changed after this one, still at that value", () => {

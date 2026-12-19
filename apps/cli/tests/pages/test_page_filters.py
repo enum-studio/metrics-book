@@ -55,6 +55,45 @@ def test_only_a_dimension_filter_may_switch_narrowing_off(page_project: Path) ->
     assert [field for _, field, _ in problems(page_project)] != []
 
 
+def test_under_is_a_parent_filter_that_can_narrow(page_project: Path) -> None:
+    (page_project / "semantic/models/classes.aml").write_text(
+        "Model categories { dimension name { type: 'text' primary_key: true } }\n"
+        "Model classes { dimension subcategory { type: 'text' } "
+        "dimension category_name { type: 'text' } }\n"
+        "Dataset venue_classes { models: [categories, classes] "
+        "relationships: [relationship(classes.category_name > categories.name, true)] }"
+    )
+    path = page_project / "shell.yml"
+    before = yaml.safe_load(path.read_text())
+
+    def refused(**under: str) -> list[str | None]:
+        shell = json.loads(json.dumps(before))
+        for name, dimension in (
+            ("category", "categories.name"),
+            ("subcategory", "classes.subcategory"),
+        ):
+            entry = {"name": name, "dimension": dimension}
+            if name in under:
+                entry["under"] = under[name]
+            shell["filters"].append(entry)
+        path.write_text(yaml.safe_dump(shell))
+        return [code for code, _, _ in problems(page_project)]
+
+    assert refused(subcategory="category") == []
+    compiled_shell = json.loads(page_catalog_json(page_project))["shell"]
+    kept = {entry["name"]: entry for entry in compiled_shell["filters"]}
+    assert kept["subcategory"]["under"] == "category"
+
+    assert refused(subcategory="categroy") == ["pages.unknown_filter"]
+    # The many side never narrows the one side.
+    assert refused(category="subcategory") == ["pages.filter_conflict"]
+    assert refused(category="subcategory", subcategory="category") == [
+        "pages.filter_conflict",
+        "pages.filter_conflict",
+    ]
+    assert refused(subcategory="subcategory") == ["pages.filter_conflict"]
+
+
 def test_shown_and_needed_filters_compile_beside_the_names(page_project: Path) -> None:
     write(page_project, ["period", {"name": "country", "show": "always"}])
     assert problems(page_project) == []

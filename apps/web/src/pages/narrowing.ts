@@ -2,7 +2,8 @@
  * Which chosen filters narrow another filter's list, and what a reader has
  * changed on the open page. A chosen filter narrows a list when its field is
  * an attribute of the listed field's rows, worked out from the dataset's own
- * joins (docs/specs/2026-12-18-filters-narrow-each-other.md).
+ * joins (docs/specs/2026-12-18-filters-narrow-each-other.md). Every list reads
+ * and judges its narrowing here.
  */
 import { useSyncExternalStore } from "react";
 import type { RouterHistory } from "@tanstack/react-router";
@@ -15,6 +16,8 @@ export type Chosen = {
   name: string;
   field: string;
   values: readonly string[];
+  /** The filters this one is `under`, nearest first: it never narrows them. */
+  above?: readonly string[];
 };
 
 type Join = {
@@ -74,22 +77,50 @@ export function narrowersOf(
   return chosen.filter(
     (each) =>
       each.name !== name &&
+      !each.above?.includes(name) &&
       each.field !== dimension &&
       offers(dataset, each.field) &&
       parents.has(modelOf(each.field) ?? ""),
   );
 }
 
-/** The dimension filters with a value, as a narrowed list reads them. */
+/** The filters `name` is under, nearest first. `mb check` refuses a loop. */
+function filtersAbove(declared: readonly ShellFilter[], name: string) {
+  const under = (child: string) =>
+    declared.find((each) => each.name === child)?.under;
+  const found: string[] = [];
+  for (
+    let next = under(name);
+    next !== undefined && next !== name && !found.includes(next);
+    next = under(next)
+  )
+    found.push(next);
+  return found;
+}
+
+/**
+ * The dimension filters with a value, as a narrowed list reads them. `declared`
+ * is every filter of the shell, since one is under another through filters the
+ * page may not list.
+ */
 export const chosenFilters = (
   filters: readonly ShellFilter[],
   values: Readonly<Record<string, readonly string[]>>,
+  declared: readonly ShellFilter[] = filters,
 ): Chosen[] =>
   filters.flatMap(({ kind, name, dimension }) => {
     const set = values[name] ?? [];
-    return kind === "dimension" && dimension !== undefined && set.length > 0
-      ? [{ name, field: dimension, values: set }]
-      : [];
+    if (kind !== "dimension" || dimension === undefined || set.length === 0)
+      return [];
+    const above = filtersAbove(declared, name);
+    return [
+      {
+        name,
+        field: dimension,
+        values: set,
+        ...(above.length > 0 && { above }),
+      },
+    ];
   });
 
 export const asQueryFilters = (by: readonly Chosen[]) =>
@@ -99,9 +130,74 @@ export const asQueryFilters = (by: readonly Chosen[]) =>
     values: [...values],
   }));
 
-/** A field masked for the reader cannot narrow: the api refuses the filter on it. */
-export const isMaskedRefusal = (error: unknown) =>
-  error instanceof ApiError && error.kind.startsWith("masked_field_");
+/**
+ * A filter the api will not take from this reader, on a field masked for them or
+ * one they may not filter on, cannot narrow.
+ */
+const cannotNarrow = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.kind.startsWith("masked_field_") ||
+    (error.status === 403 && error.kind === "forbidden"));
+
+/**
+ * A list read narrowed by `by`, or whole where the api will not narrow it. The
+ * names it answers with are those that did narrow it.
+ */
+export async function readNarrowed<Answer>(
+  by: readonly Chosen[],
+  list: (by: readonly Chosen[]) => Promise<Answer>,
+): Promise<{ answer: Answer; by: string[] }> {
+  try {
+    return { answer: await list(by), by: by.map((each) => each.name) };
+  } catch (error) {
+    if (by.length === 0 || !cannotNarrow(error)) throw error;
+    return { answer: await list([]), by: [] };
+  }
+}
+
+/** A list of this many values may be cut, so a value it lacks proves nothing. */
+export const MOST = 1000;
+
+/** A warehouse cell as the text a filter holds; null where no filter can. */
+export const cellText = (value: unknown): string | null =>
+  ["string", "number", "boolean"].includes(typeof value) ? String(value) : null;
+
+const NO_NAMES: readonly string[] = [];
+
+/**
+ * What a list's line says narrows it. A narrowed read that failed still says so,
+ * so "Show all" stays.
+ */
+export const narrowedBy = (
+  read: {
+    data?: { by: readonly string[] } | undefined;
+    error: Error | null;
+  },
+  asked: readonly Chosen[],
+): readonly string[] =>
+  read.data?.by ??
+  (read.error === null ? NO_NAMES : asked.map((each) => each.name));
+
+/**
+ * The chosen values a narrowed list does not hold, and those of them it can
+ * mark "no match": only a whole list proves a value has none.
+ */
+export function outsideOf(
+  chosen: readonly string[],
+  list:
+    | {
+        values: readonly string[];
+        by: readonly string[];
+        whole: boolean;
+      }
+    | undefined,
+) {
+  const outside =
+    list !== undefined && list.by.length > 0
+      ? chosen.filter((value) => !list.values.includes(value))
+      : NO_NAMES;
+  return { outside, marked: list?.whole ? outside : NO_NAMES };
+}
 
 /** A filter the reader set on the open page, and when among their changes. */
 export type Change = { values: readonly string[]; order: number };

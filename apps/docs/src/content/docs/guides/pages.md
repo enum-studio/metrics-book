@@ -244,22 +244,25 @@ filters:
 
 A read, an export or a `get_page` call without the needed filter is refused with `pages.filter_needed`, which names the filter and where its values are. `mb page list --json` and `get_page` without a path list each Page's `needed_filters`. The Page's preview shows the first value. `mb check` refuses `show` and `needed` together, either one on a period, comparison or currency, and a filter listed twice (`pages.filter_conflict`, `pages.filter_repeated`).
 
+A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
+
+One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
+
 ### Filters narrow each other's lists
 
 Once a reader chooses a category, the subcategory filter lists that category's subcategories. A list is narrowed by the chosen filters whose fields describe the same rows: a field on its own model, or on a model reached by many-to-one joins. A choice never travels from the many side to the one side, and the period narrows nothing. It is worked out from the dataset's relationships, with nothing to set.
 
-The list says "Narrowed by Category" and offers "Show all". A chosen value that no longer fits is kept and marked "no match"; after a reader's change its chip offers "Remove". A link, a saved view or a default never drops or changes a value. A list is not narrowed by a field that is masked for the reader.
+The list says "Narrowed by Category" and offers "Show all". A chosen value that no longer fits is kept and marked "no match"; after a reader's change its chip offers "Remove". A link, a saved view or a default never drops or changes a value. A list is not narrowed by a field that is masked for the reader, or one they may not filter on.
 
-To list every value of one filter, switch narrowing off on it in `shell.yml`:
+Where category and subcategory are on one model, each narrows the other: with a subcategory chosen, the category list would hold only its category. Say which filter is under which in `shell.yml`, and the lower one never narrows the one it is under, nor anything above that:
 
 ```yaml
 filters:
-  - { name: subcategory, dimension: dim_products_base__products.product_subcategory, narrowed: false }
+  - { name: category, dimension: dim_products_base__products.product_category }
+  - { name: subcategory, dimension: dim_products_base__products.product_subcategory, under: category }
 ```
 
-A dimension filter can open on one value: `{name: country, dimension: customers.country, default: DK}`. Each Page that lists the filter opens on it, in the web app, page reads, exports and the MCP tool `get_page` alike. A Page that leaves the filter out of its `filters` is not narrowed. A reader clears the default with the cross on its chip, which keeps `country=` in the address, so a copied link opens what they saw. Reset filters brings the default back. An agent reads every value with `--filter country=`, or with `"filters": {"country": []}` in a call.
-
-One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
+`mb check` refuses a name that is no dimension filter (`pages.unknown_filter`), a loop, and a parent that cannot narrow the filter under it (`pages.filter_conflict`). To list every value of one filter whatever else is chosen, set `narrowed: false` on it.
 
 ## Print a statement as a document
 

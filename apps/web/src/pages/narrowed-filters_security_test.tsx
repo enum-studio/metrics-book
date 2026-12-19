@@ -52,6 +52,20 @@ it("lists every value, unmarked, where the narrowing field is masked for the rea
   expect(button(popover(), "Show all")).toBeUndefined();
 });
 
+it("reads the whole list, unmarked, where the reader may not filter on the narrowing field", async () => {
+  server.refuse = "classes.category";
+  server.code = "forbidden";
+  await openClasses("?category=Pools&subcategory=Pilates");
+  await open("subcategory");
+  expect(asked.lists).toEqual([
+    { field: "classes.subcategory", by: ["classes.category=Pools"] },
+    { field: "classes.subcategory", by: [] },
+  ]);
+  expect(rows()).toEqual(["Mats", "Pilates", "Swimming"]);
+  expect(popover()?.textContent).not.toContain("Narrowed by");
+  expect(popover()?.textContent).not.toContain("no match");
+});
+
 it("marks no chip from a masked field after the reader's change", async () => {
   server.refuse = "classes.category";
   await openClasses("?category=Yoga&subcategory=Mats");

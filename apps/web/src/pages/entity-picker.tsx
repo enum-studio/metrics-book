@@ -20,6 +20,7 @@ import {
   type Entity,
   entityHead,
   entityQuery,
+  keyList,
   openable,
   type EntityParameter,
   useEntityName,
@@ -27,7 +28,7 @@ import {
   shownField,
 } from "./entity";
 import { NarrowedLine } from "./narrowed-line";
-import type { Chosen } from "./narrowing";
+import { narrowedBy, outsideOf, type Chosen } from "./narrowing";
 import { useNameOf, useValueNames } from "./value-names";
 import type { FilterSearch } from "./filters";
 import { whenIdle } from "./last-view";
@@ -55,7 +56,6 @@ function usePaused(text: string) {
   return paused;
 }
 
-const NO_KEYS: readonly string[] = [];
 const NO_NARROWERS: readonly Chosen[] = [];
 
 /**
@@ -100,16 +100,10 @@ export function ChoiceList({
   const paused = usePaused(search);
   const all = useQuery(entitiesQuery(parameter, "", by));
   // What the narrowing left out stays marked while every value shows.
-  const narrow = useQuery(entitiesQuery(parameter, "", within)).data;
-  const narrowedBy = narrow?.by ?? NO_KEYS;
-  const outside =
-    narrow !== undefined && narrowedBy.length > 0
-      ? chosen.filter(
-          (key) => !narrow.entities.some((each) => each.key === key),
-        )
-      : NO_KEYS;
-  const marked = narrow?.cut || narrow?.masked ? NO_KEYS : outside;
-  const narrows = !showsAll && narrowedBy.length > 0;
+  const narrow = useQuery(entitiesQuery(parameter, "", within));
+  const narrowing = narrowedBy(narrow, within);
+  const { outside, marked } = outsideOf(chosen, keyList(narrow.data));
+  const narrows = !showsAll && narrowing.length > 0;
   // The whole list is searched here; a cut one asks for the rest.
   const asks = all.data?.cut === true && paused !== "";
   const rest = useQuery({
@@ -149,9 +143,12 @@ export function ChoiceList({
         ) ||
           key.toLowerCase().includes(sought)),
     )
+    // Those the narrowing leaves out come first, to be unticked. During a
+    // search they come last: Enter takes the first row, and would untick one.
     .sort(
       (a, b) =>
-        Number(outside.includes(b.key)) - Number(outside.includes(a.key)) ||
+        (search === "" ? 1 : -1) *
+          (Number(outside.includes(b.key)) - Number(outside.includes(a.key))) ||
         a.name.localeCompare(b.name),
     )
     .map((each) => ({
@@ -187,7 +184,7 @@ export function ChoiceList({
         }}
       />
       <NarrowedLine
-        by={narrowedBy}
+        by={narrowing}
         all={showsAll}
         showAll={() => {
           setShowsAll(true);

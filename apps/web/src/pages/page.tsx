@@ -484,7 +484,11 @@ export default function PageScreen() {
                   <ChooseNeeded
                     key={open.name}
                     filter={open}
-                    chosen={chosenFilters(declared, values.dimensions)}
+                    chosen={chosenFilters(
+                      declared,
+                      values.dimensions,
+                      shell.data.filters,
+                    )}
                   />
                 )
               }

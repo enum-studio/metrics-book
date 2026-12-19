@@ -3,11 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { treeQuery } from "../api/catalog";
 import { datasetQuery } from "../catalog/dataset/queries";
 import { optionsQuery, optionsSourceQuery } from "./data";
-import { entitiesQuery, neededParameter } from "./entity";
+import { entitiesQuery, keyList, neededParameter } from "./entity";
 import type { ShellFilter } from "./filters";
 import {
   changedSince,
   narrowersOf,
+  outsideOf,
   useChanges,
   type Chosen,
 } from "./narrowing";
@@ -82,15 +83,6 @@ export function useOutside(
     enabled: ready && needed,
   });
   if (!concerned) return NOTHING;
-  if (needed) {
-    const found = entities.data;
-    if (!found || found.by.length === 0 || found.cut || found.masked)
-      return NOTHING;
-    const keys = new Set(found.entities.map(({ key }) => key));
-    return chosen.filter((value) => !keys.has(value));
-  }
-  const list = values.data;
-  return list?.whole && list.by.length > 0
-    ? chosen.filter((value) => !list.values.includes(value))
-    : NOTHING;
+  const list = needed ? keyList(entities.data) : values.data;
+  return outsideOf(chosen, list).marked;
 }

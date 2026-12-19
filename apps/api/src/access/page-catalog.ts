@@ -84,6 +84,8 @@ const filter = z
     default: z.json().optional(),
     /** False where the filter's list is never narrowed by the other chosen filters. */
     narrowed: z.boolean().optional(),
+    /** The filter this one is under: it never narrows that one, nor anything above it. */
+    under: name.optional(),
   })
   .refine(
     (entry) => entry.kind !== "dimension" || entry.dimension !== undefined,

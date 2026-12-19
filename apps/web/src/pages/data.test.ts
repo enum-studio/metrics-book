@@ -716,6 +716,27 @@ it("offers the values of a model field the dataset does not list as a dimension"
   );
 });
 
+it.each([
+  ["true/false", [true, false, null], ["true", "false"], true],
+  ["number", [5, 7.5], ["5", "7.5"], true],
+  ["no filter can hold", ["Gym", { odd: 1 }], ["Gym"], false],
+])(
+  "lists %s cells as a filter holds them",
+  async (_, cells: readonly unknown[], values, whole) => {
+    served.answer = () =>
+      Promise.resolve(
+        Response.json({
+          columns: [],
+          result: { fields: ["value"], records: cells.map((cell) => [cell]) },
+        }),
+      );
+    const list = await new QueryClient().query(
+      optionsQuery("venues.listed", "shop"),
+    );
+    expect(list).toMatchObject({ values, whole });
+  },
+);
+
 it("sends at most two unsigned Page requests at once and drops canceled waiting reads", async () => {
   const release = Promise.withResolvers<undefined>();
   const requests: string[] = [];
