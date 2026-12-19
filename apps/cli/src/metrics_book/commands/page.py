@@ -579,6 +579,8 @@ def export_page(
     PDF and PowerPoint wait for a queued export, then download it.
     To draw a trend by another step, name it by its first metric:
     --filter trend.net_sales.grain=week.
+    To open rows of the second block in the first section, name each by its key:
+    --filter table.0.1.open=Footwear, or every row: --filter table.0.1.openall=1.
     Example: mb page export sales/overview --markdown --filter country=DK --json
     """
     if sum((markdown, pdf, pptx)) != 1:

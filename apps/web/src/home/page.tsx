@@ -573,8 +573,9 @@ function StandardTiles({ leads }: { leads: readonly Located[] }) {
 }
 
 /**
- * The person's key numbers: the metrics they pinned, in their order, else the
- * project's, always under the same heading with Customize beside it. A
+ * The person's key numbers: the metrics they pinned, in their order, under
+ * "Key numbers". With none open, the picked team's, else the project's, and
+ * the heading names the team. Customize sits beside either. A
  * metric they may no longer open is a "No longer available" tile with Remove,
  * and one whose number they may not see says "Hidden for you".
  * The first tiles draw a number and the rest are plain, so a long list reads

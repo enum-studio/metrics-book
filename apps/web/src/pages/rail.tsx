@@ -33,6 +33,7 @@ import {
   useParams,
 } from "@tanstack/react-router";
 import { ownHomeQuery } from "../api/curation";
+import type { OwnHome } from "../home/data";
 import { metricQuery } from "../catalog/values/queries";
 import { brandQuery } from "../shell/brand";
 import { Select } from "../shell/page";
@@ -327,9 +328,51 @@ function PageGroup({
 }
 
 /**
- * The team the Team switcher shows: the `team` in the home's address, else
- * the one this browser saved. The home's Your team, the sidebar's Pages and
- * the Metrics Book all follow it.
+ * The teams this person can pick, and which one is picked: the one `asked`
+ * for in the home's address, else the `saved` one, else none. A team that is
+ * gone counts as none picked. `saved/pin-metric.ts` reads it outside React.
+ */
+export function teamChoice(
+  shell: Shell | undefined,
+  person: boolean,
+  home: OwnHome | undefined,
+  saved: string,
+  asked?: unknown,
+) {
+  const ui = uiOf(shell);
+  const groups = (shell?.groups ?? [])
+    .map((group) => ({
+      ...group,
+      pages: group.pages.filter(
+        (page) => group.book === true || entryOn(ui, page),
+      ),
+    }))
+    .filter((group) => group.pages.length > 0);
+  const pageTeams = new Set(groups.flatMap((group) => group.teams ?? []));
+  const curated = person && !home?.fallback ? (home?.sections ?? []) : [];
+  const headings = new Map(Object.entries(shell?.team_names ?? {}));
+  for (const team of curated)
+    if (team.heading !== null) headings.set(team.role, team.heading);
+  // In the order the project declares them, as on the Teams page. A team whose
+  // pages the person cannot see still has its home.
+  const choices = new Map(
+    [
+      ...pageTeams,
+      ...curated.filter((team) => team.declared).map((team) => team.role),
+    ].map((team) => [team, headings.get(team) ?? sentence(team)]),
+  );
+  const selected =
+    typeof asked === "string" && choices.has(asked)
+      ? asked
+      : choices.has(saved)
+        ? saved
+        : "";
+  return { groups, curated, choices, selected };
+}
+
+/**
+ * The team the Team switcher shows. The home's Your team, the sidebar's Pages
+ * and the Metrics Book all follow it.
  */
 export function useTeamChoice() {
   const shell = useQuery(shellQuery);
@@ -344,44 +387,16 @@ export function useTeamChoice() {
   });
   const viewer = me?.kind === "person" ? personViewer(me.id) : "anonymous";
   const [saved, saveTeam] = useRailPreference(`team:${viewer}`);
-  const ui = uiOf(shell.data);
-  const groups = (shell.data?.groups ?? [])
-    .map((group) => ({
-      ...group,
-      pages: group.pages.filter(
-        (page) => group.book === true || entryOn(ui, page),
-      ),
-    }))
-    .filter((group) => group.pages.length > 0);
-  const pageTeams = new Set(groups.flatMap((group) => group.teams ?? []));
-  const curated =
-    me?.kind === "person" && !home.data?.fallback
-      ? (home.data?.sections ?? [])
-      : [];
-  const headings = new Map(Object.entries(shell.data?.team_names ?? {}));
-  for (const team of curated)
-    if (team.heading !== null) headings.set(team.role, team.heading);
-  // In the order the project declares them, as on the Teams page. A team whose
-  // pages the person cannot see still has its home.
-  const choices = new Map(
-    [
-      ...pageTeams,
-      ...curated.filter((team) => team.declared).map((team) => team.role),
-    ].map((team) => [team, headings.get(team) ?? sentence(team)]),
-  );
-  const selected =
-    typeof homeTeam === "string" && choices.has(homeTeam)
-      ? homeTeam
-      : choices.has(saved)
-        ? saved
-        : "";
   return {
     shell,
     me,
-    groups,
-    curated,
-    choices,
-    selected,
+    ...teamChoice(
+      shell.data,
+      me?.kind === "person",
+      home.data,
+      saved,
+      homeTeam,
+    ),
     homeTeam,
     viewer,
     saveTeam,

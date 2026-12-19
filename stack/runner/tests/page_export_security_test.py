@@ -1,12 +1,17 @@
+import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from metrics_book_runner.jobs.report_previews import (
+    PART_READ_HEADER,
+    PART_REFUSALS,
     PDF_MAX_BYTES,
     BrowserRequests,
     checked_pdf,
+    opens_rows,
 )
 
 
@@ -304,3 +309,100 @@ def test_a_page_read_part_refusal_keeps_its_own_code(
     assert calls == ["plan", "read", "fulfill"]
     assert policy.last_failure == code
     assert policy.result_ids == {result}
+
+
+def query_failure(
+    tmp_path: Path,
+    status: int,
+    error: str,
+    *,
+    opened: bool = True,
+    marked: bool = True,
+    kind: str = "page",
+    field: str | None = None,
+) -> str | None:
+    """What the render fails with after one query answered this."""
+    (tmp_path / "lock.json").write_text("[]")
+    policy = BrowserRequests(
+        "http://api:3000", "t", tmp_path, ("sales",), kind, opens_rows=opened
+    )
+    body = json.dumps({"error": error, "message": "No.", "field": field}).encode()
+    response = SimpleNamespace(
+        status=status, headers={}, body=lambda: body, dispose=lambda: None
+    )
+    policy.fetch = lambda *_args, **_kwargs: response  # type: ignore[method-assign]
+    request = SimpleNamespace(
+        url="http://api:3000/api/v1/query",
+        method="POST",
+        post_data=json.dumps({"dataset": "sales"}),
+        headers={PART_READ_HEADER: "1"} if marked else {},
+    )
+    policy.handle(
+        SimpleNamespace(
+            request=request, abort=lambda: None, fulfill=lambda **_kwargs: None
+        )
+    )
+    return policy.last_failure
+
+
+@pytest.mark.parametrize("code", sorted(PART_REFUSALS))
+def test_a_refused_part_read_leaves_the_file_to_the_page(
+    tmp_path: Path, code: str
+) -> None:
+    failed = "preview_query_failed"
+    assert query_failure(tmp_path, 403, code) is None
+    # The same refusal of any other query fails the file, such as one that a
+    # custom block sent and may have caught.
+    assert query_failure(tmp_path, 403, code, marked=False) == failed
+    # Without an open row no query of the page has a refusal to draw.
+    assert query_failure(tmp_path, 403, code, opened=False) == failed
+    assert query_failure(tmp_path, 403, code, kind="report") == failed
+    # The code alone is not enough.
+    assert query_failure(tmp_path, 400, code) == failed
+
+
+def test_a_row_rule_the_query_could_not_prove_is_left_to_the_page(
+    tmp_path: Path,
+) -> None:
+    failed = "preview_query_failed"
+    assert query_failure(tmp_path, 403, "forbidden", field="row_rules") is None
+    for field in (None, "dataset"):
+        assert query_failure(tmp_path, 403, "forbidden", field=field) == failed
+    assert (
+        query_failure(tmp_path, 403, "forbidden", field="row_rules", marked=False)
+        == failed
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "failure"),
+    [
+        (400, "answer_too_large", "preview_query_failed"),
+        (400, "engine_query_failed", "preview_query_failed"),
+        (401, "unauthorized", "preview_query_failed"),
+        (403, "forbidden", "preview_query_failed"),
+        (409, "result_publication_failed", "preview_query_failed"),
+        (429, "rate_limited", "preview_query_rate_limited"),
+        (503, "unavailable", "preview_query_unavailable"),
+    ],
+)
+def test_any_other_failed_query_fails_a_file_with_open_rows(
+    tmp_path: Path, status: int, code: str, failure: str
+) -> None:
+    assert query_failure(tmp_path, status, code) == failure
+
+
+def test_only_the_filters_of_the_job_say_that_rows_are_open() -> None:
+    assert opens_rows({"table.0.1.open": ["DK"]})
+    assert opens_rows({"table.0.1.openall": ["1"]})
+    for filters in (None, {}, {"table.0.1.closed": ["DK"]}, {"x.table.0.1.open": "1"}):
+        assert not opens_rows(filters)
+
+
+def test_the_page_draws_the_same_refusals_the_renderer_lets_through() -> None:
+    source = (
+        Path(__file__).parents[3] / "apps/web/src/pages/blocks/table/data.ts"
+    ).read_text()
+    assert f'PART_READ_HEADER = "{PART_READ_HEADER}"' in source
+    listed = source.split("const PART_REFUSALS: readonly string[] = [")[1]
+    assert set(re.findall(r'"([^"]+)"', listed.split("]")[0])) == PART_REFUSALS

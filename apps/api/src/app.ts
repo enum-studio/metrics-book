@@ -151,6 +151,7 @@ import { type Brand, DEFAULT_BRAND } from "./brand/load.js";
 import { pageBrand } from "./brand/page.js";
 import { brandRoutes, publicFontPaths } from "./brand/routes.js";
 import { bodyLimit } from "./http/body-limit.js";
+import { MAX_URL_LENGTH } from "./http/url-limit.js";
 import { createGate, asksForPage, signInRedirect } from "./http/gate.js";
 import { originCheck } from "./http/origin-check.js";
 import { compression } from "./http/compression.js";
@@ -348,7 +349,7 @@ export type AppEnv = {
   };
 };
 
-export const MAX_URL_LENGTH = 2048;
+export { MAX_URL_LENGTH };
 export const MAX_BODY_BYTES = 1024 * 1024;
 const PREVIEW_REFUSALS: Partial<Record<number, string>> = {
   400: "invalid_input",
