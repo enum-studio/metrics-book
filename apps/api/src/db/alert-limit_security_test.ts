@@ -516,7 +516,8 @@ it("lets one message over the limit say so when none before it did, and never a 
     [6, 3, ["member email last:month"]],
     [7, 3, []],
   ] as const) {
-    moved = await relimit(moved, { count, per: "month" });
+    if (moved.limit?.count !== count)
+      moved = await relimit(moved, { count, per: "month" });
     await tell(moved, day(number));
     expect(await sendAll()).toEqual(sent);
   }
