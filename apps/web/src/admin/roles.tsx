@@ -152,7 +152,7 @@ function Choices({
   const ticked = inside.filter((name) => chosen.includes(name)).length;
   const [opened, setOpened] = useState(ticked > 0);
   // A search opens the group. Closing it then holds until the search changes.
-  const [closedAt, setClosedAt] = useState<string>();
+  const [closed, setClosed] = useState(false);
   const choice = (name: string) => {
     const text = meaning(name);
     return (
@@ -196,6 +196,7 @@ function Choices({
           value={find}
           onChange={(event) => {
             setFind(event.target.value);
+            setClosed(false);
           }}
           onKeyDown={(event) => {
             // Enter ends the search; it does not send the form around it.
@@ -207,14 +208,14 @@ function Choices({
       {folded !== undefined && inside.some(inSight) && (
         <details
           className="group"
-          open={find === "" ? opened : closedAt !== find}
+          open={find === "" ? opened : !closed}
           onToggle={(event) => {
             const { open } = event.currentTarget;
             if (find === "") setOpened(open);
-            else setClosedAt(open ? undefined : find);
+            else setClosed(!open);
           }}
         >
-          <summary className="flex min-h-(--tap) cursor-pointer items-center gap-2 text-ink">
+          <summary className="flex min-h-(--tap) cursor-pointer list-none items-center gap-2 text-ink [&::-webkit-details-marker]:hidden">
             <ChevronRight
               size={14}
               aria-hidden="true"
