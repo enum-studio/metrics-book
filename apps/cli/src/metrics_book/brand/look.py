@@ -36,6 +36,7 @@ MODES = ("light", "dark")
 DEFAULT_MODES = ("system", "light", "dark")
 LABEL_CASES = ("none", "upper")
 LABEL_FONTS = ("text", "display")
+HEADINGS = ("regular", "large")
 SHADOWS = ("none", "soft", "raised", "tinted")
 DENSITIES = ("compact", "comfortable")
 # Apple's word (SwiftUI `.material`): solid, or glass on the floating layer (K10).
@@ -55,8 +56,9 @@ VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
         "layout": ("joined", "cards"),
         "change": ("pill", "inline"),
         "label": ("plain", "dotted"),
+        "text": ("regular", "bold"),
     },
-    "segmented": {"style": ("joined", "pills")},
+    "segmented": {"style": ("joined", "pills"), "selected": ("soft", "filled")},
     "nav_item": {"style": ("soft", "filled")},
     "tooltip": {"style": ("raised", "inverse")},
     "section_titles": {
@@ -65,6 +67,7 @@ VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
         "number_colour": ("muted", "previous"),
     },
     "strip": {"style": ("none", "gradient")},
+    "table": {"style": ("lines", "card")},
     "charts": {"line": ("regular", "bold"), "tooltip": ("raised", "inverse")},
 }
 # Each component's keys that are a whole number of px, with the least and most.
@@ -75,14 +78,14 @@ PILL = "pill"
 PILLS = ("chip", "nav_item", "button", "field")
 # The keys each nested object has, so a key the look does not know is named.
 KEYS = {
-    "fonts": ("text", "display", "numbers", "labels"),
+    "fonts": ("text", "display", "numbers", "labels", "headings"),
     "radius": ("control", "card", *PILLS),
     "shadow": ("card",),
     "components": tuple(cast(dict[str, object], LOOK["components"])),
 }
 COMPONENT_KEYS = {
     "rail": ("style", "active", "items", "logo_height"),
-    "section_titles": ("numbered", *VARIANTS["section_titles"]),
+    "section_titles": ("numbered", "rule", *VARIANTS["section_titles"]),
     "sign_in": (*SIGN_IN_TEXT, "image", "video", "position", "pause_button", "inset"),
 }
 FONTS_PATH = f"{BRAND_FOLDER}/{FONTS_FOLDER}"
@@ -135,6 +138,7 @@ class Fonts(TypedDict):
     display: str | dict[str, str]
     numbers: str
     labels: Labels
+    headings: str
 
 
 class Components(TypedDict):
@@ -146,6 +150,7 @@ class Components(TypedDict):
     tooltip: dict[str, str]
     section_titles: dict[str, str | bool]
     strip: dict[str, str]
+    table: dict[str, str]
     charts: dict[str, str]
     sign_in: dict[str, str]
 
@@ -351,6 +356,12 @@ def _fonts(settings: Settings, files: Mapping[str, bytes]) -> list[Check]:
             )
         if isinstance(labels := fonts.get("labels"), dict):
             checks += _labels(labels)
+        if (headings := fonts.get("headings")) is not None:
+            checks.append(
+                choice(
+                    codes.BRAND_COMPONENT, "brand.fonts.headings", headings, HEADINGS
+                )
+            )
     for name in sorted(files):
         if name.startswith(f"{FONTS_FOLDER}/"):
             checks += _font_file(name.split("/", 1)[1], files[name])
@@ -614,17 +625,19 @@ def _plain(settings: Settings) -> list[Check]:
     if isinstance(sign_in := components.get("sign_in"), dict):
         checks += _sign_in_text(sign_in)
     titles = components.get("section_titles")
-    if isinstance(titles, dict) and "numbered" in titles:
-        checks.append(
+    if isinstance(titles, dict):
+        checks += [
             verdict(
                 codes.BRAND_COMPONENT,
-                "brand.components.section_titles.numbered",
-                str(titles["numbered"]),
+                f"brand.components.section_titles.{key}",
+                str(titles[key]),
                 "true or false",
-                isinstance(titles["numbered"], bool),
+                isinstance(titles[key], bool),
                 "false",
             )
-        )
+            for key in ("numbered", "rule")
+            if key in titles
+        ]
     return checks
 
 

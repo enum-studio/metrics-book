@@ -19,6 +19,7 @@ from metrics_book.brand.look import (
     FAMILY_NAME,
     FILE_NAME,
     PILL,
+    Look,
     fallback_of,
     family_name,
     with_defaults,
@@ -238,6 +239,32 @@ def radius_css(value: object) -> str:
 
 
 CASES = {"none": "none", "upper": "uppercase"}
+# The look's choices that add tokens of their own, by the key that makes each. The
+# kit and the app read each with the default drawing as its fallback, so a project
+# that leaves the choice out has the CSS it had.
+CHOSEN = {
+    ("fonts", "headings", "large"): {
+        "type-page": "34px",
+        "type-section": "19px",
+        "leading-section": "26px",
+        "weight-heading": "500",
+    },
+    ("kpi_tiles", "text", "bold"): {"weight-kpi": "600"},
+    ("segmented", "selected", "filled"): {
+        "selected-ground": "var(--mb-accent)",
+        "selected-ink": "var(--mb-accent-ink)",
+    },
+    ("section_titles", "rule", False): {"section-rule": "0px"},
+    ("table", "style", "card"): {
+        "radius-table": "var(--mb-radius-card)",
+        "shadow-table": "var(--mb-shadow-card)",
+        "table-head": "var(--mb-sunken)",
+        "table-row": "44px",
+        "table-ink": "var(--mb-ink)",
+        "table-weight": "600",
+        "table-label": "400",
+    },
+}
 
 
 def _chosen(code: str, field: str, value: object, table: Mapping[str, object]) -> str:
@@ -256,6 +283,21 @@ def _tooltip_style(components: object) -> object:
     if isinstance(entry, dict):
         return entry.get("style", "raised")
     return "raised" if entry is None else entry
+
+
+def _choices(look: Look) -> dict[str, str]:
+    """The tokens of each choice in CHOSEN the look makes."""
+    components = look.get("components")
+    parts: dict[str, object] = {
+        **(components if isinstance(components, dict) else {}),
+        "fonts": look["fonts"],
+    }
+    return {
+        name: value
+        for (part, key, choice_made), found in CHOSEN.items()
+        if isinstance(entry := parts.get(part), dict) and entry.get(key) == choice_made
+        for name, value in found.items()
+    }
 
 
 def tokens(settings: Settings) -> dict[str, dict[str, str]]:
@@ -308,6 +350,14 @@ def tokens(settings: Settings) -> dict[str, dict[str, str]]:
         "label-case": CASES[case],
         **({"label-case-kpi": CASES[kpi_case]} if kpi_case is not None else {}),
         "label-tracking": f"{tracking:g}em",
+        # The space between letters is for capitals: a KPI label in its own case,
+        # beside labels in capitals, is set as text.
+        **(
+            {"label-tracking-kpi": "0em"}
+            if kpi_case == "none" and case != "none"
+            else {}
+        ),
+        **_choices(look),
         **{f"space-{step}": value for step, value in SPACE.items()},
         **{f"density-{key}": value for key, value in DENSITY[density].items()},
         "radius-control": radius_css(radius["control"]),
