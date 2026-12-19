@@ -1142,6 +1142,40 @@ def test_a_sync_replaces_the_tests_and_a_severity_change_alone_syncs(
     assert nodes["dbt_column:stg_a.entry"].attrs["profile_role"] == "identifier"
 
 
+def test_a_profile_setting_that_cannot_be_used_is_left_out_and_named() -> None:
+    columns = {"status": "text", "customer": "text"}
+    staging = model(
+        "stg_a",
+        "staging",
+        "select 'a' as status, 'c' as customer",
+        columns,
+        relation='"w"."s"."stg_a"',
+        meta={"metrics_book": {"profile_every_hours": 721, "profile_on_publish": True}},
+        column_meta={
+            "status": {"metrics_book": {"profile_role": "money"}},
+            "customer": {
+                "pii": True,
+                "metrics_book": {"profile_categories": ["new"]},
+            },
+        },
+    )
+    staging["columns"]["customer"]["meta"]["pii"] = True
+
+    read = read_dbt(manifest_of(staging), catalog_of(stg_a=columns), Graph(), "duckdb")
+
+    nodes = read.graph.nodes
+    assert "profile_every_hours" not in nodes["dbt_model:stg_a"].attrs
+    assert nodes["dbt_model:stg_a"].attrs["profile_on_publish"] is True
+    assert "profile_role" not in nodes["dbt_column:stg_a.status"].attrs
+    assert "profile_categories" not in nodes["dbt_column:stg_a.customer"].attrs
+    named = [line.partition(": meta.metrics_book.")[2] for line in read.ignored]
+    assert [line.split()[0] for line in named] == [
+        "profile_every_hours",
+        "profile_role",
+        "profile_categories",
+    ]
+
+
 def test_only_the_root_projects_models_are_read() -> None:
     root = model(
         "stg_a",

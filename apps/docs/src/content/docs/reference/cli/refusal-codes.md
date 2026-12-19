@@ -118,6 +118,7 @@ and add a line under Changes. Do not delete the row.
 | `records.field_unknown` | current |
 | `pipelines.reserved_name` | current |
 | `pipelines.settings_invalid` | current |
+| `pipelines.catalog_invalid` | current |
 | `pipelines.resource_unknown` | current |
 | `pipelines.column_conflict` | current |
 | `pipelines.pseudonymize_key` | current |
@@ -1175,6 +1176,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   a model no one way leads to or the dataset lacks, a metric, another model's
   measure, or anything else the definition holds that is not known. It fails
   nothing.
+- 2026-12-19: `pipelines.catalog_invalid` added. `mb check` refuses a
+  `pipelines/<name>/catalog.json` a run cannot use in full: a value over its
+  length, more than 20 labels, an unknown key or a file that is not JSON.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
 - 2026-12-18: `ops.confirmation_required` and `ops.write_required` added.

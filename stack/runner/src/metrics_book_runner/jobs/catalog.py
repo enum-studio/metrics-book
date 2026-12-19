@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -318,6 +319,24 @@ class Stretches:
             print("mbr: catalog_step_not_recorded", file=sys.stderr)
 
 
+def report_ignored(
+    context: JobContext,
+    stretches: "Stretches",
+    warnings: dict[str, int],
+    source_texts: Sequence[str],
+    profile_settings: Sequence[str],
+) -> None:
+    """Says what the catalog left out: in the job's log, on its step and as a
+    count on the sync. `mb check` refuses the same, with the fix."""
+    found = {"source_texts": source_texts, "profile_settings": profile_settings}
+    warnings.update({kind: len(lines) for kind, lines in found.items() if lines})
+    lines = [context.redact(line) for lines in found.values() for line in lines]
+    for line in lines:
+        print(f"mbr: catalog.text_ignored: {line}", file=sys.stderr)
+    if lines:
+        stretches.detail["ignored"] = lines[:20]
+
+
 def run(context: JobContext) -> None:
     digest = ""
     embedder: Embedder | None = None
@@ -336,8 +355,12 @@ def run(context: JobContext) -> None:
                 stretches.start("read catalog graph")
                 artifacts = read_artifacts(root)
         manifest, catalog = artifacts
+        ignored: list[str] = []
         sources = read_sources(
-            context.project.root, context.warehouse, context.project.stack.schedules
+            context.project.root,
+            context.warehouse,
+            context.project.stack.schedules,
+            ignored=ignored,
         )
         transform = read_dbt(
             manifest, catalog, sources, context.warehouse.sql_dialect, KEPT_TRACES
@@ -348,6 +371,7 @@ def run(context: JobContext) -> None:
             relation: name for name, relation in mart_relations(manifest).items()
         }
         warnings: dict[str, int] = {}
+        report_ignored(context, stretches, warnings, ignored, transform.ignored)
         folder_readmes = read_model_folders(
             context.project.root / "transform", manifest, warnings
         )

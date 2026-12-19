@@ -409,6 +409,26 @@ Tests run against recorded responses, never the network:
 tests prove determinism, sizes, referential integrity and every pattern in
 `docs/design/sample_data.md`.
 
+## What the catalog says of a source
+
+`pipelines/<name>/catalog.json` is optional. It holds what **Data sources**
+shows of the package:
+
+```json
+{
+  "owner": "@acme/data",
+  "description": "Orders and customers from the store.",
+  "grains": {"orders": "One row per order."},
+  "labels": ["shopify"]
+}
+```
+
+`owner` is at most 128 characters, `description` and each grain at most 512, and
+`labels` holds at most 20 names, each once. No other key is read. `mb check`
+refuses anything else (`pipelines.catalog_invalid`). These are words, so a run
+never fails on them: it publishes, leaves out what it cannot use and reports it
+in the job's log and as a catalog warning.
+
 ## Checks
 
 Add optional Python dependencies to `pipelines/requirements.in`, then run:

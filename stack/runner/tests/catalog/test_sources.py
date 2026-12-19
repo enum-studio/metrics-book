@@ -191,3 +191,21 @@ def test_resource_grain_disposition_and_primary_key() -> None:
     assert graph.nodes["raw_table:raw_shop.orders"].description == "One row per order."
     assert graph.nodes["raw_column:raw_shop.orders.id"].attrs["primary_key"] is True
     assert "primary_key" not in graph.nodes["raw_column:raw_shop.orders.amount"].attrs
+
+
+def test_a_refused_text_is_left_out_and_named_with_the_field_and_length() -> None:
+    from metrics_book_runner.catalog.graph import Node
+    from metrics_book_runner.catalog.sources import apply_source_docs
+
+    graph = Graph([Node("source:shop", "source", "source", "shop")])
+
+    refused = apply_source_docs(
+        graph, "shop", {"owner": "@shop/data", "description": "d" * 600}
+    )
+
+    assert refused == [
+        "pipelines/shop/catalog.json: description: is at most 512 characters; it is 600"
+    ]
+    source = graph.nodes["source:shop"]
+    assert source.attrs["owner"] == "@shop/data"
+    assert source.description is None

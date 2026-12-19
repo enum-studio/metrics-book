@@ -22,9 +22,13 @@ import dlt
 from dlt.common.destination import Destination
 from dlt.common.schema.utils import get_root_table
 
-from metrics_book.project import Schedule
-from metrics_book.project.labels import names
-from metrics_book.project.syncs import safe_input
+from metrics_book.project import ProjectError, Schedule
+from metrics_book.project.source_docs import (
+    describe,
+    read_source_doc,
+    source_doc_problems,
+    usable,
+)
 from metrics_book.record_publish import published_types
 from metrics_book.templates.library import library_root
 from metrics_book_runner.catalog.graph import (
@@ -44,10 +48,17 @@ from metrics_book_runner.warehouses.native import malformed, strings
 
 
 def read_sources(
-    project_root: Path, warehouse: Warehouse, schedules: tuple[Schedule, ...] = ()
+    project_root: Path,
+    warehouse: Warehouse,
+    schedules: tuple[Schedule, ...] = (),
+    *,
+    ignored: list[str] | None = None,
 ) -> Graph:
     """The source, resource, raw table and raw column nodes of each package in
     the project's pipelines/, with the edges between them.
+
+    What a package's catalog.json says is added where it can be used; the rest
+    is appended to `ignored` and fails nothing.
 
     A package that has loaded nothing has its source node and no more. dlt's
     own _dlt_* tables are left out; a table dlt made from a nested list is a
@@ -78,49 +89,38 @@ def read_sources(
         try:
             _add_tables(graph, package, tables)
             if (project_root / "access/anonymous.yml").is_file():
+                shipped = library_root() / "ecommerce/source_catalog.json"
                 doc = (
-                    library_root() / "ecommerce/source_catalog.json"
-                    if package == "sample_ecommerce"
+                    json.loads(shipped.read_text())
+                    if package == "sample_ecommerce" and shipped.is_file()
                     else None
                 )
             else:
-                doc = safe_input(
-                    project_root, f"pipelines/{package}/catalog.json", optional=True
-                )
-            if doc is not None and doc.is_file():
-                apply_source_docs(graph, package, json.loads(doc.read_text()))
+                try:
+                    doc = read_source_doc(project_root, package)
+                except ProjectError as unreadable:
+                    doc = None
+                    if ignored is not None:
+                        ignored.append(str(unreadable))
+            if doc is not None:
+                refused = apply_source_docs(graph, package, doc)
+                if ignored is not None:
+                    ignored.extend(refused)
 
         except GraphError:
             raise malformed(tables) from None
     return graph
 
 
-def apply_source_docs(graph: Graph, package: str, doc: object) -> None:
-    if not isinstance(doc, dict) or set(doc) - {
-        "owner",
-        "description",
-        "grains",
-        "labels",
-    }:
-        raise ValueError("Invalid pipeline catalog metadata")
-    labels = doc.get("labels", [])
-    if not isinstance(labels, list) or names(labels) != labels or len(labels) > 20:
-        raise ValueError("Invalid pipeline catalog labels")
-    owner = doc.get("owner")
-    description = doc.get("description")
-    grains = doc.get("grains", {})
-    if (
-        (owner is not None and (not isinstance(owner, str) or len(owner) > 128))
-        or (
-            description is not None
-            and (not isinstance(description, str) or len(description) > 512)
-        )
-        or not isinstance(grains, dict)
-        or any(
-            not isinstance(value, str) or len(value) > 512 for value in grains.values()
-        )
-    ):
-        raise ValueError("Invalid pipeline catalog owner, description or grain")
+def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
+    """Adds the words of one source, and returns what of them it left out. They
+    are display text, so nothing in them fails a run."""
+    problems = source_doc_problems(doc)
+    words: dict[str, Any] = usable(doc, problems)
+    labels = words.get("labels", [])
+    owner = words.get("owner")
+    description = words.get("description")
+    grains = words.get("grains", {})
     source = graph.nodes[source_id(package)]
     graph.nodes[source.id] = replace(
         source,
@@ -135,6 +135,7 @@ def apply_source_docs(graph: Graph, package: str, doc: object) -> None:
         for key in (resource_id(package, name), raw_table_id(f"raw_{package}", name)):
             if key in graph.nodes:
                 graph.nodes[key] = replace(graph.nodes[key], description=grain)
+    return [describe(package, problem) for problem in problems]
 
 
 def destination_tables(

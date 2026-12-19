@@ -756,6 +756,12 @@ config:
 The interval accepts whole hours from 1 to 720. From the CLI, use
 `mb model profile NAME` to read the result and add `--request` to refresh it.
 
+`profile_on_publish` is true or false. A column's `profile_role` names a
+supported role, and its `profile_categories` lists 1 to 8 unique labels of at
+most 24 characters. `mb check` refuses another value
+(`dbt_rules.profile_setting`). A run never fails on one: it publishes, leaves
+the setting out and reports it in the job's log and as a catalog warning.
+
 ### Writing descriptions for their readers
 
 1. **Describe meaning and purpose so the text survives a refactor.** Keep

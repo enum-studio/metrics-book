@@ -5,10 +5,10 @@ from dataclasses import dataclass, field
 
 from psycopg.sql import SQL, Composed, Identifier
 
+from metrics_book.project.profile_settings import approved_category_labels
 from metrics_book_runner.warehouses import WarehouseError
 from metrics_book_runner.warehouses.model_profile import (
     CategoryDeclarations,
-    approved_category_labels,
 )
 
 NAME = re.compile(r"[a-z_][a-z0-9_]{0,127}")
