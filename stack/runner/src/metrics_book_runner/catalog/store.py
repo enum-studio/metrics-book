@@ -15,8 +15,9 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from metrics_book.project.labels import Label
+from metrics_book.project.labels import TEXT_MAX, Label
 from metrics_book.project.model_folders import FolderReadme
+from metrics_book.text import cut
 from metrics_book_runner.catalog.dbt import DbtTest
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.model_authority import TrustedTest
@@ -303,8 +304,8 @@ def _replace(
             [
                 (
                     each.name,
-                    each.description,
-                    each.applies_when,
+                    cut(redact(each.description), TEXT_MAX),
+                    cut(redact(each.applies_when), TEXT_MAX),
                     each.color,
                     each.template,
                 )
@@ -457,7 +458,7 @@ def _stored_description(
     redaction could leave the start of a secret that no longer matches."""
     if description is None:
         return None
-    return redact(description)[:DESCRIPTION_LIMIT].rstrip() or None
+    return cut(redact(description), DESCRIPTION_LIMIT).rstrip() or None
 
 
 def _node_row(node: Node, search: NodeSearch | None) -> tuple[object, ...]:

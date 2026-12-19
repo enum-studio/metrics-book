@@ -194,6 +194,7 @@ def source_doc_findings(home: Path) -> list[dict[str, object]]:
                     "value": problem.value,
                     "rule": problem.rule,
                     "suggestion": problem.suggestion,
+                    **({} if problem.shown is None else {"severity": "warning"}),
                 }
             )
     return findings
@@ -301,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
             *pipeline_settings_findings(home),
             *source_doc_findings(home),
         ]:
-            failed = True
+            failed |= pipeline_finding.get("severity") != "warning"
             print(json.dumps(pipeline_finding))
         project = None
         reported = ""

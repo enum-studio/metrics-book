@@ -402,6 +402,27 @@ def test_a_refused_row_fails_the_step_and_keeps_the_others(
     ) == [("failed", 4)]
 
 
+@pytest.mark.parametrize("length", [299, 300, 301, 1_000_000])
+def test_a_long_label_is_cut_and_refuses_no_row(
+    scored_context: JobContext, length: int
+) -> None:
+    long = resource(
+        "model",
+        "dbt_model:fct_long",
+        1,
+        [check("tests", "tests_pass", 100, None)],
+        label="x" * length,
+    )
+    write_document(scored_context.project.root, document(long))
+
+    quality.run(scored_context)
+
+    assert rows(
+        scored_context.connection,
+        "select label from quality_score where resource_key = 'dbt_model:fct_long'",
+    ) == [("x" * length if length <= 300 else "x" * 299 + "…",)]
+
+
 def test_every_row_refused_keeps_the_old_scores_and_fails_the_step(
     scored_context: JobContext,
 ) -> None:

@@ -17,12 +17,18 @@ import httpx
 from psycopg import Connection
 
 from metrics_book.project import StackConfig
+from metrics_book.text import cut
 
 DIMENSIONS: Literal[1536] = 1536
 BATCH_SIZE = 64
 # OpenAI takes at most 8,192 tokens a text; a count past a full batch of them is
 # a bad answer, and the ceiling keeps embedding_usage.tokens inside its integer.
 MAX_TOKENS_PER_BATCH = BATCH_SIZE * 8192
+# A token holds at least one byte in every script, so a text of this many bytes
+# stays under the 8,192 tokens both priced models take, Gemini's prefix
+# included, and a request of this many under OpenAI's 300,000.
+INPUT_BYTES = 8_000
+REQUEST_BYTES = 300_000
 TRIES = 4
 BACKOFF_SECONDS = (1.0, 2.0, 4.0)
 TIMEOUT_SECONDS = 30.0
@@ -107,9 +113,25 @@ def cost_micro_usd(tokens: int, price: int) -> int:
     return -(-tokens * price // 1_000_000)
 
 
+def _sent(texts: list[str]) -> list[str]:
+    """The texts as a provider gets them. One too long for it is cut here and
+    nowhere else: the stored search text and its digest stay whole, so a cut
+    text is not embedded again."""
+    return [cut(text, INPUT_BYTES, in_bytes=True) for text in texts]
+
+
 def _batches(texts: list[str]) -> Iterator[list[str]]:
-    for start in range(0, len(texts), BATCH_SIZE):
-        yield texts[start : start + BATCH_SIZE]
+    batch: list[str] = []
+    size = 0
+    for text in texts:
+        weight = len(text.encode("utf-8", "replace"))
+        if batch and (len(batch) == BATCH_SIZE or size + weight > REQUEST_BYTES):
+            yield batch
+            batch, size = [], 0
+        batch.append(text)
+        size += weight
+    if batch:
+        yield batch
 
 
 def _estimate(texts: list[str], duration_ms: int) -> Call:
@@ -248,7 +270,7 @@ class OpenAiEmbedder:
         vectors: list[list[float]] = []
         calls: list[Call] = []
         try:
-            for batch in _batches(texts):
+            for batch in _batches(_sent(texts)):
                 response, duration_ms = _post(
                     self.client,
                     self.provider,
@@ -337,7 +359,7 @@ class GeminiEmbedder:
 
     def embed_with_usage(self, texts: list[str], purpose: Purpose) -> Embedded:
         # The model takes no task type, so the task goes in the text itself.
-        prefixed = [GEMINI_PREFIXES[purpose].format(text=text) for text in texts]
+        prefixed = [GEMINI_PREFIXES[purpose].format(text=text) for text in _sent(texts)]
         url = GEMINI_URL.format(model=quote(self.model, safe=""))
         vectors: list[list[float]] = []
         calls: list[Call] = []

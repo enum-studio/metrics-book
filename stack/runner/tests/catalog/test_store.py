@@ -720,6 +720,10 @@ def test_a_tests_description_and_sql_are_stored_with_it(
         replace(dbt_test("a"), description=f"Checks {secret} rows."),
         replace(dbt_test("b"), description="x" * 1995 + secret + " tail"),
         dbt_test("c"),
+        replace(dbt_test("d"), description="x" * 1999),
+        replace(dbt_test("e"), description="x" * 2000),
+        replace(dbt_test("f"), description="x" * 2001),
+        replace(dbt_test("g"), description="word " * 200_000),
     ]
     sql = model_sql.TestSql("select 1", None, ("sales",), False, False)
 
@@ -752,8 +756,12 @@ def test_a_tests_description_and_sql_are_stored_with_it(
         "select id, description from catalog_dbt_test order by id"
     ).fetchall() == [
         ("test.proj.a", "Checks [redacted] rows."),
-        ("test.proj.b", "x" * 1995 + "[reda"),
+        ("test.proj.b", "x" * 1995 + "[red…"),
         ("test.proj.c", None),
+        ("test.proj.d", "x" * 1999),
+        ("test.proj.e", "x" * 2000),
+        ("test.proj.f", "x" * 1999 + "…"),
+        ("test.proj.g", "word " * 399 + "word…"),
     ]
     assert stored_sql() == [
         ("test.proj.a", GIT_SHA, ["sales"], False, False, "select 1", None)
@@ -984,6 +992,39 @@ def test_the_database_refuses_policy_tags_that_are_not_tag_names(
         sync(connection, tagged_graph(attrs), run_id)
 
 
+@pytest.mark.parametrize("length", [499, 500, 501, 1_000_000])
+def test_a_labels_long_texts_are_redacted_and_cut_before_the_insert(
+    connection: psycopg.Connection[Any],
+    reader: psycopg.Connection[Any],
+    run_id: str,
+    length: int,
+) -> None:
+    secret = "s3cr3t-value"
+    long = "x" * length
+    after_secret = f"Uses {secret} " + "word " * 200
+    label = Label("shopify", long, after_secret, None, None)
+
+    replace_graph(
+        connection,
+        graph_of("net"),
+        run_id=run_id,
+        git_sha=GIT_SHA,
+        input_hash="a" * 64,
+        embeddings={},
+        unresolved_columns={},
+        warnings={},
+        redact=lambda text: redact(text, [secret]),
+        labels=(label,),
+    )
+
+    ((description, applies_when),) = reader.execute(
+        "select description, applies_when from catalog_label"
+    ).fetchall()
+    assert description == (long if length <= 500 else "x" * 499 + "…")
+    assert applies_when.startswith("Uses [redacted] word")
+    assert len(applies_when) <= 500 and applies_when.endswith("word…")
+
+
 def test_a_sync_replaces_the_declared_labels(
     connection: psycopg.Connection[Any],
     reader: psycopg.Connection[Any],
@@ -1096,7 +1137,6 @@ def test_the_database_refuses_a_malformed_folder_readme_and_keeps_the_old_graph(
     [
         Label("Shopify", "d", "a", None, None),
         Label("shopify", "", "a", None, None),
-        Label("shopify", "d", "a" * 501, None, None),
         Label("shopify", "d", "a", "purple", None),
         Label("shopify", "d", "a", None, "ecommerce"),
     ],

@@ -69,6 +69,22 @@ def test_a_long_first_paragraph_is_cut_at_a_word() -> None:
     assert cut.endswith("word…")
 
 
+@pytest.mark.parametrize(
+    ("readme", "length"),
+    [
+        ("x" * 300, 300),
+        ("x" * 301, 300),
+        ("x" * 1_000_000, 300),
+        ("word " * 200_000, 300),
+    ],
+)
+def test_a_summary_stays_within_its_column(readme: str, length: int) -> None:
+    shown = summary(readme)
+
+    assert shown is not None
+    assert len(shown) <= length
+
+
 def test_folders_are_each_models_folder_and_every_folder_above_it() -> None:
     assert folders_of(
         ["./models/staging/shop/a.sql", "models/marts/b.sql", "models/c.sql"]

@@ -16,7 +16,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from metrics_book.project import ProjectError
-from metrics_book.project.labels import load_labels
+from metrics_book.project.labels import FILE as LABELS_FILE
+from metrics_book.project.labels import load_labels, shortened
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import POLICY_TAGS_FILE, load_policy_tags
 from metrics_book.project.source_docs import UNSTORABLE
@@ -377,6 +378,13 @@ def run(context: JobContext) -> None:
             relation: name for name, relation in mart_relations(manifest).items()
         }
         warnings: dict[str, int] = {}
+        ignored += [
+            f"{LABELS_FILE}: labels.{name}.{field}: shown shortened, "
+            f"{shown} of {written} characters"
+            for name, field, shown, written in shortened(
+                load_labels(context.project.root)
+            )
+        ]
         report_ignored(context, stretches, warnings, ignored, transform.ignored)
         folder_readmes = read_model_folders(
             context.project.root / "transform", manifest, warnings

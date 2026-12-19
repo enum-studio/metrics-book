@@ -3,12 +3,19 @@
 from collections import deque
 from collections.abc import Mapping, Sequence
 
-from metrics_book.project.labels import Label
+from metrics_book.project.labels import TEXT_MAX, Label
 from metrics_book.semantic_rules.links import METRIC_LINK
+from metrics_book.text import cut
 from metrics_book_runner.catalog.graph import Graph, Node
 
 # The characters of a summary the api shows in a list.
 SUMMARY_LIMIT = 240
+# The UTF-8 bytes of a node's search text, and of its description in it.
+# Postgres refuses a tsvector past 1 MiB, which fails the whole sync; this
+# keeps one well under it, words of many parts included. The description is cut
+# first, so the names that follow it stay searchable.
+SEARCH_BYTES = 200_000
+SEARCH_DESCRIPTION_BYTES = 100_000
 
 
 def lineage_parents(graph: Graph) -> dict[str, list[str]]:
@@ -32,7 +39,9 @@ def label_text(node: Node, declared: Mapping[str, Label]) -> str | None:
     if not isinstance(labels, list) or not labels:
         return None
     return "Labels: " + ", ".join(
-        f"{name} ({declared[name].description})" if name in declared else str(name)
+        f"{name} ({cut(declared[name].description, TEXT_MAX)})"
+        if name in declared
+        else str(name)
         for name in labels
     )
 
@@ -62,7 +71,11 @@ def search_text(
         shown = METRIC_LINK.sub(
             lambda match: labels.get(match[1], "another metric"), text
         )
-        lines.append(shown[:SUMMARY_LIMIT] if short else shown)
+        lines.append(
+            shown[:SUMMARY_LIMIT]
+            if short
+            else cut(shown, SEARCH_DESCRIPTION_BYTES, in_bytes=True)
+        )
     alias_text = ", ".join(str(a) for a in aliases) if isinstance(aliases, list) else ""
     lines.append(
         "Aliases: "
@@ -100,4 +113,4 @@ def search_text(
             queue.extend(upstream.get(id, ()))
     if marts or roots:
         lines.append(", ".join(f"from {name}" for name in [*marts, *roots]))
-    return "\n".join(lines)
+    return cut("\n".join(lines), SEARCH_BYTES, in_bytes=True)

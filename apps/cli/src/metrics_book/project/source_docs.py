@@ -1,8 +1,9 @@
 """A pipeline package's `catalog.json`: the words the catalog shows for a source.
 
-`mb check` and the runner read the file by this one rule. The check refuses
-what is wrong with it. A run does not: these are words, so it publishes, leaves
-out what it cannot use and reports it
+`mb check` and the runner read the file by this one rule. These are words, so a
+run never fails on them: a text too long is shown shortened, anything else that
+is wrong is left out, and both are reported. The check refuses what is left out
+and only warns of what is shortened
 (docs/standards/pipelines.md, What the catalog says of a source).
 """
 
@@ -14,12 +15,13 @@ from pathlib import Path
 from metrics_book.project import ProjectError
 from metrics_book.project.labels import NAME
 from metrics_book.project.syncs import safe_input
+from metrics_book.text import cut
 
 FILE = "catalog.json"
 KEYS = ("owner", "description", "grains", "labels")
-OWNER_MAX = 128
-DESCRIPTION_MAX = 512
-GRAIN_MAX = 512
+OWNER_MAX = 256
+DESCRIPTION_MAX = 4000
+GRAIN_MAX = 4000
 LABELS_MAX = 20
 # A key or a label comes from the file, so a message shows only this much of it.
 SHOWN = 64
@@ -37,6 +39,8 @@ class SourceDocProblem:
     suggestion: str
     # The top-level key a run leaves out for this, none for the whole file.
     key: str | None = None
+    # For a text that is only too long: how much of it is shown.
+    shown: int | None = None
 
 
 class SourceDocsError(ProjectError):
@@ -62,9 +66,14 @@ def describe(package: str, problem: SourceDocProblem) -> str:
     )
 
 
-def left_out(package: str, problem: SourceDocProblem) -> str:
-    """What a run reports. A key with anything wrong in it goes whole: one long
-    grain drops every grain."""
+def reported(package: str, problem: SourceDocProblem) -> str:
+    """What a run reports of one problem. A key with anything refused in it goes
+    whole: one grain that is not text drops every grain."""
+    if problem.shown is not None:
+        return (
+            f"{relative(package)}: {problem.field}: shown shortened, "
+            f"{problem.shown} of {problem.value} characters"
+        )
     if problem.key is None:
         what = "the file"
     else:
@@ -73,11 +82,23 @@ def left_out(package: str, problem: SourceDocProblem) -> str:
 
 
 def usable(doc: object, problems: list[SourceDocProblem]) -> dict[str, object]:
-    """The keys of the file that nothing is wrong with."""
+    """The keys of the file a run can use, a text too long cut to its limit."""
     if not isinstance(doc, dict):
         return {}
-    refused = {problem.key for problem in problems}
-    return {key: doc[key] for key in KEYS if key in doc and key not in refused}
+    refused = refused_keys(problems)
+    words = {key: doc[key] for key in KEYS if key in doc and key not in refused}
+    for key, limit in (("owner", OWNER_MAX), ("description", DESCRIPTION_MAX)):
+        if isinstance(words.get(key), str):
+            words[key] = cut(words[key], limit)
+    grains = words.get("grains")
+    if isinstance(grains, dict):
+        words["grains"] = {name: cut(it, GRAIN_MAX) for name, it in grains.items()}
+    return words
+
+
+def refused_keys(problems: list[SourceDocProblem]) -> set[str | None]:
+    """The top-level keys a run leaves out."""
+    return {problem.key for problem in problems if problem.shown is None}
 
 
 def read_source_doc(project_root: Path, package: str) -> object:
@@ -175,8 +196,9 @@ def _text(field: str, value: object, limit: int) -> list[SourceDocProblem]:
         SourceDocProblem(
             field,
             len(value),
-            f"is at most {limit} characters",
+            f"is at most {limit} characters; a longer one is shown shortened",
             f"Shorten `{field}` by {len(value) - limit} characters.",
+            shown=len(cut(value, limit)),
         )
     ]
 

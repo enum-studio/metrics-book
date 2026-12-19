@@ -16,16 +16,14 @@
         "additionalProperties": false,
         "properties": {
           "description": {
-            "description": "What the label groups, in one sentence.",
+            "description": "What the label groups, in one sentence. The catalog shows at most 500 characters.",
             "type": "string",
-            "minLength": 1,
-            "maxLength": 500
+            "minLength": 1
           },
           "applies_when": {
-            "description": "When an agent or a person puts the label on a resource.",
+            "description": "When an agent or a person puts the label on a resource. The catalog shows at most 500 characters.",
             "type": "string",
-            "minLength": 1,
-            "maxLength": 500
+            "minLength": 1
           },
           "color": {
             "description": "The chip colour on screens.",

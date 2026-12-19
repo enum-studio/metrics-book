@@ -24,8 +24,9 @@ from dlt.common.schema.utils import get_root_table
 
 from metrics_book.project import ProjectError, Schedule
 from metrics_book.project.source_docs import (
-    left_out,
     read_source_doc,
+    refused_keys,
+    reported,
     source_doc_problems,
     usable,
 )
@@ -113,8 +114,8 @@ def read_sources(
 
 
 def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
-    """Adds the words of one source, and returns what of them it left out. They
-    are display text, so nothing in them fails a run."""
+    """Adds the words of one source, and returns what of them it left out or
+    shortened. They are display text, so nothing in them fails a run."""
     problems = source_doc_problems(doc)
     words: dict[str, Any] = usable(doc, problems)
     labels = words.get("labels", [])
@@ -135,7 +136,13 @@ def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
         for key in (resource_id(package, name), raw_table_id(f"raw_{package}", name)):
             if key in graph.nodes:
                 graph.nodes[key] = replace(graph.nodes[key], description=grain)
-    return [left_out(package, problem) for problem in problems]
+    refused = refused_keys(problems)
+    # A shortened text under a key left out whole is not shown at all.
+    return [
+        reported(package, problem)
+        for problem in problems
+        if problem.shown is None or problem.key not in refused
+    ]
 
 
 def destination_tables(

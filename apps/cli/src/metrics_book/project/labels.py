@@ -13,10 +13,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from metrics_book.project import parse_yaml, validate
+from metrics_book.text import cut
 
 FILE = "labels.yml"
 PREFIX = "label:"
 LIMIT = 200
+# The characters of a label's description and applies_when the catalog shows,
+# which catalog_label's checks hold. A longer one is cut, never refused.
+TEXT_MAX = 500
+TEXTS = ("description", "applies_when")
 NAME = re.compile(r"[a-z][a-z0-9_]{0,62}")
 TAG = re.compile(r"label:[a-z][a-z0-9_]{0,62}")
 
@@ -76,6 +81,17 @@ def meta_labels(node: Mapping[str, object]) -> list[str]:
         if isinstance(meta, Mapping):
             found.extend(names(meta.get("labels")))
     return list(dict.fromkeys(found))
+
+
+def shortened(labels: Mapping[str, Label]) -> list[tuple[str, str, int, int]]:
+    """Every text the catalog shows shortened: the label's name, the field, the
+    characters shown and the characters written."""
+    return [
+        (name, field, len(cut(text, TEXT_MAX)), len(text))
+        for name, label in labels.items()
+        for field in TEXTS
+        if len(text := getattr(label, field)) > TEXT_MAX
+    ]
 
 
 def load_labels(root: Path) -> dict[str, Label]:
