@@ -150,6 +150,8 @@ function Choices({
   const inside = folded?.names ?? [];
   const ticked = inside.filter((name) => chosen.includes(name)).length;
   const [opened, setOpened] = useState(ticked > 0);
+  // A search opens the group. Closing it then holds until the search changes.
+  const [closedAt, setClosedAt] = useState<string>();
   const choice = (name: string) => {
     const text = meaning(name);
     return (
@@ -203,16 +205,18 @@ function Choices({
       {names.filter(inSight).map(choice)}
       {folded !== undefined && inside.some(inSight) && (
         <details
-          open={opened || find !== ""}
+          open={find === "" ? opened : closedAt !== find}
           onToggle={(event) => {
-            // A search opens it for as long as it lasts, and no longer.
-            if (find === "") setOpened(event.currentTarget.open);
+            const { open } = event.currentTarget;
+            if (find === "") setOpened(open);
+            else setClosedAt(open ? undefined : find);
           }}
         >
           <summary className="flex min-h-(--tap) cursor-pointer items-center gap-2 text-ink">
             <span className="font-medium">{folded.label}</span>
             <span className="text-meta text-ink-secondary">
-              {inside.length} roles{ticked > 0 && `, ${String(ticked)} ticked`}
+              {inside.length} {inside.length === 1 ? "role" : "roles"}
+              {ticked > 0 && `, ${String(ticked)} ticked`}
             </span>
           </summary>
           <div className="flex flex-col gap-2 ps-4">
