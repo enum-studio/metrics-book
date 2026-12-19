@@ -74,7 +74,7 @@ const uniqueRanges = (ranges: readonly Range[]) => [
  * datasets of the metrics it draws. A custom block with `period: false` sets
  * its own days, so its datasets are pinned to no dates: the dataset, the page's
  * other filters, row rules and masks bound the export there as they do a
- * dataset with no date.
+ * dataset with no date. So are the datasets of a table with `period: false`.
  */
 export async function pageExportPeriods(
   principal: Principal,
@@ -107,6 +107,13 @@ export async function pageExportPeriods(
     remember(ref.dataset, await dateOf(ref.dataset, ref.metric));
   const customDatasets = new Set<string>();
   const ownDays = new Set<string>();
+  // A table with `period: false` reads its rows of every date, in each dataset
+  // it reads as the reader has it. A split they did not pick reads nothing.
+  const undated = new Set<string>();
+  for (const { table } of sections.flatMap(({ blocks }) => blocks))
+    if (table?.period === false)
+      for (const { dataset } of [table, ...metricRefs(table)])
+        if (typeof dataset === "string") undated.add(dataset);
   for (const { custom } of sections.flatMap(({ blocks }) => blocks))
     for (const dataset of custom?.datasets ?? [])
       (custom?.period === false ? ownDays : customDatasets).add(dataset);
@@ -148,7 +155,7 @@ export async function pageExportPeriods(
           { dataset: string; date: string; range: Range; metrics: Set<string> }
         >();
         for (const { ref, range } of waterfallRequests(spec, periods)) {
-          if (ownDays.has(ref.dataset)) continue;
+          if (ownDays.has(ref.dataset) || undated.has(ref.dataset)) continue;
           if (
             dates.get(ref.dataset)?.size === 1 &&
             ranges.some(
@@ -183,7 +190,7 @@ export async function pageExportPeriods(
     }
   }
   return [...dates].flatMap(([dataset, dimensions]) => {
-    if (ownDays.has(dataset)) return [];
+    if (ownDays.has(dataset) || undated.has(dataset)) return [];
     const pinned = uniqueRanges([
       ...ranges,
       ...trends.flatMap((trend) =>

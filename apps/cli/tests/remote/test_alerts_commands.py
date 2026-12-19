@@ -77,7 +77,10 @@ def test_alert_preview_reports_failures_from_the_remote_harness(serve: Serve) ->
                 ),
             )
         )
-        send(request, json.dumps({"notifications": [], "failures": 2}).encode())
+        send(
+            request,
+            json.dumps({"notifications": [], "channels": [], "failures": 2}).encode(),
+        )
 
     with serve(respond) as origin:
         for output in (["--json"], []):

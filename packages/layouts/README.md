@@ -41,8 +41,11 @@ These do nothing yet:
 - `parts.actions.labels`
 - `parts.actions.counts`
 
-While a field is in use or holds typed text, the web app keeps the arrangement it
-has, so no resize loses what was typed.
+While someone is in a text box (text, number, email or URL) of the filters, the
+page's buttons or the questions, or it still holds what they typed there, the web
+app keeps the arrangement it has. A popover, sheet or open menu of theirs holds
+it too while it has the focus. Search, date and select fields and tick boxes do not, and the
+currency only while it is in use, since the address keeps it.
 
 ## A file
 
@@ -126,8 +129,10 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
 
 ## Where a page differs from its file
 
-- An `mb-bar` row is one slim bar only where the body is the one block
-  (`body.scroll: block`). On a page that scrolls, the tabs and the filters each
-  take a line under the title, and the filters do not stick.
+- The one slim bar above is drawn as one only where the body is the one block
+  (`body.scroll: block`). On a page that scrolls, the tabs take a line of their
+  own and the filters do not stick. They stand under the tabs; without tabs, from
+  640 they share the title's line where they fit beside it and the buttons, and
+  else take the next one.
 - On an entity page with `title.facts: line`, the default, the tabs take a line
   of their own, whatever row the layout gives them.

@@ -15,6 +15,7 @@ import {
 import { BlockEmpty } from "../state";
 import type { BlockProps } from "../types";
 import { sentence as words } from "../../../shell/text";
+import { ShortText } from "../../../catalog/short-text";
 
 /** What each tier does for the area, in the order a reader takes it in. */
 export const TIER_ROWS = [
@@ -56,7 +57,9 @@ function MetricCardView({
         )}
       </div>
       {metric.summary !== undefined && metric.summary !== null && (
-        <p className="text-ink-secondary">{metric.summary}</p>
+        <p className="text-ink-secondary">
+          <ShortText text={metric.summary} />
+        </p>
       )}
       <GuideFigure
         metric={{ dataset: metric.dataset, metric: metric.name }}

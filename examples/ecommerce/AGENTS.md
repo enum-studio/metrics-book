@@ -1330,9 +1330,16 @@ the proof and the `suggestion` a form that passes. It reads these forms:
 
 The rows follow the page's period through the first metric of the main dataset.
 Without one that has a date in `semantic/metric_values.yml`, the table lists rows
-of every date, the page, `get_page` and the exports say so on it (`All dates`),
-and `mb check` warns with `pages.table_period`, naming a metric to add. Write
-`period: false` on a table meant to list every date. A page where nothing follows
+of every date and `mb check` warns with `pages.table_period`, naming a metric to
+add. Write `period: false` on a table meant to list every date, such as a list of
+how things stand now. The whole table is then read without a period, also where
+its metrics have a date: rows, columns of other datasets, totals and opened rows,
+on the screen, in `get_page` and in every export. Without it, a page that lists no
+period still narrows a table with dated metrics to the shell's default period.
+`change` compares two periods, so `mb check` refuses it there
+(`pages.table_change`). Such a table says `All dates`, unless a script draws it. One
+whose rows ignore the period a page lists says so too, or `Rows from all dates`
+when a column of another dataset still follows it. A page where nothing follows
 the period offers no period or comparison filter.
 
 A `map` block places one point per value of `points` (a dimension such as
@@ -1456,6 +1463,12 @@ metrics. `mb check` refuses an unknown or hidden metric
 (`shell.home_metric_unknown`, with the nearest name), a repeat
 (`shell.home_metric_repeated`) and more than 8
 (`shell.home_metrics_too_many`).
+A team's numbers lead its members' home instead: the metrics curated on the
+team's home (`mb curation teams view ROLE`), in order, the first 8 each person
+may see, under a title that names the team. `home.metrics` is then for readers
+with no team, a team home without metrics and the demo's visitor, and a
+person's own pins lead before both. `mb curation home --json` gives each team's
+`key_numbers`. Changing a team's list is curation: only when a person tells you.
 `shell.yml`'s `ui` block says which web app sections are served. Edit it with
 `mb shell ui on|off`, `mb shell sections off|on <section>...` and
 `mb shell links set <kind> <https template>|--none` (also `unset`); `--dry-run`

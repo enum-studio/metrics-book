@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { AlertTriangle, House } from "lucide-react";
+import { AlertTriangle, EyeOff, House } from "lucide-react";
 import { ApiError } from "../api/client";
 import { EmptyState, ErrorState, Loading, RefusalState } from "../shell/states";
 import { foldersIn, itemsIn } from "../space/order";
@@ -70,6 +70,8 @@ export default function SavedPage() {
                   <span className="sv-ico">
                     {pin.state === "ok" ? (
                       <House size={16} aria-hidden="true" />
+                    ) : pin.state === "hidden" ? (
+                      <EyeOff size={16} aria-hidden="true" />
                     ) : (
                       <AlertTriangle size={16} aria-hidden="true" />
                     )}
@@ -83,7 +85,11 @@ export default function SavedPage() {
                       </Link>
                     )}
                     <span className="sv-sub-line">
-                      {pin.state === "ok" ? pin.kind : "No longer available"}
+                      {pin.state === "ok"
+                        ? pin.kind
+                        : pin.state === "hidden"
+                          ? "Hidden for you"
+                          : "No longer available"}
                     </span>
                   </span>
                   {pin.state !== "ok" && (
