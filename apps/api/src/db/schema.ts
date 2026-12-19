@@ -3873,7 +3873,9 @@ export const alertChannelEvent = pgTable(
     ),
     check(
       "alert_channel_event_tries",
-      sql`${table.tries} between 0 and 3 and (${table.notBefore} is null or ${table.status}='pending')`,
+      // Not `between`: its dump has brackets that a restored database drops, and the
+      // restore test compares the two.
+      sql`${table.tries} >= 0 and ${table.tries} <= 3 and (${table.notBefore} is null or ${table.status}='pending')`,
     ),
     check(
       "alert_channel_event_state",

@@ -918,7 +918,7 @@
         },
         "alert_channel_event_tries": {
           "name": "alert_channel_event_tries",
-          "value": "\"alert_channel_event\".\"tries\" between 0 and 3 and (\"alert_channel_event\".\"not_before\" is null or \"alert_channel_event\".\"status\"='pending')"
+          "value": "\"alert_channel_event\".\"tries\" >= 0 and \"alert_channel_event\".\"tries\" <= 3 and (\"alert_channel_event\".\"not_before\" is null or \"alert_channel_event\".\"status\"='pending')"
         },
         "alert_channel_event_state": {
           "name": "alert_channel_event_state",
