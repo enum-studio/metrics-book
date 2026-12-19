@@ -7,83 +7,152 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-**Start a run now.** A person whose role holds the new `ops/run` permission starts the whole chain from **Catalog > Data sources** or with `mb ops refresh`, and reads it with `mb ops refresh-status`. The shipped policy gives it to admins.
+Nothing yet.
 
-To upgrade:
+## 0.5.25 (2026-12-19)
 
-- Run `mb access policies sync` and deploy the change. Until then nobody may start a run.
-- Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
-- Migration 0151 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` before you upgrade.
+Project format 4. To upgrade: `mb upgrade 0.5.25`.
 
-A currency code in a name or a stored value is written in capitals, so `excl_vat_aed`
-reads "excl VAT AED". This covers 25 codes, up from EUR, GBP and USD. A code that is
-also a word, such as `try` or `top`, is left as it is.
+Alerts can post to Slack channels, be limited and be reset, a person can start a data
+run now, and a trend sets last year's value against the right month.
 
-A table in a Page's Markdown export and in `get_page` heads its dimension and record
-columns as the screen does: "Product category", not
-`dim_products_base__products.product_category`, or the column's own `label`. A script
-that looks for the field name in the heading must look for the words instead.
+**Before you upgrade**
 
-The rows behind a number show each number in the `format` of its field, such as 40
-for a quantity and €12.50 for a price. A number without a format loses only its
-trailing zeros. The same holds for the text of `mb metric rows`, and `rows.columns` in
-the API has the new `format`. The CSV and `--json` keep the stored value.
+- Six migrations, `0147` to `0152`, apply themselves when the api starts.
+- Migration 0151 needs the database role `chain_owner`. The stack creates it before the
+  api migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql`
+  first.
 
-The rows behind a number no longer show a column that is worked out from another
-model where more than one way may lead there from its own, such as a dimension of the
-customers that is the name of their country. An interval join (`many_to_many`) beside the join to
-that model counts as a second way. The same goes for a column whose definition holds
-anything a list cannot be certain of: a metric, another model's measure, a model named
-whole, `with_relationships` or an unknown word. `mb check` fails nothing for it. It
-notes the column as `metric_values.rows_unused` with the reason and what would show
-it. `mb metric columns` no longer offers such a column, or names the datasets that
-leave it out in `left_out_in`. The
-list also leaves out the period's date where an interval join stands beside a join to
-the calendar. There a row could be listed once per day.
+**After you upgrade**
 
-To upgrade, run `mb check` and read its `metric_values.rows_unused` notes. Change the
-definition or the joins as a note says, choose another column, or leave it. Columns
-worked out from others are missing from these lists until the first catalog sync after
-the upgrade.
+- Run `mb fmt`. The design kit is 0.7.0, and until a report has its new kit block
+  `mb check` warns with `kit.block.stale`.
+- Run `mb check` and read what is new: `policy_tags.unplaced_dimension`,
+  `metric_values.rows_unused`, `page.many_queries` and warnings for long texts. None of
+  them fails the check.
+- To let admins start runs, run `mb access policies sync --dry-run`, then
+  `mb access policies sync`, and deploy. Until then nobody may start a run. Nothing
+  else in this release needs a sync.
+- After a deploy, alerts are checked once the first catalog sync of the new version is
+  done.
 
-**A text that is too long no longer stops a run.** A source's
-`pipelines/<name>/catalog.json` with a long `owner` or `description`, or a key it
-does not hold, passed `mb check` and then failed the chain. So did a label over
-500 characters in `labels.yml`, a very large text on any node, and a model or
-column with a profile setting out of range, or `profile_categories` on a column
-that is `pii` or not a category. A run now publishes all of it:
+**What changes without a choice**
 
-- `owner` holds 256 characters, up from 128, and `description` and each grain
-  4,000, up from 512. A longer one is cut at its last whole word and ends with
-  "…". The run reports how much is shown, and `mb check` warns without failing.
-- A label's `description` and `applies_when` are cut at 500 characters the same
-  way. `mb check` used to refuse them and now warns.
-- Search embeds the first 8,000 bytes of a node's text, so a 12 KB description
-  that went whole before is now cut. A text already embedded keeps its vector
-  until it changes. Search holds the first 100,000 bytes of a description. The
-  text itself stays whole.
-- What cannot be used at all is left out and reported: a wrong type, an unknown
-  key, more than 20 labels, a bad profile setting. `mb check` refuses these,
-  naming the file, the field and what to change.
+- A trend and a tile's sparkline set each month, week or day against its own step a
+  year or a period earlier. They used to pair the two by their place in the list, so
+  where either side had a step without rows, comparison values now stand elsewhere. A
+  step without a comparison reads as no value. The tile's headline numbers are
+  unchanged.
+- Filters in a page's bar narrow each other's lists: with a category chosen, the next
+  filter lists that category's subcategories. "Show all" lists everything. Where two
+  filters are on one model, name the upper one with `under:` in `shell.yml`. Set
+  `narrowed: false` to list every value of one filter.
+- A table column without a `label` of its own is headed with the metric's label. A
+  table in a page's Markdown export and in `get_page` heads its dimension and record
+  columns as the screen does, such as "Product category". A script that looks for the
+  field name in a heading must look for the words.
+- Pivots and tables follow `value_order`.
+- A currency code in a name or a stored value is written in capitals, so
+  `excl_vat_aed` reads "excl VAT AED". A code that is also a word, such as `try` or
+  `top`, is left as it is.
+- A Markdown export and `get_page` write stored values as plain text. A value that
+  holds a formatting character has a backslash before it.
+- The rows behind a number show each number in the `format` of its field. The same
+  holds for the text of `mb metric rows`, and `rows.columns` in the API has the new
+  `format`. The CSV and `--json` keep the stored value.
+- The rows behind a number no longer show a column worked out from another model where
+  more than one way may lead there. `mb check` notes it as
+  `metric_values.rows_unused` with the reason. Columns worked out from others are
+  missing from these lists until the first catalog sync after the upgrade.
+- A policy tag on a dimension holds in every query that names the dimension. A reader
+  the tag is masked for can be refused where a query answered before.
+- Settings > Access replaces Settings > People. It shows what each person can do and
+  which role or rule gives it.
+- Notes and records show the author's name.
+- A table in a PowerPoint export fits its place on the slide.
 
-A project these rules refuse already fails its chain, so there is nothing to
-migrate.
+**Send an alert to Slack channels.** Off until a project names a channel. List it under
+`notifications.slack_channels` in `stack.yml` and add `channel:<name>` to an alert's
+`notify`. The Slack app needs `channels:read` and `groups:read` too, and the app added
+to the channel. **What the role `viewer` may see goes to everybody in the Slack
+channel**, with or without a Metrics Book account, including guests from outside your
+company, and it stays there. A number that viewers may not see is not sent. If a policy
+of yours keeps some people out by an attribute, add a rule that denies `principal_kind`
+`channel` for that data. `/alerts/` needs an owner in `.github/CODEOWNERS`.
+`mb alerts test` says for each channel whether it would be sent.
 
-**A page that fits 40 queries opens in the browser too.** A page could pass
-`mb check`, show at most 40 queries in `mb pages plan` and then be empty in the
-browser, refused with `page.too_many_queries`. The browser leaves the comparison
-line of a tile's sparkline until a reader points at it, and the API counted each
-of those lines as one more query. It now counts the page as it reads it whole.
-There is nothing to do.
+**Know when a message did not arrive.** An alert says "not delivered" or "not
+confirmed", with the reason, in the inbox and beside its numbers.
 
-**`mb check` counts a page's queries over row rules.** On a dataset with row
-rules the API reads each number, sparkline and trend once for the period and once
-for its comparison, and `mb check` counted them once. It now counts both. It also
-counts a pivot's queries, and a weekly trend's comparison with the period before.
-The limit stays 40. From 32 queries up `mb check` warns with `page.many_queries`, gives the count
-and asks you to run `mb pages plan`. A page it newly refuses is one the API
-already refuses, at the latest on the days its comparison shares a week with its
-period. Move the blocks the suggestion names to a sub page.
+**Limit and reset alerts.** `max_messages: { count: 3, per: week }`, or
+`mb alerts set --id ID --max-messages 3/week`, limits emails and Slack messages. The
+inbox still records everything. `mb alerts reset ID`, or Reset on an opened alert,
+checks a personal or team alert again and sends if it still fires. An opened alert says
+when it was last checked.
+
+**Start a run now.** A person whose role holds the new `ops/run` permission starts the
+whole chain from **Catalog > Data sources** or with `mb ops refresh`, and reads it with
+`mb ops refresh-status`. The shipped policy gives it to admins.
+`manual_runs_per_day` in `stack.yml` bounds everybody together, 10 by default, and 0
+turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
+
+**Choose more of the look.** Large headings, bold tiles, filled choices and card tables
+are new settings. A page layout can also say more about a page's header. Left out, a
+page draws as before.
+
+**A text that is too long no longer stops a run.** It is published, cut at a word with
+"…", and `mb check` warns without failing:
+
+- A source's `owner` holds 256 characters, up from 128, and `description` and each
+  grain 4,000, up from 512. A label's `description` and `applies_when` hold 500.
+- Search embeds the first 8,000 bytes of a node's text, so a 12 KB description that
+  went whole before is now cut. A text already embedded keeps its vector until it
+  changes.
+- What cannot be used at all is left out, reported by the run and refused by
+  `mb check`: a wrong type, an unknown key, more than 20 labels, a bad profile setting,
+  or `profile_categories` on a `pii` or identifier column. A project with any of these
+  already failed its chain, except for a column declared in yml that the build does not
+  make, which `mb check` now refuses too.
+
+**A page that fits 40 queries opens in the browser too.** `mb check` also counts the
+queries of comparisons over row rules and of pivots, and warns from 32. A page it newly
+refuses is one the api already refuses. Move the blocks it names to a sub page.
+
+- Head columns in words, with currency codes in capitals ([#859](https://github.com/enum-studio/metrics-book/pull/859))
+- Count a page's queries the same everywhere ([#858](https://github.com/enum-studio/metrics-book/pull/858))
+- Write the rows behind a number in their field's format ([#857](https://github.com/enum-studio/metrics-book/pull/857))
+- Pair a trend with its comparison by step, not by position ([#856](https://github.com/enum-studio/metrics-book/pull/856))
+- Show a long text shortened instead of dropping it or failing the run ([#855](https://github.com/enum-studio/metrics-book/pull/855))
+- Keep the home's Customize panel inside its drawer ([#854](https://github.com/enum-studio/metrics-book/pull/854))
+- Bring the conventions records up to two changes that missed them ([#853](https://github.com/enum-studio/metrics-book/pull/853))
+- Leave out categories a run cannot trust, and refuse them in mb check ([#852](https://github.com/enum-studio/metrics-book/pull/852))
+- Hold a changed message limit at once, and count only what may have arrived ([#851](https://github.com/enum-studio/metrics-book/pull/851))
+- Publish past a bad source text, and refuse it in mb check ([#850](https://github.com/enum-studio/metrics-book/pull/850))
+- Give the sample note of the values test its author ([#849](https://github.com/enum-studio/metrics-book/pull/849))
+- Classify the Slack channel alert tables as part of the backup ([#848](https://github.com/enum-studio/metrics-book/pull/848))
+- Show a check time only when a check looked at the alert as it is now ([#847](https://github.com/enum-studio/metrics-book/pull/847))
+- Limit how many messages an alert sends ([#846](https://github.com/enum-studio/metrics-book/pull/846))
+- Read records from a server that does not name their author ([#845](https://github.com/enum-studio/metrics-book/pull/845))
+- Reset an alert, and say when it was last checked ([#844](https://github.com/enum-studio/metrics-book/pull/844))
+- Count the datasets of each restricted domain and check targets as the write does ([#843](https://github.com/enum-studio/metrics-book/pull/843))
+- Draw what a layout says of its rows, the top bar and each part ([#842](https://github.com/enum-studio/metrics-book/pull/842))
+- Let a project choose large headings, bold tiles, filled choices and card tables ([#841](https://github.com/enum-studio/metrics-book/pull/841))
+- Show who has access on one Access page ([#840](https://github.com/enum-studio/metrics-book/pull/840))
+- Say what shortens an export with open rows ([#839](https://github.com/enum-studio/metrics-book/pull/839))
+- Hold a dimension's policy tag in every query that names it ([#838](https://github.com/enum-studio/metrics-book/pull/838))
+- Hold the date and worked out columns of a list to the one way ([#837](https://github.com/enum-studio/metrics-book/pull/837))
+- Write data as text in a page's Markdown ([#836](https://github.com/enum-studio/metrics-book/pull/836))
+- Fit PowerPoint tables to their place on the slide ([#835](https://github.com/enum-studio/metrics-book/pull/835))
+- Name who wrote a note and make notes comfortable to write ([#834](https://github.com/enum-studio/metrics-book/pull/834))
+- Head table columns with metric labels and order pivots and tables by value_order ([#828](https://github.com/enum-studio/metrics-book/pull/828))
+- Check alerts once the data run has written its catalog ([#827](https://github.com/enum-studio/metrics-book/pull/827))
+- List the Slack app's permissions in one place, with a manifest ([#826](https://github.com/enum-studio/metrics-book/pull/826))
+- Say on the alert when its message was not delivered ([#825](https://github.com/enum-studio/metrics-book/pull/825))
+- Send an alert to the Slack channels it names ([#824](https://github.com/enum-studio/metrics-book/pull/824))
+- Narrow a filter's list by the other chosen filters ([#823](https://github.com/enum-studio/metrics-book/pull/823))
+- Start a run now from Data sources ([#822](https://github.com/enum-studio/metrics-book/pull/822))
+- Start a run now: the database, the API and the command ([#821](https://github.com/enum-studio/metrics-book/pull/821))
+- Read an alert for a Slack channel as any viewer, or not at all ([#818](https://github.com/enum-studio/metrics-book/pull/818))
 
 ## 0.5.24 (2026-12-19)
 
