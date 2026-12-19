@@ -403,7 +403,7 @@ it("writes a number as its field's format says, and without one as it is", async
     },
   }));
   const rows = [...(shown()?.querySelectorAll("tbody tr") ?? [])].map((row) =>
-    [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+    [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
   );
   expect(rows).toEqual([
     ["40", "€12.50", "40", "40.0000"],
