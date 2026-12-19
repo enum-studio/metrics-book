@@ -45,7 +45,7 @@ In the alert's form, switch on Limit messages and choose a number a day, week or
 
 The last message says that it is the last. Alerts shows what the limit held back as unread, with "Slack: not sent" or "Email: not sent" beside it, also when In app is off for the alert.
 
-If the alert still applies to the same day, week or month when the new week starts, the next check sends it. A daily alert has usually moved on to a newer day by then, so what was held back stays in Alerts only. A daily digest comes whatever the limit.
+If the alert still applies to the same day, week or month when the new day, week or month starts, the next check sends it. A daily alert has usually moved on to a newer day by then, so what was held back stays in Alerts only. A daily digest comes whatever the limit.
 
 You can change the limit at any time. It holds at once, and what was sent before counts. If the new limit is used up already, one more message comes to say so.
 

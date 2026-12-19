@@ -247,12 +247,18 @@ and it lists the values. Spec:
   channel itself gets and a thread hides it.
 - **Nobody goes quiet without that line.** The event keeps in `last_line` that it
   carried it. A limit set below what was sent already, or a last message without
-  an answer from the provider, would end in silence. So over the limit, when no
-  confirmed message with the line exists in the window, one `extra` message goes
-  out with it, at most one a window. If that one is not confirmed either, the
+  an answer from the provider, would end in silence. So over the limit, when the
+  newest confirmed message of the window did not carry the line, one `extra`
+  message goes out with it, at most one a window. A line counts only for a limit
+  of the same kind: "the last today" does not say that the week is used up, so a
+  limit changed from a day to a week says it again. So does one that was raised,
+  sent more and was lowered again. If that one is not confirmed either, the
   admins get the channel's notice with the reason `message_limit`; a person has
-  the inbox. A confirmed line counts for its whole window, also when the limit was
-  raised after it and lowered again.
+  the inbox.
+- **The line is true for emails that another rule keeps back.** After the first
+  email of a period, a person gets at most one more a day from an alert. What
+  that keeps out of the emails of an alert with a limit shows in the inbox too,
+  because its last email said that Metrics Book has the rest.
 - **A message that was held back is no failure.** The inbox and the opened alert
   say "not sent" with the limit, and an alert's Slack channel reads "held back by
   the message limit" (`limited`), not "not delivered".

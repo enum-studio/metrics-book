@@ -359,14 +359,21 @@ begin
     continue when not gained;
     -- One more email per person, rule and the local day it is due. The unique index
     -- decides among those queued; quiet hours can move one to another day than its own.
-    continue when channel_name='email' and exists (select from public.alert_message_event e
+    if channel_name<>'email' or not exists (select from public.alert_message_event e
       where e.recipient_user_id=recipient and e.rule=rule_name and e.channel='email' and e.kind='changed'
-        and (e.released_at at time zone setting.timezone)::date=(due at time zone setting.timezone)::date);
-    insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,email_day)
-      values(msg.id,next_sequence,recipient,channel_name,rule_name,'changed',due,current_state,
-        case when channel_name='email' then (due at time zone setting.timezone)::date end)
-      on conflict do nothing;
-    get diagnostics created=row_count;
+        and (e.released_at at time zone setting.timezone)::date=(due at time zone setting.timezone)::date) then
+      insert into public.alert_message_event(message_id,sequence,recipient_user_id,channel,rule,kind,due_at,state,email_day)
+        values(msg.id,next_sequence,recipient,channel_name,rule_name,'changed',due,current_state,
+          case when channel_name='email' then (due at time zone setting.timezone)::date end)
+        on conflict do nothing;
+      get diagnostics created=row_count;
+    end if;
+    -- The last message of a limit says that Metrics Book shows what comes after it. So what
+    -- this rule keeps out of a limited alert's emails is in the inbox, also for a person who
+    -- left the inbox out.
+    if created=0 and channel_name='email' and jsonb_typeof(current_state->'message_limit') is not distinct from 'object' then
+      update public.notification n set inbox_visible=true where n.id=any(queued) and n.recipient_user_id=recipient and not n.inbox_visible;
+    end if;
     if created>0 then
       events=events||jsonb_build_array(jsonb_build_object('channel',channel_name,'kind','changed','sequence',next_sequence));
     end if;
@@ -427,7 +434,10 @@ begin
     exit when allowed is null;
     -- What was sent in this window, or may have been, over every period of the alert. A
     -- reason listed here proves that nothing was posted. A reset starts the count over.
-    select count(*),coalesce(bool_or(e.last_line is not null and e.status='done'),false),coalesce(bool_or(e.last_line='extra'),false)
+    select count(*),
+      coalesce((array_agg(e.last_line is not null and e.state->'message_limit'->'per'=allowed->'per' order by e.attempted_at desc)
+        filter (where e.status='done'))[1],false),
+      coalesce(bool_or(e.last_line='extra') filter (where e.state->'message_limit'->'per'=allowed->'per'),false)
       into used,said,extra from public.alert_message m join public.alert_message_event e on e.message_id=m.id
       where m.recipient_user_id=chosen.recipient_user_id and m.channel=chosen.channel and m.rule=chosen.rule
         and e.released_at is not null and coalesce(e.reason,'') not in ('address','channel_disabled',
@@ -439,7 +449,9 @@ begin
           (select r.reset_at from public.team_alert_rule r where r.id::text=chosen.state->>'team_rule_id'));
     -- The last message the limit allows says that it is the last. When none that said so is
     -- known to have arrived, as after a limit that was lowered or a send without an answer,
-    -- one more goes out to say it, at most one a window.
+    -- one more goes out to say it, at most one a window. Only the newest one that arrived
+    -- counts, and only for a limit of its own kind: "the last today" does not tell that the
+    -- week is used up, and a message without the line after it told that more come.
     line=case when used+1=(allowed->>'count')::integer then 'within'
       when used>=(allowed->>'count')::integer and not said and not extra then 'extra' end;
     exit when used<(allowed->>'count')::integer or line is not null;
@@ -620,7 +632,10 @@ begin
     -- What was sent in this window, or may have been, over every period of the alert. It
     -- counts exactly when alert_channel_told counts its values as told, so a message that is
     -- tried again is counted afresh. A channel has no timezone, so its windows are UTC's.
-    select count(*),coalesce(bool_or(e.last_line is not null and e.status='done'),false),coalesce(bool_or(e.last_line='extra'),false)
+    select count(*),
+      coalesce((array_agg(e.last_line is not null and e.state->'message_limit'->'per'=allowed->'per' order by e.attempted_at desc)
+        filter (where e.status='done'))[1],false),
+      coalesce(bool_or(e.last_line='extra') filter (where e.state->'message_limit'->'per'=allowed->'per'),false)
       into used,said,extra from public.alert_channel_event e
       where e.channel=chosen.channel and e.rule=chosen.rule and e.released_at is not null
         and not public.alert_channel_unsent(e.reason)

@@ -489,6 +489,16 @@ it("lets one message over the limit say so when none before it did, and never a 
   ).toMatchObject({ kinds: ["email fired"] });
   expect(await sendAll()).toEqual([]);
 
+  // "The last today" does not say that the month is used up.
+  let widened = await teamRule({ count: 2, per: "day" });
+  for (const number of [1, 2]) await tell(widened, day(number));
+  expect(await sendAll()).toEqual(["member email", "member email last:day"]);
+  widened = await relimit(widened, { count: 2, per: "month" });
+  await tell(widened, day(3));
+  expect(await sendAll()).toEqual(["member email last:month"]);
+  await tell(widened, day(4));
+  expect(await sendAll()).toEqual([]);
+
   // Without an answer to it either, still at most one over the limit.
   const unanswered = await teamRule({ count: 1, per: "month" });
   for (const number of [1, 2]) {
@@ -547,6 +557,33 @@ it("shows a held-back alert unread in the inbox of a person who left the inbox o
   ]);
 });
 
+it("shows in the inbox what a second email of the day would have said, because the last one said so", async () => {
+  const limited = await personalRule({ count: 2, per: "day" });
+  const unlimited = await personalRule(null);
+  for (const rule of [limited, unlimited]) {
+    // A person who chose email alone for this alert.
+    await owner.query(
+      "update notification_setting set rule_channels=rule_channels||jsonb_build_object($1::text,array['email']) where user_id='member'",
+      [rule.name],
+    );
+    for (const groups of [["DK"], ["DK", "SE"], ["DK", "NO", "SE"]])
+      await tell(rule, day(1), { groups }).then(() => sendAll());
+  }
+  const shown = async (rule: Rule) =>
+    (
+      await owner.query<{ country: string }>(
+        `select "group"->>'country' as country from notification where rule=$1 and inbox_visible order by 1`,
+        [rule.name],
+      )
+    ).rows.map(({ country }) => country);
+  expect(await outcomes(limited)).toEqual([
+    `email ${day(1)} done ok`,
+    `email ${day(1)} done ok`,
+  ]);
+  expect(await shown(limited)).toEqual(["NO"]);
+  expect(await shown(unlimited)).toEqual([]);
+});
+
 it("changes the limit of a person's own alert in place, with the messages that wait", async () => {
   let rule = await personalRule({ count: 1, per: "month" });
   const stored = async () =>
@@ -575,7 +612,11 @@ it("changes the limit of a person's own alert in place, with the messages that w
   expect(await sendAll()).toEqual(["member email"]);
   rule = { ...rule, limit: null };
   await tell(rule, day(4));
-  expect(await setPersonalLimit(rule, { count: 1, per: "month" })).toBe(true);
+  const lowered: Limit = { count: 1, per: "month" };
+  expect(await setPersonalLimit(rule, lowered)).toBe(true);
+  expect(await sendAll()).toEqual(["member email last:month"]);
+  rule = { ...rule, limit: lowered };
+  await tell(rule, day(5));
   expect(await sendAll()).toEqual([]);
 
   // Only its owner's, and only within the bounds.
@@ -672,9 +713,12 @@ it("applies a changed limit at once, and records it as any other edit", async ()
   rule = await relimit(rule, null);
   for (const number of [3, 4]) await tell(rule, day(number));
   expect(await sendAll()).toEqual(["member email", "member email"]);
-  // What was sent without a limit counts once there is one again.
+  // What was sent without a limit counts once there is one again. The newest message
+  // did not say that it was the last, so one more does.
   rule = await relimit(rule, { count: 4, per: "month" });
   await tell(rule, day(5));
+  expect(await sendAll()).toEqual(["member email last:month"]);
+  await tell(rule, day(6));
   expect(await sendAll()).toEqual([]);
   expect(
     (
@@ -896,6 +940,17 @@ it("says in a Slack channel that the limit is reached, and tells the admins when
   await queue(4, one);
   expect(await sendChannels()).toEqual(["leadership last:month"]);
   await queue(5, one);
+  expect(await sendChannels()).toEqual([]);
+  expect(await reasonsToAdmins()).toEqual([]);
+
+  // The channel was told of the day, not that the month is used up.
+  for (const number of [1, 2])
+    await queue(number, { count: 2, per: "day" }, "margin_flat");
+  expect(await sendChannels()).toEqual(["leadership", "leadership last:day"]);
+  const month: Limit = { count: 2, per: "month" };
+  await queue(3, month, "margin_flat");
+  expect(await sendChannels()).toEqual(["leadership last:month"]);
+  await queue(4, month, "margin_flat");
   expect(await sendChannels()).toEqual([]);
   expect(await reasonsToAdmins()).toEqual([]);
 

@@ -135,7 +135,7 @@ If the alert still fires for the same day, week or month when the new window sta
 
 A daily digest covers all alerts in one message, so it comes whatever the limit and uses up none of it. A reset starts the count over.
 
-A changed limit holds at once, also for a message that still waits, and what was sent before it counts. If the new limit is used up already, one more message goes out to say so, at most one in each window. The same happens when nothing confirmed that the last message arrived. If that one is not confirmed either, the project admins get a notice for a Slack channel. Changing only the limit of a personal alert starts no new check. Any other change on the screen replaces it with a new alert, and its count starts over.
+A changed limit holds at once, also for a message that still waits, and what was sent before it counts. If the new limit is used up already, one more message goes out to say so, at most one in each window. That holds too when you change the limit from a day to a week, or raise it and lower it again. The same happens when nothing confirmed that the last message arrived. If that one is not confirmed either, the project admins get a notice for a Slack channel. Changing only the limit of a personal alert starts no new check. Any other change on the screen replaces it with a new alert, and its count starts over.
 
 ## Choose channels and delivery times
 

@@ -731,6 +731,10 @@ it("opens demo screens and me without granting access to settings data", async (
       path: "/api/v1/me/alerts/7ca1354f-579a-4a72-9802-a2747c12a4c2",
     },
     {
+      method: "PATCH",
+      path: "/api/v1/me/alerts/7ca1354f-579a-4a72-9802-a2747c12a4c2",
+    },
+    {
       method: "POST",
       path: "/api/v1/me/alerts/7ca1354f-579a-4a72-9802-a2747c12a4c2/reset",
     },
