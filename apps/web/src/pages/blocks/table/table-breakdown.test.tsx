@@ -57,6 +57,13 @@ it("reads no part before a row is opened, then every row's at once", async () =>
   ]);
 });
 
+it("reads the parts of a table with period: false without dates, as its rows", async () => {
+  await open("?table.0.0.open=Footwear", { ...TABLE, period: false });
+  expect(served.queries).toHaveLength(1);
+  expect(served.queries[0]?.aql).toContain("products.sub_category");
+  expect(served.queries[0]?.aql).not.toMatch(/filters|ordered_at/u);
+});
+
 it("says which parts overlap and which do not add up, never of a rate", async () => {
   const { router } = await open("?table.0.0.openall=1");
   expect(notes()).toEqual([

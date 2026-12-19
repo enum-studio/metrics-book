@@ -13,6 +13,14 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { createAdminActions } from "./admin-action.js";
 import { createAuditRead } from "./audit-read.js";
 import { createTeamCuration } from "./team-curation.js";
+import { createTeamNumbers } from "./team-numbers.js";
+import { ServiceError } from "./query.js";
+import { createHiddenNumbers } from "./hidden-numbers.js";
+import { curationRoutes } from "../rest/curation.js";
+import type { Resource } from "../auth/authenticate.js";
+import type { Home } from "./home.js";
+import type { AppEnv } from "../app.js";
+import { Hono } from "hono";
 import { createPageService } from "./pages.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
@@ -1243,4 +1251,89 @@ it("lists the declared teams in the project's order and refuses to curate any ot
   expect((await list()).sections.map(({ role }) => role)).not.toContain(
     "viewer",
   );
+});
+
+it("leads a member's home with the team's numbers they may see, at most eight", async () => {
+  const names = Array.from({ length: 10 }, (_, at) => `m${String(at)}`);
+  for (const name of names)
+    await owner.query(
+      `insert into catalog_node(id,kind,layer,name,label,dataset,datasets,attrs)
+       values ($1,'metric','semantic',$2,$2,'sales','{sales}','{"tags":[]}')`,
+      [`metric:sales.${name}`, name],
+    );
+  const before = await service.read(actor, randomUUID(), "sales_viewer", {
+    manage: "true",
+  });
+  await apply(
+    edit(
+      "sales_viewer",
+      before.sections[0]?.revision ?? "0",
+      names.map((name) => ({ kind: "metric", target_name: `sales.${name}` })),
+    ),
+  );
+  const recorded: string[] = [];
+  const numbers = createTeamNumbers({
+    pool: owner,
+    teams: TEAMS,
+    hidden: createHiddenNumbers({
+      authorizer,
+      catalog: deps.catalog,
+      // As masking does: a tag withholds m1's number from the member alone.
+      queries: () => ({
+        metricWithholding: (principal) => ({
+          withheld: (_dataset, name) =>
+            Promise.resolve(
+              principal.id === member.id && name === "m1"
+                ? new ServiceError(403, "masked_field_use", "Withheld.")
+                : null,
+            ),
+          record: (requestId) => {
+            recorded.push(requestId);
+            return Promise.resolve();
+          },
+          adopt: () => undefined,
+        }),
+      }),
+    }),
+  });
+  const refs = (...kept: string[]) =>
+    kept.map((name) => ({ dataset: "sales", metric: name }));
+  const theirs = refs("m0", "m2", "m3", "m4", "m5", "m6", "m7", "m8");
+
+  const routes = new Hono<AppEnv>();
+  routes.use(async (c, next) => {
+    c.set("requestId", randomUUID());
+    await next();
+  });
+  routes.route(
+    "/",
+    curationRoutes(
+      () => Promise.resolve(member),
+      { via: "api" } as Resource,
+      service,
+      () => null,
+      {
+        lead: numbers.ofSections,
+        read: () => Promise.resolve({}),
+      } as unknown as Home,
+    ),
+  );
+  const response = await routes.request("/me/home");
+  const body = (await response.json()) as {
+    sections: { role: string; key_numbers?: unknown }[];
+  };
+  expect(response.status, JSON.stringify(body)).toBe(200);
+  expect(
+    body.sections.find((home) => home.role === "sales_viewer")?.key_numbers,
+  ).toEqual(theirs);
+  expect(recorded.length).toBeGreaterThan(0);
+
+  const team = { ...member, roles: ["sales_viewer"] };
+  expect(await numbers.ofRoles(team, randomUUID())).toEqual([theirs]);
+  expect(await numbers.ofRoles({ ...team, id: "other" }, randomUUID())).toEqual(
+    [refs("m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7")],
+  );
+  expect(
+    await numbers.ofRoles({ ...team, roles: ["viewer"] }, randomUUID()),
+  ).toEqual([]);
 });

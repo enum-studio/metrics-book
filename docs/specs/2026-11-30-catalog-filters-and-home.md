@@ -178,6 +178,14 @@ prototype is the reference. These amend H1:
   pages. The Saved card goes; Saved is in the sidebar.
 - **Your team** shows its curated pages only. Its KPI row goes, because the
   team's dashboard holds the same numbers.
+- **A team's metrics are its members' key numbers** (the owner, 18 December
+  2026, changing the line above). The list is the person's own pins, else the
+  picked team's metrics (the first team's in `shell.yml` order when none is
+  picked), else the project's `home.metrics`. Withheld numbers drop before 8 are
+  taken. The 30 November reason no longer holds: a team looks after more key
+  numbers than any one page shows, and they replace the project's row instead of
+  adding one. Those metrics are no longer name cards under Your team; its pages,
+  areas, reports and metrics past the eighth stay.
 - The header holds the title and freshness only. The lede goes for a
   returning person.
 
@@ -196,6 +204,11 @@ New table `pin`: `user_id` (FK, cascade), `kind` (`metric`, `page`, `report`,
 - A pin you can no longer see is hidden, not deleted. A pin whose target was
   renamed or removed shows as "Moved or removed" with an unpin button, the rule
   team curation uses.
+- A pinned metric whose number you may not see reads "Hidden for you", with an
+  unpin button (`state: "hidden"`). A key number of the project's that you may
+  not see is left out before the home takes its eight. The API decides both by
+  the rule a page uses (`withheldMetric`), so no tile is drawn empty (18
+  December 2026).
 
 Pin from a resource's header, from the right-click menu, from the command menu,
 and with `p` on a focused row.

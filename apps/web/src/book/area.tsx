@@ -19,6 +19,7 @@ import { ErrorState, Loading, RefusalState } from "../shell/states";
 import { sentence } from "../shell/text";
 import type { AreaAnswer, AreaMetric, AreaSumTerm } from "./area-api";
 import { areaQuery, readingTime } from "./data";
+import { ShortText } from "../catalog/short-text";
 
 const route = getRouteApi("/shell/wide/book/areas/$area");
 
@@ -103,7 +104,9 @@ function MetricCard({ metric }: { metric: AreaMetric }) {
         )}
       </div>
       {metric.summary !== null && (
-        <p className="text-ink-secondary">{metric.summary}</p>
+        <p className="text-ink-secondary">
+          <ShortText text={metric.summary} />
+        </p>
       )}
       <div className="mt-auto flex pt-1">
         <BookFigure figure={metric} size="line" />

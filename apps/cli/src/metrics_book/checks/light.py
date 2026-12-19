@@ -59,6 +59,8 @@ FAST_SUITE = (
 # One test each of two long files, part of every light run. They hold each
 # variable the api, the runner, an image or compose names to the lists of names a
 # project may not declare, so a change in any of those folders can fail them.
+# reserved_name_guards_security_test.py, in the fast suite, fails when either is
+# no longer here, or no longer at the path named here.
 FAST_NODES = (
     (
         Path("apps/cli/tests/secrets/host_launch_security_test.py"),

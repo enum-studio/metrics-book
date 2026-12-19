@@ -29,13 +29,15 @@ function Icon({ icon: Glyph }: { icon: LucideIcon }) {
   );
 }
 
-function CardText({ title, meta }: { title: string; meta: string }) {
+function CardText({ title, meta }: { title: string; meta?: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate font-medium" title={title}>
         {title}
       </span>
-      <span className="truncate text-meta text-ink-muted">{meta}</span>
+      {meta !== undefined && (
+        <span className="truncate text-meta text-ink-muted">{meta}</span>
+      )}
     </span>
   );
 }
@@ -107,7 +109,7 @@ function CuratedCard({ item }: { item: Curated }) {
       <Icon icon={item.kind === "page" ? LayoutDashboard : FileText} />
       <CardText
         title={item.label}
-        meta={item.kind === "page" ? "Page" : "Report"}
+        meta={item.kind === "page" ? undefined : "Report"}
       />
     </KindLink>
   );
@@ -125,8 +127,14 @@ function Cards({ children }: { children: ReactNode }) {
  * Your team: the curated home of the person's role (H1a: its pages only),
  * or, where nobody curated one, the project's pages for the team the sidebar
  * shows. The demo's visitor reads the second, since it has no role home.
+ * A team's metrics that lead the home as numbers are not repeated as cards.
  */
-export function TeamSection() {
+export function TeamSection({
+  led,
+}: {
+  /** The team whose numbers lead the home now, and which they are. */
+  led?: { role: string; targets: ReadonlySet<string> };
+}) {
   const { shell, me, groups, curated, choices, selected } = useTeamChoice();
   const person = me?.kind === "person";
   const home = useQuery({ ...ownHomeQuery, enabled: person });
@@ -142,7 +150,13 @@ export function TeamSection() {
   // A curated home whose items the person may not see falls back to the pages.
   const teams = (chosen.length > 0 ? chosen : curated).flatMap((team) => {
     const items = team.items.filter(
-      (item): item is Curated => !("unavailable" in item),
+      (item): item is Curated =>
+        !("unavailable" in item) &&
+        !(
+          led?.role === team.role &&
+          item.kind === "metric" &&
+          led.targets.has(item.target_name)
+        ),
     );
     return items.length === 0 ? [] : [{ ...team, items }];
   });
@@ -252,7 +266,7 @@ export function TeamSection() {
                             ? page.reading_minutes === undefined
                               ? "Guide"
                               : `Guide · ${String(page.reading_minutes)} min read`
-                            : "Data app"
+                            : undefined
                         }
                       />
                     </Link>
