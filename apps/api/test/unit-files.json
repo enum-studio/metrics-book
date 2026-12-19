@@ -46,6 +46,7 @@
   "src/services/page-asks.test.ts",
   "src/services/page-export-conditions.test.ts",
   "src/services/page-export-periods.test.ts",
+  "src/services/page-export-address.test.ts",
   "src/services/page-export-scope.test.ts",
   "src/services/page-markdown.test.ts",
   "src/services/page-metric-names.test.ts",
