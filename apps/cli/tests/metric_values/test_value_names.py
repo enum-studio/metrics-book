@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from metrics_book.checks.metric_values import Finding, check_root
+from metrics_book.page_catalog import named_fields
+from metrics_book.semantic_rules.aml import read_repo
 
 AML = """
 Model products {
@@ -98,3 +100,17 @@ def test_names_nobody_could_use_are_refused(
     assert finding.code == f"metric_values.{code}"
     assert finding.field == field
     assert said in finding.suggestion
+
+
+def test_an_order_travels_with_its_field_whatever_the_type(tmp_path: Path) -> None:
+    (tmp_path / "products.model.aml").write_text(AML)
+    values = {
+        "value_order": {"products.launched": ["2026"], "products.category": ["tv"]}
+    }
+
+    fields = named_fields(values, read_repo(tmp_path))
+
+    assert [(each["field"], each["order"]) for each in fields] == [
+        ("products.category", ["tv"]),
+        ("products.launched", ["2026"]),
+    ]

@@ -47,7 +47,7 @@ export function metricRowsRoutes(
       {
         summary: "List the rows behind a number",
         description:
-          "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.",
+          "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.",
       },
       rowsAnswer,
       200,

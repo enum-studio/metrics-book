@@ -186,8 +186,8 @@ function Readers({ name }: { name: string }) {
         </ul>
       )}
       {truncated && <p className="mt-2 text-meta text-ink-muted">{CUT}</p>}
-      <Link to="/admin/people" className="link mt-2 inline-block">
-        Open People
+      <Link to="/admin/access" className="link mt-2 inline-block">
+        Open Access
       </Link>
     </>
   );

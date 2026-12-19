@@ -74,13 +74,45 @@ function listsHtml(accept = ""): boolean {
     });
 }
 
+const signInPath = (path: string) =>
+  `/sign-in?return=${encodeURIComponent(path)}`;
+
+/** A saved Access search can hold an email. Keep only the tab and list before sending a document or carrying its address to sign-in. */
+export function redirectLegacyAccess(
+  c: Context,
+  destination: "access" | "sign-in",
+): Response | undefined {
+  const page = /^\/admin\/(people|access)\/?$/u.exec(
+    c.req.path.toLowerCase(),
+  )?.[1];
+  if (page === undefined) return undefined;
+  const query = new URL(c.req.url).searchParams;
+  if (!query.has("q")) return undefined;
+
+  const clean = new URLSearchParams();
+  if (page === "people") {
+    const view = query.get("view");
+    if (view === "automatic") clean.set("tab", "rules");
+    if (view === "no-access") clean.set("show", "no-access");
+  } else {
+    if (query.get("tab") === "rules") clean.set("tab", "rules");
+    const show = query.get("show");
+    if (show === "invited" || show === "suspended" || show === "no-access")
+      clean.set("show", show);
+  }
+  const path =
+    clean.size > 0 ? `/admin/access?${clean.toString()}` : "/admin/access";
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "no-referrer");
+  return c.redirect(destination === "sign-in" ? signInPath(path) : path, 302);
+}
+
 /** The 302 to sign-in, with the path and query only, so neither address names a host. */
 export function signInRedirect(c: Context): Response {
+  const clean = redirectLegacyAccess(c, "sign-in");
+  if (clean !== undefined) return clean;
   const { pathname, search } = new URL(c.req.url);
-  return c.redirect(
-    `/sign-in?return=${encodeURIComponent(pathname + search)}`,
-    302,
-  );
+  return c.redirect(signInPath(pathname + search), 302);
 }
 
 /** An empty cookie or header is no credential. */

@@ -27,7 +27,7 @@ it.each([
   ["/search", "Search"],
   ["/settings", "Settings"],
   ["/settings/alerts", "Settings"],
-  ["/admin/people", "Settings"],
+  ["/admin/access", "Settings"],
 ])("names the section of %s as %s", (path, label) => {
   expect(sectionOf(path)?.label).toBe(label);
 });

@@ -56,6 +56,7 @@ import {
   tableRowsStand,
   type PartsGap,
   type TableBreakdown,
+  partsText,
 } from "@metrics-book/charts/table-breakdown";
 import type { PageFilters } from "../../filters";
 import { inputsOf, scopedInput, type Parameter } from "../types";
@@ -992,15 +993,25 @@ export const tableQuery = (
 
 /**
  * Why a row's parts did not come, in one line under the row; undefined for a
- * failure that another try may get past.
+ * failure that another try may get past. Why they are refused names fields and
+ * tags, which the reader of a public demo is not told, as in an export. The
+ * demo's own limit names neither.
  */
-export const partsFailure = (error: Error) =>
-  error instanceof TableJoinError ||
-  (error instanceof ApiError && error.status < 500 && error.status !== 429)
-    ? isLocked(error)
-      ? LOCKED_TEXT
-      : error.message
-    : undefined;
+export const partsFailure = (error: Error, by: string, anonymous: boolean) => {
+  const unjoined = error instanceof TableJoinError;
+  if (
+    !unjoined &&
+    (!(error instanceof ApiError) ||
+      // 0 is a connection that was lost.
+      error.status === 0 ||
+      error.status >= 500 ||
+      error.status === 429)
+  )
+    return undefined;
+  if (anonymous && (unjoined || error.kind !== "demo_result_too_large"))
+    return partsText.refused(by);
+  return isLocked(error) ? LOCKED_TEXT : error.message;
+};
 
 /**
  * The refusals a file can hold: each says what this reader may not see. A limit

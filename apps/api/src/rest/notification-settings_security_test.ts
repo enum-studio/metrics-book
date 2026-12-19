@@ -755,6 +755,26 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
   expect(
     (await call(read.accessToken, "list_personal_alerts")).structuredContent,
   ).toEqual({ alerts: [created.structuredContent] });
+  // A connector is told people by id and name, never by address. A sign-in with
+  // no name of its own has its address as one, so it gets null.
+  const named = await migrator.query<{ id: string }>(
+    `update "user" set name='Sam Reyes' where lower(email)=lower($1) returning id`,
+    [signedIn.email],
+  );
+  const recipients = z
+    .object({
+      people: z.array(
+        z.strictObject({ id: z.string(), name: z.string().nullable() }),
+      ),
+    })
+    .parse(
+      (await call(read.accessToken, "list_alert_recipients")).structuredContent,
+    ).people;
+  expect(recipients).toContainEqual({
+    id: named.rows[0]?.id,
+    name: "Sam Reyes",
+  });
+  expect(JSON.stringify(recipients)).not.toContain("@");
   expect(
     await call(read.accessToken, "remove_personal_alert", { id }),
   ).toMatchObject({

@@ -108,6 +108,62 @@ export function viaMbCli(principal: Principal): boolean {
   );
 }
 
+/** The channels a person's name may travel on. */
+const NAME_CHANNELS: readonly Principal["via"][] = [
+  "browser",
+  "mcp",
+  "api",
+  "cli",
+];
+
+/**
+ * Whether a caller is told who other people are: a signed-in person or a
+ * service account, on a channel listed above. A visitor, an export renderer
+ * and a preview are not. It is a list of who may be told, so a new kind of
+ * caller is told nothing until it is added.
+ */
+export function mayNamePeople(principal: Principal): boolean {
+  return (
+    (principal.kind === "person" || principal.kind === "service_account") &&
+    NAME_CHANNELS.includes(principal.via) &&
+    principal.page_export === undefined &&
+    principal.alert_test === undefined &&
+    principal.observePreviewCatalog === undefined
+  );
+}
+
+/**
+ * Whether a channel may carry another person's email address. Only a person's
+ * own browser session and `mb` do; MCP and every other OAuth client get the
+ * name (docs/specs/2026-11-07-people-access.md: no service-account or MCP
+ * access to people's addresses). An impersonating admin reads as MCP does.
+ */
+export function mayCarryEmail(principal: Principal): boolean {
+  if (
+    !mayNamePeople(principal) ||
+    principal.kind !== "person" ||
+    principal.impersonation !== undefined
+  )
+    return false;
+  if (principal.via === "browser")
+    return principal.connection?.kind === "session";
+  return viaMbCli(principal);
+}
+
+/**
+ * The name a caller is told for a person or account, or null. Every answer
+ * that names someone goes through here. A sign-in with no name of its own
+ * stores its email address as the name, so a name holding `@` goes only where
+ * an address may.
+ */
+export function nameFor(
+  principal: Principal,
+  name: string | null | undefined,
+): string | null {
+  if (!name || !mayNamePeople(principal)) return null;
+  return name.includes("@") && !mayCarryEmail(principal) ? null : name;
+}
+
 /** The original sign-in behind a browser or delegated person credential. */
 export function session(principal: Principal): string | null {
   const connection = principal.connection;

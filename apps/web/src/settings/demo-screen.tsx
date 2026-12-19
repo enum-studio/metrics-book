@@ -3,6 +3,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { AuditEvents } from "../admin/audit-events";
 import { AuditFiltersForm } from "../admin/audit";
 import { ServiceAccountDetails } from "../admin/service-accounts";
+import { AccessTabs, useAccessFilter } from "../admin/access-tabs";
 import { AdminSearch, Page } from "../admin/ui";
 import type { components } from "../api/schema";
 import { DataRow, DataTable } from "../shell/data-table";
@@ -22,12 +23,22 @@ import { AlertSetupLink, NotificationForm } from "./notifications";
 
 const DemoOperations = lazy(() => import("./demo-operations"));
 
-/** As the People page lists them: address, roles, status, last sign-in. */
+/** As the Access page lists them: person, role, right on top, team, last sign-in. */
 const PEOPLE_ROWS = [
-  [DEMO_ADMIN.email, "Workspace admin", "Active", "26 Nov"],
-  ["jordan.lee@example.com", "Marketing", "Invited", "Never"],
-  ["maya.chen@example.com", "Finance", "Active", "26 Nov"],
-  ["sam.rivera@example.com", "Marketing", "Active", "25 Nov"],
+  [DEMO_ADMIN.email, "Admin", "", "", "26 Nov"],
+  ["jordan.lee@example.com", "Viewer", "", "Marketing", "Invited, 6 days left"],
+  [
+    "maya.chen@example.com",
+    "Viewer",
+    "Reads Finance. Sets targets for Sales",
+    "Finance",
+    "26 Nov",
+  ],
+  ["sam.rivera@example.com", "Viewer", "Sees Email", "Marketing", "25 Nov"],
+] as const;
+const RULE_ROWS = [
+  ["Group finance", "Viewer", "Reads Finance", "Finance", "Google"],
+  ["Group marketing", "Viewer", "", "Marketing", "Google"],
 ] as const;
 
 const TEAM_HOMES = [
@@ -172,50 +183,46 @@ function Section({
   );
 }
 
-function People() {
-  const route = getRouteApi("/shell/notree/administration/admin/people");
-  const { q } = route.useSearch();
-  const navigate = route.useNavigate();
-  const words = (q ?? "").trim().toLowerCase().split(/\s+/u);
-  const people = PEOPLE_ROWS.filter((row) =>
+function Access() {
+  const route = getRouteApi("/shell/notree/administration/admin/access");
+  const { tab } = route.useSearch();
+  const [q, setQ] = useAccessFilter(tab);
+  const words = q.trim().toLowerCase().split(/\s+/u);
+  const onRules = tab === "rules";
+  const rows = (onRules ? RULE_ROWS : PEOPLE_ROWS).filter((row) =>
     words.every((word) => row.join(" ").toLowerCase().includes(word)),
   );
   return (
     <>
-      <Section title="Members">
+      <AccessTabs
+        tab={tab}
+        counts={{ people: PEOPLE_ROWS.length, rules: RULE_ROWS.length }}
+      />
+      <div className="sm:w-72">
         <AdminSearch
-          label="Search people"
+          label={onRules ? "Search sign-in rules" : "Search people"}
           placeholder="Search"
-          value={q ?? ""}
-          onChange={(value) => {
-            void navigate({
-              search: { q: value || undefined },
-              replace: true,
-            });
-          }}
+          value={q}
+          onChange={setQ}
         />
-        {people.length > 0 ? (
-          <Table
-            label="People"
-            head={["Person", "Roles", "Status", "Last sign-in"]}
-            rows={people}
-          />
-        ) : (
-          <EmptyState title="Nothing matches this search">
-            Try another address, role or status.
-          </EmptyState>
-        )}
-      </Section>
-      <Section title="Domains and groups">
+      </div>
+      {rows.length > 0 ? (
         <Table
-          label="Domains and groups"
-          head={["Who gets in", "Roles", "Signs in with"]}
-          rows={[
-            ["Group finance", "Finance", "Google"],
-            ["Group marketing", "Marketing", "Google"],
+          label={onRules ? "Sign-in rules" : "People"}
+          head={[
+            onRules ? "Who gets in" : "Person",
+            "Role",
+            "On top of the role",
+            "Team",
+            onRules ? "Signs in with" : "Last sign-in",
           ]}
+          rows={rows}
         />
-      </Section>
+      ) : (
+        <EmptyState title="Nothing matches this search">
+          Try another address or role.
+        </EmptyState>
+      )}
     </>
   );
 }
@@ -397,7 +404,7 @@ const VIEWS: Readonly<Record<string, () => ReactNode>> = {
       />
     </>
   ),
-  "/admin/people": () => <People />,
+  "/admin/access": () => <Access />,
   "/admin/curation": () => <TeamHomes />,
   "/admin/service-accounts": () => (
     <Section title="Warehouse checks" panel>

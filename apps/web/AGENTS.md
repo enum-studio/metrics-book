@@ -49,7 +49,7 @@ own:
 | `src/search/`                                       | `/search`                                                                                                 | 15                        |
 | `src/reports/`                                      | `/reports`, `/reports/{path}`                                                                             | 16                        |
 | None: the api renders them, in `apps/api/src/auth/` | `/sign-in`, `/consent`, `/device`                                                                         | 17                        |
-| `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/people`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
+| `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/access`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
 | `src/admin/ops/`                                    | `/admin/ops`                                                                                              | 19                        |
 
 A screen needs a new route, search param or dependency: ask the owner of
@@ -122,7 +122,7 @@ stages it, its catalog seeded by the real catalog job and cached under
 spec's table at 1920, 1280, 768 and 375 px (wide monitor, laptop, tablet,
 phone) in light and dark into
 `test-results/check-ui/`, which it empties first. The dev person is the
-deployment's first database admin, so People manages access there. Each shot
+deployment's first database admin, so Access manages access there. Each shot
 starts with that person's whole query and sign-in allowance, so a full run
 stays inside the limits; a screen that alone spends more than a minute's
 allowance still fails on its 429. `--grep` matches a route's

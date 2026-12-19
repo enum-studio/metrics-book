@@ -41,7 +41,7 @@ const READ_PATHS = [
   /^\/search$/u,
   // These return only the SPA. The demo renders synthetic settings in the browser.
   /^\/settings(?:\/(?:connections|notifications|following|alerts|quality))?$/u,
-  /^\/admin\/(?:people|service-accounts|connections|audit|ops|curation|warehouse-resources)$/u,
+  /^\/admin\/(?:access|people|service-accounts|connections|audit|ops|curation|warehouse-resources)$/u,
   /^\/reports(?:\/.*)?$/u,
   /^\/pages(?:\/.*)?$/u,
   /^\/book(?:\/.*)?$/u,

@@ -254,7 +254,7 @@ it("names the team in the heading and the breadcrumb", async () => {
     Array.from(
       main?.querySelectorAll('nav[aria-label="Breadcrumb"] a') ?? [],
     ).map((link) => link.textContent),
-  ).toEqual(["People", "Teams", "Finance"]);
+  ).toEqual(["Access", "Teams", "Finance"]);
 });
 it("says the home curation failed in its own words, apart from the alert editors", async () => {
   await openTeam("ready", true);

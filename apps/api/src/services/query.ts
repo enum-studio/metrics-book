@@ -80,6 +80,7 @@ import {
   type ResultTally,
   type ResultWriter,
 } from "./query-results-store.js";
+import { type LeaveOut, type LeftOut, rowSieve } from "./row-sieve.js";
 import {
   type AccessResource,
   type AttributeValue,
@@ -496,7 +497,9 @@ export interface QueryService {
       tally?: {
         value: string;
         key: string;
-        read: (tally: ResultTally) => void;
+        /** Which rows add nothing and are never stored (row-sieve.ts). */
+        leaveOut: LeaveOut;
+        read: (tally: ResultTally, left: LeftOut) => void;
       };
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
@@ -1739,13 +1742,47 @@ export function createQueryService(deps: QueryDeps): QueryService {
     definition?: ShowDataset;
   };
   const governedKept = new Map<string, Governed & { sync: string | null }>();
-  // The SQL of one metric alone, which metricReading proves and never runs.
-  const metricSql = boundedCache<string>({
+  // The SQL of one metric or dimension alone, which the masking proves and
+  // never runs.
+  const definitionSql = boundedCache<string>({
     entries: 1000,
     ttlMs: COMPILED_SQL_TTL_MS,
     bytes: 4 * 1024 * 1024,
     charge: (sql) => sql.length * 2,
   });
+  // Counts the anfra processes seen: one may serve other definitions than the
+  // last (forgetDefinitions), so SQL compiled across a change is not kept.
+  let definitionsSeen = 0;
+  /**
+   * Compiles a definition of a dataset, or answers its kept SQL. A publish or
+   * rollback in between serves other tags than these runs, and compiled other
+   * SQL than is kept for them: confirm the runs before `keep`.
+   */
+  const definitionCompile = (
+    dataset: string,
+    runs: RunsInForce,
+    compile: (aql: string) => Promise<string>,
+  ) => {
+    const digest = compileDigest(catalog, dataset);
+    const fresh = new Map<string, string>();
+    const seen = definitionsSeen;
+    return {
+      fresh: () => fresh.size > 0,
+      compile: async (aql: string) => {
+        if (digest === undefined) return await compile(aql);
+        const key = JSON.stringify([digest, runs.stamp, dataset, aql]);
+        const sql = definitionSql.get(key) ?? fresh.get(key);
+        if (sql !== undefined) return sql;
+        const compiled = await compile(aql);
+        fresh.set(key, compiled);
+        return compiled;
+      },
+      keep: () => {
+        if (seen !== definitionsSeen) return;
+        for (const [key, sql] of fresh) definitionSql.set(key, sql);
+      },
+    };
+  };
   /**
    * Decides a metric's own value as a query of it is, without running one. A
    * query that shows the metric's targets passes what it holds already: its
@@ -1765,22 +1802,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
   ): Promise<MetricReading> => {
     const runsInForce = within.runs ?? (await readRunsInForce(pool));
     const deadline = within.deadline ?? AbortSignal.timeout(engine.timeoutMs);
-    let fresh: { key: string; sql: string } | undefined;
-    const compile = async (aql: string) => {
-      const digest = compileDigest(catalog, dataset);
-      const key = JSON.stringify([
-        digest ?? null,
-        runsInForce.stamp,
-        dataset,
-        aql,
-      ]);
-      const kept = digest === undefined ? undefined : metricSql.get(key);
-      if (kept !== undefined) return kept;
+    const definitions = definitionCompile(dataset, runsInForce, async (aql) => {
       const run = () => engine.compile({ dataset, aql, signal: deadline });
-      const { sql } = await (within.gate ? within.gate(run, deadline) : run());
-      if (digest !== undefined) fresh = { key, sql };
-      return sql;
-    };
+      return (await (within.gate ? within.gate(run, deadline) : run())).sql;
+    });
     const reading = await metricReading(
       {
         placements,
@@ -1793,15 +1818,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
         runsInForce,
         key: maskingKey,
         unavailable,
-        compile,
+        compile: definitions.compile,
       },
       dataset,
       metric,
     );
-    // A publish or rollback in between serves other tags than these, and
-    // compiled other SQL than is kept for them.
+    // A publish or rollback in between serves other tags than these.
     await confirmRunsInForce(pool, runsInForce);
-    if (fresh !== undefined) metricSql.set(fresh.key, fresh.sql);
+    definitions.keep();
     return reading;
   };
   // The read in flight of a dataset, which every query under its sync shares.
@@ -2709,6 +2733,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
       governedKept.clear();
       // A read in flight answers those who wait for it and is not kept.
       governedReads.clear();
+      definitionsSeen += 1;
+      definitionSql.clear();
     },
     metricWithholding(principal) {
       const tags = readTagDecisions(authorizer, principal, tagPolicies);
@@ -3495,6 +3521,28 @@ export function createQueryService(deps: QueryDeps): QueryService {
               // Caller AQL calling a SQL passthrough function while a tag is
               // masked is refused before anfra sees a compile request.
               await masking?.passthrough(aql, callerInput);
+              // A masked dimension the catalog places on no column takes the
+              // columns anfra compiles it to, before this query's own plan.
+              if (masking && inForce) {
+                const definitions = definitionCompile(
+                  dataset,
+                  inForce,
+                  async (probe) => {
+                    const run = () =>
+                      engine
+                        .compile({ dataset, aql: probe, signal: deadline })
+                        .catch(withhold);
+                    return (
+                      await (anfraGate ? anfraGate(run, deadline) : run())
+                    ).sql;
+                  },
+                );
+                await masking.place({ aql, input }, definitions.compile);
+                if (definitions.fresh()) {
+                  await confirmRunsInForce(pool, inForce);
+                  definitions.keep();
+                }
+              }
               // So is one of a metric's targets where the metric's own value
               // is withheld, whatever the plan's columns carry.
               await masking?.targets(aql, callerInput, (held, metric) =>
@@ -3771,12 +3819,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // On a hit as on a fresh compile: this request's own proof.
                 await proveFirst(chosen.sql);
               }
+              let sieve: ReturnType<typeof rowSieve> | undefined;
               const onHeader = async (
                 header: QueryColumn[],
                 fields: string[],
               ) => {
                 await confirmRuns();
                 await masking?.header(header, fields, { aql, input });
+                if (tally !== undefined) sieve = rowSieve(tally, fields);
               };
               let recorder: ReturnType<typeof answerRecorder> | undefined;
               const onBatch = async (
@@ -3791,8 +3841,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // Too large to keep: whoever waits runs its own now.
                 if (recorder?.over) flightLead?.end({ kept: false });
                 // Masked here, before the batch is kept, stored or paged.
-                const rows =
+                const shown =
                   masking && !masked ? masking.mask(received) : received;
+                const rows = sieve === undefined ? shown : sieve.keep(shown);
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
                 whole?.add(rows);
@@ -4467,9 +4518,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   answer.result_id === null
                     ? undefined
                     : await results.tally?.(answer.result_id, principal, tally);
-                if (read === undefined)
+                if (read === undefined || sieve === undefined)
                   throw new Error("The rows of a number were not stored");
-                tally.read(read);
+                tally.read(read, sieve.left());
               }
               return answer;
             },
