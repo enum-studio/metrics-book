@@ -60,9 +60,22 @@ function element(name, properties = {}, ...children) {
 }
 
 const app = Anfra.createApp({ title: "Reorder planner" });
-const stock = app.createQuery("stock", {
+const day = "fct_ecommerce_high_level__variant_days.calendar_date";
+
+// Every variant has a row for every day up to the last one, so its latest stock
+// is that day's. The planner reads the day first and keeps to it. Asked in one
+// query, "the latest day of each variant" reads every day of every variant,
+// which takes longer on Postgres than a query may.
+const lastDay = app.createQuery("last_day", {
   dataset: "ecommerce_inventory",
-  aql: `
+  aql: `explore { measures { day: max(${day}) } }`,
+});
+let stock;
+
+function stockQuery(last) {
+  return app.createQuery("stock", {
+    dataset: "ecommerce_inventory",
+    aql: `
     explore {
       dimensions {
         variant_id: dim_products_base__variants.variant_id,
@@ -75,10 +88,25 @@ const stock = app.createQuery("stock", {
         on_hand: latest_number_of_units_on_hand,
         per_week: average_number_of_units_sold_per_week
       }
-      filters { dim_products_base__variants.is_active_variant == true }
+      filters {
+        dim_products_base__variants.is_active_variant == true,
+        ${day} == @${last}
+      }
     }
   `,
-});
+  });
+}
+
+// What the screen shows: the stock once it is asked for, the day's read until
+// then, and no rows when the warehouse holds no day.
+function read() {
+  if (stock) return stock;
+  if (lastDay.state !== "success")
+    return { state: lastDay.state, error: lastDay.error };
+  return lastDay.result.rows[0]?.day
+    ? { state: "executing" }
+    : { state: "success", result: { rows: [] } };
+}
 
 // A size that sells out hides inside a product with plenty of the other sizes,
 // so the units to order are worked out per size and then added up.
@@ -310,19 +338,23 @@ function summary(products) {
 }
 
 function render() {
-  if (stock.state !== "success") {
+  const answer = read();
+  if (answer.state !== "success") {
     category = "";
     picker.replaceChildren();
     picker.disabled = true;
     sum.textContent = "";
   }
-  if (stock.state === "error") {
+  if (answer.state === "error") {
     list.replaceChildren(
-      element("p", { className: "mb-error", textContent: stock.error.message }),
+      element("p", {
+        className: "mb-error",
+        textContent: answer.error.message,
+      }),
     );
     return;
   }
-  if (stock.state !== "success") {
+  if (answer.state !== "success") {
     list.replaceChildren(
       element("div", { className: "mb-loading", ariaLabel: "Loading stock" }),
     );
@@ -330,9 +362,9 @@ function render() {
   }
   for (const [index, button] of [...segments.children].entries())
     button.ariaPressed = String(choices[index] === weeks);
-  const planned = plan(stock.result.rows, weeks);
+  const planned = plan(answer.result.rows, weeks);
   const categories = [
-    ...new Set(stock.result.rows.map((row) => row.product_category)),
+    ...new Set(answer.result.rows.map((row) => row.product_category)),
   ].sort();
   if (!categories.some((each) => String(each) === category)) category = "";
   picker.disabled = categories.length === 0;
@@ -346,7 +378,7 @@ function render() {
       }),
     ),
   );
-  if (stock.result.rows.length === 0) {
+  if (answer.result.rows.length === 0) {
     sum.textContent = "";
     list.replaceChildren(
       element("p", {
@@ -445,4 +477,9 @@ function render() {
 
 app.subscribe(render);
 render();
-app.execute();
+app.execute().then(() => {
+  const last = lastDay.result?.rows[0]?.day;
+  if (!last) return;
+  stock = stockQuery(last);
+  return app.execute();
+});
