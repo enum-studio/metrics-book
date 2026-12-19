@@ -295,7 +295,7 @@ it("says when a check of an alert last passed, its own or a data run's of its da
   const listed = async () =>
     z
       .object({ team_alerts: z.array(teamAlertShape) })
-      .parse(await (await request("member", "GET", "/me/alerts")).json())
+      .parse(await (await request("editor", "GET", "/me/alerts")).json())
       .team_alerts.find((alert) => alert.id === id);
   // Saved a moment ago and not checked yet.
   expect(await listed()).toMatchObject({

@@ -226,7 +226,7 @@ const snapshot = async (rules?: string[]) =>
       `select
         (select coalesce(jsonb_agg(to_jsonb(n) order by n.id),'[]') from notification n where $1::text[] is null or n.rule=any($1)) notes,
         (select coalesce(jsonb_agg(to_jsonb(m) order by m.id),'[]') from alert_message m where $1::text[] is null or m.rule=any($1)) messages,
-        (select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]') from alert_message_event e join alert_message m on m.id=e.message_id
+        (select coalesce(jsonb_agg(to_jsonb(e) order by e.message_id,e.channel,e.sequence),'[]') from alert_message_event e join alert_message m on m.id=e.message_id
           where $1::text[] is null or m.rule=any($1)) events,
         (select coalesce(jsonb_agg(to_jsonb(c) order by c.id),'[]') from alert_check c where $1::text[] is null
           or 'team_'||replace(c.team_rule_id::text,'-','')=any($1) or 'personal_'||replace(c.personal_rule_id::text,'-','')=any($1)) checks,
