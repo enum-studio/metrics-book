@@ -99,9 +99,11 @@ def records_text(data: JsonValue) -> str:
             blocks.append(note_text(row))
             continue
         marker = " (hidden)" if row["hidden"] else ""
+        account, name = literal(row["author"]), row.get("author_name")
+        author = account if name is None else f"{literal(name)} ({account})"
         blocks.append(
             f"Id: {cell(row['id'])}\nVersion: {cell(row['version'])}{marker}\n"
-            f"Key: {cell(row['key'])}\nAuthor: {literal(row['author'])}\n"
+            f"Key: {cell(row['key'])}\nAuthor: {author}\n"
             f"Updated: {cell(row['updated_at'])}\nFields: {cell(row['fields'])}"
         )
     text = "\n\n".join(blocks)

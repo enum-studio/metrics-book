@@ -10327,7 +10327,9 @@ hidden key looks like a missing one. A read takes 1 to 200 keys, refused as
   A sign-in with no name of its own stores its email address as the name, so a
   name holding `@` is told only to the channels that may carry an address (a
   browser session and `mb`, never MCP, another OAuth client, a service account
-  or an impersonating admin), as a metric owner's email is.
+  or an impersonating admin), as a metric owner's email is. A block's or data
+  app's script reads records through the reader's own session, so it gets the
+  names the page shows that reader, inside the same sandbox.
 - **Orphans.** `orphans(type, currentKeys)` lists records whose key left the
   semantic layer and deletes none. No route calls it yet.
 - **Tests.** `apps/api/src/rest/records_security_test.ts`.

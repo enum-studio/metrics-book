@@ -72,7 +72,9 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   the button of one that is not in it.
 - `await mb.records("product_note", keys)` answers `{records}`: the current
   records of a type declared in `records`, for one key or up to 200, newest
-  first. Each has `id`, `key`, `fields`, `author`, `version` and `updated_at`.
+  first. Each has `id`, `key`, `fields`, `author`, `author_name`, `version` and
+  `updated_at`. `author` is the account id. Show `author_name`, and "Someone"
+  where it is null.
   A `draw:` script has no `records` of its own to declare.
 - `await mb.recordList("follow_up", {where: {status: "open"}, pageSize: 50})`
   answers `{records, next_cursor}`: one page of a declared type's records by

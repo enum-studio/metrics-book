@@ -50,6 +50,8 @@ def test_records_text_marks_hidden_versions_and_escapes_values() -> None:
     text = records_text({"records": [RECORD]})
     assert "Version: 2 (hidden)" in text
     assert 'Author: "a\\"b"' in text
+    named = records_text({"records": [{**RECORD, "author_name": "Ada | Byron"}]})
+    assert 'Author: "Ada | Byron" ("a\\"b")' in named
     assert "called | twice" in text
     assert records_text({"records": []}) == "No records."
 
