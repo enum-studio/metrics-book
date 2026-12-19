@@ -1,14 +1,24 @@
-import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import { Hint } from "../shell/hint";
 import { CopyValue } from "../shell/page";
 import { SideSheet } from "../shell/side-sheet";
+import { Loading } from "../shell/states";
 import { sentence } from "../shell/text";
-import { expired, type Assignment } from "./access";
+import {
+  accessRolesQuery,
+  expired,
+  personAccessQuery,
+  type AccessRoles,
+  type Assignment,
+  type PersonAccess,
+} from "./access";
 import { admits } from "./access-forms";
 import { ImpersonateButton, useImpersonate } from "./impersonate";
 import { STATUS_WORDS, type Entry, type Status } from "./people-list";
+import { rightsOf } from "./rights";
 import { useRoles } from "./roles";
-import { BUTTON, Refused, stamp } from "./ui";
+import { BUTTON, PRIMARY, Refused, stamp } from "./ui";
 
 /** What the panel asks the page to open; each is a modal of its own. */
 export type Act =
@@ -31,9 +41,7 @@ export function StatusText({ status }: { status: Status }) {
           ? "font-medium text-worse"
           : tone === "warning"
             ? "font-medium text-warning"
-            : status === "active"
-              ? "text-ink"
-              : "text-ink-secondary"
+            : "text-ink-secondary"
       }
     >
       {STATUS_WORDS[status]}
@@ -41,13 +49,135 @@ export function StatusText({ status }: { status: Status }) {
   );
 }
 
-function Fact({ name, children }: { name: string; children: ReactNode }) {
+/** A project has many pages. Past this many names, the first few and a count. */
+const NAMES_SHOWN = 8;
+function Names({ names }: { names: readonly string[] }) {
+  const [all, setAll] = useState(false);
+  if (all || names.length <= NAMES_SHOWN + 1) return names.join(", ");
   return (
     <>
-      <dt className="text-ink-secondary">{name}</dt>
-      <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{children}</dd>
+      {names.slice(0, NAMES_SHOWN).join(", ")}{" "}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          setAll(true);
+        }}
+      >
+        and {names.length - NAMES_SHOWN} more
+      </button>
     </>
   );
+}
+
+/**
+ * Each right on a line: what it is about, what it holds and what gives it.
+ * Lines of one kind share their label, so the names down the side stay few.
+ * It reads no query: one that had failed would start over as this mounts, and
+ * the panel would go back to loading, over and over.
+ */
+function Rights({
+  access,
+  project,
+  nameOf,
+}: {
+  access: PersonAccess;
+  project: AccessRoles | undefined;
+  nameOf: (role: string) => string;
+}) {
+  const rights = rightsOf(access, project, nameOf);
+  return (
+    <>
+      <ul className="border-t border-border" aria-label="Rights">
+        {rights.map(({ label, value, names, through, where }, index) => {
+          const repeated = rights[index - 1]?.label === label;
+          return (
+            <li
+              key={`${label} ${value}`}
+              className={`grid gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)_minmax(0,10rem)] ${repeated ? "" : "border-t border-border first:border-t-0"}`}
+            >
+              <span
+                className={`text-ink-secondary ${repeated ? "sr-only" : ""}`}
+              >
+                {label}
+              </span>
+              <span
+                className={`min-w-0 [overflow-wrap:anywhere] sm:col-start-2 ${label === "Hidden from them" || value === "No data" ? "text-ink-secondary" : "text-ink"}`}
+              >
+                {names === undefined ? value : <Names names={names} />}
+                {where !== undefined && (
+                  <>
+                    {" "}
+                    <span className="-my-2 inline-flex align-middle">
+                      <Hint about={value}>{where}</Hint>
+                    </span>
+                  </>
+                )}
+              </span>
+              {through !== "" && (
+                <span className="min-w-0 text-meta text-ink-secondary [overflow-wrap:anywhere] sm:col-start-3 sm:text-right">
+                  {through}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {access.truncated && (
+        <p className="text-meta text-ink-secondary">
+          They hold more roles than are named here.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** What someone with an account can do, as the policies decide it now. */
+function CanDo({
+  id,
+  suspended,
+  rules,
+}: {
+  id: string;
+  suspended: boolean;
+  /** Every rule that gives them roles, their own and the sign-in rules. */
+  rules: readonly Assignment[];
+}) {
+  const access = useQuery(personAccessQuery(id));
+  // Says which pages every viewer opens, so without it the list is too long.
+  // It is worth a wait, but not its retries: a longer list is still the truth.
+  const project = useQuery(accessRolesQuery);
+  const { nameOf } = useRoles();
+  if (suspended)
+    return (
+      <>
+        <p>
+          Nothing while suspended.
+          {rules.length > 0
+            ? " Unsuspend them and they get back at least:"
+            : " Unsuspend them and any rule that fits them applies again."}
+        </p>
+        {rules.length > 0 && (
+          <ul
+            className="flex flex-col gap-1 text-ink-secondary"
+            aria-label="Given back"
+          >
+            {rules.map((rule) => (
+              <li key={rule.id}>
+                {rule.roles.map(nameOf).join(", ")}
+                {rule.email === null && `, ${admits(rule)}`}
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  if (access.isPending || (project.isPending && project.failureCount === 0))
+    return <Loading what="what they can do" />;
+  if (access.isError) return <Refused error={access.error} />;
+  if (access.data.roles.length === 0)
+    return <p className="text-ink-secondary">No roles, so no data.</p>;
+  return <Rights access={access.data} project={project.data} nameOf={nameOf} />;
 }
 
 /** When the person last tried to sign in, and what that attempt was given. */
@@ -151,21 +281,39 @@ export function PersonPanel({
 }) {
   const { email, person, own, status } = entry;
   const start = useImpersonate();
+  const { nameOf, isTeam, find } = useRoles();
   const id = person?.id ?? null;
   // A domain or group rule made since the last sign-in is in no record yet.
   // An open invitation gives nothing yet, so it explains no role they hold.
-  const explained = new Set(
-    [...own, ...shared]
-      .filter(({ state }) => state === "active")
-      .flatMap(({ roles }) => roles),
-  );
+  const active = [...own, ...shared].filter(({ state }) => state === "active");
+  const explained = new Set(active.flatMap(({ roles }) => roles));
   const unexplained =
-    person?.roles.filter((role) => !explained.has(role)) ?? [];
+    person?.roles.some((role) => !explained.has(role)) === true;
   const several = own.length > 1;
   // The api tests every rule against the address, so it can say what is still
-  // missing. For someone whose roles are all shown above, it adds nothing.
-  const unclear =
-    (status !== "active" && status !== "suspended") || unexplained.length > 0;
+  // missing. For someone whose roles are all explained, it adds nothing.
+  // A suspended person's sign-in rules are only those of their last sign-in.
+  const unclear = status !== "active" || unexplained;
+  const teams = entry.roles.filter(isTeam).map(nameOf);
+  // What a rule of their own will give, where the policies cannot say yet what
+  // they can do: no account, or an invitation on top of what they have.
+  const waiting = id === null ? own : own.filter((r) => r.state === "pending");
+  const changeOf = (rule: Assignment, primary: boolean) => (
+    <button
+      type="button"
+      className={primary ? PRIMARY : BUTTON}
+      onClick={() => {
+        onAct(
+          expired(rule)
+            ? { kind: "give", email, from: rule }
+            : { kind: "change", rule },
+        );
+      }}
+    >
+      {expired(rule) ? "Invite again" : "Change access"}
+    </button>
+  );
+  const [only] = own;
   return (
     <SideSheet
       label={email}
@@ -173,126 +321,97 @@ export function PersonPanel({
       focusKey={email}
       opener={opener}
       onClose={onClose}
+      width="sm:max-w-xl"
     >
       <div className="flex flex-col gap-6">
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-56">
             <h2 className="font-display text-heading font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
               {email}
             </h2>
-            {person?.title != null && (
-              <p className="text-ink-secondary">{person.title}</p>
-            )}
+            <p className="text-ink-secondary">
+              {[
+                person?.title ?? [],
+                teams.length > 0 ? `${teams.join(", ")} team` : [],
+              ]
+                .flat()
+                .map((part) => `${part} · `)}
+              {status === "active" ? (
+                <>
+                  Last sign-in <LastSignIn person={person} />
+                </>
+              ) : (
+                <>
+                  <StatusText status={status} />
+                  {person?.last_sign_in != null && (
+                    <>
+                      {" "}
+                      · Last sign-in <LastSignIn person={person} />
+                    </>
+                  )}
+                </>
+              )}
+            </p>
           </div>
-          {person !== undefined && (
+          {only === undefined ? (
             <button
               type="button"
-              className={BUTTON}
+              className={PRIMARY}
               onClick={() => {
-                onAct({ kind: "title", email });
+                onAct({ kind: "give", email });
               }}
             >
-              {person.title === null ? "Add title" : "Edit title"}
+              Give access
             </button>
+          ) : (
+            !several && changeOf(only, true)
           )}
         </header>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
-          <Fact name="Status">
-            <StatusText status={status} />
-          </Fact>
-          <Fact name="Last sign-in">
-            {status === "unread" ? (
-              STATUS_WORDS.unread
-            ) : (
-              <LastSignIn person={person} />
-            )}
-          </Fact>
-        </dl>
-        <section className="flex flex-col gap-4" aria-label="Access">
-          <h3 className="section-title">Access</h3>
-          {own.map((rule) => (
-            <Source
-              key={rule.id}
-              title={`${rule.state === "pending" ? "Invited" : "Given to this person"}${several ? `, ${sentence(rule.provider)}` : ""}`}
-              roles={rule.roles}
-              attributes={rule.attributes}
-              action={
-                expired(rule) ? (
-                  <button
-                    type="button"
-                    className={BUTTON}
-                    onClick={() => {
-                      onAct({ kind: "give", email, from: rule });
-                    }}
-                  >
-                    Invite again
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={BUTTON}
-                    onClick={() => {
-                      onAct({ kind: "change", rule });
-                    }}
-                  >
-                    Change roles
-                  </button>
-                )
-              }
-            >
-              {rule.state === "pending" &&
-                (expired(rule) ? (
-                  <p className="text-meta text-warning">
-                    Expired {stamp(rule.expires_at)}
-                  </p>
-                ) : (
-                  <>
-                    <CopyValue
-                      label="Sign-in link"
-                      value={`${location.origin}/sign-in`}
-                    />
-                    <p className="text-meta text-ink-secondary">
-                      Works with {sentence(rule.provider)} until{" "}
-                      {stamp(rule.expires_at)}
-                    </p>
-                  </>
-                ))}
-            </Source>
-          ))}
-          {shared.map((rule) => (
-            <Source
-              key={rule.id}
-              title={admits(rule)}
-              roles={rule.roles}
-              attributes={rule.attributes}
-            />
-          ))}
-          {unexplained.length > 0 && (
-            <Source
-              title="Through another rule"
-              roles={unexplained}
-              attributes={{}}
-            />
-          )}
-          {own.length === 0 && (
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-ink-secondary">
-                {entry.roles.length === 0
-                  ? "No roles"
-                  : "Nothing given to this person alone"}
-              </p>
-              <button
-                type="button"
-                className={BUTTON}
-                onClick={() => {
-                  onAct({ kind: "give", email });
-                }}
-              >
-                Give roles
-              </button>
+        {id !== null && (
+          <section className="flex flex-col gap-3" aria-label="Access">
+            <div className="flex items-center gap-2">
+              <h3 className="section-title">What this person can do</h3>
+              <Hint about="what this person can do">
+                The answer the access policies give now, and beside each line
+                the role or rule that gives it.
+                {find("viewer") !== undefined &&
+                  " For a viewer, what every viewer can open, run or write is left out."}
+              </Hint>
             </div>
-          )}
-        </section>
+            <CanDo id={id} suspended={status === "suspended"} rules={active} />
+          </section>
+        )}
+        {(waiting.length > 0 || several) && (
+          <section className="flex flex-col gap-4" aria-label="Given access">
+            {(several ? own : waiting).map((rule) => (
+              <Source
+                key={rule.id}
+                title={`${rule.state !== "pending" ? "Given to this person" : expired(rule) ? "Invitation" : "When they sign in"}${several ? `, ${sentence(rule.provider)}` : ""}`}
+                roles={rule.roles}
+                attributes={rule.attributes}
+                action={several ? changeOf(rule, false) : undefined}
+              >
+                {rule.state === "pending" &&
+                  (expired(rule) ? (
+                    <p className="text-meta text-warning">
+                      Expired {stamp(rule.expires_at)}
+                    </p>
+                  ) : (
+                    <>
+                      <CopyValue
+                        label="Sign-in link"
+                        value={`${location.origin}/sign-in`}
+                      />
+                      <p className="text-meta text-ink-secondary">
+                        Works with {sentence(rule.provider)} until{" "}
+                        {stamp(rule.expires_at)}
+                      </p>
+                    </>
+                  ))}
+              </Source>
+            ))}
+          </section>
+        )}
         <div className="flex flex-col gap-2">
           <span className="flex flex-wrap gap-2">
             <ImpersonateButton entry={entry} start={start} />
@@ -305,6 +424,17 @@ export function PersonPanel({
                 }}
               >
                 Check access
+              </button>
+            )}
+            {person !== undefined && (
+              <button
+                type="button"
+                className={BUTTON}
+                onClick={() => {
+                  onAct({ kind: "title", email });
+                }}
+              >
+                {person.title === null ? "Add title" : "Edit title"}
               </button>
             )}
           </span>

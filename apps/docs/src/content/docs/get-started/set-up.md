@@ -26,7 +26,7 @@ dlt loads your sources, dbt models them, and DuckDB or Postgres stores them. You
 
 ## Give your team access
 
-People sign in as themselves. An admin assigns roles in People or with `mb access`, and policies in git decide what each role may read.
+People sign in as themselves. An admin assigns roles in Access or with `mb access`, and policies in git decide what each role may read.
 
 - [Access policies](/docs/guides/access-policies/)
 - [Service accounts](/docs/guides/service-accounts/)

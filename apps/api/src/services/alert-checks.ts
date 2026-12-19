@@ -8,13 +8,18 @@ import {
   type CatalogAction,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { channelOf } from "../access/channel-reader.js";
+import { mayCarryEmail, type Principal } from "../access/principal.js";
 import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
 import { appOfClient } from "../auth/client-ids.js";
 import { jsonBytes, type AlertMessageState } from "./alert-message-render.js";
-import type { AlertWindow, createAlertService } from "./alerts.js";
+import {
+  TooManyGroups,
+  type AlertWindow,
+  type createAlertService,
+} from "./alerts.js";
 import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
@@ -26,6 +31,8 @@ import {
   type DatasetCatalog,
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
+import { readForChannel, type ChannelRefusal } from "./alert-channel-read.js";
+import { CHANNEL_FAILURES, channelFailure } from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
@@ -87,6 +94,11 @@ function withOver(
   return bounded;
 }
 
+/** The database keeps 64 characters of format; a longer one shows the plain number. */
+function shortFormat(format: string | null): string | null {
+  return format !== null && format.length <= 64 ? format : null;
+}
+
 function withoutTags<T extends { unmasked_tags: string[] }>(
   notice: T,
 ): Omit<T, "unmasked_tags"> {
@@ -113,8 +125,14 @@ export const notificationShape = z.object({
   link_target: linkTarget,
   follow_up: z.string().nullable(),
   follow_up_type: z.string().nullable(),
+  /** The action that explains the follow-up, with the limits of its text. */
   follow_up_action: z
-    .object({ name: z.string(), label: z.string() })
+    .object({
+      name: z.string(),
+      label: z.string(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+    })
     .optional(),
   created_at: z.string(),
   read_at: z.string().nullable(),
@@ -138,6 +156,24 @@ export const questionNotificationShape = z.object({
   read_at: z.string().nullable(),
 });
 /**
+ * Told to an admin: a project alert did not reach the Slack channel it names.
+ * It names the alert, the channel and the reason, never a number or a group.
+ */
+export const deliveryNotificationShape = z.object({
+  kind: z.literal("delivery"),
+  id: z.uuid(),
+  alert: z.string(),
+  channel: z.string(),
+  metric: z.string(),
+  reason: channelFailure,
+  /** The reason in words, with what to do about it. */
+  message: z.string(),
+  link: z.string().nullable(),
+  link_target: linkTarget,
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+/**
  * One entry of the inbox: the rows of one alert rule, period, metric and
  * severity on this page, or a single row that is not an alert. A rule and period of null mean the
  * entry is that one row.
@@ -153,6 +189,7 @@ export const inboxAnswer = z.object({
     z.discriminatedUnion("kind", [
       notificationShape,
       questionNotificationShape,
+      deliveryNotificationShape,
     ]),
   ),
   /** The rows of this page grouped per alert rule, period, metric and severity, in order of first appearance. */
@@ -173,6 +210,16 @@ function person(principal: Principal, writing = false) {
   )
     throw new ServiceError(403, "forbidden", "Use your own person sign-in.");
 }
+function explaining({ name, label, fields }: CatalogAction) {
+  const text = fields.find((field) => field.name === "text");
+  return {
+    name,
+    label,
+    ...(text?.min !== undefined && { min: text.min }),
+    ...(text?.max !== undefined && { max: text.max }),
+  };
+}
+
 export function createNotifications(
   pool: Pick<pg.Pool, "query">,
   deps: {
@@ -211,7 +258,7 @@ export function createNotifications(
         async () => {
           const { rows: listed } = await pool.query<{
             [key: string]: unknown;
-            kind: "alert" | "question";
+            kind: "alert" | "question" | "delivery";
             question_id: string | null;
             metric: string;
             label: string | null;
@@ -233,6 +280,7 @@ export function createNotifications(
               ) f on true
               where recipient_user_id=$1 and inbox_visible and (not $2 or read_at is null)
               and ($6::boolean or personal_rule_id is null)
+              and ($9::boolean or kind<>'delivery')
               and ($4::text[] is null or metric=any($4::text[]))
               and ($5::jsonb is null or exists (
                 select from jsonb_to_recordset($5::jsonb) as active(rule text, metric text, period date)
@@ -251,6 +299,7 @@ export function createNotifications(
               !principal.impersonation,
               of.rule ?? null,
               of.period ?? null,
+              principal.roles.includes("admin"),
             ],
           );
           const rows = listed.filter((row) => row.kind === "alert");
@@ -362,8 +411,13 @@ export function createNotifications(
                 follow_up_type: null,
               });
           const count = await pool.query<{ count: number }>(
-            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null)",
-            [principal.id, metrics ?? null, !principal.impersonation],
+            "select count(*)::int as count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::text[] is null or metric=any($2::text[])) and ($3::boolean or personal_rule_id is null) and ($4::boolean or kind<>'delivery')",
+            [
+              principal.id,
+              metrics ?? null,
+              !principal.impersonation,
+              principal.roles.includes("admin"),
+            ],
           );
           const page = rows.filter((row) => listed.indexOf(row) < 50);
           const explainableTypes = new Set(
@@ -416,12 +470,7 @@ export function createNotifications(
                   ...stored,
                   ...resolveStored(ui, stored.link),
                   ...(label !== null && describable && { label }),
-                  ...(action && {
-                    follow_up_action: {
-                      name: action.name,
-                      label: action.label,
-                    },
-                  }),
+                  ...(action && { follow_up_action: explaining(action) }),
                   created_at: stored.created_at.toISOString(),
                   read_at: stored.read_at?.toISOString() ?? null,
                 };
@@ -431,6 +480,25 @@ export function createNotifications(
           const notifications = listed.slice(0, 50).map((row) => {
             const alert = alerts.get(row.id as string);
             if (alert) return alert;
+            if (row.kind === "delivery") {
+              const told = z
+                .object({
+                  alert: z.string(),
+                  channel: z.string(),
+                  reason: channelFailure,
+                })
+                .parse(row.group);
+              return deliveryNotificationShape.parse({
+                kind: "delivery",
+                id: row.id,
+                ...told,
+                metric: row.metric,
+                message: CHANNEL_FAILURES[told.reason].message,
+                ...resolveStored(ui, row.link as string),
+                created_at: (row.created_at as Date).toISOString(),
+                read_at: (row.read_at as Date | null)?.toISOString() ?? null,
+              });
+            }
             const visible =
               row.question_id !== null && visibleQuestions.has(row.question_id);
             return questionNotificationShape.parse({
@@ -499,8 +567,12 @@ export function createNotifications(
         principal.id,
         async () => {
           const { rows } = await pool.query<{ unread_count: number }>(
-            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null)",
-            [principal.id, !principal.impersonation],
+            "select count(*)::int as unread_count from notification where recipient_user_id=$1 and inbox_visible and read_at is null and ($2::boolean or personal_rule_id is null) and ($3::boolean or kind<>'delivery')",
+            [
+              principal.id,
+              !principal.impersonation,
+              principal.roles.includes("admin"),
+            ],
           );
           if (!rows[0]) throw new Error("Missing inbox count");
           return { answer: rows[0], rows: 1 };
@@ -532,6 +604,19 @@ export function createNotifications(
     },
   };
 }
+
+/**
+ * How long a check waits before each further try when something failed that can
+ * pass, such as a short outage. The database keeps the tries and the time, so a
+ * restart does too. Repeating a check says nothing twice: the period stays that
+ * of `requested_at`, and the inbox and the queues know what they told.
+ */
+const RETRY_AFTER = ["1 minute", "5 minutes", "15 minutes"] as const;
+
+/** The pending checks that are due: one that waits for another try takes no place. */
+const DUE_CHECKS = `select id,datasets,requested_at,personal_rule_id,team_rule_id,attempts,failures
+  from alert_check where status='pending' and (not_before is null or not_before<=now())
+  order by requested_at,id limit 20`;
 
 export function createAlertChecks(deps: {
   pool: pg.Pool;
@@ -607,6 +692,8 @@ export function createAlertChecks(deps: {
     states: Map<string, { period: string; state: AlertMessageState }>;
     evaluated: number;
     failures: number;
+    /** How many of the failures no later try can mend. */
+    lasting: number;
     catalogSyncId: string | null;
     sourceDigest: string | null;
     rowScoped: boolean;
@@ -646,6 +733,8 @@ export function createAlertChecks(deps: {
       roles = [];
       for (const target of rule.notify) {
         if (target === "owner" || target === "followers") continue;
+        // A channel is a reader of its own, never a role a person holds.
+        if (channelOf(target) !== null) continue;
         if (target.startsWith("person:"))
           named.add(target.slice("person:".length));
         else roles.push(target);
@@ -664,12 +753,14 @@ export function createAlertChecks(deps: {
         states: new Map(),
         evaluated: 0,
         failures: resources.length ? 1 : 0,
+        lasting: 0,
         catalogSyncId,
         sourceDigest,
         rowScoped,
       };
     let evaluated = 0;
     let failures = 0;
+    let lasting = 0;
     const notices: Notice[] = [];
     const states = new Map<
       string,
@@ -761,6 +852,15 @@ export function createAlertChecks(deps: {
                 shown,
               );
         if (!answers) throw new Error("Personal alert evaluator unavailable");
+        // Overtaken by a newer catalog, the evaluation answers nothing, which
+        // must not pass for a number within its limit.
+        if (answers.length === 0) {
+          const { rows } = await deps.pool.query<{ id: string }>(
+            CURRENT_CATALOG,
+          );
+          if (rows[0]?.id !== catalogSyncId)
+            throw new Error("A newer catalog was published during the check");
+        }
         // Each recipient's values come from their own query, masked for them.
         // A metric masked for this recipient evaluates to null and never
         // triggers, and a query masking refused, on a breakdown dimension
@@ -791,12 +891,7 @@ export function createAlertChecks(deps: {
                     {
                       ...withheld,
                       withheld: false,
-                      // The database keeps 64 characters of format; a longer
-                      // one shows the plain number.
-                      format:
-                        answer.format !== null && answer.format.length <= 64
-                          ? answer.format
-                          : null,
+                      format: shortFormat(answer.format),
                       unmasked_tags: [...shown].sort(),
                     },
                     over,
@@ -832,6 +927,7 @@ export function createAlertChecks(deps: {
         }
       } catch (error) {
         failures++;
+        if (error instanceof TooManyGroups) lasting++;
         failure(check, rule.name, error);
       }
     }
@@ -841,6 +937,7 @@ export function createAlertChecks(deps: {
         states,
         evaluated,
         failures,
+        lasting,
         catalogSyncId,
         sourceDigest,
         rowScoped,
@@ -866,10 +963,95 @@ export function createAlertChecks(deps: {
       states,
       evaluated,
       failures,
+      lasting,
       catalogSyncId,
       sourceDigest,
       rowScoped,
     };
+  }
+  /**
+   * Queues a project alert for each Slack channel it names. A channel that may
+   * not have it gets nothing, and the admins hear why. A number that could not
+   * be read now fails the check, which reads it again; after its `last` try the
+   * admins hear of that too.
+   */
+  async function queueForChannels(
+    client: pg.PoolClient,
+    check: { id: string; requested_at: Date },
+    rule: CatalogAlertRule,
+    last: boolean,
+  ): Promise<{ failures: number; lasting: number }> {
+    let failures = 0;
+    let lasting = 0;
+    if (deps.notificationChannels?.includes("slack") !== true)
+      return { failures, lasting };
+    const metric = `${rule.metric.dataset}.${rule.metric.metric}`;
+    /** Keeps why the channel gets nothing, or forgets it when it can be read. */
+    const refuse = (channel: string, why: ChannelRefusal | null) =>
+      client.query("select alert_channel_refused($1,$2,$3,$4,$5)", [
+        check.id,
+        channel,
+        rule.name,
+        metric,
+        why,
+      ]);
+    for (const channel of new Set(
+      rule.notify.flatMap((t) => channelOf(t) ?? []),
+    ))
+      try {
+        const read = await readForChannel(
+          deps,
+          rule,
+          channel,
+          check.id,
+          check.requested_at,
+        );
+        if (read.refused === "unavailable")
+          throw new Error("Channel read unavailable");
+        await refuse(channel, read.refused);
+        if (read.refused === "too_many_groups") {
+          failures++;
+          lasting++;
+        }
+        if (read.refused !== null) continue;
+        const { answer } = read;
+        const over = rankGroups(
+          answer.when,
+          answer.groups.filter((group) => group.triggered),
+          answer.expected,
+        );
+        if (over.length === 0) continue;
+        const state = withOver(
+          {
+            metric,
+            severity: rule.severity,
+            format: shortFormat(answer.format),
+            withheld: false,
+            unmasked_tags: [],
+            catalog_sync_id: read.catalogSyncId,
+            semantic_source_digest: read.sourceDigest,
+            personal_rule_id: null,
+            team_rule_id: null,
+            rule_revision: null,
+          },
+          over,
+        );
+        await client.query("select alert_channel_queue($1,$2,$3,$4,$5)", [
+          check.id,
+          channel,
+          rule.name,
+          answer.period.start,
+          JSON.stringify(state),
+        ]);
+      } catch (error) {
+        failures++;
+        failure(check.id, rule.name, error);
+        if (last)
+          await refuse(channel, "unavailable").catch((cause: unknown) => {
+            failure(check.id, rule.name, cause);
+          });
+      }
+    return { failures, lasting };
   }
   async function drain() {
     const client = await deps.pool.connect();
@@ -888,12 +1070,23 @@ export function createAlertChecks(deps: {
         requested_at: Date;
         personal_rule_id: string | null;
         team_rule_id: string | null;
-      }>(
-        "select id,datasets,requested_at,personal_rule_id,team_rule_id from alert_check where status='pending' order by requested_at,id limit 20",
-      );
+        attempts: number;
+        failures: number;
+      }>(DUE_CHECKS);
       for (const check of rows) {
         let evaluated = 0;
         let failures = 0;
+        // Failures no later try can mend: those each try meets again, and the
+        // follow-ups that could not be opened, which only the first one opens.
+        let lasting = 0;
+        let followUps = check.failures;
+        const retryAfter = RETRY_AFTER[check.attempts];
+        const configured =
+          check.personal_rule_id === null && check.team_rule_id === null
+            ? deps.rules.filter((rule) =>
+                check.datasets.includes(rule.metric.dataset),
+              )
+            : [];
         const deliveries: {
           rule: CatalogAlertRule;
           notice: Notice;
@@ -917,23 +1110,11 @@ export function createAlertChecks(deps: {
             check.personal_rule_id !== null ? personal[0]?.owner : undefined;
           if (check.personal_rule_id !== null && boundOwner === undefined) {
             await client.query(
-              "update alert_check set status='passed',finished_at=now() where id=$1",
+              "update alert_check set status='passed',finished_at=now(),not_before=null where id=$1",
               [check.id],
             );
             continue;
           }
-          const configured =
-            check.personal_rule_id === null && check.team_rule_id === null
-              ? deps.rules
-                  .filter((rule) =>
-                    check.datasets.includes(rule.metric.dataset),
-                  )
-                  .map((rule) => ({
-                    rule,
-                    personal: undefined,
-                    team: undefined,
-                  }))
-              : [];
           const resolved = await recipients(
             check.id,
             configured.length > 0 || teams.length > 0
@@ -942,7 +1123,11 @@ export function createAlertChecks(deps: {
           );
           failures += resolved.failures;
           for (const { rule, personal: scoped, team } of [
-            ...configured,
+            ...configured.map((rule) => ({
+              rule,
+              personal: undefined,
+              team: undefined,
+            })),
             ...personal.map((entry) => ({
               rule: entry.rule,
               personal: entry,
@@ -966,6 +1151,7 @@ export function createAlertChecks(deps: {
               );
               evaluated += result.evaluated;
               failures += result.failures;
+              lasting += result.lasting;
               for (const [recipient, { period, state }] of result.states) {
                 // The inbox rows of one person and their message are queued
                 // together or not at all, so the next check sees them as new.
@@ -1073,7 +1259,7 @@ export function createAlertChecks(deps: {
               if (!attached.rows[0]?.attached)
                 throw new Error("Follow-up attachment refused");
             } catch (error) {
-              failures++;
+              followUps++;
               failure(check.id, rule.name, error);
             }
           }
@@ -1081,8 +1267,28 @@ export function createAlertChecks(deps: {
           failures++;
           failure(check.id, "recipients", error);
         }
+        // After the people and outside their try: what keeps a person's read
+        // from starting must not leave a channel without a message or a reason.
+        for (const rule of configured) {
+          const queued = await queueForChannels(
+            client,
+            check,
+            rule,
+            retryAfter === undefined,
+          );
+          failures += queued.failures;
+          lasting += queued.lasting;
+        }
+        if (failures > lasting && retryAfter !== undefined) {
+          await client.query(
+            "update alert_check set attempts=attempts+1,not_before=now()+$2::interval,evaluated=$3,failures=$4 where id=$1 and status='pending'",
+            [check.id, retryAfter, evaluated, followUps],
+          );
+          continue;
+        }
+        failures += followUps;
         await client.query(
-          "update alert_check set status=$2,finished_at=now(),evaluated=$3,failures=$4 where id=$1",
+          "update alert_check set status=$2,finished_at=now(),not_before=null,evaluated=$3,failures=$4 where id=$1",
           [check.id, failures ? "failed" : "passed", evaluated, failures],
         );
       }
@@ -1246,15 +1452,46 @@ export function createAlertChecks(deps: {
             ...withoutTags(notice),
             ...resolveStored(deps.ui, notice.link),
           }));
+          // What each channel would get, decided as at a send.
+          const channels = [];
+          let channelFailures = 0;
+          for (const target of as === undefined ? rule.notify : []) {
+            const channel = channelOf(target);
+            if (channel === null) continue;
+            const read = await readForChannel(
+              deps,
+              rule,
+              channel,
+              requestId,
+              deps.now?.() ?? new Date(),
+              { actor: principal, request_id: requestId },
+            ).catch((error: unknown) => {
+              channelFailures++;
+              failure(requestId, rule.name, error);
+              return { refused: "unavailable" as const };
+            });
+            channels.push({
+              channel,
+              would_send:
+                read.refused === null &&
+                read.answer.groups.some((group) => group.triggered),
+              refused: read.refused,
+            });
+          }
+          const matching =
+            as === undefined
+              ? notifications
+              : notifications.filter(
+                  (item) => item.email.toLowerCase() === as.toLowerCase(),
+                );
           return {
             answer: {
-              failures: result.failures + resolved.failures,
-              notifications:
-                as === undefined
-                  ? notifications
-                  : notifications.filter(
-                      (item) => item.email.toLowerCase() === as.toLowerCase(),
-                    ),
+              failures: result.failures + resolved.failures + channelFailures,
+              channels,
+              // Decided on the caller, not on the test's copy of them.
+              notifications: mayCarryEmail(principal)
+                ? matching
+                : matching.map((item) => ({ ...item, email: undefined })),
             },
             rows: 0,
           };

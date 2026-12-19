@@ -36,6 +36,11 @@ actions.unknown_operation
 actions.unknown_record_type
 alert_editors.not_member
 alert_editors.unknown_team
+alerts.channel_closed
+alerts.channel_policy_tag
+alerts.channel_row_rule
+alerts.channel_twice
+alerts.channel_unlisted
 alerts.dimension_other_dataset
 alerts.expected_range_undeclared
 alerts.follow_up_attach
@@ -502,6 +507,7 @@ policy_tags.rollback_unrecorded
 policy_tags.split_by_tagged
 policy_tags.target_untagged
 policy_tags.undeclared
+policy_tags.unplaced_dimension
 policy_tags.upstream_untagged
 policy_tags.value_names_tagged
 policy_tags.value_order_tagged

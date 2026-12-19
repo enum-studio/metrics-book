@@ -9,7 +9,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 The rows behind a number no longer show a column that is worked out from another
 model where more than one way may lead there, such as a dimension of the orders that
-is the name of their country. An interval join (`many_to_many`) beside the join to
+is the name of their country. One way has to lead there from the column's own model
+too, so a customer's country is never the one an order ships to. An interval join (`many_to_many`) beside the join to
 that model counts as a second way. `mb check` now refuses such a column in `rows:`
 with `metric_values.unreachable_field`, names the joins and says what to change. The
 same goes for a column whose definition names a metric or another model's measure.

@@ -201,6 +201,11 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
 | `actions.unknown_record_type` | current |
+| `alerts.channel_closed` | current |
+| `alerts.channel_policy_tag` | current |
+| `alerts.channel_row_rule` | current |
+| `alerts.channel_twice` | current |
+| `alerts.channel_unlisted` | current |
 | `alerts.dimension_other_dataset` | current |
 | `alerts.expected_range_undeclared` | current |
 | `load.disk_floor` | renamed to `build.disk_floor` |
@@ -259,6 +264,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.split_by_tagged` | current |
 | `policy_tags.target_untagged` | current |
 | `policy_tags.undeclared` | current |
+| `policy_tags.unplaced_dimension` | current |
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_names_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
@@ -913,6 +919,12 @@ reader the tag is masked for sees the value masked as a query shows it, and a
 `deny` value left out. The suggestion is to narrow by an untagged dimension,
 or to keep it when masked narrows are what you want.
 
+`policy_tags.unplaced_dimension`, a warning that never fails the check: field
+`<file>:<model>.<dimension>`, value the dimension. A dimension a dataset
+declares, or one a model writes without a `#SOURCE.` reference, carries a
+`policy:` tag that no column it reads declares, so the tag sits on no column.
+The suggestion is to declare the tag on the column behind it.
+
 `policy_tags.new_locks_held`: field `<model>.<column>`, value the tags. A chain
 stopped before publish, because publishing would lock a column that fields,
 metrics, pages or syncs read today, and the served run keeps serving. The run's
@@ -1154,6 +1166,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-19: `metric_values.unreachable_field` also refuses a chosen column that is
   worked out from a model no one way leads to, or from a metric or another
   model's measure.
+- 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
+  carries a `policy:` tag that sits on no column.
 - 2026-12-18: `metric_values.rows_unknown_model`, `metric_values.rows_no_key`,
   `metric_values.rows_repeat` and `metric_values.rows_unreachable` added.
   `mb check` refuses a choice of `rows` in `semantic/metric_values.yml` for a

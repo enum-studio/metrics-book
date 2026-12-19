@@ -5,7 +5,7 @@
   "properties": {
     "defaults": { "$ref": "#/$defs/options", "unevaluatedProperties": false },
     "value_order": {
-      "description": "The order a field's values are listed in wherever a tile breaks down by it, as model.field: [value, ...]. It fixes each value's colour too. Values left out follow A to Z.",
+      "description": "The order a field's values are listed in, as model.field: [value, ...]: a tile's breakdown by it, a pivot's rows and columns, and a table sorted by it in its first column. It fixes each value's colour in a tile too. Values left out follow A to Z.",
       "type": "object",
       "propertyNames": {
         "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"

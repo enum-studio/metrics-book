@@ -170,6 +170,7 @@ Offline dry-run changes no credentials or files and states authorization uncheck
 schedules, host inventory, containers, budgets, secret rotation, backup and restore.
 The `containers` check requires api, postgres, anfra, cerbos and jobs.
 It reports every missing required service and every unhealthy listed service.
+The `alert_checks` check fails while an alert check has waited more than an hour.
 Healthy containers and running containers without a health check count as healthy.
 Missing health metrics, health samples or host inventory older than 120 seconds fail the check.
 Paused and restarting containers fail even without a health check.

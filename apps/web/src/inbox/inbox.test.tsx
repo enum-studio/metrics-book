@@ -221,7 +221,7 @@ const explainAction = { name: "explain_sales", label: "Explain and close" };
 
 const openFollowUp = (
   assignee: string,
-  action?: typeof explainAction,
+  action?: typeof explainAction & { min?: number; max?: number },
   status = "open",
 ) =>
   openAt("/inbox#record-record", (client) => {
@@ -261,6 +261,7 @@ const openFollowUp = (
           key: null,
           fields: { status, assignee },
           author: "alerts",
+          author_name: null,
           version: 1,
           hidden: false,
           metric: "sales",
@@ -274,6 +275,25 @@ const openFollowUp = (
       ],
     });
   });
+
+it("counts the explanation against the limit its action takes", async () => {
+  await openFollowUp("viewer", { ...explainAction, min: 1, max: 280 });
+  const box = document.querySelector("#record-record textarea");
+  if (!(box instanceof HTMLTextAreaElement))
+    throw new Error("Missing explanation form");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(box, "x".repeat(281));
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.querySelector("#record-record")?.textContent).toContain(
+    "1 character over the limit",
+  );
+  expect(box.getAttribute("aria-invalid")).toBe("true");
+  expect(box.validity.customError).toBe(true);
+});
 
 it("opens the linked follow-up through the records service", async () => {
   await openFollowUp("viewer");
@@ -510,6 +530,45 @@ it("lists question events with their own icon and wording, linking to the questi
   expect(
     row("asked")?.querySelector("[data-notification-action] button")
       ?.textContent,
+  ).toBe("Mark read");
+});
+
+it("tells an admin which channel an alert did not reach, why and what to do", async () => {
+  await openAt("/inbox", (client) => {
+    putInbox(client, {
+      notifications: [
+        {
+          kind: "delivery",
+          id: "undelivered",
+          alert: "sales_down",
+          channel: "leadership",
+          metric: "shop.sales",
+          reason: "slack_channel_not_member",
+          message: "The app is not in the channel. Add it in Slack.",
+          link: "/catalog/metrics/shop/sales",
+          link_target: {
+            kind: "metric",
+            key: { dataset: "shop", name: "sales" },
+          },
+          created_at: "2026-11-25T12:00:00Z",
+          read_at: null,
+        },
+      ],
+      unread_count: 1,
+      next_cursor: null,
+    });
+  });
+  const row = document.querySelector('[data-notification="undelivered"]');
+  expect(row?.querySelector("a")?.textContent).toBe("Sales down");
+  expect(row?.querySelector("a")?.getAttribute("href")).toBe(
+    "/catalog/metrics/shop/sales",
+  );
+  expect(row?.textContent).toContain("Slack channel leadership: not delivered");
+  expect(row?.textContent).toContain(
+    "The app is not in the channel. Add it in Slack.",
+  );
+  expect(
+    row?.querySelector("[data-notification-action] button")?.textContent,
   ).toBe("Mark read");
 });
 

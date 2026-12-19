@@ -23,10 +23,14 @@ Standards: `docs/standards/typescript.md`. Boundaries B1 to B3 and B6 of
   memory cache, prices and usage records. Document embeddings run in jobs.
 - `src/semantic/`: the only code that talks to anfra (`SemanticEngine`).
 - `src/db/schema.ts` and `drizzle/`: the app database. This package owns
-  every migration of it, the grants included. A PR that adds a migration also
-  runs `src/db/ops-upgrade_security_test.ts` and
-  `src/db/sync-schema_security_test.ts` in Docker before it is sent; the fast
-  suite checks only that the four pinned migration lists name the new tag.
+  every migration of it, the grants included. A PR that adds or changes a
+  migration also runs `src/db/ops-upgrade_security_test.ts`,
+  `src/db/sync-schema_security_test.ts` and
+  `stack/runner/tests/jobs/restore_test_security_test.py` in Docker before it is
+  sent; the fast suite checks only that the four pinned migration lists name the
+  new tag. In a check with more than one condition, write a range as two
+  comparisons (`x >= 0 and x <= 3`), never `between`: the restore test compares
+  the schema text, and a restored database writes `between` with other brackets.
   A function or view a migration creates also goes in restore's `FUNCTIONS`
   or `VIEWS` (`stack/runner/src/metrics_book_runner/restore.py`), or restore
   refuses every later backup; `stack/runner/tests/restore_inventory_security_test.py`

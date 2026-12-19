@@ -36,7 +36,13 @@ export const alertRecipientDirectoryQuery = queryOptions({
           params: { query: { cursor } },
         }),
       );
-      people.push(...page.people);
+      // A browser session is told the addresses.
+      people.push(
+        ...page.people.map(({ id, email, name }) => ({
+          id,
+          email: email ?? name ?? id,
+        })),
+      );
       roles = page.roles;
       cursor = page.next_cursor ?? undefined;
     } while (cursor);

@@ -1592,6 +1592,34 @@ class BrowserRequests:
         response.dispose()
 
 
+def page_address(
+    kind: str,
+    path: str,
+    theme: str,
+    output_format: str,
+    filters: dict[str, object] | None,
+) -> str:
+    """The path and query a page or report is drawn at.
+
+    The api counts an export's with `renderAddress` before it queues the file:
+    `page-export-address.example.json` beside it holds both to one spelling.
+    """
+    query = {"path": path, "theme": theme}
+    if output_format in {"pdf", "pptx"}:
+        # Open rows are named one by one, and the api refuses an address past
+        # 2,048 characters.
+        query |= {
+            "export": output_format,
+            "filters": json.dumps(
+                filters or {}, ensure_ascii=False, separators=(",", ":")
+            ),
+        }
+    elif filters:
+        query["filters"] = json.dumps(filters, ensure_ascii=False)
+    document = "/page-preview?" if kind == "page" else "/report-preview?"
+    return document + urlencode(query)
+
+
 def render(
     api: str,
     token: str,
@@ -1882,29 +1910,7 @@ def render_page(
                 else policy.public + "/sign-in"
                 if kind == "sign_in"
                 else (policy.public or api)
-                + ("/page-preview?" if kind == "page" else "/report-preview?")
-                + urlencode(
-                    {
-                        "path": path,
-                        "theme": theme,
-                        **(
-                            {
-                                "export": output_format,
-                                # Open rows are named one by one, and the api
-                                # refuses an address past 2,048 characters.
-                                "filters": json.dumps(
-                                    filters or {},
-                                    ensure_ascii=False,
-                                    separators=(",", ":"),
-                                ),
-                            }
-                            if output_format in {"pdf", "pptx"}
-                            else {"filters": json.dumps(filters, ensure_ascii=False)}
-                            if filters
-                            else {}
-                        ),
-                    }
-                ),
+                + page_address(kind, path, theme, output_format, filters),
                 timeout=remaining(60000),
             )
             if response is None or response.status != 200:
