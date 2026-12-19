@@ -64,6 +64,30 @@ def test_a_run_keeps_the_keys_nothing_is_wrong_with() -> None:
     assert usable([], source_doc_problems([])) == {}
 
 
+def test_an_unknown_key_with_a_dot_leaves_the_key_it_looks_like() -> None:
+    document = {"owner": "@acme", "owner.team": "data"}
+
+    assert usable(document, source_doc_problems(document)) == {"owner": "@acme"}
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"a\x00\ud800": 1},
+        {"grains": {"a\x00\ud800": 1}},
+        {"labels": ["a\x00\ud800"]},
+    ],
+)
+def test_a_name_the_database_cannot_store_is_shown_without_it(
+    document: object,
+) -> None:
+    (problem,) = source_doc_problems(document)
+
+    shown = f"{problem.field} {problem.value} {problem.suggestion}"
+    assert "\x00" not in shown
+    shown.encode()
+
+
 @pytest.mark.parametrize("text", ["a\x00b", "a\ud800b"])
 def test_text_the_database_cannot_store_is_refused(text: str) -> None:
     (problem,) = source_doc_problems({"description": text})

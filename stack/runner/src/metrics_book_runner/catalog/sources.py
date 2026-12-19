@@ -24,7 +24,7 @@ from dlt.common.schema.utils import get_root_table
 
 from metrics_book.project import ProjectError, Schedule
 from metrics_book.project.source_docs import (
-    describe,
+    left_out,
     read_source_doc,
     source_doc_problems,
     usable,
@@ -135,7 +135,7 @@ def apply_source_docs(graph: Graph, package: str, doc: object) -> list[str]:
         for key in (resource_id(package, name), raw_table_id(f"raw_{package}", name)):
             if key in graph.nodes:
                 graph.nodes[key] = replace(graph.nodes[key], description=grain)
-    return [describe(package, problem) for problem in problems]
+    return [left_out(package, problem) for problem in problems]
 
 
 def destination_tables(

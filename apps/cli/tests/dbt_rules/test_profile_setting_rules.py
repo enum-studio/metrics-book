@@ -81,3 +81,37 @@ def test_each_refused_setting_names_the_model_and_the_value(
 
     assert found == subject
     assert said in message
+
+
+@pytest.mark.parametrize(
+    ("column", "test", "said"),
+    [
+        ({"meta": {"pii": True}}, None, "this one is pii"),
+        ({}, "unique", "this one is identifier"),
+        ({"constraints": [{"type": "foreign_key"}]}, None, "this one is identifier"),
+        ({}, "accepted_values", None),
+    ],
+)
+def test_categories_need_a_category_column_without_pii(
+    column: dict[str, Any], test: str | None, said: str | None
+) -> None:
+    found = manifest({}, {"profile_categories": ["new"]})
+    (node,) = found["nodes"].values()
+    status = node["columns"]["status"]
+    status["meta"].update(column.get("meta", {}))
+    status["constraints"] = column.get("constraints", [])
+    if test:
+        found["nodes"]["test.acme.status"] = dict(
+            name=f"{test}_status",
+            alias=f"{test}_status",
+            original_file_path="models/orders/marts/_marts.yml",
+            resource_type="test",
+            package_name="acme",
+            attached_node=node["unique_id"],
+            test_metadata={"name": test, "kwargs": {"column_name": "status"}},
+        )
+
+    messages = [message for _, message in refused(found)]
+
+    assert len(messages) == (1 if said else 0)
+    assert all(said in message for message in messages if said)

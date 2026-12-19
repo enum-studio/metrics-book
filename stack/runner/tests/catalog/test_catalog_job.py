@@ -220,7 +220,9 @@ def test_a_source_text_that_is_too_long_is_reported_and_fails_nothing(
     package = built.project.root / "pipelines/shop"
     package.mkdir(parents=True, exist_ok=True)
     (package / "__init__.py").touch()
-    (package / "catalog.json").write_text(json.dumps({"description": "d" * 600}))
+    # Postgres refuses these two characters in the step's detail.
+    words = {"description": "d" * 600, "a\x00b\ud800": 1}
+    (package / "catalog.json").write_text(json.dumps(words))
 
     context, status = sync(built)
 
@@ -229,7 +231,14 @@ def test_a_source_text_that_is_too_long_is_reported_and_fails_nothing(
         "select counts -> 'warnings' ->> 'source_texts' from catalog_sync "
         "where run_id = %s",
         (context.run_id,),
-    ).fetchone() == ("1",)
+    ).fetchone() == ("2",)
+    detail = built.connection.execute(
+        "select detail ->> 'ignored' from run_step where run_id = %s "
+        "and detail ? 'ignored'",
+        (context.run_id,),
+    ).fetchone()
+    assert detail is not None
+    assert "a\ufffdb\ufffd" in detail[0]
     assert "pipelines/shop/catalog.json: description" in capsys.readouterr().err
 
 

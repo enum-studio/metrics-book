@@ -426,8 +426,9 @@ shows of the package:
 `owner` is at most 128 characters, `description` and each grain at most 512, and
 `labels` holds at most 20 names, each once. No other key is read. `mb check`
 refuses anything else (`pipelines.catalog_invalid`). These are words, so a run
-never fails on them: it publishes, leaves out what it cannot use and reports it
-in the job's log and as a catalog warning.
+never fails on them: it publishes, leaves out each key with anything wrong in it
+(one long grain drops every grain) and reports it in the job's log and as a
+catalog warning.
 
 ## Checks
 

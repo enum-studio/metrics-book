@@ -19,6 +19,7 @@ from metrics_book.project import ProjectError
 from metrics_book.project.labels import load_labels
 from metrics_book.project.package_hooks import locked_revisions
 from metrics_book.project.policy_tags import POLICY_TAGS_FILE, load_policy_tags
+from metrics_book.project.source_docs import UNSTORABLE
 from metrics_book.secrets import load_manifest
 from metrics_book.semantic_source import read_semantic_source
 from metrics_book.templates.library import library_root
@@ -330,7 +331,12 @@ def report_ignored(
     count on the sync. `mb check` refuses the same, with the fix."""
     found = {"source_texts": source_texts, "profile_settings": profile_settings}
     warnings.update({kind: len(lines) for kind, lines in found.items() if lines})
-    lines = [context.redact(line) for lines in found.values() for line in lines]
+    # A name from a project file can hold what Postgres refuses in the step.
+    lines = [
+        UNSTORABLE.sub("\ufffd", context.redact(line))
+        for lines in found.values()
+        for line in lines
+    ]
     for line in lines:
         print(f"mbr: catalog.text_ignored: {line}", file=sys.stderr)
     if lines:

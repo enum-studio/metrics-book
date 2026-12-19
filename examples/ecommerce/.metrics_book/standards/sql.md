@@ -758,7 +758,9 @@ The interval accepts whole hours from 1 to 720. From the CLI, use
 
 `profile_on_publish` is true or false. A column's `profile_role` names a
 supported role, and its `profile_categories` lists 1 to 8 unique labels of at
-most 24 characters. `mb check` refuses another value
+most 24 characters. Only a column that is not `pii` and is a category may list
+them: one with a `unique` or `relationships` test or a key constraint is an
+identifier. `mb check` refuses anything else
 (`dbt_rules.profile_setting`). A run never fails on one: it publishes, leaves
 the setting out and reports it in the job's log and as a catalog warning.
 

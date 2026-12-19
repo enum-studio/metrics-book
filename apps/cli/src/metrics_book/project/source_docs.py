@@ -8,7 +8,7 @@ out what it cannot use and reports it
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from metrics_book.project import ProjectError
@@ -23,6 +23,8 @@ GRAIN_MAX = 512
 LABELS_MAX = 20
 # A key or a label comes from the file, so a message shows only this much of it.
 SHOWN = 64
+# What Postgres refuses in text and in JSON.
+UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,8 @@ class SourceDocProblem:
     value: str | int
     rule: str
     suggestion: str
+    # The top-level key a run leaves out for this, none for the whole file.
+    key: str | None = None
 
 
 class SourceDocsError(ProjectError):
@@ -58,11 +62,21 @@ def describe(package: str, problem: SourceDocProblem) -> str:
     )
 
 
+def left_out(package: str, problem: SourceDocProblem) -> str:
+    """What a run reports. A key with anything wrong in it goes whole: one long
+    grain drops every grain."""
+    if problem.key is None:
+        what = "the file"
+    else:
+        what = f"all of `{problem.key if problem.key in KEYS else problem.field}`"
+    return f"{describe(package, problem)}; the run leaves out {what}"
+
+
 def usable(doc: object, problems: list[SourceDocProblem]) -> dict[str, object]:
     """The keys of the file that nothing is wrong with."""
     if not isinstance(doc, dict):
         return {}
-    refused = {re.split(r"[.\[]", problem.field, maxsplit=1)[0] for problem in problems}
+    refused = {problem.key for problem in problems}
     return {key: doc[key] for key in KEYS if key in doc and key not in refused}
 
 
@@ -98,17 +112,18 @@ def source_doc_problems(doc: object) -> list[SourceDocProblem]:
         ]
     found = [
         SourceDocProblem(
-            key[:SHOWN],
-            key[:SHOWN],
+            _shown(key),
+            _shown(key),
             f"is not a key of this file, which holds {', '.join(KEYS)}",
-            f"Remove `{key[:SHOWN]}`.",
+            f"Remove `{_shown(key)}`.",
+            key,
         )
         for key in doc
         if key not in KEYS
     ]
     for key, limit in (("owner", OWNER_MAX), ("description", DESCRIPTION_MAX)):
         if doc.get(key) is not None:
-            found.extend(_text(key, doc[key], limit))
+            found.extend(replace(it, key=key) for it in _text(key, doc[key], limit))
     grains = doc.get("grains", {})
     if not isinstance(grains, dict):
         found.append(
@@ -117,13 +132,22 @@ def source_doc_problems(doc: object) -> list[SourceDocProblem]:
                 type(grains).__name__,
                 "maps a resource or table name to the words for one row",
                 'Write `"grains": {"orders": "One row per order."}`, or remove it.',
+                "grains",
             )
         )
     else:
         for name, grain in grains.items():
-            found.extend(_text(f"grains.{name[:SHOWN]}", grain, GRAIN_MAX))
-    found.extend(_labels(doc.get("labels", [])))
+            found.extend(
+                replace(it, key="grains")
+                for it in _text(f"grains.{_shown(name)}", grain, GRAIN_MAX)
+            )
+    found.extend(replace(it, key="labels") for it in _labels(doc.get("labels", [])))
     return found
+
+
+def _shown(text: str) -> str:
+    """A name from the file as a message, a terminal and the database take it."""
+    return UNSTORABLE.sub("\ufffd", text)[:SHOWN]
 
 
 def _text(field: str, value: object, limit: int) -> list[SourceDocProblem]:
@@ -136,7 +160,7 @@ def _text(field: str, value: object, limit: int) -> list[SourceDocProblem]:
                 f"Write `{field}` as text.",
             )
         ]
-    if any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in value):
+    if UNSTORABLE.search(value):
         return [
             SourceDocProblem(
                 field,
@@ -181,7 +205,7 @@ def _labels(labels: object) -> list[SourceDocProblem]:
     for index, label in enumerate(labels):
         field = f"labels[{index}]"
         if not isinstance(label, str) or not NAME.fullmatch(label):
-            shown = label[:SHOWN] if isinstance(label, str) else type(label).__name__
+            shown = _shown(label) if isinstance(label, str) else type(label).__name__
             found.append(
                 SourceDocProblem(
                     field,
