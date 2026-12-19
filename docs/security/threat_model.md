@@ -13035,6 +13035,11 @@ cannot set `reset_at`, delete a notification or write a message itself.
   session under impersonation and a connector token are refused. Another
   person's alert, another team's and a missing one read the same. The name of a
   project alert gets one fixed refusal, which does not say whether it exists.
+- What decides. A team reset needs the Cerbos decision on the metric, as an
+  edit does. A personal reset asks Cerbos nothing: it rests on the own-account
+  check, the caller's live sign-in and an alert of their own, in the api and
+  again in the definer. It shows no number: the new check asks Cerbos for the
+  owner before it reads one.
 - What it can reach. One rule, by its id, and only two dates: the first day of
   its last complete period and of the one after it, for a check that ran past
   midnight. The definer bounds the first to the rule's grain, so an api bug

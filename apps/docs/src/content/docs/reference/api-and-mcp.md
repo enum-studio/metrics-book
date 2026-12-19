@@ -230,7 +230,9 @@ try does not stand in the way: the reset replaces it. With `dry_run=true` the sa
 `applied` and `reset` are false.
 
 In both lists of alerts, `last_checked_at` is when a check last passed, the
-alert's own or a data refresh's. `checking` says that its own check is due or
+alert's own or a data refresh's since it was last saved, resumed or reset. It is
+null when the alert's own check found nobody who may read the metric, because no
+number was looked at. `checking` says that its own check is due or
 runs. `check_failed` says that its own last check failed and no data refresh has
 checked it since, or that it is tried again. `check_retries` says that it is
 tried again by itself, within about 15 minutes. `last_checked_at`,
