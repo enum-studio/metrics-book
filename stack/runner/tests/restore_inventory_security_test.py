@@ -74,6 +74,7 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "alert_message_event",
         "alert_channel_event",
         "alert_channel_refusal",
+        "chain_limit",
         "action_send",
         "action_send_grant",
         "delivery_configuration",

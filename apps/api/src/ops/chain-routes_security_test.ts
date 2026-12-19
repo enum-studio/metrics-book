@@ -192,7 +192,7 @@ async function run(
 }
 /** Gives the chains that passed the whole-chain request they ran for. */
 const asked = () =>
-  jobs.query(
+  migrator.query(
     `insert into job_request(job,requested_by,trigger,run_id,requested_at,taken_at,completed_at)
      select 'chain','measured','schedule',id,started_at,started_at,finished_at from run
       where job='chain' and status='passed'`,
@@ -677,7 +677,7 @@ it("refuses while a rollback is open, and publishes over a served one only when 
     [{ expected_run_id: randomUUID() }],
   );
   expect((await body(await post())).error).toBe("rollback_pending");
-  await migrator.query("delete from job_request");
+  await migrator.query("delete from job_request where job='rollback'");
   // One started on the host has a run and no request.
   const host = await run("rollback", "running");
   expect((await body(await post())).error).toBe("rollback_pending");
