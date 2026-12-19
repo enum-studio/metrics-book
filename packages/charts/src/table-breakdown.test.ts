@@ -238,6 +238,21 @@ describe("the open rows in an address", () => {
   });
 });
 
+it("speaks of the period only where the table's rows follow it", () => {
+  expect(partsText.none("city", false)).toBe(
+    "No parts by city in this period.",
+  );
+  expect(partsText.none("city", true)).toBe(
+    "No parts by city across all dates.",
+  );
+  expect(partsText.cut("city", false)).toBe(
+    "There are too many parts by city to read at once. Narrow the period or a filter.",
+  );
+  expect(partsText.cut("city", true)).toBe(
+    "There are too many parts by city to read at once. Narrow a filter.",
+  );
+});
+
 it("says in a file which parts it leaves out, and nothing where it leaves out none", () => {
   const left = (closed: number, shown: number, missing: number) =>
     partsText.left("city", { closed, shown, missing });

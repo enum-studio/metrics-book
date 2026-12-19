@@ -590,13 +590,16 @@ function SplitTable({
   if (!answer.data || !brand.data)
     return without(<Loading what="the table" />, held);
   const datesText = tableDatesText(inputs);
+  /** Whether the page's period leaves the rows alone. */
+  const undated = datesText !== undefined;
+  const narrower = undated
+    ? "Narrow a filter"
+    : "Narrow the period or a filter";
   if (!rows.length)
     return print === null
       ? without(
           <BlockEmpty filtered>
-            {datesText === undefined
-              ? "No rows in this period."
-              : "No rows across all dates."}
+            {undated ? "No rows across all dates." : "No rows in this period."}
           </BlockEmpty>,
         )
       : null;
@@ -826,8 +829,7 @@ function SplitTable({
   const cappedNote = answer.data.capped && (
     <p className="text-meta text-ink-secondary" data-table-capped>
       The public demo shows {ANONYMOUS_TABLE_ROWS.toLocaleString()} of these
-      rows, and counts and search cover only those. Narrow the period or a
-      filter to see the rest.
+      rows, and counts and search cover only those. {narrower} to see the rest.
     </p>
   );
   const total = (column: TableColumn, index: number) => {
@@ -930,7 +932,7 @@ function SplitTable({
         : folded.data === undefined
           ? `Loading the parts by ${partWords}`
           : folded.data.cut
-            ? partsText.cut(partWords)
+            ? partsText.cut(partWords, undated)
             : null;
   // One read serves the table, so with every row open its state stands once.
   const stated = allOpen ? shown.find(isOpen) : undefined;
@@ -958,7 +960,7 @@ function SplitTable({
         {
           note: folded.isPlaceholderData
             ? `Loading the parts by ${partWords}`
-            : partsText.none(partWords),
+            : partsText.none(partWords, undated),
           kind: "state",
         },
       ];

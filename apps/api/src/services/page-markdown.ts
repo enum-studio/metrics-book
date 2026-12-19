@@ -1595,7 +1595,10 @@ export function createPageMarkdown(deps: Deps) {
           }),
         );
         if (!tablePartsWhole(inputs, breakdown, key, reads))
-          return partsText.cut(`\`${breakdown.by}\``);
+          return partsText.cut(
+            `\`${breakdown.by}\``,
+            tableDatesText(inputs) !== undefined,
+          );
         const found = tableRowParts(
           inputs,
           breakdown,
@@ -1633,6 +1636,9 @@ export function createPageMarkdown(deps: Deps) {
         if (error instanceof TableJoinError) return error.message;
         // A failed audit, a limit or an outage still ends the export.
         if (!notShown(error)) throw error;
+        // What the service says of a refusal names fields and tags, which the
+        // reader of a public demo is not told.
+        if (anonymous) return `Parts by \`${breakdown.by}\` cannot be shown.`;
         return `Parts by \`${breakdown.by}\` cannot be shown: ${
           locked(error)
             ? `a column they read is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
@@ -1685,8 +1691,9 @@ export function createPageMarkdown(deps: Deps) {
               dataset,
               key,
               (name) => dateOf(name) !== null,
-            ).map(({ dataset, metrics, changing, beside }) => ({
+            ).map(({ dataset, metrics, dated, changing, beside }) => ({
               metrics,
+              dated,
               changing,
               query: {
                 dataset,
@@ -1708,16 +1715,19 @@ export function createPageMarkdown(deps: Deps) {
       );
       if (main === undefined) throw new Error("The table's rows are missing.");
       const others = beside.slice(0, queries.length);
-      const compared = changing.map(({ metrics, changing, query }, index) => {
-        const rows = beside[queries.length + index]?.rows ?? [];
-        return {
-          dataset: query.dataset,
-          metrics,
-          changing,
-          rows,
-          cut: rows.length >= query.limit,
-        };
-      });
+      const compared = changing.map(
+        ({ metrics, dated, changing, query }, index) => {
+          const rows = beside[queries.length + index]?.rows ?? [];
+          return {
+            dataset: query.dataset,
+            metrics,
+            dated,
+            changing,
+            rows,
+            cut: rows.length >= query.limit,
+          };
+        },
+      );
       const keyAlias = fields.find(({ name }) => name === key)?.alias ?? "";
       const answers = [main, ...beside];
       for (const { answer } of answers) {
@@ -1809,11 +1819,11 @@ export function createPageMarkdown(deps: Deps) {
       return ({ name }: TableColumn) =>
         facts.get(name) ?? { tags: [], format: null };
     }
-    /** The date field a table's query on one dataset filters: its first metric's. */
-    async function tableDate({ dataset, metrics: [first] }: TablePart) {
-      if (first === undefined) return null;
+    /** The date field a table's query on one dataset filters, or null without one. */
+    async function tableDate({ dataset, dated }: TablePart) {
+      if (dated === undefined) return null;
       return (
-        (await metric({ dataset, metric: figureMetric(first) })).values?.date ??
+        (await metric({ dataset, metric: figureMetric(dated) })).values?.date ??
         null
       );
     }
@@ -2045,7 +2055,8 @@ export function createPageMarkdown(deps: Deps) {
             first && !joins
               ? await metric({ dataset, metric: first.metric })
               : null;
-          const date = detail?.values?.date;
+          const date =
+            parts[0].dated === undefined ? undefined : detail?.values?.date;
           const qualify = (field: string) =>
             field.includes(".") || !model ? field : `${model.name}.${field}`;
           type Column =
@@ -2370,7 +2381,12 @@ export function createPageMarkdown(deps: Deps) {
             const name = headerValue(first) || "No value";
             const say = (words: string) => said.push(`${name}: ${words}`);
             if (own.length === 0 && gaps.length === 0)
-              say(partsText.none(`\`${by}\``));
+              say(
+                partsText.none(
+                  `\`${by}\``,
+                  tableDatesText(inputs) !== undefined,
+                ),
+              );
             const bySort = sortMetric || sortsChange ? tableText(sort) : by;
             const ordered = orderTableRows(own, (part) => part[bySort], {
               key: by,
@@ -2450,9 +2466,10 @@ export function createPageMarkdown(deps: Deps) {
             const compared =
               before === null || joined === null
                 ? []
-                : joined.compared.map(({ dataset, changing }) => ({
+                : joined.compared.map(({ dataset, changing, dated }) => ({
                     dataset,
                     metrics: changing,
+                    dated,
                   }));
             const [now, then] = await mapReads(
               [

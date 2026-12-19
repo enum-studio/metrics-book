@@ -234,6 +234,37 @@ afterAll(async () => {
 });
 
 it.each(["pdf", "pptx"])(
+  "refuses a %s whose filters do not fit its address, and queues nothing",
+  async (format) => {
+    const count = async () =>
+      (await migrator.query("select id from page_export")).rows.length;
+    const before = await count();
+    const response = await from(
+      application(),
+      "/api/v1/pages/sales/overview/export",
+      {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: BASE,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          format,
+          filters: { channel: ["web", "x".repeat(2048)] },
+        }),
+      },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "pages.filters_too_long",
+      field: "filters",
+    });
+    expect(await count()).toBe(before);
+  },
+);
+
+it.each(["pdf", "pptx"])(
   "consumes a %s grant once and refuses an expired grant",
   async (format) => {
     const render = createPageExportRender(fixture.built.auth);
@@ -1571,6 +1602,71 @@ it.each([
     );
   },
 );
+
+it("pins no dates for the dataset of a table with period: false alone, and keeps the filter that bounds it", async () => {
+  const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
+  const table = {
+    rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+    dataset: RULE.metric.dataset,
+    period: false,
+    splits: [
+      {
+        rows: "dim_ecommerce_high_level__countries.shipping_country_code",
+        dataset: RULE.metric.dataset,
+      },
+      {
+        rows: "dim_ecommerce_high_level__dates.calendar_date",
+        dataset: PROFIT.dataset,
+      },
+    ],
+    columns: [RULE.metric],
+  };
+  const pinned = async (shown: object, chosen = {}) => {
+    let conditions: Awaited<ReturnType<typeof pinnedConditions>> = [];
+    let filters: unknown;
+    await withBlocks(
+      [{ table: { ...table, ...shown } }, { kpi_tiles: { metrics: [PROFIT] } }],
+      "month_to_date",
+      async () => {
+        const { export_id } = await queue(
+          "pdf",
+          application(undefined, { now: NOW }),
+          { channel: ["web"], ...chosen },
+          session,
+        );
+        conditions = await pinnedConditions(export_id);
+        const { rows } = await pool.query<{ required_filters: unknown }>(
+          "select required_filters from page_export where id=$1",
+          [export_id],
+        );
+        filters = rows[0]?.required_filters;
+      },
+    );
+    const of = (dataset: string) =>
+      conditions.find((entry) => entry.dataset === dataset)?.condition;
+    return { filters, sales: of(table.dataset), profit: of(PROFIT.dataset) };
+  };
+  const dated = await pinned({ period: undefined });
+  expect(dated.sales).toContain(">= @");
+  const whole = await pinned({});
+  expect(whole.sales).toBeUndefined();
+  // The tile's dataset keeps its dates, also where a split that is not open
+  // would read it.
+  expect(whole.profit).toBe(dated.profit);
+  expect(whole.profit).toContain(">= @");
+  expect(JSON.stringify(whole.filters)).toContain('"web"');
+  // Picked, that split's dataset is read without dates and loses them.
+  const other = await pinned(
+    {},
+    {
+      [`table.${table.rows}.by`]: [
+        "dim_ecommerce_high_level__dates.calendar_date",
+      ],
+    },
+  );
+  expect(other.profit).toBeUndefined();
+  expect(JSON.stringify(other.filters)).toContain('"web"');
+});
 
 it("widens only the windowed trend's own dataset's pinned dates", async () => {
   const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);

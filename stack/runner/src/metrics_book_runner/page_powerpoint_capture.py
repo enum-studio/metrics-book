@@ -48,6 +48,13 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
           (index === 0 && row.classList.contains('data-part') ? '    ' : '')
             + text(cell)));
   };
+  // The Total and the line on parts left out stand last, whatever is cut above.
+  const closing = block => {
+    const rows = Array.from(block.querySelectorAll('table tr')).reverse();
+    const other = rows.findIndex(row => !row.matches(
+      '[data-table-total], .table-total, :has([data-parts-left])'));
+    return other < 0 ? rows.length : other;
+  };
   const tiles = block => {
     const found = Array.from(block.querySelectorAll('[data-kpi-tile]'));
     if (found.some(tile => !tile.querySelector('[data-kpi-value]'))) return [];
@@ -85,7 +92,7 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
             cells: cells(block), tiles: tiles(block),
             opened: block.querySelector(
               'tr.data-part, tr.data-note:not(:has([data-parts-left]))') !== null,
-            closing: block.querySelector('table tr [data-parts-left]') !== null,
+            closing: closing(block),
             title: text(block.querySelector(
               '[data-kpi-title], [data-table-dates]')),
             more_rows: Array.from(block.querySelectorAll('button'))
@@ -125,8 +132,9 @@ class Block:
     csv: str = ""
     # Rows of the table stand open, so their parts come on top of its rows.
     opened: bool = False
-    # The last line says which parts the file leaves out. It is no row.
-    closing: bool = False
+    # How many lines at the end are no row of the table: its Total, and the line
+    # on which parts the file leaves out.
+    closing: int = 0
 
 
 @dataclass(frozen=True)

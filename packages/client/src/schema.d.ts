@@ -1270,7 +1270,7 @@ export interface paths {
     };
     /**
      * Get your home
-     * @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).
+     * @description Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). Each declared team's section carries key_numbers, the curated metrics that lead the home. The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).
      */
     get: operations["get_own_home"];
     put?: never;
@@ -4206,6 +4206,7 @@ export interface components {
         | "pages.export_off"
         | "pages.export_not_yet"
         | "pages.filter_needed"
+        | "pages.filters_too_long"
         | "pages.grain_not_offered"
         | "pages.open_not_offered"
         | "pages.split_not_offered"
@@ -4414,6 +4415,11 @@ export interface components {
       heading: string | null;
       item_count: number;
       items: components["schemas"]["CurationSlot"][];
+      /** @description On your own home, for a team shell.yml declares: the metrics curated here that lead the home, in this order, less the ones whose number you may not see, at most 8. */
+      key_numbers?: {
+        dataset: string;
+        metric: string;
+      }[];
       revision: string;
       role: string;
     };
@@ -17190,7 +17196,7 @@ export interface operations {
               } | null;
               position: number;
               /** @enum {string} */
-              state: "ok" | "moved_or_removed";
+              state: "ok" | "moved_or_removed" | "hidden";
               target: string;
             }[];
             revision: string;
@@ -28927,6 +28933,10 @@ export interface operations {
                 metric: string;
               }[];
             };
+            home_hidden?: {
+              dataset: string;
+              metric: string;
+            }[];
             team_names?: {
               [key: string]: string;
             };

@@ -11,6 +11,7 @@ import { linked, linkTarget, served, type LinkTarget } from "./links.js";
 import { ServiceError } from "./service-error.js";
 import type { Ui } from "./ui.js";
 import { visibleDatasets } from "./visibility.js";
+import { numberRef, type HiddenNumbers } from "./hidden-numbers.js";
 
 /**
  * A person's pins and saved things (docs/specs/2026-11-30-saved-usage-questions-adoption.md
@@ -53,7 +54,8 @@ export const pinItemShape = z.object({
   href: z.string().nullable(),
   /** The resource the link names, so a custom frontend can build its own. */
   link_target: linkTarget.nullable(),
-  state: pinState,
+  /** `hidden`: a metric the person finds in the catalog and may not see the number of. */
+  state: z.enum([...pinState.options, "hidden"]),
 });
 export const pinsShape = z.object({
   items: z.array(pinItemShape),
@@ -524,6 +526,7 @@ export function createPins(deps: {
   pool: pg.Pool;
   audit: AuditLog;
   resolve: TargetResolver;
+  hidden?: HiddenNumbers;
 }) {
   const { pool, resolve } = deps;
   const { decide, transaction } = createGate(deps);
@@ -572,6 +575,18 @@ export function createPins(deps: {
             resolve(principal, rows, requestId),
             namesOfViews(principal.id, rows),
           ]);
+          // A pinned metric the person may open and not see the number of
+          // says so, so their home draws no empty tile and they can unpin it.
+          const open = rows.filter(
+            (row) =>
+              row.kind === "metric" &&
+              found.get(targetKey(row.kind, row.target))?.state === "ok",
+          );
+          const unseen = await deps.hidden?.(
+            principal,
+            open.map(({ target }) => numberRef(target)),
+            requestId,
+          );
           // Every pin keeps its place: one the person may no longer open,
           // hidden or deleted, is the same card under the name they stored.
           const items = rows.map((row) => {
@@ -579,7 +594,11 @@ export function createPins(deps: {
             return pinItemShape.parse({
               ...row,
               ...(resolved?.state === "ok"
-                ? resolved
+                ? {
+                    ...resolved,
+                    ...(row.kind === "metric" &&
+                      unseen?.has(row.target) && { state: "hidden" }),
+                  }
                 : noLongerAvailable(
                     isView(row)
                       ? (viewNames.get(row.target) ?? "A saved view")

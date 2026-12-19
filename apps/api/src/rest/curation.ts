@@ -70,7 +70,17 @@ export function curationRoutes(
                 ),
                 personal ? home.read(principal, c.get("requestId")) : null,
               ]);
-              return c.json(own === null ? curated : { ...curated, ...own });
+              if (own === null) return c.json(curated);
+              const sections = await home?.lead?.(
+                principal,
+                curated.sections,
+                c.get("requestId"),
+              );
+              return c.json({
+                ...curated,
+                ...own,
+                ...(sections && { sections }),
+              });
             })
           );
         },
@@ -78,7 +88,7 @@ export function curationRoutes(
           response: path === "/me/home" ? ownHome : curationRead,
           description:
             path === "/me/home"
-              ? `${description} The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).`
+              ? `${description} Each declared team's section carries key_numbers, the curated metrics that lead the home. The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).`
               : description,
           parameters:
             path === "/me/home"

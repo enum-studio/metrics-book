@@ -36,6 +36,7 @@ import {
   modelLineage,
   type Select,
 } from "./diagram";
+import { ShortText } from "../short-text";
 
 const route = getRouteApi("/shell/tree/catalog/datasets/$name");
 const fieldId = (model: Model, name: string) =>
@@ -360,7 +361,7 @@ function Content({ dataset }: { dataset: Dataset }) {
                   </div>
                   {selected.summary && (
                     <p className="mb-3 max-w-(--measure) text-ink-secondary">
-                      {selected.summary}
+                      <ShortText text={selected.summary} />
                     </p>
                   )}
                   <DataTable
@@ -451,7 +452,7 @@ function Content({ dataset }: { dataset: Dataset }) {
                           </Link>
                           <div className="max-w-(--measure)">
                             <p className="text-ink-secondary">
-                              {metric.summary}
+                              <ShortText text={metric.summary} />
                             </p>
                             {metric.aliases.length > 0 && (
                               <p className="mt-0.5 text-meta text-ink-muted">

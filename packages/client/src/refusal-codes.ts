@@ -201,6 +201,7 @@ export const REFUSAL_CODES: readonly components["schemas"]["Refusal"]["error"][]
     "pages.export_off",
     "pages.export_not_yet",
     "pages.filter_needed",
+    "pages.filters_too_long",
     "pages.grain_not_offered",
     "pages.open_not_offered",
     "pages.split_not_offered",

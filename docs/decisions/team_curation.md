@@ -27,6 +27,16 @@ assignment. No second membership system or access-management flow.
 - Store only an optional short heading and up to 50 ordered references to
   areas, qualified metric names, page paths and report paths in two app tables. Resolve
   every leaf against current governed definitions for the reader.
+- A team's metrics lead its members' home as key numbers (18 December 2026,
+  the owner). On 30 November a team home showed pages only, because the team's
+  dashboard held the same numbers. No one page holds a team's numbers, and these
+  replace the project's row instead of adding one. `/api/v1/me/home` gives each
+  declared team's `key_numbers`: its curated metrics less the ones this reader
+  may not see, the first 8. The web picks the team the switcher shows, since
+  that choice is the browser's, and a person's own pins lead before it. The
+  home's warm-up reads each held team's list too. Curating a number grants no
+  access to it. Stops being right if teams curate metrics only as shortcuts and
+  want the project's numbers on top.
 - Keep per-person Cerbos checks for metadata, reports, previews and queries.
   Curation grants no permission. Hidden and missing targets are omitted from
   home and shown identically as unavailable slots to an authorized editor.

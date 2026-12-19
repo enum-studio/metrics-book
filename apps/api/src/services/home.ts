@@ -15,6 +15,7 @@ import {
 import type { QualityService } from "./quality.js";
 import { unavailable } from "./query.js";
 import { recentItem, type Recents } from "./recents.js";
+import type { TeamNumbers } from "./team-numbers.js";
 
 /**
  * The personal parts of GET /api/v1/me/home
@@ -81,6 +82,7 @@ export function createHome(deps: {
   resolve: TargetResolver;
   catalog: Pick<CatalogService, "metricsBehind">;
   quality: Pick<QualityService, "failingTests">;
+  numbers?: Pick<TeamNumbers, "ofSections">;
 }) {
   const { pool, recents, resolve, catalog, quality } = deps;
   const { decide, transaction } = createGate(deps);
@@ -157,6 +159,8 @@ export function createHome(deps: {
   }
 
   return {
+    /** Each team's section with the key numbers it leads the home with. */
+    ...(deps.numbers && { lead: deps.numbers.ofSections }),
     /** The personal sections of the person's home. */
     async read(principal: Principal, requestId: string): Promise<PersonalHome> {
       const [kinds, recent, healthy] = await Promise.all([

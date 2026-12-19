@@ -565,12 +565,10 @@ export const tableQuery = (
         // Each dataset's period is its first metric's date, withheld or not,
         // as the read dates it.
         const dated = new Map(
-          tableParts(inputs, layout.dataset).map(
-            ({ dataset, metrics: [metric] }) => [
-              dataset,
-              dateOf(definitions, metric),
-            ],
-          ),
+          tableParts(inputs, layout.dataset).map(({ dataset, dated }) => [
+            dataset,
+            dateOf(definitions, dated),
+          ]),
         );
         const others = parts.slice(1).map(({ dataset, metrics }) => ({
           metrics,
@@ -959,10 +957,7 @@ export const tableQuery = (
         if (tableAql(inputs, detail, { ...options, date: null }) === null)
           continue;
         const definitions = await definitionsFor(dataset);
-        const date = dateOf(
-          definitions,
-          tableParts(inputs, dataset)[0].metrics[0],
-        );
+        const date = dateOf(definitions, tableParts(inputs, dataset)[0].dated);
         const built = tableAql(inputs, detail, { ...options, date });
         if (built === null) continue;
         const { aql, key, aliases, measures, limit, page_size } = built;

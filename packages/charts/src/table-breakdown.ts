@@ -424,9 +424,11 @@ export function tablePartsNotes(
  * reader sees it named.
  */
 export const partsText = {
-  none: (by: string) => `No parts by ${by} in this period.`,
-  cut: (by: string) =>
-    `There are too many parts by ${by} to read at once. Narrow the period or a filter.`,
+  /** `undated` where the page's period leaves the table's rows alone. */
+  none: (by: string, undated: boolean) =>
+    `No parts by ${by} ${undated ? "across all dates" : "in this period"}.`,
+  cut: (by: string, undated: boolean) =>
+    `There are too many parts by ${by} to read at once. Narrow ${undated ? "a filter" : "the period or a filter"}.`,
   /** Said where a page cannot read itself again, as the screen does. */
   moved: () =>
     "The data was published again while these parts were read. Read them once more.",

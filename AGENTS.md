@@ -299,8 +299,10 @@ uv run pytest apps/cli/tests/agent_first apps/cli/tests/dev/test_shipped_files.p
 ```
 
 The last two fail when a variable the api, the runner, an image or compose
-names is neither declared nor reserved: add it to `PROJECT_RESERVED_NAMES` in
-`secrets/manifest.py`, and to `NOT_SECRETS` in the test when it holds no secret.
+names is neither declared nor reserved. Declare a secret in `secrets/core.yml`.
+Add any other variable to `PROJECT_RESERVED_NAMES` in `secrets/manifest.py` and
+to `NOT_SECRETS` in the test. A string that only looks like one goes in
+`NOT_SETTINGS`. The two must run: a run that skips or leaves out either fails.
 
 | Tier | Target, not a measurement | Runs |
 |---|---|---|

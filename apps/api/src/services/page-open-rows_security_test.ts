@@ -308,6 +308,51 @@ describe("the open rows of an export", () => {
   });
 
   it.each([
+    [{}, "in this period", "Narrow the period or a filter."],
+    [{ period: false }, "across all dates", "Narrow a filter."],
+  ])(
+    "speaks of the dates the table covers with %j",
+    async (own, when, narrow) => {
+      const inputs = { ...table, ...own };
+      const none = await read(OPEN, {
+        inputs,
+        rows: [["Footwear", null, null]],
+        parts: () => ({ records: [] }),
+      });
+      expect(none.text).toContain(
+        `No parts by \`products.sub_category\` ${when}.`,
+      );
+      const cut = await read(OPEN, {
+        inputs,
+        parts: () => ({ records: PARTS, total_rows: 60_000 }),
+      });
+      expect(cut.text).toContain(`to read at once. ${narrow}`);
+      for (const { input } of [...none.asked, ...cut.asked])
+        expect(JSON.stringify(input).includes("ordered_at")).toBe(
+          when === "in this period",
+        );
+    },
+  );
+
+  it("tells the public demo only that the parts cannot be shown", async () => {
+    const { text } = await read(OPEN, {
+      as: { ...principal, kind: "anonymous" as const, id: "anonymous" },
+      parts: () => {
+        throw new ServiceError(
+          403,
+          "masked_field_use",
+          "products.sub_category is masked by the tag private.",
+        );
+      },
+    });
+    expect(text).toContain(
+      "> Parts by `products.sub_category` cannot be shown.\n",
+    );
+    expect(text).not.toMatch(/masked|private/u);
+    expect(text).toContain("| Footwear | 30 | 12 |");
+  });
+
+  it.each([
     ["an outage", 503 as const, "unavailable" as const, principal],
     ["a rate limit", 429 as const, "rate_limited" as const, principal],
     [

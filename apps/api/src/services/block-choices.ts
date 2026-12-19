@@ -46,6 +46,10 @@ const foldingTables = (sections: Sections) =>
     ),
   );
 
+/** Whether any of these filters says which rows of a table stand open. */
+export const opensRows = (search: FilterSearch) =>
+  Object.keys(search).some((key) => openRowsPlace(key) !== undefined);
+
 /**
  * Refuses open rows for a place that holds no table whose rows fold out: the
  * caller would take the closed rows for the open ones. `sections` hold each

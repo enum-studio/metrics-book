@@ -539,6 +539,18 @@ period and comparison out of a page where no block follows them, so the screen
 and every export print one answer. `mb check` warns (`pages.table_period`) and
 never dates the rows itself: a list of customers would silently shrink to the
 ones of the period.
+With `period: false` no query of the table has a period, whatever dates its
+metrics have (18 December 2026). Until then only a `custom` block honoured it,
+and a list of how things stand now came back empty under the shell's default
+period. `tableParts` in `packages/charts` names the metric that dates each
+dataset, and none for such a table, so the screen, the page read, `get_page`, the
+exports, totals and opened rows agree; `mb build` marks the table `dates: all`.
+It covers the other datasets' columns too, since one table with two rules for its
+days could not say which dates it covers. An export pins no dates for the table's
+datasets, for the whole page, as for a drawing that sets its own days.
+A table without a metric has no dataset to lift the pins from when several hold
+its rows and it names none, so `mb check` asks for one.
+This stops being right when a table needs a period on one column alone.
 A renderer refuses to join rather than show a number twice: when a key repeats,
 when a mask gives rows one key, or when a cut answer lacks a row's key.
 This stops being right when the semantic layer answers metrics of several
@@ -1233,9 +1245,15 @@ in one query.
   page is right, so the export goes on. Only a refusal of access to the parts
   counts: a mask, a locked column or a row rule. A limit, an outage or an ended
   sign-in still fails the export, since the file would then be unfinished.
+- **A PDF or PowerPoint with more open rows than its address holds is refused
+  when it is asked for** (`pages.filters_too_long`). The renderer opens the page
+  at an address of at most 2,048 characters, so the export would otherwise be
+  queued, fail and give no reason. Markdown has no such limit.
 - **The CSV with parts is written by the browser,** from the rows and parts it
-  already holds. `level` says which lines may be added up, since a CSV has no
-  place for a sentence. With every row closed the server's file is unchanged.
+  already holds. `level` says what each line is, since a CSV has no place for a
+  sentence. Only a metric that adds up may be summed over `part` lines: a
+  distinct count or a rate may not, even where each row has one value. With
+  every row closed the server's file is unchanged.
 
 This stops being right when a query's answer names the publish it read. The
 table can then compare the two without reading its rows again.

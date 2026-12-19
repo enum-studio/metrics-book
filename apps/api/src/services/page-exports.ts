@@ -25,6 +25,7 @@ import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { pageExportPeriods, sparkPeriods } from "./page-export-periods.js";
 import { withHeaderMetrics } from "./page-metric-names.js";
+import { refuseLongAddress } from "./page-export-address.js";
 import { recordDatasets } from "./records.js";
 import {
   blockInView,
@@ -763,6 +764,12 @@ export function createPageExports(deps: {
               place,
             ),
         );
+        refuseLongAddress({
+          path: concrete,
+          theme: input.theme ?? "light",
+          export: input.format,
+          filters,
+        });
         const id = randomUUID();
         await drizzle(deps.pool).transaction(async (transaction) => {
           // Named columns only: the API holds INSERT on the request columns

@@ -57,6 +57,13 @@ it("reads no part before a row is opened, then every row's at once", async () =>
   ]);
 });
 
+it("reads the parts of a table with period: false without dates, as its rows", async () => {
+  await open("?table.0.0.open=Footwear", { ...TABLE, period: false });
+  expect(served.queries).toHaveLength(1);
+  expect(served.queries[0]?.aql).toContain("products.sub_category");
+  expect(served.queries[0]?.aql).not.toMatch(/filters|ordered_at/u);
+});
+
 it("says which parts overlap and which do not add up, never of a rate", async () => {
   const { router } = await open("?table.0.0.openall=1");
   expect(notes()).toEqual([
@@ -224,6 +231,9 @@ it("says that a row with a number and no parts does not add up", async () => {
   );
   await open("?table.0.0.open=Bags");
   expect(rows()[1]).toEqual(["No parts by sub category in this period."]);
+  close();
+  await open("?table.0.0.open=Bags", { ...TABLE, period: false });
+  expect(rows()[1]).toEqual(["No parts by sub category across all dates."]);
 });
 
 it("shows 50 parts and how many more, and adds up all of them", async () => {
@@ -349,7 +359,9 @@ it("says why when the parts are more than one read holds, or did not come", asyn
     ),
   });
   await open("?table.0.0.openall=1");
-  expect(rows()[1]?.[0]).toMatch(/^There are too many parts by sub category/u);
+  expect(rows()[1]?.[0]).toBe(
+    "There are too many parts by sub category to read at once. Narrow the period or a filter.",
+  );
   // One read serves the table, so with every row open it is said once.
   expect(rows()).toHaveLength(3);
   // No button names parts that are not on the page.
@@ -358,6 +370,12 @@ it("says why when the parts are more than one read holds, or did not come", asyn
       document.getElementById(each.getAttribute("aria-controls") ?? ""),
     ).not.toBeNull();
   expect(document.querySelector(".data-part")).toBeNull();
+  close();
+
+  await open("?table.0.0.openall=1", { ...TABLE, period: false });
+  expect(rows()[1]?.[0]).toBe(
+    "There are too many parts by sub category to read at once. Narrow a filter.",
+  );
   close();
 
   served.answer = () => ({

@@ -176,8 +176,9 @@ def _block(
         _text(slide, block.title, (x, y, width, strip), look, 11)
         y, height = y + strip, height - strip
     if block.kind == "table" and block.cells:
-        closing = block.cells[-1:] if block.closing else ()
-        cells = block.cells[: len(block.cells) - len(closing)]
+        # A cut table keeps its Total and the line on the parts it leaves out.
+        own = len(block.cells) - block.closing
+        cells, closing = block.cells[:own], block.cells[own:]
         if len(cells) > MAX_TABLE_ROWS:
             # A table's own rows never pass the bound; what open rows add can.
             if not block.opened:

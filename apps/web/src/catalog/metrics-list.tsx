@@ -9,6 +9,7 @@ import { nestedDomains } from "./folders";
 import { DefinitionRow } from "./definition-rows";
 import { FolderList } from "./folder-list";
 import { TierMark } from "./home/page";
+import { ShortText } from "./short-text";
 
 const route = getRouteApi("/shell/tree/catalog/metrics");
 
@@ -54,7 +55,7 @@ export default function MetricList() {
           }
           mark={<TierMark tier={metric.tier} />}
         >
-          {metric.summary}
+          {metric.summary && <ShortText text={metric.summary} />}
         </DefinitionRow>
       )}
     </FolderList>
