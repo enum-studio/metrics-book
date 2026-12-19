@@ -1,6 +1,6 @@
 import type { FilterSearch } from "@metrics-book/charts/page-filters";
 import { MAX_URL_LENGTH } from "../http/url-limit.js";
-import { opensRows } from "./block-choices.js";
+import { listedRows, opensRows } from "./block-choices.js";
 import { ServiceError } from "./service-error.js";
 
 /** What is kept of the address for the api's origin as the renderer names it. */
@@ -34,16 +34,22 @@ export const renderAddress = (drawn: DrawnPage) =>
     .map(([name, value]) => `${name}=${encoded(value)}`)
     .join("&")}`;
 
-/** The way out, in the words of the table's button and of the filter's key. */
+/** The ways out, in the words of the table's button and of the filter's key. */
 const shorter = (filters: FilterSearch) => {
-  const keys = Object.entries(filters)
-    .filter(([key, value]) => opensRows({ [key]: value }))
-    .map(([key]) => key);
-  if (keys.some((key) => key.endsWith(".open")))
-    return 'Open every row of the table with "Open all" (its `openall` key as 1), open fewer rows, choose fewer filter values, or export Markdown.';
-  return keys.length > 0
-    ? 'Close the rows of a table with "Close all" (leave its keys out), choose fewer filter values, or export Markdown.'
-    : "Choose fewer filter values, or export Markdown.";
+  const { opened, listed } = listedRows(filters);
+  const ways = [
+    ...(opened
+      ? [
+          'open every row of a table with "Open all" (its `openall` key as 1)',
+          "open fewer rows",
+        ]
+      : []),
+    ...(listed
+      ? ['close a table\'s rows with "Close all" (leave its keys out)']
+      : []),
+    "choose fewer filter values",
+  ].join(", ");
+  return `${ways.charAt(0).toUpperCase()}${ways.slice(1)}, or export Markdown.`;
 };
 
 /**

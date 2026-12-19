@@ -33,11 +33,15 @@ it("shows the refusal alone where the finer dimension is masked for the reader",
 });
 
 it("tells the reader of a public demo that parts are refused, and not why", async () => {
-  for (const error of ["masked_field_use", "policy_tags.lineage_untagged"]) {
-    served.answer = () => ({
-      status: 403,
-      body: { error, message: "products.sub_category is masked for you." },
-    });
+  const REFUSED = "Parts by sub category cannot be shown.";
+  const LIMIT = "The result exceeds the public demo's byte allowance.";
+  for (const [status, error, message, said] of [
+    [403, "masked_field_use", "products.sub_category is masked.", REFUSED],
+    [403, "policy_tags.lineage_untagged", "sub_category is locked.", REFUSED],
+    [400, "engine_query_failed", "No field sub_category.", REFUSED],
+    [400, "demo_result_too_large", LIMIT, LIMIT],
+  ] as const) {
+    served.answer = () => ({ status, body: { error, message } });
     await open(
       OPEN,
       undefined,
@@ -55,7 +59,7 @@ it("tells the reader of a public demo that parts are refused, and not why", asyn
       },
       "anonymous",
     );
-    expect(rows()[1]?.[0]).toBe("Parts by sub category cannot be shown.");
+    expect(rows()[1]?.[0]).toBe(said);
     expect(document.body.textContent).not.toContain("sub_category");
     expect(document.body.textContent).not.toContain("Try again");
     close();

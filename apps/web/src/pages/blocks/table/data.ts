@@ -993,18 +993,21 @@ export const tableQuery = (
 
 /**
  * Why a row's parts did not come, in one line under the row; undefined for a
- * failure that another try may get past. What the service says names fields and
- * tags, which the reader of a public demo is not told, as in an export.
+ * failure that another try may get past. Why they are refused names fields and
+ * tags, which the reader of a public demo is not told, as in an export. The
+ * demo's own limit names neither.
  */
 export const partsFailure = (error: Error, by: string, anonymous: boolean) => {
-  if (error instanceof TableJoinError) return error.message;
+  const unjoined = error instanceof TableJoinError;
   if (
-    !(error instanceof ApiError) ||
-    error.status >= 500 ||
-    error.status === 429
+    !unjoined &&
+    (!(error instanceof ApiError) ||
+      error.status >= 500 ||
+      error.status === 429)
   )
     return undefined;
-  if (anonymous) return partsText.refused(by);
+  if (anonymous && (unjoined || error.kind !== "demo_result_too_large"))
+    return partsText.refused(by);
   return isLocked(error) ? LOCKED_TEXT : error.message;
 };
 

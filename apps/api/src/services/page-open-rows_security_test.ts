@@ -352,6 +352,29 @@ describe("the open rows of an export", () => {
     expect(text).toContain("| Footwear | 30 | 12 |");
   });
 
+  it("names a field that could not group the parts, but not to the public demo", async () => {
+    const parts = () => ({
+      records: [["Footwear", "Boots", 18, 9]],
+      warnings: [
+        {
+          code: "breakdown_not_applied",
+          metric: "net_sales",
+          field: "products.sub_category",
+        },
+      ],
+    });
+    const own = await read(OPEN, { parts });
+    expect(own.text).toContain("cannot group net_sales by");
+    const { text } = await read(OPEN, {
+      parts,
+      as: { ...principal, kind: "anonymous" as const, id: "anonymous" },
+    });
+    expect(text).toContain(
+      "> Parts by `products.sub_category` cannot be shown.\n",
+    );
+    expect(text).not.toContain("cannot group");
+  });
+
   it.each([
     ["an outage", 503 as const, "unavailable" as const, principal],
     ["a rate limit", 429 as const, "rate_limited" as const, principal],

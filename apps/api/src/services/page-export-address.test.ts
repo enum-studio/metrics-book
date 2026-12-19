@@ -82,6 +82,17 @@ describe("the address a file is drawn at", () => {
     });
     expect(all?.suggestion).toContain('"Close all"');
     expect(all?.suggestion).not.toContain("Open");
+    // Opened one by one beside `openall`, the rows are not read at all.
+    const both = refusal({ "table.0.1.openall": "1", "table.0.1.open": keys });
+    expect(both?.suggestion).toBe(all?.suggestion);
+    // Two tables are each said what shortens them.
+    const two = refusal({
+      "table.0.1.openall": "1",
+      "table.0.1.closed": keys,
+      "table.0.2.open": ["Footwear"],
+    });
+    expect(two?.suggestion).toContain('"Open all"');
+    expect(two?.suggestion).toContain('"Close all"');
     expect(refusal({ channel: keys })?.suggestion).toBe(
       "Choose fewer filter values, or export Markdown.",
     );

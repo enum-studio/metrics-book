@@ -113,6 +113,14 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
     Path("apps/api/src/services/page-export-address.ts"): (
         Path("stack/runner/tests/jobs/test_page_address.py"),
     ),
+    Path("apps/api/src/services/page-export-address.example.json"): (
+        Path("apps/api/src/services/page-export-address.test.ts"),
+        Path("stack/runner/tests/jobs/test_page_address.py"),
+    ),
+    Path("stack/runner/src/metrics_book_runner/jobs/report_previews.py"): (
+        Path("apps/api/src/services/page-export-address.test.ts"),
+        Path("stack/runner/tests/jobs/test_page_address.py"),
+    ),
 }
 # A change to a step of the chain can pass every test beside it and still lock or
 # lose a column on the second run of an incremental model. This one test runs
@@ -432,11 +440,11 @@ def _beside(path: Path) -> Iterator[Path]:
                     if is_test(test)
                     and (path.parent == COMMANDS or importing.search(test.read_text()))
                 )
-        yield from TESTS_ELSEWHERE.get(path, ())
     elif path.suffix in SCRIPT_SOURCE:
         for suffix in SCRIPT_SOURCE:
             yield path.parent / f"{name}.test{suffix}"
             yield path.parent / f"{name}_security_test{suffix}"
+    yield from TESTS_ELSEWHERE.get(path, ())
 
 
 def _collected_files(tests: Sequence[Path], marker: str) -> list[str]:
