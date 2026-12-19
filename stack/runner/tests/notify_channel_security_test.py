@@ -243,6 +243,7 @@ def test_nothing_is_sent_unless_slack_says_the_channel_can_take_it(
         (refusal("not_in_channel"), "slack_channel_not_member"),
         (refusal("is_archived"), "slack_channel_archived"),
         (refusal("invalid_auth"), "slack_token_refused"),
+        (refusal("ratelimited"), "slack_busy"),
         (refusal(TOKEN), "slack_refused"),
         # Slack's own failures can follow a message that was posted.
         (refusal("internal_error"), "callback"),
@@ -281,8 +282,10 @@ def test_a_reference_is_kept_only_for_this_channel(
 @pytest.mark.parametrize(
     ("result", "reason"),
     [
-        # Slack posts nothing when it limits the rate; the next check tries again.
-        (SendResult("http", 429, 1, 1, 1), "slack_refused"),
+        # Slack posts nothing when it limits the rate, and no address means no send:
+        # the database lets both go again.
+        (SendResult("http", 429, 1, 1, 1), "slack_busy"),
+        (SendResult("address", None, 1, 0, 1), "address"),
         (SendResult("http", 500, 1, 1, 1), "http"),
         # An answer the sender could not take, after the message had left.
         (SendResult("invalid", 200, 1, 1, 1), "callback"),

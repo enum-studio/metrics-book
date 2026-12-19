@@ -8364,7 +8364,13 @@ export interface operations {
             channels: {
               channel: string;
               refused:
-                | ("dataset_closed" | "row_rule" | "policy_tag" | "unavailable")
+                | (
+                    | "dataset_closed"
+                    | "row_rule"
+                    | "policy_tag"
+                    | "too_many_groups"
+                    | "unavailable"
+                  )
                 | null;
               would_send: boolean;
             }[];
@@ -16779,6 +16785,8 @@ export interface operations {
                     | "dataset_closed"
                     | "row_rule"
                     | "policy_tag"
+                    | "unavailable"
+                    | "too_many_groups"
                     | "no_longer_allowed"
                     | "not_reviewed"
                     | "slack_channel_unlisted"
@@ -16790,6 +16798,7 @@ export interface operations {
                     | "slack_rights_missing"
                     | "slack_token_refused"
                     | "slack_refused"
+                    | "slack_busy"
                     | "channel_disabled"
                     | "expired"
                     | "too_large"

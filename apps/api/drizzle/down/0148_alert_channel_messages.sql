@@ -66,6 +66,10 @@ drop function public.alert_channel_take();
 --> statement-breakpoint
 drop function public.alert_channel_approve(uuid,text,jsonb);
 --> statement-breakpoint
+drop function public.alert_channel_end(uuid,text);
+--> statement-breakpoint
+drop function public.alert_channel_current(jsonb);
+--> statement-breakpoint
 drop function public.alert_channel_queue(uuid,text,text,date,jsonb);
 --> statement-breakpoint
 drop function public.alert_channel_told(text,text,date,jsonb);
@@ -75,6 +79,17 @@ drop function public.alert_channel_refused(uuid,text,text,text,text);
 drop function public.alert_channel_notice(text,text,text,text);
 --> statement-breakpoint
 drop table public.alert_channel_event;
+--> statement-breakpoint
+drop table public.alert_channel_refusal;
+--> statement-breakpoint
+-- A check that waits for another try goes ahead at once: without the columns nothing holds it.
+drop trigger alert_check_restart on public.alert_check;
+--> statement-breakpoint
+drop function public.alert_check_restart();
+--> statement-breakpoint
+ALTER TABLE "alert_check" DROP COLUMN "attempts";
+--> statement-breakpoint
+ALTER TABLE "alert_check" DROP COLUMN "not_before";
 --> statement-breakpoint
 delete from public.notification where kind='delivery';
 --> statement-breakpoint
