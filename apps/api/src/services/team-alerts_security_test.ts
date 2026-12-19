@@ -389,6 +389,13 @@ it("says when a check of an alert last passed, its own or a data run's of its da
       [id, own],
     );
     await checkedByRun("team_sales", later);
+    // One asked for before the save that takes longer does not hide it.
+    await checkedByRun(
+      "team_sales",
+      new Date(Date.now() + 120_000).toISOString(),
+      "passed",
+      { asked: "2026-01-01T00:00:00.000Z" },
+    );
     expect(await listed()).toMatchObject({
       last_checked_at: later,
       check_failed: false,

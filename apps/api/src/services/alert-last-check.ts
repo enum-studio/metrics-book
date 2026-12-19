@@ -13,12 +13,14 @@ export const lastCheckShape = {
 };
 
 /**
- * The newest data run's check of each dataset that passed and evaluated
- * somebody. One that may read nothing passes too, but looked at no number.
+ * The data run's check of each dataset that was asked for last, of those that
+ * passed and evaluated somebody. One that may read nothing passes too, but
+ * looked at no number. Not the one that ended last: that may be an older one
+ * that took longer, and it would hide one asked for since a rule was saved.
  */
 export const RUN_CHECKS = `select distinct on (name) name as dataset,c.requested_at,c.finished_at
   from alert_check c cross join lateral unnest(c.datasets) name
-  where c.run_id is not null and c.status='passed' and c.evaluated>0 order by name,c.finished_at desc`;
+  where c.run_id is not null and c.status='passed' and c.evaluated>0 order by name,c.requested_at desc,c.finished_at desc`;
 
 /**
  * A data run's check (`k`, of RUN_CHECKS) looked at rule `r` as it is now:
