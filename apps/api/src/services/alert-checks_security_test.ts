@@ -184,8 +184,32 @@ it("checks a data run's alerts once its catalog is written, or once the run has 
     expect((await status(published)).status).toBe("pending");
     await catalog(run, "failed");
     expect((await status(published)).status).toBe("pending");
+    // An alert saved meanwhile is checked at once.
+    const owner = await identity(["admin"]);
+    const { rows: saved } = await migrator.query<{ id: string }>(
+      "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values($1,'Saved meanwhile',$2,'{\"above\":1}','week','info') returning id",
+      [owner.id, `${RULE.metric.dataset}.${RULE.metric.metric}`],
+    );
+    expect((await status(published)).status).toBe("pending");
+    expect(
+      (
+        await pool.query(
+          "select status from alert_check where personal_rule_id=$1",
+          [saved[0]?.id],
+        )
+      ).rows,
+    ).toEqual([{ status: "passed" }]);
+    await migrator.query("delete from personal_alert_rule where user_id=$1", [
+      owner.id,
+    ]);
     await catalog(run, "skipped");
     expect((await status(published)).status).toBe("passed");
+
+    const changed = await enqueue();
+    const second = await start(changed);
+    expect((await status(changed)).status).toBe("pending");
+    await catalog(second, "passed");
+    expect((await status(changed)).status).toBe("passed");
 
     const ended = await enqueue();
     await start(ended);
@@ -202,6 +226,20 @@ it("checks a data run's alerts once its catalog is written, or once the run has 
     expect((await status(left)).status).toBe("pending");
     await runner.query("select pg_advisory_unlock_all()");
     expect((await status(left)).status).toBe("passed");
+
+    // A deploy stopped the run: this version's catalog is still to come.
+    const stopped = await enqueue();
+    const other = randomUUID();
+    await migrator.query(
+      "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'another','passed',now()+interval '1 hour',now()+interval '1 hour')",
+      [other],
+    );
+    try {
+      expect((await status(stopped)).status).toBe("pending");
+    } finally {
+      await migrator.query("delete from catalog_sync where id=$1", [other]);
+    }
+    expect((await status(stopped)).status).toBe("passed");
   } finally {
     await runner.query("select pg_advisory_unlock_all()");
     runner.release();

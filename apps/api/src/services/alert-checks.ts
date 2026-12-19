@@ -656,12 +656,16 @@ export function createNotifications(
  * once. A data run asks for its check when it publishes and writes its catalog
  * after that, so its check waits for that catalog: evaluated before, a message
  * would name a generation the same run replaces. A run that ended, or whose
- * runner is gone, writes none, and its check goes ahead.
+ * runner is gone, writes none. Its check goes ahead on the current catalog,
+ * once that is this version's ($1): under another version's it would find no
+ * metric and end without a word, such as when a deploy stopped the run.
  */
 const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id
   from alert_check c left join run r on r.id=c.run_id
-  where c.status='pending' and (r.id is null or ${RUN_STATUS}<>'running'
-    or exists (select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
+  where c.status='pending' and (c.run_id is null or (
+    (${RUN_STATUS}<>'running' or exists (
+      select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
+    and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)))
   order by c.requested_at,c.id limit 20`;
 
 export function createAlertChecks(deps: {
@@ -1087,7 +1091,7 @@ export function createAlertChecks(deps: {
         requested_at: Date;
         personal_rule_id: string | null;
         team_rule_id: string | null;
-      }>(DUE_CHECKS);
+      }>(DUE_CHECKS, [deps.gitSha]);
       for (const check of rows) {
         let evaluated = 0;
         let failures = 0;

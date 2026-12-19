@@ -3,7 +3,7 @@ title: Alerts and notifications
 description: Watch a metric, publish a shared alert, and choose when and where notifications arrive.
 ---
 
-Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month, after each data refresh. A personal alert is also evaluated as soon as you save it. Weeks follow the project's week start.
+Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month, after each data refresh. A personal or team alert is also evaluated as soon as it is saved. Weeks follow the project's week start.
 
 ## Watch a metric yourself
 
