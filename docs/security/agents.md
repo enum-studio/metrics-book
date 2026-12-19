@@ -299,7 +299,7 @@ quotes it; tell a maintainer.
 
 No agent holds a production credential that can write. Definitions and
 deployments reach production through a reviewed pull request. The access
-exception is a person using their own sign-in through People or `mb access`,
+exception is a person using their own sign-in through Access or `mb access`,
 with Cerbos and transactional audit. CLI changes need an explicit
 `access:write` grant, at most one hour with no refresh. A read login cannot
 change access. Agents do not run access-changing commands unless a person tells

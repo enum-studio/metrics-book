@@ -422,17 +422,26 @@ const showTables = (
   ) => ReturnType<typeof answerOf>,
   names: ValueNames = {},
   descriptions?: Page["descriptions"],
+  metrics?: Page["metric_descriptors"],
 ) =>
   openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      ...(metrics && { metric_descriptors: metrics }),
       value_names: names,
       ...(descriptions && { descriptions }),
       sections: [{ blocks: tables.map((table) => ({ table })) }],
     });
     for (const table of tables)
       client.setQueryData(
-        tableQuery(table, FILTERS, null, undefined, "person:viewer").queryKey,
+        tableQuery(
+          table,
+          FILTERS,
+          null,
+          undefined,
+          "person:viewer",
+          metrics?.items,
+        ).queryKey,
         answer(table),
       );
   });
@@ -455,6 +464,25 @@ const cells = (row: number) =>
       .querySelectorAll(".data-row")
       [row]?.querySelectorAll("th, td") ?? []),
   ].map((each) => each.textContent);
+
+it("orders a table by its first column in the project's order, unless it sorts by another", async () => {
+  const byName = { ...PLAIN, sort: "shop.name" };
+  const bySales = { ...PLAIN, sort: "sales" };
+  await showTables(
+    [byName, bySales],
+    () =>
+      answerOf([
+        { "shop.name": "Aspen", sales: 1 },
+        { "shop.name": "Birch", sales: 3 },
+        { "shop.name": "Cedar", sales: 2 },
+        { "shop.name": "Alder", sales: 0 },
+      ]),
+    { "shop.name": { order: ["Cedar", "Birch"] } },
+  );
+  const first = (row: number) => cells(row)[0];
+  expect([0, 1, 2, 3].map(first)).toEqual(["Cedar", "Birch", "Alder", "Aspen"]);
+  expect([4, 5, 6, 7].map(first)).toEqual(["Birch", "Cedar", "Aspen", "Alder"]);
+});
 
 it("draws text and date metrics as text instead of failing the page", async () => {
   const inputs: Inputs = {
@@ -1023,6 +1051,28 @@ it("says which dates a table covers, and opens on a period its page no longer of
       close();
     }
   }
+});
+
+it("heads a column that has no name of its own with the metric's label, as a tile does", async () => {
+  await showTables(
+    [PLAIN],
+    () => answerOf([{ "shop.name": "Amber", sales: 20 }]),
+    {},
+    undefined,
+    {
+      viewer: "person:viewer",
+      items: {
+        "shop.sales": {
+          label: "Total net sales excl VAT DKK",
+          format: "#,##0",
+          tags: [],
+          values: null,
+        },
+      },
+    },
+  );
+  const heading = [...document.querySelectorAll("thead th button")].at(-1);
+  expect(heading?.textContent).toBe("Total net sales excl VAT DKK");
 });
 
 it("says what a heading means without reading anything, and the heading still sorts", async () => {

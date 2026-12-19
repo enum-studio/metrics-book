@@ -48,7 +48,7 @@ Starting again keeps the data and retries a failed or killed first chain unless 
 When `report_preview` and a dev admin are declared, the dev stack saves a throwaway preview key privately under `.metrics_book/state/dev/` and gives it only to jobs.
 If bootstrap refuses, the stack starts with previews off and prints the reason and recovery suggestion.
 The chain renders page and report thumbnails with that key.
-An `admin` who holds no audience role can open the report and sees its name on the tile without a picture; an admin changes audience roles through People or `mb access`.
+An `admin` who holds no audience role can open the report and sees its name on the tile without a picture; an admin changes audience roles through Access or `mb access`.
 Development startup runs `mb access bootstrap --if-needed` locally under both dev sign-in locks. The development sign-in proves ownership of that pending admin claim.
 
 Stop the stack with `mb dev down`. `mb dev reset` also throws the data away.

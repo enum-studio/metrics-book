@@ -1,3 +1,4 @@
+import { CHANNEL_TARGET } from "./channel-reader.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,6 +83,10 @@ const filter = z
     kind: z.enum(["period", "compare", "currency", "dimension"]),
     dimension: name.optional(),
     default: z.json().optional(),
+    /** False where the filter's list is never narrowed by the other chosen filters. */
+    narrowed: z.boolean().optional(),
+    /** The filter this one is under: it never narrows that one, nor anything above it. */
+    under: name.optional(),
   })
   .refine(
     (entry) => entry.kind !== "dimension" || entry.dimension !== undefined,
@@ -742,6 +747,7 @@ export const namedAlertRecipient = z
 const alertRecipient = z.union([
   z.string().regex(/^[a-z][a-z0-9_]*$/u),
   namedAlertRecipient,
+  z.string().regex(CHANNEL_TARGET),
 ]);
 const alertRule = z.strictObject({
   name: sharedAlertName,
@@ -768,12 +774,13 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
-/** A text dimension whose values metric_values.yml names, or a primary key, with the datasets that hold it. */
+/** A dimension whose values metric_values.yml names or orders, or a text primary key, with the datasets that hold it. */
 const namedField = z.strictObject({
   field: name,
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
+  order: z.array(z.string()).optional(),
 });
 const catalog = z
   .strictObject({

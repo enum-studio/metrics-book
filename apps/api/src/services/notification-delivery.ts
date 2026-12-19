@@ -5,6 +5,7 @@ import {
 } from "@metrics-book/charts";
 import type pg from "pg";
 import type { Authorizer } from "../access/authorize.js";
+import { channelReader } from "../access/channel-reader.js";
 import { databaseRolesForUser } from "../access/database-access.js";
 import type { PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
@@ -150,19 +151,25 @@ export function createNotificationDelivery(deps: {
         const personal = reviewable.some((item) => item.personal);
         let describe = false;
         if (primary && personal) {
-          describe =
-            (
-              await deps.authorizer.authorize(principal, "describe", [primary])
-            )[0] === true;
-          await deps.audit.record({
+          // A channel must be let describe every dataset, as when it was read.
+          const described =
+            principal.kind === "channel" ? requested : [primary];
+          const answers = await deps.authorizer.authorize(
             principal,
-            requestId,
-            action: "notification_delivery_describe",
-            resource: primary,
-            dataset: primary.id,
-            decision: describe ? "allow" : "deny",
-            status: describe ? "ok" : "forbidden",
-          });
+            "describe",
+            described,
+          );
+          describe = described.every((_, i) => answers[i] === true);
+          for (const [i, resource] of described.entries())
+            await deps.audit.record({
+              principal,
+              requestId,
+              action: "notification_delivery_describe",
+              resource,
+              dataset: resource.id,
+              decision: answers[i] === true ? "allow" : "deny",
+              status: answers[i] === true ? "ok" : "forbidden",
+            });
         }
         for (const { id } of requested) queryable.add(id);
         for (const item of reviewable)
@@ -394,12 +401,80 @@ export function createNotificationDelivery(deps: {
     );
     await settled(rows.map(reviewMessage));
   }
+  type ChannelClaim = {
+    handle: string;
+    channel: string;
+    kind: "fired" | "changed";
+    rule: string;
+    period: string;
+    state: unknown;
+    told: unknown;
+  };
+  /**
+   * One claimed message to a Slack channel, decided afresh for the channel's
+   * own reader: sent in full, or not at all. A policy that closed since the
+   * check refuses it, and the database tells the admins.
+   */
+  async function reviewChannel(claim: ChannelClaim): Promise<void> {
+    const approve = (
+      decision: "send" | "refused" | "nothing" | "failed",
+      payload: object | null = null,
+    ) =>
+      deps.pool.query("select public.alert_channel_approve($1,$2,$3)", [
+        claim.handle,
+        decision,
+        payload === null ? null : JSON.stringify(payload),
+      ]);
+    try {
+      const state = alertMessageState.parse(claim.state);
+      const { allowed, queryable, stale } = await decide(
+        channelReader(claim.channel, claim.handle),
+        claim.handle,
+        [{ ...state, id: claim.handle, personal: true, evenWithheld: false }],
+      );
+      if (!allowed.has(claim.handle)) {
+        // Read on an older catalog, it cannot be decided: that is no refusal.
+        await approve(stale.has(claim.handle) ? "failed" : "refused");
+        return;
+      }
+      const payload = renderAlertMessage({
+        channel: "slack",
+        kind: claim.kind,
+        state,
+        told: alertGroups.parse(claim.told),
+        label: sentence(claim.rule),
+        period: claim.period,
+        valueNames: readableValueNames(
+          deps.pages ?? {},
+          deps.datasets,
+          queryable,
+        ),
+        brand: deps.brand ?? DEFAULT_NUMBER_BRAND,
+      });
+      // Nothing to say when every value left over the limit was said before.
+      await approve(payload === null ? "nothing" : "send", payload);
+    } catch (error) {
+      await approve("failed");
+      throw error;
+    }
+  }
+  async function reviewChannels(): Promise<void> {
+    const { rows } = await deps.pool.query<ChannelClaim>(
+      `select e.handle,e.channel,e.kind,e.rule,to_char(e.period::timestamp,'YYYY-MM-DD') as period,e.state,
+          alert_channel_told(e.channel,e.rule,e.period,e.state) as told
+        from alert_channel_event e
+        where e.review_pending and e.status='sending' and e.attempted_at>clock_timestamp()-interval '10 seconds'
+        order by e.attempted_at limit 16`,
+    );
+    await settled(rows.map(reviewChannel));
+  }
   /** Waits for all of them, then fails with the first failure. */
   async function settled(work: readonly Promise<void>[]): Promise<void> {
     for (const result of await Promise.allSettled(work))
       if (result.status === "rejected") throw result.reason;
   }
-  const review = () => settled([reviewDeliveries(), reviewMessages()]);
+  const review = () =>
+    settled([reviewDeliveries(), reviewMessages(), reviewChannels()]);
   return {
     review,
     start() {

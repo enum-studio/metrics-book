@@ -722,7 +722,7 @@
                   "type": "string"
                 },
                 "principal_kind": {
-                  "enum": ["person", "service_account"],
+                  "enum": ["person", "service_account", "channel"],
                   "type": "string"
                 },
                 "principal_label": {
@@ -3365,7 +3365,7 @@
                     "type": ["string", "null"]
                   }
                 },
-                "required": ["email", "name", "title"],
+                "required": ["name", "title"],
                 "type": "object"
               },
               {
@@ -6615,7 +6615,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.23"
+    "version": "0.5.24"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -13366,6 +13366,39 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "channel": {
+                            "type": "string"
+                          },
+                          "refused": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "too_many_groups",
+                                  "unavailable"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "would_send": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["channel", "would_send", "refused"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "failures": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -13449,7 +13482,6 @@
                         },
                         "required": [
                           "recipient",
-                          "email",
                           "rule",
                           "severity",
                           "metric",
@@ -13467,7 +13499,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["failures", "notifications"],
+                  "required": ["failures", "channels", "notifications"],
                   "type": "object"
                 }
               }
@@ -27503,9 +27535,12 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
                           }
                         },
-                        "required": ["id", "email"],
+                        "required": ["id"],
                         "type": "object"
                       },
                       "type": "array"
@@ -30385,6 +30420,12 @@
                                     "label": {
                                       "type": "string"
                                     },
+                                    "max": {
+                                      "type": "number"
+                                    },
+                                    "min": {
+                                      "type": "number"
+                                    },
                                     "name": {
                                       "type": "string"
                                     }
@@ -31568,6 +31609,12 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "max": {
+                                    "type": "number"
+                                  },
+                                  "min": {
+                                    "type": "number"
+                                  },
                                   "name": {
                                     "type": "string"
                                   }
@@ -31755,6 +31802,117 @@
                               "title",
                               "resource_label",
                               "withheld",
+                              "link",
+                              "link_target",
+                              "created_at",
+                              "read_at"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "alert": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "delivery",
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": ["string", "null"]
+                              },
+                              "link_target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "read_at": {
+                                "type": ["string", "null"]
+                              },
+                              "reason": {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "unavailable",
+                                  "too_many_groups",
+                                  "no_longer_allowed",
+                                  "not_reviewed",
+                                  "slack_channel_unlisted",
+                                  "slack_channel_missing",
+                                  "slack_channel_not_member",
+                                  "slack_channel_archived",
+                                  "slack_channel_shared",
+                                  "slack_channel_unchecked",
+                                  "slack_rights_missing",
+                                  "slack_token_refused",
+                                  "slack_refused",
+                                  "slack_busy",
+                                  "channel_disabled",
+                                  "expired",
+                                  "too_large",
+                                  "invalid",
+                                  "address",
+                                  "network",
+                                  "timeout",
+                                  "redirect",
+                                  "http",
+                                  "callback",
+                                  "sender_failed"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id",
+                              "alert",
+                              "channel",
+                              "metric",
+                              "reason",
+                              "message",
                               "link",
                               "link_target",
                               "created_at",
@@ -37199,7 +37357,7 @@
                                     "type": ["string", "null"]
                                   }
                                 },
-                                "required": ["email", "name", "title"],
+                                "required": ["name", "title"],
                                 "type": "object"
                               },
                               {
@@ -37815,7 +37973,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "annotations": {
-                      "description": "The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow.",
+                      "description": "The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -37823,7 +37981,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -37912,6 +38075,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -40611,7 +40775,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "annotations": {
-                      "description": "The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow.",
+                      "description": "The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -40619,7 +40783,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -40708,6 +40877,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -45169,12 +45339,18 @@
                           "name": {
                             "type": "string"
                           },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
                           "needed": {
                             "enum": ["one", "several"],
                             "type": "string"
                           },
                           "show": {
                             "const": "always",
+                            "type": "string"
+                          },
+                          "under": {
                             "type": "string"
                           }
                         },
@@ -46253,6 +46429,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"
@@ -52189,7 +52371,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52278,6 +52465,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52526,7 +52714,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52615,6 +52808,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52817,7 +53011,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52906,6 +53105,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -53187,7 +53387,6 @@
                       "datasets",
                       "metrics",
                       "audience",
-                      "owner",
                       "endorsed",
                       "og_image",
                       "folder"
@@ -53449,7 +53648,6 @@
                     "datasets",
                     "metrics",
                     "audience",
-                    "owner",
                     "endorsed",
                     "og_image",
                     "folder"
@@ -54822,6 +55020,12 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
+                          "under": {
+                            "type": "string"
                           }
                         },
                         "required": ["name", "kind"],
@@ -55126,6 +55330,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"

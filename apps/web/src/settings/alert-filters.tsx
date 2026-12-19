@@ -40,8 +40,8 @@ function Values({
 }) {
   const nameOf = useNameOf();
   const [search, setSearch] = useState("");
-  const options = useQuery(optionsQuery(field, [dataset]));
-  const shown = (options.data ?? []).filter((value) =>
+  const options = useQuery(optionsQuery(field, dataset));
+  const shown = (options.data?.values ?? []).filter((value) =>
     `${value} ${nameOf(value, field)}`
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
@@ -67,7 +67,7 @@ function Values({
           Loading values
         </p>
       )}
-      {options.data?.length === 0 && (
+      {options.data?.values.length === 0 && (
         <p className="text-ink-secondary">No values to choose from.</p>
       )}
       <div className="grid max-h-56 overflow-y-auto rounded border border-border">

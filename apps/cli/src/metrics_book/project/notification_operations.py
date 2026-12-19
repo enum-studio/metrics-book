@@ -34,6 +34,14 @@ NOTIFICATION_OPERATIONS = (
         "application/x-www-form-urlencoded",
     ),
     NotificationOperation(
+        "slack_channel",
+        "https://slack.com",
+        "POST",
+        "/api/conversations.info",
+        "NOTIFY__SLACK__TOKEN",
+        "application/x-www-form-urlencoded",
+    ),
+    NotificationOperation(
         "slack_message",
         "https://slack.com",
         "POST",

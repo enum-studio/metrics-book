@@ -361,6 +361,122 @@ it("ends alert messages on a disabled channel and abandoned sends, clears their 
   });
 });
 
+it("ends channel messages of a Slack that is off and abandoned sends, and expires old ones", async () => {
+  await transaction(async (client) => {
+    const admin = randomUUID();
+    await client.query(
+      `insert into "user"(id,name,email,provider,email_verified_at_sign_in) values($1,'Delivery admin',$2,'dev',true)`,
+      [admin, `${admin}@example.com`],
+    );
+    await client.query(
+      "insert into access_assignment(email,provider,roles,created_by,accepted_user_id,accepted_at) values($1,'dev','{admin}','test',$2,now())",
+      [`${admin}@example.com`, admin],
+    );
+    const event = (rule: string, seconds: number | null, hours = 0, days = 0) =>
+      client.query(
+        `insert into alert_channel_event(channel,rule,period,sequence,kind,state,status,attempted_at,released_at,handle,created_at)
+          select 'leadership',$1,(now() at time zone 'UTC')::date-$4::int,1,'fired','{"metric":"sales.margin"}',
+            case when at is null then 'pending' else 'sending' end,at,case when $1<>'unreleased' then at end,
+            case when at is not null then gen_random_uuid() end,now()-make_interval(days=>$4::int,hours=>$3::int)
+            from (select clock_timestamp()-make_interval(secs=>$2::int) as at) t`,
+        [rule, seconds, hours, days],
+      );
+    const left = async () =>
+      (
+        await client.query<Record<string, string | null>>(
+          "select rule,status,reason from alert_channel_event order by rule",
+        )
+      ).rows;
+    await client.query(
+      "update delivery_configuration set channels='{email,slack}'",
+    );
+    await event("abandoned", 61);
+    await event("old", null, 0, 91);
+    await event("fresh", 5);
+    await event("unreleased", 61);
+    await event("waiting", null, 1);
+    await event("waits_too_long", null, 49);
+    await reconcile(client);
+    const kept = [
+      { rule: "abandoned", status: "failed", reason: "sender_failed" },
+      { rule: "fresh", status: "sending", reason: null },
+      { rule: "unreleased", status: "failed", reason: "not_reviewed" },
+      { rule: "waiting", status: "pending", reason: null },
+      { rule: "waits_too_long", status: "failed", reason: "expired" },
+    ];
+    expect(await left()).toEqual(kept);
+    await client.query("update delivery_configuration set channels='{email}'");
+    await reconcile(client);
+    expect(await left()).toEqual(
+      kept.map((each) =>
+        each.rule === "waiting"
+          ? { ...each, status: "failed", reason: "channel_disabled" }
+          : each,
+      ),
+    );
+    // Turning Slack off is a choice. The others are told to each admin.
+    expect(
+      (
+        await client.query(
+          `select "group"->>'alert' as alert,"group"->>'reason' as reason from notification where recipient_user_id=$1 order by 1`,
+          [admin],
+        )
+      ).rows,
+    ).toEqual([
+      { alert: "abandoned", reason: "sender_failed" },
+      { alert: "old", reason: "expired" },
+      { alert: "unreleased", reason: "not_reviewed" },
+      { alert: "waits_too_long", reason: "expired" },
+    ]);
+  });
+});
+
+it("lets a channel message that was lost before its release go again, and ends one lost after it", async () => {
+  await transaction(async (client) => {
+    const generation = randomUUID();
+    await client.query(
+      "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'test','passed',now()+interval '1 day',now()+interval '1 day')",
+      [generation],
+    );
+    await client.query(`insert into catalog_node(id,kind,layer,name,dataset,datasets,attrs) values
+      ('dataset:lost_sends','dataset','semantic','lost_sends','lost_sends','{lost_sends}',jsonb_build_object('semantic_source_digest',repeat('a',64))),
+      ('metric:lost_sends.margin','metric','semantic','margin','lost_sends','{lost_sends}','{}')`);
+    await client.query(
+      "update delivery_configuration set channels='{email,slack}'",
+    );
+    await client.query(
+      `insert into alert_channel_event(channel,rule,period,sequence,kind,state,status,attempted_at,released_at,handle)
+        select 'leadership',rule,current_date,1,'fired',jsonb_build_object('metric','lost_sends.margin',
+            'catalog_sync_id',$1::text,'semantic_source_digest',repeat('a',64)),
+          'sending',now()-interval '61 seconds',case when rule='released' then now()-interval '61 seconds' end,gen_random_uuid()
+          from unnest(array['released','unreleased']) rule`,
+      [generation],
+    );
+    await reconcile(client);
+    const { rows } = await client.query(
+      "select rule,status,reason,tries,not_before>now() as waits,handle from alert_channel_event order by rule",
+    );
+    expect(rows).toEqual([
+      {
+        rule: "released",
+        status: "failed",
+        reason: "sender_failed",
+        tries: 0,
+        waits: null,
+        handle: expect.any(String) as string,
+      },
+      {
+        rule: "unreleased",
+        status: "pending",
+        reason: null,
+        tries: 1,
+        waits: true,
+        handle: null,
+      },
+    ]);
+  });
+});
+
 it("bounds one pass to 100 actions and keeps the remaining rows pending for the next pass", async () => {
   await transaction(async (client) => {
     for (let index = 0; index < 101; index++) await enqueue(client, "removed");

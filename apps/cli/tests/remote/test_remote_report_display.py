@@ -44,6 +44,10 @@ def test_report_previews_keep_visible_metadata_and_order() -> None:
     assert "Description: none" in report_text(data)
     del data["order"]
     assert "Order:" not in report_text(data)
+    # A service account is answered no owner.
+    del data["owner"]
+    text = report_text(data)
+    assert "Owner:" not in text and "Endorsed: true" in text
 
 
 def test_remote_text_is_inert_bounded_and_does_not_change_json() -> None:

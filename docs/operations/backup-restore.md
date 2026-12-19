@@ -574,6 +574,10 @@ UPDATE public.alert_message_event
 SET status='failed', reason='sender_failed', review_pending=false, payload=null,
     outcome=coalesce(outcome,'send'), released_at=coalesce(released_at,clock_timestamp())
 WHERE status IN ('pending','sending');
+UPDATE public.alert_channel_event
+SET status='failed', reason='sender_failed', review_pending=false, payload=null, not_before=null,
+    released_at=coalesce(released_at,clock_timestamp())
+WHERE status IN ('pending','sending');
 -- restored-delivery-finalization:end
 DELETE FROM public.change_record;
 UPDATE public.change_horizon SET horizon = pg_current_xact_id();
@@ -588,7 +592,8 @@ IF EXISTS (SELECT FROM public.action_send_grant
   UNION ALL SELECT FROM public.action_send WHERE status IN ('pending','sending')
   UNION ALL SELECT FROM public.notification_delivery
     WHERE channel IN ('email','slack') AND status IN ('pending','sending')
-  UNION ALL SELECT FROM public.alert_message_event WHERE status IN ('pending','sending'))
+  UNION ALL SELECT FROM public.alert_message_event WHERE status IN ('pending','sending')
+  UNION ALL SELECT FROM public.alert_channel_event WHERE status IN ('pending','sending'))
 THEN RAISE EXCEPTION 'restored outbound authority remains'; END IF; END $$;
 SQL
 ```

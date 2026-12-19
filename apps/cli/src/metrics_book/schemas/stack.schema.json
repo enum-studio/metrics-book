@@ -26,6 +26,17 @@
           "type": "boolean",
           "default": false
         },
+        "slack_channels": {
+          "description": "The Slack channels a project alert may name as channel:<name>, each with its Slack channel id. A channel gets only what the role viewer sees, and anyone in it can read it, with or without an account.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 50,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[CG][A-Z0-9]{2,20}$"
+          }
+        },
         "email_from": {
           "type": "string",
           "maxLength": 254,
@@ -44,6 +55,19 @@
           },
           "then": {
             "required": ["email_from"]
+          }
+        },
+        {
+          "if": {
+            "required": ["slack_channels"]
+          },
+          "then": {
+            "required": ["slack"],
+            "properties": {
+              "slack": {
+                "const": true
+              }
+            }
           }
         }
       ]

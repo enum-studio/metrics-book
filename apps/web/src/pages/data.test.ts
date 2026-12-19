@@ -4,6 +4,7 @@ import {
   badgeQuery,
   metricDefinition,
   optionsQuery,
+  optionsSourceQuery,
   pageQuery,
   type Badge,
 } from "./data";
@@ -702,14 +703,47 @@ it("refuses a dateless trend with the date configuration fix", async () => {
 
 it("offers the values of a model field the dataset does not list as a dimension", async () => {
   const bodies = answer(null);
-  const values = await new QueryClient().query(
-    optionsQuery("orders.channel", ["shop"]),
+  const client = new QueryClient();
+  const source = await client.query(
+    optionsSourceQuery("orders.channel", ["shop"]),
   );
-  expect(values).toEqual(["42"]);
+  const list = await client.query(
+    optionsQuery("orders.channel", source?.dataset),
+  );
+  expect(list.values).toEqual(["42"]);
   expect(JSON.stringify(bodies)).toContain(
     "dimensions { value: orders.channel }",
   );
 });
+
+it.each([
+  ["true/false", "truefalse", [true, false, null], ["true", "false"], true],
+  ["number", "number", ["4.50", "7"], ["4.50", "7"], true],
+  // A filter may hold the day alone: nothing is proved.
+  [
+    "date",
+    "datetime",
+    ["2026-09-01T00:00:00Z"],
+    ["2026-09-01T00:00:00Z"],
+    false,
+  ],
+  ["no filter can hold", "text", ["Gym", { odd: 1 }], ["Gym"], false],
+])(
+  "lists %s cells as a filter holds them",
+  async (_, type, cells: readonly unknown[], values, whole) => {
+    served.answer = () =>
+      Promise.resolve(
+        Response.json({
+          columns: [{ name: "value", semantic_type: type }],
+          result: { fields: ["value"], records: cells.map((cell) => [cell]) },
+        }),
+      );
+    const list = await new QueryClient().query(
+      optionsQuery("venues.listed", "shop"),
+    );
+    expect(list).toMatchObject({ values, whole });
+  },
+);
 
 it("sends at most two unsigned Page requests at once and drops canceled waiting reads", async () => {
   const release = Promise.withResolvers<undefined>();

@@ -490,7 +490,7 @@ account removed from `service_accounts.yml` stops on the first request after
 the deploy (spec, Sign-in and tokens).
 
 The API reads service-account declarations at startup. People's assignments
-use Postgres, administered through People or `mb access` with transactional
+use Postgres, administered through Access or `mb access` with transactional
 audit, as approved in people_access.md. Cerbos's side is in place.
 
 Stops being right when an organisation needs an access change in seconds and a

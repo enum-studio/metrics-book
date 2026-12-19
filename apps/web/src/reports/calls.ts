@@ -7,6 +7,7 @@
  */
 import { api, read } from "../api/client";
 import type { operations } from "../api/schema";
+import { forScript } from "../pages/blocks/records/data";
 import { entityPagePath } from "../pages/filters";
 import { forbidden, refusal, type Plugin } from "./host";
 
@@ -172,7 +173,7 @@ export async function readRecords(
         },
         signal,
       }),
-    ),
+    ).then(forScript),
   );
 }
 
@@ -255,7 +256,7 @@ export async function readRecordList(
         params: { path: { type: request.type }, query },
         signal,
       }),
-    ),
+    ).then(forScript),
   );
 }
 
