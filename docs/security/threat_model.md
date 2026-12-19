@@ -11459,9 +11459,10 @@ requests. An enqueue failure records a failed `alert_check` step without
 undoing the publish.
 
 One API worker holds a database advisory lock while draining. LISTEN wakes
-it; a periodic scan catches lost notifications. A data run's check waits until
-that run wrote its catalog or ended, and until the current catalog is that of
-the api's own version. The scan picks it up then. The queue pins its requested
+it; a periodic scan catches lost notifications. Every check waits until the
+current catalog is that of the api's own version, because under another one it
+would find no metric and pass without having looked. A data run's check also waits
+until that run wrote its catalog or ended. The scan picks them up then. The queue pins its requested
 time, so retrying a check uses the same period. A check with a failure that can
 pass goes back to the queue at most three times. `alert_check.attempts` and
 `not_before` hold that, and no other check waits for it. Recipient assignments and

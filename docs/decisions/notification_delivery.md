@@ -160,9 +160,9 @@ and it lists the values. Spec:
   named a generation that the same run replaced moments later, and a channel
   never got it. A run that ended without a catalog, or whose runner is gone,
   holds up no check. The runner's lock on its run tells which one is gone, so
-  there is no time limit to choose. When a deploy stopped the run, the check
-  waits for the catalog of the new version: before it, the api finds no metric
-  and nobody would hear anything.
+  there is no time limit to choose. After a deploy, every check waits for the
+  catalog of the new version, that of a saved or resumed alert too: before it, the
+  api finds no metric, and the check would pass without having looked at anything.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. Some causes pass by themselves: Slack

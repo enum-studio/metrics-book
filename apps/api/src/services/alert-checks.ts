@@ -667,22 +667,22 @@ export function createNotifications(
 const RETRY_AFTER = ["1 minute", "5 minutes", "15 minutes"] as const;
 
 /**
- * The pending checks that may be evaluated now. A saved alert is checked at
- * once. A data run asks for its check when it publishes and writes its catalog
- * after that, so its check waits for that catalog: evaluated before, a message
- * would name a generation the same run replaces. A run that ended, or whose
- * runner is gone, writes none. Its check goes ahead on the current catalog,
- * once that is this version's ($1): under another version's it would find no
- * metric and end without a word, such as when a deploy stopped the run.
+ * The pending checks that may be evaluated now. Every check waits until the
+ * current catalog is this version's ($1), as after a deploy: under another
+ * version's it would find no metric and end without a word. A saved alert is
+ * then checked at once, also while a data run works. A data run asks for its
+ * check when it publishes and writes its catalog after that, so its check
+ * waits for that catalog too: evaluated before, a message would name a
+ * generation the same run replaces. A run that ended, or whose runner is gone,
+ * writes none, and its check goes ahead on the current one.
  * A check that waits for any of this, or for another try, takes no place.
  */
 const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id,c.attempts,c.failures
   from alert_check c left join run r on r.id=c.run_id
   where c.status='pending' and (c.not_before is null or c.not_before<=now())
-    and (c.run_id is null or (
-      (${RUN_STATUS}<>'running' or exists (
-        select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
-      and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)))
+    and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)
+    and (c.run_id is null or ${RUN_STATUS}<>'running' or exists (
+      select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
   order by c.requested_at,c.id limit 20`;
 
 export function createAlertChecks(deps: {
