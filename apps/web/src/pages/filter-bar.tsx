@@ -3,6 +3,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Check, ChevronDown, ListFilter, Plus, X } from "lucide-react";
 import {
   createContext,
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -36,6 +37,7 @@ import {
   type PageFilters,
   type ShellFilter,
 } from "./filters";
+import type { BarGroups } from "./layout/placement";
 import { NarrowedLine } from "./narrowed-line";
 import {
   asHeld,
@@ -854,6 +856,13 @@ function ClearFiltersButton({
   );
 }
 
+/** A bar no layout row arranges: the filters and views, then the rest. */
+const PLAIN: BarGroups = {
+  start: ["filters", "views"],
+  middle: [],
+  end: ["freshness", "actions"],
+};
+
 /**
  * The layout's filters part: the period and the comparison as chips that open
  * their choices, a dimension's chip once set, and "+ Filter" for the rest.
@@ -1052,6 +1061,7 @@ export function FilterBar({
   trailing,
   actions,
   stick,
+  groups = PLAIN,
 }: {
   filters: readonly ShellFilter[];
   page: Pick<Page, "filters" | "parameter" | "title">;
@@ -1078,6 +1088,8 @@ export function FilterBar({
   actions?: ReactNode;
   /** The layout's row: `never` leaves the bar in the page, `always` holds it on a phone too. */
   stick?: "never" | "always";
+  /** The layout's row by group: what stands where in the bar, in order. */
+  groups?: BarGroups;
 }) {
   const entity = useEntityName(page.parameter, useValueNames());
   const shell = useQuery(shellQuery);
@@ -1103,6 +1115,31 @@ export function FilterBar({
       resets={dimensions.some((filter) => dimensionDefault(filter).length > 0)}
     />
   );
+  const slots = { views, freshness: trailing, actions };
+  const draw = (part: BarGroups["start"][number]) =>
+    part === "filters" ? (
+      <Fragment key={part}>
+        <ChosenContext
+          value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
+        >
+          <FilterChips
+            shown={shown}
+            values={values}
+            off={off}
+            order={order}
+            bar={bar}
+          />
+        </ChosenContext>
+        {!aboveHeading && reset}
+      </Fragment>
+    ) : (
+      <Fragment key={part}>{slots[part]}</Fragment>
+    );
+  const holds = (part: BarGroups["start"][number]) =>
+    part === "filters" || Boolean(slots[part]);
+  // Above the heading, Clear filters ends the bar, ahead of the buttons.
+  const late = aboveHeading && reset;
+  const atEnd = groups.end.some(holds) || (aboveHeading && clear !== undefined);
   return (
     <>
       <div ref={sentinel} data-filter-sentinel aria-hidden="true" />
@@ -1119,29 +1156,30 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
-        <ChosenContext
-          value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
-        >
-          <FilterChips
-            shown={shown}
-            values={values}
-            off={off}
-            order={order}
-            bar={bar}
-          />
-        </ChosenContext>
-        {!aboveHeading && reset}
-        {views}
-        {(trailing !== undefined ||
-          actions !== undefined ||
-          (aboveHeading && clear !== undefined)) && (
+        {groups.start.map(draw)}
+        {groups.middle.length > 0 && (
+          <>
+            <span className="ms-auto" aria-hidden="true" />
+            {groups.middle.map(draw)}
+            {!atEnd && <span className="me-auto" aria-hidden="true" />}
+          </>
+        )}
+        {atEnd && (
           <span
             data-filter-end
             className="filter-end ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2"
           >
-            {trailing}
-            {aboveHeading && reset}
-            {actions}
+            {groups.end.map((part) =>
+              part === "actions" ? (
+                <Fragment key={part}>
+                  {late}
+                  {actions}
+                </Fragment>
+              ) : (
+                draw(part)
+              ),
+            )}
+            {!groups.end.includes("actions") && late}
           </span>
         )}
       </fieldset>

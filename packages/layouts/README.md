@@ -17,9 +17,10 @@ below 1024, else `desktop`; an export, Present and a preview take the
 desktop's, and of it only where the parts stand).
 
 - The row of `title`, `tabs` and `filters` decides where each stands. `actions`
-  stand with the filters or else with the title, and `views` and `freshness`
-  stay with the filters. A title's row of class `mb-bar`, or one that holds the
-  filters, is one slim bar, and the `mb-bar` rows after it are its lines. Tabs
+  stand with the filters or else with the title. `views` and `freshness` stand
+  where their rows are: with the filters, beside the title, or in a row of
+  their own. A title's row of class `mb-bar`, or one that holds the filters, is
+  one slim bar, and the `mb-bar` rows after it are its lines. Tabs
   in a row of their own right under the title's are the header's second line.
   Tabs in the title's row stand beside it: in the fill layout's bar from 640 of
   the bar's own width, under the standard page's title from a 1024 window.
@@ -30,16 +31,9 @@ desktop's, and of it only where the parts stand).
   bar's page does not scroll, so `sticky` changes nothing there.
 - `top_bar` with `actions.save` puts Save in the shell's top bar below 1024.
   Without it, Save stays in its row.
+- In the filters' own row, `start`, `middle` and `end` and the order inside
+  them are drawn.
 - `body.scroll`, `below` and every option of every part.
-
-## What does nothing yet
-
-These do nothing yet:
-
-- `top.groups`: whether a part is in `start`, `middle` or `end`, and the order
-  inside them.
-- `top.views`: the row `views` stands in.
-- `top.freshness`: the row `freshness` stands in.
 
 While someone is in a text box (text, number, email or URL) of the filters, the
 page's buttons or the questions, or it still holds what they typed there, the web
@@ -129,6 +123,9 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
 
 ## Where a page differs from its file
 
+- The title's row and a slim bar place their own parts: groups and order are
+  drawn in the filters' row only, and `views` and `freshness` stay with the
+  filters in a bar.
 - The one slim bar above is drawn as one only where the body is the one block
   (`body.scroll: block`). On a page that scrolls, the tabs take a line of their
   own and the filters do not stick. They stand under the tabs; without tabs, from

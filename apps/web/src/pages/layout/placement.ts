@@ -7,8 +7,20 @@ type Arrangement = LayoutDefinition["widths"]["desktop"];
 type Part = keyof Arrangement["parts"];
 type Parts = Arrangement["parts"];
 
-/** One of the three pieces at the top of a page: the title's header, and what may stand outside it. */
-export type Piece = "filters" | "head" | "tabs";
+/** The parts that stand with the filters unless the layout rows them apart. */
+export type Extra = "freshness" | "views";
+
+/**
+ * One of the pieces at the top of a page: the title's header, and what may
+ * stand outside it. `views` and `freshness` are rows of their own.
+ */
+export type Piece = "filters" | "head" | "tabs" | Extra;
+
+/** What the filters' row holds in each of its groups, in order. */
+export type BarGroups = Record<
+  "end" | "middle" | "start",
+  (Extra | "actions" | "filters")[]
+>;
 
 /** What a layout says of the row a piece stands in. */
 export type PieceRow = {
@@ -49,6 +61,12 @@ export type Placement = {
   rows: Partial<Record<Piece, PieceRow>>;
   /** Save stands in the shell's top bar, which it does below 1024 only. */
   saveInTopBar: boolean;
+  /** The filters' own row by group. A header draws its filters its own way. */
+  groups: BarGroups | undefined;
+  /** Views and freshness in the title's row, around the page's buttons. */
+  beside: { before: Extra[]; after: Extra[] };
+  /** The rows of their own that views and freshness stand in. */
+  extras: Partial<Record<Extra, { row: PieceRow; parts: Extra[] }>>;
 };
 
 type Row = Arrangement["top"][number];
@@ -93,7 +111,54 @@ export function placement(
       sideways: found.scroll === "sideways",
     };
   };
+  // Views and freshness stay with the filters, unless the layout rows them
+  // apart from filters that have a row of their own under a plain header.
+  const own = !bar && filters !== -1 && !inHead(filters);
+  const beside: Placement["beside"] = { before: [], after: [] };
+  const extras: Placement["extras"] = {};
+  const inTitle = title === -1 ? [] : held(top[title] as Row);
+  for (const part of ["views", "freshness"] as const) {
+    const at = rowOf(part);
+    if (!own || at === -1 || at === filters) continue;
+    if (inHead(at)) {
+      const buttons = inTitle.indexOf("actions");
+      const before = buttons !== -1 && inTitle.indexOf(part) < buttons;
+      beside[before ? "before" : "after"].push(part);
+      continue;
+    }
+    const found = row(at) as PieceRow;
+    const shared = Object.values(extras).find(
+      (each) => each.row.name === found.name,
+    );
+    if (shared !== undefined) {
+      const order = held(top[at] as Row);
+      shared.parts.push(part);
+      shared.parts.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      continue;
+    }
+    extras[part] = { row: found, parts: [part] };
+    order.push([part, at]);
+  }
+  const away = new Set<string>([
+    ...beside.before,
+    ...beside.after,
+    ...Object.values(extras).flatMap((each) => each.parts),
+  ]);
+  const inBar = (parts: readonly string[]) =>
+    parts.filter(
+      (part): part is BarGroups["start"][number] =>
+        ["actions", "filters", "freshness", "views"].includes(part) &&
+        !away.has(part),
+    );
+  const filtersRow = own ? top[filters] : undefined;
   return {
+    groups: filtersRow && {
+      start: inBar(filtersRow.start),
+      middle: inBar(filtersRow.middle),
+      end: inBar(filtersRow.end),
+    },
+    beside,
+    extras,
     rows: { head: row(title), filters: row(filters), tabs: row(tabs) },
     saveInTopBar: top_bar.includes("actions.save"),
     fills: body.scroll === "block",

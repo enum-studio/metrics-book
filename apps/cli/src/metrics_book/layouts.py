@@ -2,8 +2,7 @@
 
 packages/layouts/README.md is the contract: the file format, the merge rules
 and the exact shape `resolve_layout` returns. The web app draws the arrangement
-of the window's width; an export, Present and a preview take the desktop's.
-These keys do nothing yet: top.groups, top.views and top.freshness."""
+of the window's width; an export, Present and a preview take the desktop's."""
 
 import copy
 from functools import cache

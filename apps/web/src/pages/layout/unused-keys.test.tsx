@@ -318,6 +318,6 @@ it.each(["apps/cli/src/metrics_book/layouts.py", "apps/api/src/rest/pages.ts"])(
   (path) => {
     const text = read(path).replace(/\n\s*(\*\s)?/gu, " ");
     const named = /do nothing yet: (.+?)\.(?= |"|$)/u.exec(text)?.[1];
-    expect(named?.split(/, | and /u)).toEqual(LISTED);
+    expect(named?.split(/, | and /u) ?? []).toEqual(LISTED);
   },
 );

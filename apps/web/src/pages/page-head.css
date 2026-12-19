@@ -391,3 +391,12 @@
     position: static;
   }
 }
+
+/* A row of saved views or freshness that a layout sets apart. */
+.page-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--density-gap);
+}

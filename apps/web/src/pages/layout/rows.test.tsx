@@ -51,3 +51,52 @@ it("draws each width's rows, and again as the window is resized", async () => {
     expect(filtersFirst()).toBe(first);
   }
 });
+
+it("draws the filters' row by its groups, and freshness in a row of its own", async () => {
+  const layout_definition = structuredClone(STANDARD_LAYOUT);
+  const [controls] = layout_definition.widths.desktop.top;
+  if (controls === undefined) throw new Error("rows");
+  controls.start = ["actions"];
+  controls.end = ["filters"];
+  layout_definition.widths.desktop.top.push({
+    ...controls,
+    row: "age",
+    class: ["quiet"],
+    start: ["freshness"],
+    end: [],
+  });
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      layout_definition,
+      data_freshness: {
+        complete: true,
+        transformed_at: null,
+        inputs: [
+          {
+            node_id: "dlt_source:shopify.orders",
+            label: "Shopify orders",
+            loaded_at: "2026-11-24T10:00:00Z",
+            source_updated_at: "2026-11-24T09:30:00Z",
+            behind: false,
+          },
+        ],
+      },
+    });
+  });
+  const bar = document.querySelector("fieldset");
+  const end = bar?.querySelector("[data-filter-end]");
+  const buttons = bar?.querySelector(".filter-actions");
+  if (!end || !buttons) throw new Error("not drawn");
+  expect(buttons.parentElement).toBe(bar);
+  expect(end.contains(buttons)).toBe(false);
+  expect(bar?.querySelector(".fresh")).toBeNull();
+  const row = document.querySelector('[data-mb-row="age"]');
+  expect(row?.classList.contains("quiet")).toBe(true);
+  expect(row?.querySelector(".fresh")).not.toBeNull();
+});

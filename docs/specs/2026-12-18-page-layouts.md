@@ -1066,13 +1066,14 @@ the slice that says so.
 ### Where the build stands, 19 December 2026
 
 Slice 1 is built: the core's two layouts are data, and the web app reads them.
-Of slice 2 it reads every option of every part, each row's name, class, sticky
-and scroll, and what the top bar carries. What a layout still cannot do is
-listed in `packages/layouts/README.md`.
+Of slice 2 it reads every key a layout has: the rows of each part, the groups
+and order in the filters' row, each row's name, class, sticky and scroll, every
+option of every part, and what the top bar carries. Where a page still differs
+from its file is listed in `packages/layouts/README.md`.
 
-Left of slice 2: the groups and the order inside a row, the rows of `views` and
-`freshness`, the public hooks, the seals, `mb-bar` in the kit (the fill bar is
-still `apps/web/src/pages/fill-page.css`) and the measured top band.
+Left of slice 2: groups and order in the title's row and in a slim bar, the
+public hooks, the seals, `mb-bar` in the kit (the fill bar is still
+`apps/web/src/pages/fill-page.css`) and the measured top band.
 
 Slices 3 to 6 are not started: no project `layouts/*.yml`, no `layouts.*`
 refusal or limit, no `in`, `class` or `two_thirds`, no `layout` in

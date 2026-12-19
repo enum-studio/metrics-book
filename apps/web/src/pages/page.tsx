@@ -1,7 +1,7 @@
 import { SectionOnly } from "../shell/ui";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { noEntity } from "@metrics-book/charts/page-queries";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
 import { ErrorState, Loading, RefusalState } from "../shell/states";
@@ -59,7 +59,7 @@ import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { usePageViewer } from "./viewer";
 import { ViewTabs } from "./views";
 import { ActionsPart } from "./layout/actions-part";
-import { placement } from "./layout/placement";
+import { placement, type Extra } from "./layout/placement";
 import { movable } from "./layout/typing";
 import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
@@ -399,6 +399,56 @@ export default function PageScreen() {
   // Save, usage, alert and export: beside the title, or on the filters' row
   // of a dashboard when the layout puts them there.
   const onBar = live && placed.actionsWithFilters;
+  const viewsNode = live && canSaveView && (
+    <ViewTabs
+      key={path}
+      path={path}
+      filters={page.data.filters}
+      needed={needed}
+      choices={drawnChoices}
+      sections={page.data.sections}
+    />
+  );
+  const freshnessNode =
+    live && freshness !== undefined && freshness.inputs.length > 0 ? (
+      <FreshnessPill
+        freshness={freshness}
+        size={onScreen ? parts.freshness.size : undefined}
+      />
+    ) : undefined;
+  // Where the layout rows them apart from the filters: beside the title, or a
+  // row of their own.
+  const extraNode = (part: Extra) =>
+    part === "views" ? viewsNode : freshnessNode;
+  const extra = Object.fromEntries(
+    (["views", "freshness"] as const).flatMap((part) => {
+      const found = onScreen ? placed.extras[part] : undefined;
+      if (found === undefined || !found.parts.some(extraNode)) return [];
+      return [
+        [
+          part,
+          <div
+            className={["page-row", found.row.classes]
+              .filter(Boolean)
+              .join(" ")}
+            data-mb-row={found.row.name}
+          >
+            {found.parts.map((each) => (
+              <Fragment key={each}>{extraNode(each)}</Fragment>
+            ))}
+          </div>,
+        ],
+      ];
+    }),
+  );
+  const beside = (side: "after" | "before") => {
+    const found = onScreen ? placed.beside[side].filter(extraNode) : [];
+    return found.length === 0
+      ? undefined
+      : found.map((each) => <Fragment key={each}>{extraNode(each)}</Fragment>);
+  };
+  const before = beside("before");
+  const after = beside("after");
   const actionsNode = (
     <ActionsPart
       onBar={onBar}
@@ -420,6 +470,8 @@ export default function PageScreen() {
       theme={theme}
       options={onScreen ? parts.actions : undefined}
       saveStays={onScreen && width !== "desktop" && !placed.saveInTopBar}
+      before={onBar ? undefined : before}
+      after={onBar ? undefined : after}
       present={() => {
         if (document.fullscreenEnabled)
           void document.documentElement.requestFullscreen().then(
@@ -447,19 +499,9 @@ export default function PageScreen() {
       values={values}
       off={takenOff(declared, shared.search)}
       clear={clear}
-      views={
-        live &&
-        canSaveView && (
-          <ViewTabs
-            key={path}
-            path={path}
-            filters={page.data.filters}
-            needed={needed}
-            choices={drawnChoices}
-            sections={page.data.sections}
-          />
-        )
-      }
+      groups={onScreen ? placed.groups : undefined}
+      // What stands elsewhere is not in the bar's groups, so is not drawn here.
+      views={viewsNode}
       actions={onBar ? actionsNode : undefined}
       // A slim bar's page does not scroll, so nothing sticks or unsticks there.
       stick={
@@ -471,14 +513,7 @@ export default function PageScreen() {
               ? "always"
               : undefined
       }
-      trailing={
-        live && freshness !== undefined && freshness.inputs.length > 0 ? (
-          <FreshnessPill
-            freshness={freshness}
-            size={onScreen ? parts.freshness.size : undefined}
-          />
-        ) : undefined
-      }
+      trailing={freshnessNode}
     />
   );
   // Below 640 the filters and the saved views are one sideways strip, unless
@@ -534,7 +569,17 @@ export default function PageScreen() {
                   />
                 ) : undefined
               }
-              actions={onBar ? undefined : actionsNode}
+              actions={
+                !onBar ? (
+                  actionsNode
+                ) : before || after ? (
+                  <div className="page-actions flex items-center gap-2">
+                    {before}
+                    {after}
+                  </div>
+                ) : undefined
+              }
+              extra={extra}
               entity={
                 format === undefined && parameter?.choices !== undefined ? (
                   <EntitySwitcher

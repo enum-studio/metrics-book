@@ -28,6 +28,8 @@ export function ActionsPart({
   present,
   options,
   saveStays = false,
+  before,
+  after,
 }: {
   /** The buttons end the filters' row; else they stand beside the title. */
   onBar: boolean;
@@ -50,6 +52,9 @@ export function ActionsPart({
   options?: Page["layout_definition"]["widths"]["desktop"]["parts"]["actions"];
   /** The layout leaves Save out of the top bar at this width. */
   saveStays?: boolean;
+  /** What the layout rows beside the title, ahead of the buttons and after. */
+  before?: ReactNode;
+  after?: ReactNode;
 }) {
   return (
     <div
@@ -62,6 +67,7 @@ export function ActionsPart({
           : "page-actions flex flex-wrap items-center gap-2"
       }
     >
+      {before}
       {named && (
         <SaveInRow.Provider value={saveStays}>
           <ResourceMeta
@@ -89,6 +95,7 @@ export function ActionsPart({
           present={present}
         />
       )}
+      {after}
     </div>
   );
 }

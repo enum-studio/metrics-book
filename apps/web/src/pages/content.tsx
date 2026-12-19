@@ -409,6 +409,7 @@ function PageBody({
   blocks,
   metricSearch,
   actions: headerActions,
+  extra,
   controls,
   tabs,
   waiting,
@@ -431,6 +432,8 @@ function PageBody({
    */
   only?: ReadonlySet<string>;
   actions?: ReactNode;
+  /** The rows of their own that views and freshness stand in. */
+  extra?: Partial<Record<"freshness" | "views", ReactNode>>;
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
   tabs?: ReactNode;
@@ -660,6 +663,7 @@ function PageBody({
             {order.map((piece) => (
               <Fragment key={piece}>
                 {piece === "filters" && !filtersInHead && controls}
+                {(piece === "views" || piece === "freshness") && extra?.[piece]}
                 {piece === "tabs" && !tabsInHead && tabs}
                 {piece === "head" && (
                   <header
