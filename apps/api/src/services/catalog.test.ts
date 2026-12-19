@@ -16,7 +16,7 @@ import { createAuditLog } from "../audit/audit-log.js";
 import { datasetAnswer, metricAnswer, termAnswer } from "./catalog-shapes.js";
 import { loadDatasetCatalog } from "../access/catalog.js";
 import { writeProjectCatalog } from "../../test/project-catalog.js";
-import { createCatalogService, type ReadPool } from "./catalog.js";
+import { createCatalogService, fieldsNamed, type ReadPool } from "./catalog.js";
 import { servedRun } from "./freshness.js";
 import { ServiceError } from "./query.js";
 
@@ -1220,3 +1220,18 @@ it("keeps a dataset separate from its contained model in lineage", async () => {
 
 const accessPool = new pg.Pool({ connectionString: roleUrl("api_rw") });
 afterAll(() => accessPool.end());
+
+it.each([
+  ["{{ #SOURCE.country }}", []],
+  ["{{ #SOURCE.a }} || 'orders.b' -- of orders.c", []],
+  ["'orders.b'", []],
+  ["cities.name", ["cities.name"]],
+  ["cities.name | month()", ["cities.name"]],
+  [
+    "case(when: cities.size > 1.5, then: regions.name, else: cities.name)",
+    ["cities.size", "regions.name", "cities.name"],
+  ],
+  ["main.upper({{ name }})", []],
+])("reads the fields a dimension's definition names: %s", (text, named) => {
+  expect(fieldsNamed(text)).toEqual(named);
+});

@@ -33,6 +33,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   hidden: false,
   primary_key: false,
   calculated: false,
+  reads: [],
   tags: [],
   locked: false,
   ...rest,
@@ -183,6 +184,31 @@ describe("the columns of a list", () => {
       "cohorts.cohort_id",
       "= sales",
       "cohorts.month",
+    ]);
+  });
+
+  it("takes no date past a join that an interval join stands beside", () => {
+    const over = (a: string, b: string, model: string) =>
+      lay({ model }, MODELS, "days.day", false, {}, "all", joins, {
+        truncated: false,
+        unsure_joins: [],
+        interval_joins: [[a, b]],
+      })?.columns.map(({ field: at, role }) => [at, role]);
+    // The filter may take the interval join, which finds a line many days.
+    for (const [a, b] of [
+      ["orders", "days"],
+      ["days", "orders"],
+    ] as const) {
+      const lines = over(a, b, "lines");
+      expect(lines?.filter(([at]) => at?.startsWith("days."))).toEqual([]);
+      const orders = over(a, b, "orders");
+      expect(orders).toContainEqual(["orders.created", "other"]);
+      expect(orders?.map(([, role]) => role)).not.toContain("date");
+    }
+    // Elsewhere it changes nothing.
+    expect(over("customers", "days", "lines")).toContainEqual([
+      "days.day",
+      "date",
     ]);
   });
 
@@ -656,6 +682,113 @@ describe("the columns a project chooses", () => {
             expect(laid?.columns.every(({ link }) => link === null)).toBe(true);
           expect(fieldsOf(laid)).toContain("orders.customer_id");
         }
+    });
+  });
+
+  describe("a dimension worked out from another model", () => {
+    const reading = (
+      at: "orders" | "customers",
+      reads: string[],
+      more: Field[] = [],
+    ): Record<string, Field[]> => ({
+      ...PEOPLE,
+      [at]: [
+        ...((PEOPLE as Record<string, Field[]>)[at] ?? []),
+        field("worked_out", { calculated: true, reads }),
+        ...more,
+      ],
+    });
+    const HOME = reading("orders", ["customers.country"]);
+    const shownOf = (
+      models: Record<string, Field[]>,
+      model = "orders",
+      told: Partial<Parameters<typeof lay>[7]> = {},
+      part: Partial<RowList> = {},
+      chosen = "orders.worked_out",
+    ) =>
+      lay(
+        { model, ...part },
+        models,
+        "days.day",
+        false,
+        choosing(chosen),
+        "all",
+        joins,
+        { truncated: false, unsure_joins: [], interval_joins: [], ...told },
+      )?.columns.some((each) => each.field === chosen);
+
+    it("is taken only where one way leads to that model", () => {
+      const beside: [string, string][] = [["customers", "orders"]];
+      for (const model of ["orders", "lines"]) {
+        expect(shownOf(HOME, model)).toBe(true);
+        expect(shownOf(HOME, model, { interval_joins: beside })).toBe(false);
+        expect(shownOf(HOME, model, { unsure_joins: beside })).toBe(false);
+        expect(shownOf(HOME, model, { unsure_joins: null })).toBe(false);
+        expect(shownOf(HOME, model, { truncated: true })).toBe(false);
+      }
+      // A join the number sets is not the dimension's.
+      expect(shownOf(HOME, "orders", {}, { switches: beside })).toBe(true);
+      // Nor is a model nothing is told of.
+      expect(shownOf(reading("orders", ["staff.name"]))).toBe(false);
+    });
+
+    it("is followed through the fields it names", () => {
+      const through = reading(
+        "orders",
+        ["orders.home"],
+        [field("home", { reads: ["customers.country"] })],
+      );
+      const beside: [string, string][] = [["customers", "orders"]];
+      expect(shownOf(through)).toBe(true);
+      expect(shownOf(through, "orders", { interval_joins: beside })).toBe(
+        false,
+      );
+    });
+
+    it("may add up the rows that lead to its own model", () => {
+      const spent = reading("customers", ["orders.order_id"]);
+      const at = "customers.worked_out";
+      expect(shownOf(spent, "customers", {}, {}, at)).toBe(true);
+      expect(
+        shownOf(
+          spent,
+          "customers",
+          { interval_joins: [["customers", "orders"]] },
+          {},
+          at,
+        ),
+      ).toBe(false);
+    });
+
+    it("is joined as a column of that model is", () => {
+      const chosen = ["orders.worked_out"];
+      // Its join may lose a row, and may be left out for it.
+      const early = reading("orders", ["days.month"]);
+      expect(laying("orders", chosen, early).at(chosen[0] ?? "")?.loses).toBe(
+        true,
+      );
+      for (const taken of ["lossless", "own"] as const)
+        expect(
+          laying("orders", chosen, early, { taken }).dropped.map(
+            ({ name }) => name,
+          ),
+        ).toEqual(["worked_out"]);
+      // No query joins on a masked key, or past the model a row rule reads.
+      const closed = {
+        ...HOME,
+        customers: (HOME.customers ?? []).map((each) =>
+          each.name === "customer_id"
+            ? { ...each, tags: [tag("sha256")] }
+            : each,
+        ),
+      };
+      expect(laying("orders", chosen, closed).hidden).toContain("worked_out");
+      expect(
+        laying("orders", chosen, HOME, { ruled: ["orders"] }).hidden,
+      ).toContain("worked_out");
+      expect(
+        laying("orders", chosen, HOME, { ruled: ["customers"] }).shown,
+      ).toContain("orders.worked_out");
     });
   });
 

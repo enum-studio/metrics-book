@@ -452,6 +452,14 @@ export type MetricEdges = {
 
 /** A dimension's definition that is one column of its model's own table. */
 const PLAIN_COLUMN = /^\s*\{\{\s*#SOURCE\.("?)\w+\1\s*\}\}\s*$/u;
+/** Every `model.field` a dimension's definition names, outside texts and SQL's {{ }}. */
+export const fieldsNamed = (definition: string): string[] => [
+  ...new Set(
+    definition
+      .replaceAll(/'(?:[^'\\]|\\.)*'|\{\{.*?\}\}|--[^\n]*/gsu, " ")
+      .match(/(?<![\w.#"])[A-Za-z_]\w*\.[A-Za-z_]\w*(?![\w.]|\s*\()/gu),
+  ),
+];
 
 /**
  * What a list of rows is planned from (metric-rows.ts): every model's fields,
@@ -471,6 +479,8 @@ export type RowSchema = {
       primary_key: boolean;
       /** Worked out by its definition, which may hold a total, and no plain column. */
       calculated: boolean;
+      /** The fields its definition names, as model.field, shown to this reader or not. */
+      reads: string[];
       tags: PolicyTagNote[];
       /** Locked for everyone until the project declares the tag in git. */
       locked: boolean;
@@ -1441,6 +1451,7 @@ function catalogService(
                     // Without a definition anfra reads the column of its name.
                     calculated:
                       attrs.aql !== null && !PLAIN_COLUMN.test(attrs.aql),
+                    reads: fieldsNamed(attrs.aql ?? ""),
                     tags:
                       notes(attrs.policy_tags, attrs.policy_tags_unfit) ?? [],
                     locked:

@@ -382,8 +382,17 @@ than none, so what is not known counts against a column:
   models or joins short, or was written before it named such joins, no column of
   another model is taken. The date the period filters on is the exception: the
   list's own filter takes the same way to it, so the date shown is always the one
-  the period picked the row by. It goes only where the metric sets a join that may
-  lead to it.
+  the period picked the row by. It goes where the metric sets a join that may lead
+  to it, and where an interval join stands beside a join on the way: the filter may
+  take that one, which finds a row many days.
+
+**A column worked out from another model is held to the same rule.** A dimension of
+the orders may be their city's name. It is taken only where one way alone leads from
+the rows to every model its definition reads, through the fields it names. A
+definition may also add up the rows of a model that leads to its own. A join the
+metric sets does not count here, as anfra works a dimension out over the dataset's
+own joins. Masks, row rules and joins that lose a row decide it as they decide a
+column of that model, and `mb check` refuses it with `unreachable_field`.
 
 **A distinct count's columns are those of the thing counted.** Its list is read
 from the rows that name the thing: a count of ordering customers joins from the

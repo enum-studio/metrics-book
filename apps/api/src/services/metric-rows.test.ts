@@ -26,6 +26,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   hidden: false,
   primary_key: false,
   calculated: false,
+  reads: [],
   tags: [],
   locked: false,
   ...rest,

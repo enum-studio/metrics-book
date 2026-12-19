@@ -77,6 +77,18 @@ INTERVALS = (
         f"{REGIONS}.region_id",
         f"{REGIONS}.region <= {CUSTOMERS}.name",
     )
+    + interval(
+        "member_by_order",
+        f"{ORDERS}.order_id",
+        f"{MEMBERSHIPS}.membership_id",
+        f"{MEMBERSHIPS}.in_force_from <= {ORDERS}.order_date",
+    )
+    + interval(
+        "region_of_member",
+        f"{MEMBERSHIPS}.membership_id",
+        f"{REGIONS}.region_id",
+        f"{REGIONS}.opened_on <= {MEMBERSHIPS}.in_force_from",
+    )
 )
 ORDER_CUSTOMER = f"{ORDERS}.customer_id > {CUSTOMERS}.customer_id"
 ORDER_DATE = f"{ORDERS}.order_date > {DATES}.day"
@@ -149,6 +161,30 @@ def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
                 [to_buyer, *regions, day, "relationship(region_of_name, true)"],
                 f"{REGIONS}.region",
             ),
+            # Two interval joins: one beside each step of the way.
+            f"two_beside_first{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                [
+                    "relationship(customer_in_order, true)",
+                    "relationship(region_of_name, true)",
+                    *buyer,
+                    *regions,
+                    day,
+                ],
+                f"{REGIONS}.region",
+            ),
+            # And a way of their own past another model, beside the plain one.
+            f"two_around{way}": (
+                [REGIONS, MEMBERSHIPS, ORDERS, CUSTOMERS, DATES],
+                [
+                    "relationship(member_by_order, true)",
+                    "relationship(region_of_member, true)",
+                    *buyer,
+                    *regions,
+                    day,
+                ],
+                f"{REGIONS}.region",
+            ),
         }
     return found
 
@@ -202,7 +238,7 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
     # Any other way through an interval join ranks below every way without one.
     assert {name for name, ways in taken.items() if ways != {"plain"}} == {
         f"{name}{way}"
-        for name in ("beside_first", "beside_next_first")
+        for name in ("beside_first", "beside_next_first", "two_beside_first")
         for way in ("", "_two_way")
     }, "; ".join(f"{name} {sorted(ways)}" for name, ways in taken.items())
 
@@ -216,3 +252,48 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
             if "inactive" not in name
         }
     assert {name for name, text in alone.items() if "<=" not in text} == set(), alone
+
+
+def test_a_period_reached_over_an_interval_join_moves_no_other_column(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """Memberships reach the dates over the interval join alone. Their customer is
+    still their own, and not the buyer of an order on one of those days."""
+    datasets = {}
+    for way, one_way in (("", True), ("_two_way", False)):
+        plain = [
+            join(each, one_way=one_way) for each in (MEMBER, ORDER_CUSTOMER, ORDER_DATE)
+        ]
+        on_day = "relationship(membership_on, true)"
+        datasets |= {
+            f"interval_first{way}": [on_day, *reversed(plain)],
+            f"interval_last{way}": [*plain, on_day],
+        }
+    repo = write_files(
+        tmp_path / "members",
+        {
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "relationships.aml": INTERVALS,
+            **{f"{n}.model.aml": model(n, *c) for n, c in COLUMNS.items()},
+            **{
+                f"{name}.dataset.aml": dataset(
+                    name,
+                    list(COLUMNS),
+                    joins,
+                    {"members": f"count({MEMBERSHIPS}.membership_id)"},
+                )
+                for name, joins in datasets.items()
+            },
+        },
+    )
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    query = (
+        f"explore {{ dimensions {{ {MEMBERSHIPS}.membership_id, {CUSTOMERS}.name }} "
+        f"measures {{ members }} {PERIOD} }}"
+    )
+    with anfra_client(repo) as client:
+        compiled = {name: compiled_sql(client, name, query) for name in datasets}
+    for name, sql in compiled.items():
+        assert "<=" in sql, f"{name} reaches the dates another way: {sql}"
+        assert ORDERS not in sql, f"{name} goes past the orders: {sql}"

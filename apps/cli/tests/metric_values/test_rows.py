@@ -502,6 +502,37 @@ def test_names_an_interval_join_beside_the_join_of_a_column(
     assert alone.code == "metric_values.rows_repeat"
 
 
+def test_refuses_a_dimension_worked_out_over_a_join_that_is_not_sure(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = project / "semantic/shop.aml"
+    answering(monkeypatch)
+
+    def found(*joins: str) -> list[Finding]:
+        shaped(project, *joins)
+        text = path.read_text() + OPEN
+        # What the buys call their buyer, through one more field of their own.
+        own = "".join(
+            f"dimension {name} {{ type: 'text' definition: @aql {of} ;; }} "
+            for name, of in (("who", "buys.named"), ("named", "buyers.name"))
+        )
+        path.write_text(text.replace("Model buys {\n", f"Model buys {{\n{own}", 1))
+        return check_root(choose(project, buys=["buys.who"]))
+
+    assert found(BUYER) == []
+    assert found(BUYER, "relationship(order_open, false)") == []
+    [beside] = found(BUYER, "relationship(order_open, true)")
+    assert (beside.code, beside.value) == (
+        "metric_values.unreachable_field",
+        "buys.who",
+    )
+    assert "buys.who is worked out from buyers" in beside.rule
+    assert "order_open (many_to_many)" in beside.rule
+    assert beside.suggestion.startswith("Make order_open inactive in shop, as ")
+    [two] = found(BUYER, PAYER)
+    assert two.suggestion.startswith("Make all but one of these relationships")
+
+
 @pytest.mark.parametrize("counts", [TO_PAYER, "| with_relationships('buys_to_payer')"])
 def test_notes_the_metrics_that_set_a_join_for_themselves(
     project: Path, monkeypatch: pytest.MonkeyPatch, counts: str

@@ -1597,6 +1597,20 @@ ${dimension("in_force_from", "date", "{{ #SOURCE.order_created_date }}")}}
         `relationships: [
     relationship(${ORDERS}.billing_city_id > ${CITIES}.shipping_city_id, false),`,
       );
+      // The same of the orders' country, where the interval join is.
+      const sales = join(root, "datasets/ecommerce_sales.dataset.aml");
+      writeFileSync(
+        sales,
+        `${readFileSync(sales, "utf8").trimEnd().slice(0, -1)}
+  dimension ship_country_code {
+    model: ${ORDERS}
+    label: 'Ships to country'
+    type: 'text'
+    definition: @aql ${COUNTRIES}.shipping_country_code ;;
+  }
+}
+`,
+      );
       const file = join(root, `datasets/${operations}.dataset.aml`);
       writeFileSync(
         file,
@@ -1694,6 +1708,65 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
     expect(fieldsOf(answer)).not.toContain(country);
     // All but the query above.
     expect(asked.slice(1).join("\n")).not.toContain(COUNTRIES);
+  });
+
+  it("takes no dimension of the rows' own that is worked out over such a join", async () => {
+    const worked = `${ORDERS}.ship_country_code`;
+    const { read, asked } = reading({
+      [ORDERS]: [worked, `${ORDERS}.order_number`],
+    });
+    const answer = await read(viewer(), ORDER_COUNT);
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    expect(fieldsOf(answer)).toContain(`${ORDERS}.order_number`);
+    expect(fieldsOf(answer)).not.toContain(worked);
+    expect(asked.join("\n")).not.toContain("ship_country_code");
+  });
+
+  it("lists only the reader's rows under a row rule beside an active interval join", async () => {
+    const own = `${ORDERS}.shipping_country_code`;
+    const metric = `metric:${ORDER_COUNT}`;
+    const { rows: nodes } = await migrator.query<{ values: object | null }>(
+      "select attrs->'values' as values from catalog_node where id = $1",
+      [metric],
+    );
+    // A project with row rules dates its metrics by the row's own date.
+    await patch(metric, {
+      values: { ...nodes[0]?.values, date: `${ORDERS}.order_created_date` },
+    });
+    const country = `${COUNTRIES}.shipping_country_code`;
+    const chosen = { [ORDERS]: [own, country, `${ORDERS}.order_number`] };
+    const all = await reading(chosen).read(viewer(), ORDER_COUNT, AUGUST);
+    await patch(`dataset:${dataset}`, {
+      row_scoped: true,
+      semantic_source_digest: fixtureSemanticDigest(),
+    });
+    const rule: RowRule = {
+      field: own,
+      attribute: "countries",
+      table: `marts.${ORDERS}`,
+      column: "shipping_country_code",
+    };
+    const { read, asked } = service(
+      (name) => (name === dataset ? [rule] : []),
+      undefined,
+      undefined,
+      { chosen, pages: [page] },
+    );
+    const answer = await read(
+      caller(["viewer"], "person", { countries: ["DK"] }),
+      ORDER_COUNT,
+      { ...AUGUST, page_size: 1000 },
+    );
+    expect(answer).toMatchObject({ status: "adds_up", reason: null });
+    const at = fieldsOf(answer).indexOf(own);
+    expect(new Set(answer.rows?.records.map((row) => row[at]))).toEqual(
+      new Set(["DK"]),
+    );
+    expect(Number(answer.value)).toBeGreaterThan(0);
+    expect(Number(answer.value)).toBeLessThan(Number(all.value));
+    expect(answer.rows?.listed).toBe(Number(answer.value));
+    expect(fieldsOf(answer)).not.toContain(country);
+    expect(asked.join("\n")).not.toContain(COUNTRIES);
   });
 
   it.each(["billed_value", "billed_cities"])(

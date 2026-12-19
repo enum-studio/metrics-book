@@ -167,6 +167,42 @@ def way_from_counted(
     return way if way and way.only and counted in way.joins else None
 
 
+def unsure_reads(
+    blocks: Sequence[AmlBlock], dataset: AmlBlock, source: str, column: AmlField
+) -> dict[str, Way]:
+    """The other models a dimension is worked out from to which no one way leads
+    from the rows of `source`, with the ways there. Rows that are added up for it
+    may lead to its own model instead. The api decides the same
+    (metric-rows-layout.ts)."""
+    models = {model.lower(): model for model in dataset.models}
+    written = {
+        f"{owner}.{field.name}".lower(): field
+        for block in blocks
+        if block.name in dataset.models or block is dataset
+        for field in block.fields
+        if field.kind == "dimension" and (owner := field.model or block.name)
+    }
+    owner = column.model or column.owner
+    read, seen, waiting = set[str](), set[str](), [column]
+    while waiting:
+        for reference in references(waiting.pop().definition or ""):
+            name = reference.name.lower()
+            model, _, field = name.partition(".")
+            if not field or model not in models or name in seen:
+                continue
+            seen.add(name)
+            read.add(models[model])
+            if name in written:
+                waiting.append(written[name])
+    found = {}
+    for model in sorted(read - {owner}):
+        there = way_to(dataset, source, model)
+        back = way_to(dataset, model, owner)
+        if not (there and there.only) and not (back and back.only):
+            found[model] = there or back or Way((), only=False)
+    return found
+
+
 def _texts(
     blocks: Sequence[AmlBlock],
     dataset: AmlBlock,

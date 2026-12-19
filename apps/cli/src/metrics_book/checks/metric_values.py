@@ -40,6 +40,7 @@ from metrics_book.project.row_columns import (
     left_out_of_metrics,
     related,
     rows_of_metric,
+    unsure_reads,
     way_from_counted,
     way_to,
 )
@@ -429,6 +430,24 @@ def _row_findings(
                         + f", or remove {column}; metrics.<dataset>.<metric>.rows."
                         f"{name} can keep it for a metric of another dataset",
                     )
+                    continue
+                unsure = unsure_reads(blocks, dataset, name, described[column])
+                for model, way in unsure.items():
+                    steps = _one_way(way.joins, dataset.name, several=way.several)
+                    refuse(
+                        "unreachable_field",
+                        setting,
+                        column,
+                        f"{column} is worked out from {model}, so one way alone may "
+                        f"lead there from {name}. In {dataset.name} "
+                        + (
+                            f"several do, over {', '.join(map(str, way.joins))}"
+                            if way.joins
+                            else "none does"
+                        ),
+                        f"{steps}, or remove {column}" if steps else f"Remove {column}",
+                    )
+                if unsure:
                     continue
                 if owner != name:
                     joined.setdefault((dataset.name, rows), []).append(column)

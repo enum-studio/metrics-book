@@ -385,13 +385,17 @@ def read_semantic(
 
 
 def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
-    """The model pairs of the dataset's joins that are no catalog relationship,
-    so a reader walking the relationships knows where its walk is incomplete.
-    Always written, [] for none: the API reads a missing marker as a catalog
-    an older runner wrote, whose walk it cannot trust.
+    """Two markers on the dataset, for a reader that walks the relationships.
 
-    interval_joins names the pairs among them that a many_to_many alone joins, each
-    with whether one is active: anfra ranks a way over one below every other."""
+    uncatalogued_joins: the model pairs of joins that are no catalog relationship,
+    active or not, so the reader knows where its walk is incomplete. Always
+    written, [] for none: the API reads a missing marker as a catalog an older
+    runner wrote, whose walk it cannot trust.
+
+    interval_joins: the pairs among them that a many_to_many alone joins, each with
+    whether one is active. anfra ranks a way over one below every other, except
+    beside a join of the same two models, where it takes the one written first. A
+    pair that another operator joins too is not among them."""
     operators: dict[tuple[str, ...], set[str]] = {}
     active: dict[tuple[str, ...], bool] = {}
     for left, _, right, _, on, _, operator in block.relationships:
