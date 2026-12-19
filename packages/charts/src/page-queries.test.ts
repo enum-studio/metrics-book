@@ -21,6 +21,7 @@ import {
   mapQuery,
   mapHeatOf,
   mapViews,
+  orderTableRows,
   partNames,
   pivotDataset,
   pivotHeading,
@@ -1465,4 +1466,19 @@ describe("keyNumbers", () => {
         keyNumbers(metrics, list, hidden).map((metric) => metric.name),
       ).toEqual(metrics.slice(1).map((metric) => metric.name));
   });
+});
+
+it("puts the declared values of a sorted field first, and reverses the whole order", () => {
+  const order = ["Monday", "Tuesday", "Sunday"];
+  const rows = ["Friday", "Sunday", "Monday", "Tuesday"].map((day) => ({
+    day,
+  }));
+  const days = (descending: boolean) =>
+    orderTableRows(rows, (row) => row.day, {
+      key: "day",
+      descending,
+      order,
+    }).map(({ day }) => day);
+  expect(days(false)).toEqual(["Monday", "Tuesday", "Sunday", "Friday"]);
+  expect(days(true)).toEqual(["Friday", "Sunday", "Tuesday", "Monday"]);
 });

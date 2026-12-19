@@ -2064,6 +2064,15 @@ export function createPageMarkdown(deps: Deps) {
           };
           const size =
             typeof inputs.page_size === "number" ? inputs.page_size : 50;
+          // Sorted by its first column's field, or by nothing, a table follows
+          // the project's order of that field's values, as on the screen.
+          const sortedBy =
+            typeof sort === "string" ? sort : (label ?? inputs.rows);
+          const order =
+            sortedBy === inputs.rows || sortedBy === label
+              ? page.value_names?.[qualify(sortedBy)]?.order
+              : undefined;
+          const descending = typeof sort === "string" && direction === "desc";
           let joined: Awaited<ReturnType<typeof joinedRows>> | null = null;
           try {
             joined = joins
@@ -2082,7 +2091,8 @@ export function createPageMarkdown(deps: Deps) {
                     aql: `explore { dimensions { ${dimensions.join(", ")} } ${measures.length ? `measures { ${measures.join(", ")} }` : ""} ${date ? `filters { ${rangeFilter(date, applied.range)} }` : ""}${sorts} }`,
                     input,
                     limit: 50000,
-                    page_size: size,
+                    // The order is applied here, so every row is needed first.
+                    page_size: order === undefined ? size : 1000,
                   },
                   linked,
                 )
@@ -2102,7 +2112,30 @@ export function createPageMarkdown(deps: Deps) {
               break;
             }
             const { fields, records } = answer.result;
-            shown = records.map((row) => ({
+            const orderedBy = fields.indexOf(
+              sortedBy === label
+                ? "row_label"
+                : (columns.flatMap((column) =>
+                    column.kind === "dimension" && column.name === sortedBy
+                      ? [column.alias]
+                      : [],
+                  )[0] ?? ""),
+            );
+            const inOrder =
+              order === undefined
+                ? records
+                : orderTableRows(
+                    records.map((row) => ({
+                      row,
+                      by: row[orderedBy],
+                      key: row[fields.indexOf("record_key")],
+                    })),
+                    (each) => each.by,
+                    { key: "key", descending, order },
+                  )
+                    .slice(0, size)
+                    .map((each) => each.row);
+            shown = inOrder.map((row) => ({
               key: recordKey(row[fields.indexOf("record_key")]),
               label: row[fields.indexOf("row_label")],
               value: (column) => row[fields.indexOf(column.alias)],
@@ -2113,12 +2146,13 @@ export function createPageMarkdown(deps: Deps) {
           } else if (joined !== null) {
             const { key, rows } = joined;
             const ordered =
-              typeof sort !== "string"
+              typeof sort !== "string" && order === undefined
                 ? rows
-                : orderTableRows(rows, (row) => row[sort], {
+                : orderTableRows(rows, (row) => row[sortedBy], {
                     key,
-                    descending: direction === "desc",
+                    descending,
                     emptyLast: sortsChange,
+                    order,
                   });
             shown = ordered.slice(0, size).map((row) => ({
               key: recordKey(row[key]),
@@ -2341,6 +2375,10 @@ export function createPageMarkdown(deps: Deps) {
           const { rows: shownRows, columns: shownColumns } = pivotShown(
             rows,
             columns,
+            {
+              rows: page.value_names?.[pivot.rows]?.order,
+              columns: page.value_names?.[pivot.columns]?.order,
+            },
           );
           // Each total is its own query: a rate or a distinct count does not add up.
           const totals = pivot.totals

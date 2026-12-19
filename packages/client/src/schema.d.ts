@@ -24268,6 +24268,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };
@@ -28967,6 +28968,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };

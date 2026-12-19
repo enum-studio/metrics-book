@@ -46206,6 +46206,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"
@@ -55079,6 +55085,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"

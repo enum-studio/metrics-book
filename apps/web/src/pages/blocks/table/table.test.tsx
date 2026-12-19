@@ -465,6 +465,25 @@ const cells = (row: number) =>
       [row]?.querySelectorAll("th, td") ?? []),
   ].map((each) => each.textContent);
 
+it("orders a table by its first column in the project's order, unless it sorts by another", async () => {
+  const byName = { ...PLAIN, sort: "shop.name" };
+  const bySales = { ...PLAIN, sort: "sales" };
+  await showTables(
+    [byName, bySales],
+    () =>
+      answerOf([
+        { "shop.name": "Aspen", sales: 1 },
+        { "shop.name": "Birch", sales: 3 },
+        { "shop.name": "Cedar", sales: 2 },
+        { "shop.name": "Alder", sales: 0 },
+      ]),
+    { "shop.name": { order: ["Cedar", "Birch"] } },
+  );
+  const first = (row: number) => cells(row)[0];
+  expect([0, 1, 2, 3].map(first)).toEqual(["Cedar", "Birch", "Alder", "Aspen"]);
+  expect([4, 5, 6, 7].map(first)).toEqual(["Birch", "Cedar", "Aspen", "Alder"]);
+});
+
 it("draws text and date metrics as text instead of failing the page", async () => {
   const inputs: Inputs = {
     rows: "shop.name",

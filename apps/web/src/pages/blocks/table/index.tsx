@@ -91,7 +91,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
-import { usePageNameOf } from "../../value-names";
+import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
@@ -210,6 +210,7 @@ function SplitTable({
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
   const nameOf = usePageNameOf();
+  const valueNames = usePageValueNames();
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
@@ -498,11 +499,18 @@ function SplitTable({
     (row) =>
       choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
   );
+  // Sorted by its first column's field, a table follows the project's order of
+  // that field's values.
+  const order =
+    sort === inputs.rows || sort === shownLabel
+      ? valueNames[fieldOf(sort)]?.order
+      : undefined;
   const ordered = (list: TableRow[], value: (row: TableRow) => unknown) =>
     orderTableRows(list, value, {
       key,
       descending,
       emptyLast: sortColumn?.kind === "change",
+      order,
     });
   const sorted = ordered(selected, (row) => row[sortColumn?.name ?? sort]);
   const size = typeof inputs.page_size === "number" ? inputs.page_size : 50;

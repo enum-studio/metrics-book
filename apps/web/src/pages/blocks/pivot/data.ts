@@ -13,6 +13,7 @@ import {
   pivotOf,
   pivotQuery,
   type PivotPart,
+  byValueOrder,
 } from "@metrics-book/charts/page-queries";
 import { api, ApiError, read } from "../../../api/client";
 import { resultPage } from "../../../api/result-page";
@@ -220,20 +221,27 @@ export const HEAT_STEPS = 6;
  * shown cell's value by `row column`, and each number's heat step against
  * the lowest and highest number shown.
  *
- * A complete read sorts both headings by label. A `partial` read holds only
- * the first rows of an answer sorted by row, so its rows keep the answer's
- * order (re-sorting would show a set that is not the first rows). Its columns
+ * A complete read sorts both headings by the project's `value_order` of their
+ * field, then by label. A `partial` read holds only the first rows of an answer
+ * sorted by row, so its rows keep the answer's order unless their field has a
+ * declared one, which only reorders the rows already taken. Its columns
  * come from `columnLabels` when the pivot's column totals give them in full;
  * without them the grid knows only the columns of the rows it read
  * (`columnsKnown` is false).
  */
 export function pivotGrid(
   cells: readonly PivotCell[],
-  options: { partial?: boolean; columnLabels?: readonly string[] } = {},
+  options: {
+    partial?: boolean;
+    columnLabels?: readonly string[];
+    rowOrder?: readonly string[] | undefined;
+    columnOrder?: readonly string[] | undefined;
+  } = {},
 ) {
   const partial = options.partial === true;
   const rowLabels = [...new Set(cells.map((cell) => pivotLabel(cell.r)))];
-  const rowsAll = partial ? rowLabels : rowLabels.sort(byLabel);
+  const byRow = byValueOrder(options.rowOrder, byLabel);
+  const rowsAll = partial ? rowLabels : rowLabels.sort(byRow);
   const columnsFull = partial && options.columnLabels !== undefined;
   const columnsAll = [
     ...new Set(
@@ -241,8 +249,9 @@ export function pivotGrid(
         ? (options.columnLabels ?? [])
         : cells.map((cell) => pivotLabel(cell.c)),
     ),
-  ].sort(byLabel);
-  const rows = rowsAll.slice(0, PIVOT_MAX_ROWS);
+  ].sort(byValueOrder(options.columnOrder, byLabel));
+  const taken = rowsAll.slice(0, PIVOT_MAX_ROWS);
+  const rows = partial && options.rowOrder ? taken.sort(byRow) : taken;
   const columns = columnsAll.slice(0, PIVOT_MAX_COLUMNS);
   const shownRows = new Set(rows);
   const shownColumns = new Set(columns);
