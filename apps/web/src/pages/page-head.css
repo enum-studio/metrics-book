@@ -368,7 +368,9 @@
   display: none;
 }
 
-[data-labels="words"][data-labels] .mb-button {
+/* Only these two squeeze their buttons; a fill page's bar keeps the kit's. */
+[data-labels="words"]:where(.page-head *, .filter-actions)[data-labels]
+  .mb-button {
   inline-size: auto;
   padding-inline: var(--space-3);
 }

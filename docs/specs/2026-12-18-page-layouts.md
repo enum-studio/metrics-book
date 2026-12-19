@@ -1063,52 +1063,21 @@ the slice that says so.
    paragraph pointing here), and `layouts.core_changed`.
 7. **A guide's reading layout** as the core's `guide`, when it is asked for.
 
-### Where the build stands, 19 December 2026
-
-Slice 1 is built: the core's two layouts are data, and the web app reads them.
-Of slice 2 it reads every option of every part, each row's name, class, sticky
-and scroll, and what the top bar carries. What a layout still cannot do is
-listed in `packages/layouts/README.md`.
-
-Left of slice 2: the groups and the order inside a row, the rows of `views` and
-`freshness`, the public hooks, the seals, `mb-bar` in the kit (the fill bar is
-still `apps/web/src/pages/fill-page.css`) and the measured top band.
-
-Slices 3 to 6 are not started: no project `layouts/*.yml`, no `layouts.*`
-refusal or limit, no `in`, `class` or `two_thirds`, no `layout` in
-`shell.yml`.
-
-The groups and the rows of `views` and `freshness` are written but on the list
-for later, on the branch `claude/layout-groups` (commit `30f8d0dd`), cut from
-this work and from `main` as of 19 December 2026:
-
-- **What is there.** The filters' own row drawn by `start`, `middle` and `end`
-  in order (`placement.ts`, `filter-bar.tsx`), `views` and `freshness` beside
-  the title or in a row of their own (`actions-part.tsx`, `content.tsx`,
-  `page.tsx`), their tests, and the texts that list these keys as doing
-  nothing.
-- **What it still needs.** The web tests run on a test server, a comparison of
-  the core layouts with `main` at each width, pictures of a changed layout and
-  a review. Only the commit hook has checked it: lint, types and 77 tests.
-- **What it leaves out.** Groups and order in the title's row and a slim bar,
-  whose stylesheets place their parts (`page-head.css`, `fill-page.css`).
-
-To settle before building them:
+### Notes for the later slices
 
 - **`data-part` and `data-row` are taken.** Tables, their rows and the profit
   and loss block already use both attributes for their own styling
   (`apps/web/src/shell/data-table.tsx`, `data-parts.css`, `styles.css`). Pick
-  other names, or rename those, before the stylesheet makes the hooks a public
-  contract. The rows drawn today use `data-mb-row`.
-- **No slice draws the body's columns.** Slice 3 adds `in`, `class` and
-  `two_thirds` to the page schema, and none names the web app drawing them.
-  Count that with slice 3.
+  other public hooks, or rename those, before the stylesheet makes the hooks a
+  contract. The rows use `data-mb-row`.
+- **The body's columns go with slice 3.** It adds `in`, `class` and
+  `two_thirds` to the page schema, and the web app has to draw them.
 - **Slice 4 needs slice 3's `class`**, and a security review.
 - **Slice 5 has parts to reuse:** the parser in
   `apps/cli/src/metrics_book/kit/css.py` for `mb styles`, and resvg, which the
   brand icons already draw with, for the previews.
 - **A project's layout can leave a part out of every row.** The web app puts it
-  last; ship `layouts.part_missing` before projects write layouts.
+  last; `layouts.part_missing` has to refuse that before projects write layouts.
 - **`mb-bar` on a page that scrolls is not one slim bar.** Make it work or
   refuse it.
 

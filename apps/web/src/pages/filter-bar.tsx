@@ -717,12 +717,6 @@ function compareOn(filter: ShellFilter): string {
   return fallback ?? "prior_period";
 }
 
-/**
- * Marks the bar while it sticks under the top, so it gains its shadow, the page's
- * title and, under glass, the material. Only while it is sticky: below `sm` it
- * scrolls away under the phone bar, and glass there would be glass on glass (K10).
- * The computed position follows the `sm:sticky` class, so the two cannot drift.
- */
 /** Where the bar is stuck as the page scrolls; `wide` is from 640. */
 const STICK = {
   wide: "sm:sticky sm:top-[calc(var(--viewing-bar)+var(--top-bar))] lg:top-(--viewing-bar)",
@@ -731,6 +725,12 @@ const STICK = {
   never: "",
 };
 
+/**
+ * Marks the bar while it sticks under the top, so it gains its shadow, the page's
+ * title and, under glass, the material. Only while it is sticky: below `sm` it
+ * scrolls away under the phone bar, and glass there would be glass on glass (K10).
+ * The computed position follows the `sm:sticky` class, so the two cannot drift.
+ */
 function useStuck(
   sentinel: RefObject<HTMLDivElement | null>,
   bar: RefObject<HTMLFieldSetElement | null>,

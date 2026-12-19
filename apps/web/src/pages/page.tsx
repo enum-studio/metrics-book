@@ -418,7 +418,8 @@ export default function PageScreen() {
       signedIn={me.data?.kind === "person"}
       exportFilters={exportFilters}
       theme={theme}
-      options={onScreen ? parts.actions : undefined}
+      // A guide keeps the words and the usage chip it has at every width.
+      options={live ? parts.actions : undefined}
       saveStays={onScreen && width !== "desktop" && !placed.saveInTopBar}
       present={() => {
         if (document.fullscreenEnabled)
