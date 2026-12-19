@@ -191,7 +191,13 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
     for (name, _), sql in compiled.items():
         interval_join = "<=" in sql or MEMBERSHIPS in sql
         taken.setdefault(name, set()).add("interval" if interval_join else "plain")
-    assert {name for name, ways in taken.items() if ways != {"plain"}} == set(), taken
+    # Beside a plain join of the same two models, the one written first is taken.
+    # Any other way through an interval join ranks below every way without one.
+    assert {name for name, ways in taken.items() if ways != {"plain"}} == {
+        f"{name}{way}"
+        for name in ("beside_first", "beside_next_first")
+        for way in ("", "_two_way")
+    }, "; ".join(f"{name} {sorted(ways)}" for name, ways in taken.items())
 
     # Without the orders' own join to the customers the same lists take it.
     repo = repository(tmp_path / "interval", plain=False)
