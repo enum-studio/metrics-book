@@ -46,6 +46,7 @@
   "src/services/page-asks.test.ts",
   "src/services/page-export-conditions.test.ts",
   "src/services/page-export-periods.test.ts",
+  "src/services/page-export-address.test.ts",
   "src/services/page-export-scope.test.ts",
   "src/services/page-markdown.test.ts",
   "src/services/page-metric-names.test.ts",
@@ -73,6 +74,7 @@
   "src/services/metric-rows-plan.test.ts",
   "src/services/metric-rows-verdict.test.ts",
   "src/services/metric-rows-layout.test.ts",
+  "src/services/row-sieve.test.ts",
   "src/services/source-period.test.ts",
   "src/services/alert-fields.test.ts"
 ]

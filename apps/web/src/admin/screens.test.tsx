@@ -963,10 +963,60 @@ it("folds the budget owner roles into one group the search opens", async () => {
   expect(group?.open).toBe(true);
   expect(group?.querySelectorAll("label")).toHaveLength(1);
   act(() => box("legal_budget_owner")?.click());
+  // Closed during a search, it opens again when the search goes on.
+  act(() => {
+    if (group) group.open = false;
+    group?.dispatchEvent(new Event("toggle"));
+  });
+  expect(group?.open).toBe(false);
+  type(find, "lega");
+  expect(group?.open).toBe(true);
+  // Closed again, then cleared: the same word shows its match again.
+  act(() => {
+    if (group) group.open = false;
+    group?.dispatchEvent(new Event("toggle"));
+  });
+  type(find, "");
+  type(find, "lega");
+  expect(group?.open).toBe(true);
   type(find, "");
   expect(group?.querySelector("summary")?.textContent).toBe(
     "Budget owners6 roles, 1 ticked",
   );
+});
+
+it("opens the budget owners for a person who holds one, and keeps it when closed", async () => {
+  const roles = ["sales_budget_owner"];
+  await openPeople(
+    [person("ann@example.test", { roles })],
+    [rule({ id: ID(1), email: "ann@example.test", roles })],
+    "/admin/people",
+    [
+      [
+        accessRolesQuery.queryKey,
+        {
+          ...ROLES,
+          roles: [...ROLES.roles, { ...ROLE, role: "sales_budget_owner" }],
+        },
+      ],
+    ],
+  );
+  press("ann@example.test");
+  press("Change roles", front());
+  const group = front().querySelector("details");
+  expect(group?.open).toBe(true);
+  expect(group?.querySelector("summary")?.textContent).toBe(
+    "Budget owners1 role, 1 ticked",
+  );
+  act(() => {
+    if (group) group.open = false;
+    group?.dispatchEvent(new Event("toggle"));
+  });
+  act(() => box("viewer")?.click());
+  submit();
+  expect(sent()).toEqual([
+    expect.objectContaining({ roles: ["sales_budget_owner", "viewer"] }),
+  ]);
 });
 
 it("shows no teams where the project declares none", async () => {

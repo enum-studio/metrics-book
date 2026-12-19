@@ -227,6 +227,9 @@ it("holds a table's opened rows to the assigned rows, and refuses them over a on
     }),
   ).rejects.toMatchObject({
     status: 403,
+    code: "forbidden",
+    // A file with an open row knows the refusal of its parts by this field.
+    field: "row_rules",
     message: "The semantic query could not prove every row restriction.",
   });
 });

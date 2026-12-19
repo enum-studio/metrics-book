@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { sentence } from "../shell/text";
 import { accessRolesQuery, type AccessRoles } from "./access";
@@ -150,6 +151,8 @@ function Choices({
   const inside = folded?.names ?? [];
   const ticked = inside.filter((name) => chosen.includes(name)).length;
   const [opened, setOpened] = useState(ticked > 0);
+  // A search opens the group. Closing it then holds until the search changes.
+  const [closed, setClosed] = useState(false);
   const choice = (name: string) => {
     const text = meaning(name);
     return (
@@ -193,6 +196,7 @@ function Choices({
           value={find}
           onChange={(event) => {
             setFind(event.target.value);
+            setClosed(false);
           }}
           onKeyDown={(event) => {
             // Enter ends the search; it does not send the form around it.
@@ -203,16 +207,24 @@ function Choices({
       {names.filter(inSight).map(choice)}
       {folded !== undefined && inside.some(inSight) && (
         <details
-          open={opened || find !== ""}
+          className="group"
+          open={find === "" ? opened : !closed}
           onToggle={(event) => {
-            // A search opens it for as long as it lasts, and no longer.
-            if (find === "") setOpened(event.currentTarget.open);
+            const { open } = event.currentTarget;
+            if (find === "") setOpened(open);
+            else setClosed(!open);
           }}
         >
-          <summary className="flex min-h-(--tap) cursor-pointer items-center gap-2 text-ink">
+          <summary className="flex min-h-(--tap) cursor-pointer list-none items-center gap-2 text-ink [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              size={14}
+              aria-hidden="true"
+              className="shrink-0 text-ink-muted group-open:rotate-90"
+            />
             <span className="font-medium">{folded.label}</span>
             <span className="text-meta text-ink-secondary">
-              {inside.length} roles{ticked > 0 && `, ${String(ticked)} ticked`}
+              {inside.length} {inside.length === 1 ? "role" : "roles"}
+              {ticked > 0 && `, ${String(ticked)} ticked`}
             </span>
           </summary>
           <div className="flex flex-col gap-2 ps-4">

@@ -772,9 +772,32 @@ behind one number of a metric; `get_metric_rows` does the same over MCP. Add
 the number's filters with `--filter`. `status` says whether the rows add up to
 it: never show the rows of `differs` or `none` as the number's, and give the
 reader `reason` instead. `--part` picks one side of a ratio and `--csv FILE`
-saves up to 50,000 rows. Pages open the same list on a click. Its columns come
-from the model: the key, the date, the value, then the visible dimensions in
-the order the model file lists them, so write the useful ones first.
+saves up to 50,000 rows. Rows that add nothing are left out of the list and the
+CSV: `rows.left_out` says how many, out of `rows.total`. Pages open the same
+list on a click. Choose its columns in `semantic/metric_values.yml`, by the
+model one row stands for:
+`rows: {fct_order_lines: [fct_orders.order_number, dim_products.product_title]}`,
+one to seven in the order they are shown. The same `rows:` under
+`metrics: {<dataset>.<metric>: ...}` is for that metric alone and goes first.
+What the row adds follows on its own, and the ids stay in the CSV. A column may
+come from a model each row finds one of; `mb metric columns MODEL --json` shows
+which, over which joins, and what a reader without a policy tag gets.
+`mb check` refuses a column that would repeat rows
+(`metric_values.rows_repeat`) or whose model is reached more than one way
+(`metric_values.unreachable_field`); a join written with `=` or another operator
+than `>` and `-` counts as a way even where it is inactive. An interval join
+(`many_to_many`) counts only beside a join of the same two models, since anfra may
+take it instead: make it inactive, or leave the column out. It notes one over a two-way join
+(`metric_values.rows_two_way`), and what to check first: that join drops a row
+that finds nothing, and the list is then made again without the column, named in
+`dropped_columns`. It also notes a choice that some list never shows
+(`metric_values.rows_unused`), such as that of a metric that joins the model itself
+with `with_relationships`: its list names no one over that join.
+Give every name of a person its policy tag before you choose columns.
+Without a choice the list shows the key, the date, the value, then the model's
+visible dimensions, with an entity page's label in the place of an id over a
+`one_way` join, unless the label or the id has a policy tag. An untagged name of a
+person is shown there like any other name.
 
 `mb query` reads the first page with `--page-size` and `--sort`.
 For every row, use `mb query --csv result.csv` with the query's dataset and
@@ -1273,8 +1296,12 @@ moves in points. A group with nothing left this period keeps its row.
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric
 narrowed to the row and that value. The parts are read when a reader opens
-the first row, outside the page's limit of 40, and an export or `get_page` shows
-the rows closed. An open row shows 50 parts and how many more there are.
+the first row, outside the page's limit of 40. An open row shows 50 parts and how
+many more there are. An export and `get_page` show the rows the reader has open
+and say how many are closed. Open one by its key with
+`--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
+section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
+one again. A place with no such table gets `pages.open_not_offered`.
 `mb check` works out whether each row has one value of it, so the parts of a
 `rollup:sum` metric add up, or several through one many-to-one join, so parts
 overlap. The table says where parts overlap, where they do not add up, and which

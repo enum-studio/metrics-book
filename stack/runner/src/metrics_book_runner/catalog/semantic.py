@@ -388,15 +388,25 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
     """The model pairs of the dataset's joins that are no catalog relationship,
     so a reader walking the relationships knows where its walk is incomplete.
     Always written, [] for none: the API reads a missing marker as a catalog
-    an older runner wrote, whose walk it cannot trust."""
-    pairs = sorted(
-        {
-            tuple(sorted((left, right)))
-            for left, _, right, _, _, _, operator in block.relationships
-            if operator not in (">", "-")
-        }
-    )
-    return {"uncatalogued_joins": [list(pair) for pair in pairs]}
+    an older runner wrote, whose walk it cannot trust.
+
+    interval_joins names the pairs among them that a many_to_many alone joins, each
+    with whether one is active: anfra ranks a way over one below every other."""
+    operators: dict[tuple[str, ...], set[str]] = {}
+    active: dict[tuple[str, ...], bool] = {}
+    for left, _, right, _, on, _, operator in block.relationships:
+        if operator not in (">", "-"):
+            pair = tuple(sorted((left, right)))
+            operators.setdefault(pair, set()).add(operator)
+            active[pair] = active.get(pair, False) or on
+    return {
+        "uncatalogued_joins": [list(pair) for pair in sorted(operators)],
+        "interval_joins": [
+            [*pair, active[pair]]
+            for pair in sorted(operators)
+            if operators[pair] == {"many_to_many"}
+        ],
+    }
 
 
 def match_columns(match: str | None, models: tuple[str, ...]) -> list[tuple[str, str]]:
