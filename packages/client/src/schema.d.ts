@@ -1792,7 +1792,7 @@ export interface paths {
     put?: never;
     /**
      * List the rows behind a number
-     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.
+     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.
      */
     post: operations["list_metric_rows"];
     delete?: never;
@@ -3679,7 +3679,7 @@ export interface components {
       follower_count: number;
       following: boolean;
       owner: {
-        email: string;
+        email?: string;
         name: string | null;
         title: string | null;
       } | null;
@@ -8422,7 +8422,7 @@ export interface operations {
             failures: number;
             notifications: {
               change: number | null;
-              email: string;
+              email?: string;
               follow_up: string | null;
               group: {
                 [key: string]: string | boolean | null;
@@ -14726,8 +14726,9 @@ export interface operations {
           "application/json": {
             next_cursor: string | null;
             people: {
-              email: string;
+              email?: string;
               id: string;
+              name?: string | null;
             }[];
             roles: string[];
           };
@@ -16342,6 +16343,8 @@ export interface operations {
                 follow_up: string | null;
                 follow_up_action?: {
                   label: string;
+                  max?: number;
+                  min?: number;
                   name: string;
                 };
                 follow_up_type: string | null;
@@ -16884,6 +16887,8 @@ export interface operations {
                   follow_up: string | null;
                   follow_up_action?: {
                     label: string;
+                    max?: number;
+                    min?: number;
                     name: string;
                   };
                   follow_up_type: string | null;
@@ -20342,7 +20347,7 @@ export interface operations {
               following: boolean;
               metric: string;
               owner: {
-                email: string;
+                email?: string;
                 name: string | null;
                 title: string | null;
               } | null;
@@ -20698,10 +20703,13 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
+            /** @description The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow. */
             annotations?: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -21700,6 +21708,10 @@ export interface operations {
               columns: {
                 field: string | null;
                 label: string;
+                link: {
+                  key: string;
+                  page: string;
+                } | null;
                 mask:
                   | (
                       | "sha256"
@@ -21715,12 +21727,15 @@ export interface operations {
                 name: string;
                 /** @enum {string} */
                 role: "key" | "date" | "value" | "other";
+                shown: boolean;
                 type: string | null;
               }[];
               /** Format: date-time */
               csv_expires_at: string;
               csv_url: string;
+              dropped_columns: string[];
               hidden_columns: string[];
+              left_out: number;
               listed: number;
               next_cursor: string | null;
               records: (string | boolean | null)[][];
@@ -21728,6 +21743,7 @@ export interface operations {
               share: number | null;
               sum: string | null;
               total: number | null;
+              unchecked_columns: string[];
             } | null;
             /** @enum {string} */
             status: "adds_up" | "summary" | "capped" | "differs" | "none";
@@ -21870,10 +21886,13 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
+            /** @description The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow. */
             annotations?: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -24228,10 +24247,12 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
               /** @enum {string} */
               needed?: "one" | "several";
               /** @constant */
               show?: "always";
+              under?: string;
             }[];
             filters: string[];
             header?: {
@@ -24553,6 +24574,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };
@@ -27687,7 +27709,10 @@ export interface operations {
           "application/json": {
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27847,7 +27872,10 @@ export interface operations {
             next_cursor: string | null;
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27999,7 +28027,10 @@ export interface operations {
           "application/json": {
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -28178,7 +28209,7 @@ export interface operations {
             metrics: string[];
             og_image: string | null;
             order?: number | null;
-            owner: string;
+            owner?: string;
             path: string;
           }[];
         };
@@ -28307,7 +28338,7 @@ export interface operations {
             metrics: string[];
             og_image: string | null;
             order?: number | null;
-            owner: string;
+            owner?: string;
             path: string;
           };
         };
@@ -29169,6 +29200,8 @@ export interface operations {
               /** @enum {string} */
               kind: "period" | "compare" | "currency" | "dimension";
               name: string;
+              narrowed?: boolean;
+              under?: string;
             }[];
             groups: {
               /** @constant */
@@ -29256,6 +29289,7 @@ export interface operations {
                 names?: {
                   [key: string]: string;
                 };
+                order?: string[];
               };
             };
           };

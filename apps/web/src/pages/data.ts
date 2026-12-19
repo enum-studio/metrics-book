@@ -15,6 +15,15 @@ import {
   seriesAql,
 } from "@metrics-book/charts/page-queries";
 import type { PageFilters, Range } from "./filters";
+import {
+  asQueryFilters,
+  cellText,
+  columnKind,
+  MOST,
+  offers,
+  readNarrowed,
+  type Chosen,
+} from "./narrowing";
 import type { QueryAnswer } from "./page-read";
 import type { PageViewer } from "./viewer";
 import { shellQueryKey } from "./shell-key";
@@ -299,22 +308,6 @@ export async function metricRows(
   return runQuery(client, signal, ref.dataset, aql, input);
 }
 
-/** Whether a dataset has a dimension, named alone or as `model.field`. */
-const offers = (
-  {
-    dimensions,
-    models,
-  }: {
-    dimensions: readonly { name: string }[];
-    models: readonly { name: string; fields: readonly { name: string }[] }[];
-  },
-  dimension: string,
-) =>
-  dimensions.some((each) => each.name === dimension) ||
-  models.some((model) =>
-    model.fields.some((field) => `${model.name}.${field.name}` === dimension),
-  );
-
 /**
  * A badge's number: the metric over the current range and dimension filters,
  * through the query service. Null, and no query, when the number would not be
@@ -342,29 +335,70 @@ export const badgeQuery = (badge: Badge, filters: PageFilters) =>
     },
   });
 
-/** What a dimension filter offers: its distinct values, read from the first dataset that has the dimension. */
-export const optionsQuery = (dimension: string, datasets: readonly string[]) =>
+/** The dataset a dimension filter's values are read from: the first that has the dimension. */
+export const optionsSourceQuery = (
+  dimension: string,
+  datasets: readonly string[],
+) =>
   queryOptions({
-    queryKey: ["pages", "options", dimension, datasets],
+    queryKey: ["pages", "options-source", dimension, datasets],
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async ({ client }) => {
+      for (const name of datasets) {
+        const detail = await client.query({
+          ...datasetQuery(name),
+          staleTime: 5 * 60_000,
+        });
+        if (offers(detail, dimension)) return { dataset: name, detail };
+      }
+      return null;
+    },
+  });
+
+/**
+ * What a dimension filter offers: its distinct values, narrowed by `by` where
+ * the api takes it. `whole` says a value that is not listed really has none.
+ */
+export const optionsQuery = (
+  dimension: string,
+  dataset: string | undefined,
+  by: readonly Chosen[] = [],
+) =>
+  queryOptions({
+    queryKey: ["pages", "options", dimension, dataset ?? null, by],
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: async ({ client, signal }) => {
-      for (const name of datasets) {
-        const detail = await read(
-          api.GET("/api/v1/datasets/{name}", { params: { path: { name } } }),
-        );
-        if (!offers(detail, dimension)) continue;
-        const answer = await runQuery(
+      if (dataset === undefined) return { values: [], by: [], whole: false };
+      const { answer, by: narrowed } = await readNarrowed(by, (narrowing) =>
+        runQuery(
           client,
           signal,
-          name,
+          dataset,
           `explore { dimensions { value: ${dimension} } sorts { value asc } }`,
-        );
-        const rows: readonly (readonly unknown[])[] = answer.result.records;
-        return rows
-          .map((row) => row[0])
-          .filter((value) => typeof value === "string");
-      }
-      return [];
+          narrowing.length === 0
+            ? undefined
+            : {
+                filters: asQueryFilters(narrowing),
+                conditions: [],
+                sorts: [],
+                dateDrills: [],
+              },
+        ),
+      );
+      const rows: readonly (readonly unknown[])[] = answer.result.records;
+      const cells = rows.map((row) => row[0]);
+      const { numeric, dated } = columnKind(answer.columns, "value");
+      return {
+        values: cells.map(cellText).filter((value) => value !== null),
+        by: narrowed,
+        ...(numeric && { numeric }),
+        whole:
+          !dated &&
+          rows.length < MOST &&
+          !answer.masked_fields?.length &&
+          cells.every((cell) => cell === null || cellText(cell) !== null),
+      };
     },
   });

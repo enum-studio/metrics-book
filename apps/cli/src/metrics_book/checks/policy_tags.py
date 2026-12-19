@@ -71,7 +71,7 @@ from metrics_book.project.policy_tags import (
 )
 from metrics_book.project.slack_channels import PREFIX as CHANNEL
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
-from metrics_book.semantic_rules.tagged_fields import Read, TaggedFields
+from metrics_book.semantic_rules.tagged_fields import SOURCE_COLUMN, Read, TaggedFields
 from metrics_book.semantic_rules.writes import target_metrics
 from metrics_book.verify.roles import FUNCTIONAL_ROLES
 
@@ -337,9 +337,10 @@ def findings(root: Path) -> Iterator[Finding]:
         yield from lineage_findings(root, lineage, columns)
         yield from _later_run_unread(root, lineage, columns)
     yield from _declassifications(root, names, declassifying, lineage)
-    fields = _tagged_fields(names, columns, blocks, lineage)
+    fields = tagged_fields(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
     yield from _values_tagged(root, fields.dimension_tags)
+    yield from _unplaced_dimensions(root, names, blocks, fields)
     yield from _targets_untagged(root, declared, fields)
     yield from _channel_alerts_tagged(root, declared, fields)
 
@@ -408,7 +409,7 @@ def _channel_alerts_tagged(
             )
 
 
-def _tagged_fields(
+def tagged_fields(
     names: Collection[str],
     columns: list[DbtColumn],
     blocks: Iterable[AmlBlock],
@@ -535,6 +536,62 @@ def _narrow_by_tagged(
                 "value left out. A warning: it does not fail the check.",
                 f"Narrow {path.stem} by an untagged dimension instead of "
                 f"{dimension}, or keep it if masked narrows are what you want.",
+            )
+            finding["severity"] = "warning"
+            yield finding
+
+
+def _unplaced_dimensions(
+    root: Path,
+    names: Collection[str],
+    blocks: Iterable[AmlBlock],
+    fields: TaggedFields,
+) -> Iterator[Finding]:
+    """Warns on each dimension whose own `policy:` tag the catalog sync can
+    put on no column: one a dataset declares, or one a model writes without a
+    `#SOURCE.` reference, over columns that do not declare the tag themselves."""
+    for block in blocks:
+        for field in block.fields:
+            if field.kind != "dimension" or (
+                block.kind == "model"
+                and (field.definition is None or SOURCE_COLUMN.search(field.definition))
+            ):
+                continue
+            tags = {tag for tag in aml_tags(field.tags) if tag in names}
+            if not tags:
+                continue
+            # A read whose column cannot be told names its mart as `<mart>.*`.
+            columns: set[str] = set()
+            for read in fields.reads(field, block):
+                if read.column and not read.column.endswith(".*"):
+                    tags -= read.tags
+                    columns.add(read.column)
+            if not tags:
+                continue
+            file = field.path.relative_to(root).as_posix()
+            dimension = f"{field.model or block.name}.{field.name}"
+            listed = ", ".join(sorted(tags))
+            finding = _finding(
+                root,
+                file,
+                field.start_line,
+                codes.POLICY_TAGS_UNPLACED_DIMENSION,
+                f"{dimension} carries the policy tag{'s' if len(tags) > 1 else ''} "
+                f"{listed}, which no column it reads declares",
+                f"{file}:{dimension}",
+                dimension,
+                "A tag masks columns. The API puts this one on the columns "
+                "anfra compiles the dimension to, only for a query that names "
+                "it: a reader the tag is masked for can still read and filter "
+                "those columns by their own names. "
+                "A warning: it does not fail the check.",
+                f"Declare meta: {{ policy_tags: [{listed}] }} on "
+                + (
+                    ", ".join(sorted(columns))
+                    if columns
+                    else f"each column whose value {dimension} shows"
+                )
+                + ".",
             )
             finding["severity"] = "warning"
             yield finding

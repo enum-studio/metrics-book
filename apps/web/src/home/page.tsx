@@ -134,7 +134,8 @@ function useOwnership(email: string) {
   const follows = useQuery(followsQuery);
   const mine = (owners.data ?? [])
     .filter(
-      (row) => row.owner !== null && fold(row.owner.email) === fold(email),
+      (row) =>
+        row.owner?.email !== undefined && fold(row.owner.email) === fold(email),
     )
     .map((row) => row.metric);
   const owned = new Set(mine);
@@ -598,7 +599,7 @@ function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
     area: metric.area,
   }));
   if (pins.length === 0 && choices.length === 0) return null;
-  // A choice starts from the person's pins or the project's numbers, so both
+  // A choice starts from the person's pins or the standard numbers, so both
   // are read before it can.
   const customize =
     answer.data !== undefined && leads !== undefined && choices.length > 0;

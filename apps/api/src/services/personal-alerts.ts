@@ -5,7 +5,7 @@ import {
   alertCondition,
   personalAlertConditionError,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { mayCarryEmail, nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { PERSONAL_ALERTS_WRITE_SCOPE } from "../auth/requested-scope.js";
 import { authorizedAlertSource } from "./alert-source.js";
@@ -51,7 +51,17 @@ export const recipientQuery = z.strictObject({
   cursor: z.string().min(1).max(200).optional(),
 });
 export const recipientPage = z.object({
-  people: z.array(z.object({ id: z.string(), email: z.string() })),
+  /**
+   * The address where the channel may carry one, the person's own browser
+   * session and `mb`; elsewhere the name, or null.
+   */
+  people: z.array(
+    z.object({
+      id: z.string(),
+      email: z.string().optional(),
+      name: z.string().nullable().optional(),
+    }),
+  ),
   roles: z.array(z.string()),
   next_cursor: z.string().nullable(),
 });
@@ -329,19 +339,28 @@ export function createPersonalAlerts(deps: {
         "list_alert_recipients",
         principal.id,
         async (allow) => {
-          const result = await pool.query<{ id: string; email: string }>(
-            `select id,email from "user" where not coalesce(banned,false)
+          const result = await pool.query<{
+            id: string;
+            email: string;
+            name: string | null;
+          }>(
+            `select id,email,name from "user" where not coalesce(banned,false)
            and ($1::text is null or id>$1)
            and jsonb_array_length(access_person(id)->'roles')>0 order by id limit 201`,
             [cursor ?? null],
           );
-          const people = result.rows.slice(0, 200);
+          const listed = result.rows.slice(0, 200);
+          const people = listed.map(({ id, email, name }) =>
+            mayCarryEmail(principal)
+              ? { id, email }
+              : { id, name: nameFor(principal, name) },
+          );
           await allow();
           return {
             people,
             roles: principal.roles,
             next_cursor:
-              result.rows.length > 200 ? (people.at(-1)?.id ?? null) : null,
+              result.rows.length > 200 ? (listed.at(-1)?.id ?? null) : null,
           };
         },
       );

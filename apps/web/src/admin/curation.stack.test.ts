@@ -8,7 +8,7 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { navigation, startStack } from "../../scripts/check-ui-stack";
 import { deadlinedPool } from "../../../api/src/services/deadlined-pool";
 import { roleUrl } from "../../../api/test/database";
@@ -52,6 +52,13 @@ afterAll(async () => {
 // cases ran.
 beforeEach(async () => {
   await stack.freshAllowance();
+});
+// One sign-in serves every case, so a case that fails while viewing as a
+// member must not leave the next one there. Outside a view the api answers 401
+// and changes nothing.
+afterEach(async () => {
+  const stopped = await post("/api/auth/impersonation/stop", {});
+  expect([200, 401]).toContain(stopped.status());
 });
 const post = (path: string, data: unknown) =>
   context.request.post(path, {
@@ -434,14 +441,20 @@ it("shows loading and a real API failure, then a read-only team home while viewi
     ).status(),
   ).toBe(200);
   await member.close();
-  await page.goto("/admin/people");
+  await page.goto("/admin/access");
   await page
     .getByRole("button", { name: "Impersonate team@example.com" })
     .click();
   await page.waitForURL((url) => url.pathname === "/");
+  // The team's only curated item is a number, so it leads the home under the
+  // team's name and has no card of its own.
   await check(
-    page.getByRole("heading", { name: "Your team · Sales team", exact: true }),
+    page.getByRole("heading", {
+      name: "Key numbers · Sales team",
+      exact: true,
+    }),
   ).toBeVisible();
+  await check(page.locator(`[data-key-number='${METRIC}']`)).toBeVisible();
   await check(viewingBar(page)).toContainText("Read only");
   await shots(page, "read-only");
   // The server refuses a full admin-page request during impersonation; this
@@ -478,19 +491,15 @@ it("shows loading and a real API failure, then a read-only team home while viewi
     ).toBeVisible();
   };
   await visit(page, "/");
+  // A reload starts a new window object, so the mark is gone if the click did.
   await page.evaluate(() => {
-    window.name = "curated-home-spa-navigation";
+    Object.assign(window, { sameDocument: true });
   });
-  await page
-    .locator("main [data-team-item=metric]")
-    .filter({ hasText: "Total net sales excl VAT" })
-    .click();
+  await page.locator(`main [data-key-number='${METRIC}'] a`).click();
   await page.waitForURL(
     "**/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat",
   );
-  expect(await page.evaluate(() => window.name)).toBe(
-    "curated-home-spa-navigation",
-  );
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
   await followCatalog("/catalog?area=sales");
   await followCatalog(
     "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat",
@@ -508,6 +517,7 @@ it("shows loading and a real API failure, then a read-only team home while viewi
   await followCatalog(
     "/catalog/lineage/dbt_model:fct_orders_base__order_lines",
   );
+  await check(viewingBar(page)).toContainText("Read only");
   await page.getByRole("button", { name: "Exit impersonation" }).click();
   await page.waitForURL("**/catalog");
 }, 90_000);

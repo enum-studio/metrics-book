@@ -54,6 +54,7 @@ REFUSALS = [
     ("alerts preview", 2, "usage"),
     ("page add overview --title Overview", 2, NOT_A_PROJECT),
     ("page list", 2, NOT_A_PROJECT),
+    ("metric columns", 2, NOT_A_PROJECT),
     ("packages lock", 2, NOT_A_PROJECT),
     ("python-packages-lock", 2, NOT_A_PROJECT),
     ("upgrade 9.8.7", 2, NOT_A_PROJECT),

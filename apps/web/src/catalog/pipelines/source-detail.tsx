@@ -112,7 +112,10 @@ function SourceContent({
         {source.history_visible && (
           <StatusPill status={source.execution?.latest_status} />
         )}
-        <span>Code owner {source.owner ?? "unassigned"}</span>
+        {/* Left out where this reader may not be told an address. */}
+        {source.owner !== undefined && (
+          <span>Code owner {source.owner ?? "unassigned"}</span>
+        )}
       </p>
       <nav aria-label="Source views" className="tabs mt-3">
         {DATA_SOURCE_VIEWS.map((tab) => (

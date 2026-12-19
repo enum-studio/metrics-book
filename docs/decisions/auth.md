@@ -236,7 +236,7 @@ one of them, and a client is linked only to `/api/mcp`.
   at the next request (`credentialPrincipal`) or refresh (`requireLiveGrant`,
   admit). The cost: the facts a sign-in proved (verified email, domain, IdP
   groups) are read again only at a sign-in, so a person offboarded at the IdP
-  keeps a connector for up to 30 days. Removing them in People, or revoking
+  keeps a connector for up to 30 days. Removing them in Access, or revoking
   the connection, ends it at once. Better Auth's `revoke-sessions` and
   `revoke-other-sessions` end browser sessions only; Sign out everywhere is
   what ends connectors. Writes the database checks (`record_apply`,
@@ -486,7 +486,7 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   an API key, a service account's, the CLI's and a connector's are refused
   there.
 - **No audit log and no operations.** An app reads what the person may read,
-  minus the admin reads (the audit log, People and the usage report) and the
+  minus the admin reads (the audit log, Access and the usage report) and the
   stack's operations, which an app token is refused like a connector's, whatever the person's roles. Those reads stay
   with a browser session and `mb`: a script on an app's origin, or a
   compromised app server holding refresh tokens, must not get an admin's

@@ -61,7 +61,7 @@ A shared rule can also declare `follow_up: { records: sales_follow_up, assign: o
 
 A project alert can post to Slack channels, private ones too. [Slack must be enabled on the deployment](#enable-email-or-slack-on-a-deployment) first.
 
-1. Give the Slack app two more rights, `channels:read` and `groups:read`, and install it again. Metrics Book uses them to ask Slack about the channel before each message.
+1. Check that the Slack app has `channels:read` and `groups:read`. An app set up for direct messages only lacks them. [Add a permission later](#add-a-permission-later)
 2. Add the app to the channel. In Slack, open the channel's details and choose **Integrations** > **Add an app**.
 3. List the channel in `stack.yml` under a name of your own, with its Slack channel ID. The ID is at the bottom of the channel's details and starts with `C` or `G`. It stays the same when the channel is renamed.
 
@@ -103,7 +103,7 @@ Project admins also get a notice in their Metrics Book inbox when a message to a
 | Slack finds no such channel | A private channel is hidden until the app is added to it. Otherwise correct the ID in `stack.yml`. |
 | The channel is archived | Unarchive it, or list another channel. |
 | The channel is shared with another organisation | Use a channel that only your own organisation can join. Metrics Book sends no numbers to a shared one. |
-| The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
+| The app lacks a permission | Add `chat:write`, `channels:read` and `groups:read`, and [install the app again](#add-a-permission-later). |
 | Access changed, so the role `viewer` no longer sees the number | Notify people or roles instead. |
 | The numbers could not be read | The alert is read again up to three times, after about 1, 5 and 15 minutes. The notice comes when that did not help, and the alert is checked again after the next data refresh. |
 | The alert has more than 1,000 groups | Use a breakdown with fewer groups, or watch the total. |
@@ -134,7 +134,7 @@ Repeat `--channel` to set the default channels, or use `--channel none` to clear
 
 ## Enable email or Slack on a deployment
 
-Email and Slack are off in a new project. In `stack.yml`, enable the channels you intend to offer. Email uses Resend and requires a sender address authorized by that account. Slack sends a direct message after looking up the recipient's Metrics Book sign-in email. Install the Slack app in the workspace and use its bot OAuth token with `users:read`, `users:read.email` and `chat:write`. Channels need `channels:read` and `groups:read` too. Metrics Book never needs `chat:write.public`, which would let the app post where nobody added it. [Email lookup permissions](https://docs.slack.dev/reference/scopes/users.read.email/) [Message permissions](https://docs.slack.dev/reference/methods/chat.postMessage/)
+Email and Slack are off in a new project. In `stack.yml`, enable the channels you intend to offer. Email uses Resend and requires a sender address authorized by that account. Slack needs an app of your own in your workspace. [Set up the Slack app](#set-up-the-slack-app)
 
 ```yaml
 notifications:
@@ -171,3 +171,56 @@ mb secrets provision --host-env /etc/metrics-book/shop.env \
 On your test deployment, verify the channels appear under **Settings > Notifications**. Select one for a test account and use a known triggering rule to check actual delivery after publishing data. The alert dry run checks evaluation and permissions. Actual delivery verifies the provider and the recipient's address.
 
 Configure infrastructure alerts, such as disk and warehouse budget alerts, through the deployment's monitoring receiver. [Operating a deployment](/docs/guides/operating/#monitor-and-recover)
+
+### Set up the Slack app
+
+Metrics Book sends through a Slack app that you create in your own workspace. Direct messages need three bot token scopes, which is Slack's name for permissions. Two more are for channels only:
+
+| Permission | What Metrics Book does with it | Needed for |
+|---|---|---|
+| [`chat:write`](https://docs.slack.dev/reference/scopes/chat.write/) | Sends the message | Direct messages and channels |
+| [`users:read.email`](https://docs.slack.dev/reference/scopes/users.read.email/) | Finds a person's Slack account by their Metrics Book sign-in email | Direct messages |
+| [`users:read`](https://docs.slack.dev/reference/scopes/users.read/) | Nothing by itself. Slack requires it together with `users:read.email` | Direct messages |
+| [`channels:read`](https://docs.slack.dev/reference/scopes/channels.read/) | Checks a public channel before each message: the app is in it, it is open, and no other organisation shares it | Public channels |
+| [`groups:read`](https://docs.slack.dev/reference/scopes/groups.read/) | Checks a private channel in the same way | Private channels |
+
+Give the app no more than you use, and none beyond these. It reads no messages, so it needs no `history` permission. Leave out `chat:write.public`: it would let the app post in public channels that nobody added it to.
+
+1. Open [your Slack apps](https://api.slack.com/apps), choose **Create New App** and **From a manifest**, and pick your workspace.
+2. Paste this manifest and create the app. It has the three permissions for direct messages. If alerts will post in channels, add `"channels:read"` and `"groups:read"` to the `bot` list first, or [add them later](#add-a-permission-later).
+
+```json
+{
+  "display_information": { "name": "Metrics Book" },
+  "features": {
+    "bot_user": { "display_name": "Metrics Book", "always_online": false }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "chat:write",
+        "users:read",
+        "users:read.email"
+      ]
+    }
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}
+```
+
+3. Under **Install App**, install it in the workspace. Your workspace may ask an admin to approve it.
+4. Copy the **Bot User OAuth Token** from the same page and store it as `NOTIFY__SLACK__TOKEN`. It is a secret: enter it yourself with `mb secrets set NOTIFY__SLACK__TOKEN`, never in a file, a chat or a message to an agent.
+
+Keep token rotation off. Metrics Book does not renew a token that expires.
+
+### Add a permission later
+
+A new permission works only after the app is installed again.
+
+1. Open the app in [your Slack apps](https://api.slack.com/apps) and add the permission under **OAuth & Permissions**, in **Bot Token Scopes**.
+2. Choose **reinstall your app** in the bar that Slack shows, and approve it.
+3. If the bot token has changed, store the new one as `NOTIFY__SLACK__TOKEN` and restart jobs.

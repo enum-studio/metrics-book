@@ -20,6 +20,10 @@ The button runs the project's `annotation` action, so it needs no script on the 
 - Each note is written with the person's own sign-in, checked by Cerbos and logged, whether it comes from a trend or from `mb actions run`. The connector reads notes and writes none.
 - An edit adds a version, and `mb records history` lists them.
 
+## See who wrote it
+
+Every note says who wrote it: under a trend, in `mb records list` and `mb records history`, and to an agent that reads it. A signed-in person or service account that may read the note is told the writer's name, and "Someone" stands where there is none to tell. A visitor to a public demo and an export are told no name. A sign-in that has only an email address for a name shows it in your own browser session and in `mb`, and nowhere else.
+
 ## Learn more
 
 - [Notes on metricsbook.io](https://metricsbook.io/plan/notes/)

@@ -63,7 +63,7 @@ async function addAll(
         throw new ApiError(
           error instanceof ApiError ? error.status : 0,
           "pins.partly_added",
-          `${refusalText(error, "The metric could not be pinned.")} Some of your project's numbers stayed pinned to your home.`,
+          `${refusalText(error, "The metric could not be pinned.")} Some of the standard numbers stayed pinned to your home.`,
         );
       }
       throw error;
@@ -111,9 +111,9 @@ const same = (a: readonly string[], b: readonly string[]) =>
 
 /**
  * Pins and unpins a metric from its own page. Pinned metrics take the place
- * of the project's key numbers, so a person's first one brings those along,
- * the same start as Customize. Unpinning one that leaves exactly the
- * project's numbers lets those go too, so the home follows the project again.
+ * of the standard key numbers, the team's or the project's, so a person's
+ * first one brings those along, the same start as Customize. Unpinning one
+ * that leaves exactly those lets them go too, so the home follows them again.
  * Each answers the metrics it changed, in order, which `restore` and `remove`
  * take to undo it. They run one after another, whichever page asked.
  */
@@ -131,7 +131,7 @@ export function usePinMetric() {
     ...common,
     mutationFn: async (target: string) => {
       const { count, held, open } = await pinsNow(client);
-      // Without the project's numbers the pin would hide them, so a failed
+      // Without the standard numbers the pin would hide them, so a failed
       // read of them refuses it.
       const standard = open.length === 0 ? await standardNumbers(client) : [];
       const adding = [...new Set([...standard, target])].filter(
@@ -154,7 +154,7 @@ export function usePinMetric() {
     mutationFn: async (target: string) => {
       const { open } = await pinsNow(client);
       const rest = open.filter((each) => each !== target);
-      // Unpinning works without the project's numbers; only the tidying waits.
+      // Unpinning works without the standard numbers; only the tidying waits.
       const standard =
         rest.length === 0
           ? []
