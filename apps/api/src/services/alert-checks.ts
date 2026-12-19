@@ -24,6 +24,7 @@ import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import type { MetricOwners } from "./metric-owners.js";
+import { RUN_STATUS } from "./models-state.js";
 import {
   notFound,
   ServiceError,
@@ -676,10 +677,24 @@ export function createNotifications(
  */
 const RETRY_AFTER = ["1 minute", "5 minutes", "15 minutes"] as const;
 
-/** The pending checks that are due: one that waits for another try takes no place. */
-const DUE_CHECKS = `select id,datasets,requested_at,personal_rule_id,team_rule_id,attempts,failures
-  from alert_check where status='pending' and (not_before is null or not_before<=now())
-  order by requested_at,id limit 20`;
+/**
+ * The pending checks that may be evaluated now. Every check waits until the
+ * current catalog is this version's ($1), as after a deploy: under another
+ * version's it would find no metric and end without a word. A saved alert is
+ * then checked at once, also while a data run works. A data run asks for its
+ * check when it publishes and writes its catalog after that, so its check
+ * waits for that catalog too: evaluated before, a message would name a
+ * generation the same run replaces. A run that ended, or whose runner is gone,
+ * writes none, and its check goes ahead on the current one.
+ * A check that waits for any of this, or for another try, takes no place.
+ */
+const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id,c.attempts,c.failures
+  from alert_check c left join run r on r.id=c.run_id
+  where c.status='pending' and (c.not_before is null or c.not_before<=now())
+    and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)
+    and (c.run_id is null or ${RUN_STATUS}<>'running' or exists (
+      select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
+  order by c.requested_at,c.id limit 20`;
 
 export function createAlertChecks(deps: {
   pool: pg.Pool;
@@ -1135,7 +1150,7 @@ export function createAlertChecks(deps: {
         team_rule_id: string | null;
         attempts: number;
         failures: number;
-      }>(DUE_CHECKS);
+      }>(DUE_CHECKS, [deps.gitSha]);
       for (const check of rows) {
         let evaluated = 0;
         let failures = 0;

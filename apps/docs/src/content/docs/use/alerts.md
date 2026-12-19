@@ -19,6 +19,8 @@ In Settings, under Alert rules, press New alert. Name it, choose the metric to w
 
 While you type, the right side shows the latest number against your limit, how often the alert would have told you over the last six periods, and the message you would get. Every number is one you may see. A team's alert editors can make the alert for the whole team instead of only for themselves.
 
+The alert is checked as soon as you save it, so you hear at once if the number is already past your limit. After that it is checked each time the data has been refreshed.
+
 Each alert in the list shows its recent trend against the limit and its latest number, in red when it is over. Open one to see which values are over now, and change it with Edit alert.
 
 ## Read your alerts newest first

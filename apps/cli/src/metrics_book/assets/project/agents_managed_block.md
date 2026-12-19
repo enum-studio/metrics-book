@@ -2139,8 +2139,9 @@ preferences apply. `--period` takes the first day a notification names, and
 reads the periods ending with that one. If the rule fires, it includes one example notification.
 Give `--metric` and a condition to preview a draft. The request is audited
 and uses your row rules and masking. A masked metric shows no numbers.
-After each publish, the jobs lane requests checks and the API fills each
-person's inbox. A follow-up record type must attach to the metric and declare
+A personal or team alert is checked when it is saved. After that, every alert
+is checked once a data run has published and written its catalog, and the API
+fills each person's inbox. A follow-up record type must attach to the metric and declare
 `status` with choices `open` and `done`. Its policy must allow the core
 `alerts` principal to write it. To explain and close a follow-up, use the
 action declared with `target.explanation` and run

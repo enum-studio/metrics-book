@@ -149,11 +149,20 @@ and it lists the values. Spec:
   no try could read is told too, and so is one with too many groups: nobody knows
   whether it would have fired. A message that the api did not decide in time is
   told when no try is left, because a daily alert's next check looks at another
-  day. One that a newer catalog overtook is told at once: a run
-  writes its catalog after its alerts are checked, so no other check follows.
-  `alert_channel_refusal` keeps the last check's reason until a check can read the
-  alert again.
+  day. One that another catalog overtook is told at once, because a catalog job
+  alone or a deploy asks for no check. `alert_channel_refusal` keeps the last
+  check's reason until a check can read the alert again.
   `docs/security/threat_model.md` lists the cases that have no notice.
+- **An alert is checked when it is saved, and then after each data refresh.**
+  Saving a personal or team alert asks for a check at once, also while a data
+  run works. A data run asks for its check when it publishes, and the api
+  starts it when that run has written its catalog. Checked before, the message
+  named a generation that the same run replaced moments later, and a channel
+  never got it. A run that ended without a catalog, or whose runner is gone,
+  holds up no check. The runner's lock on its run tells which one is gone, so
+  there is no time limit to choose. After a deploy, every check waits for the
+  catalog of the new version, that of a saved or resumed alert too: before it, the
+  api finds no metric, and the check would pass without having looked at anything.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. Some causes pass by themselves: Slack
