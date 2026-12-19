@@ -54,10 +54,10 @@ const answer = (value: number) => ({
   has_more: false,
   total_rows: 1,
 });
-const series = (value: number) => ({
+const series = (value: number, week = "2026-11-02") => ({
   ...answer(value),
   columns: [],
-  result: { fields: ["bucket", "value"], records: [["2026-11-02", value]] },
+  result: { fields: ["bucket", "value"], records: [[week, value]] },
 });
 /** What the server plans for the first hover, sent with the read. */
 const PRIOR = {
@@ -94,7 +94,10 @@ it("asks nothing the warm-up and the compile ahead do not, on opening a page and
       );
     if (path !== QUERY) throw new Error(`The page asked for ${path}`);
     return Response.json(
-      JSON.stringify(body) === JSON.stringify(PRIOR) ? series(40) : answer(7),
+      JSON.stringify(body) === JSON.stringify(PRIOR)
+        ? // The week of the previous period that stands against 2 November.
+          series(40, "2026-10-05")
+        : answer(7),
     );
   };
   const page: Page = {

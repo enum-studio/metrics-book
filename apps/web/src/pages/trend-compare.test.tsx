@@ -132,19 +132,19 @@ const rows = () =>
 it("sets last year's values against their own months where the history starts later", async () => {
   await open(CURRENT, "?trend.0.0.view=table");
   expect(rows()).toEqual([
-    ["November 2025", "210", "No value"],
-    ["December 2025", "211", "No value"],
-    ["January 2026", "212", "100"],
-    ["February 2026", "213", "101"],
-    ["March 2026", "214", "102"],
-    ["April 2026", "215", "103"],
+    ["Nov 2025", "210", "No value"],
+    ["Dec 2025", "211", "No value"],
+    ["Jan 2026", "212", "100"],
+    ["Feb 2026", "213", "101"],
+    ["Mar 2026", "214", "102"],
+    ["Apr 2026", "215", "103"],
     ["May 2026", "216", "104"],
-    ["June 2026", "217", "105"],
-    ["July 2026", "218", "106"],
-    ["August 2026", "219", "107"],
-    ["September 2026", "220", "108"],
-    ["October 2026", "221", "109"],
-    ["November 2026", "222", "110"],
+    ["Jun 2026", "217", "105"],
+    ["Jul 2026", "218", "106"],
+    ["Aug 2026", "219", "107"],
+    ["Sep 2026", "220", "108"],
+    ["Oct 2026", "221", "109"],
+    ["Nov 2026", "222", "110"],
   ]);
 });
 
