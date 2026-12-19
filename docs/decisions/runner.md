@@ -359,9 +359,10 @@ All three runs loaded the same row counts. The last passed the existing
 has none, dlt truncates the table and loads a JSON lines file without a line.
 DuckDB's `read_json` gives such a file one column named `json`, so dlt's insert
 by name failed, and with it the load, on every run until a row came back. The
-same happened to a new table whose source materializes its columns before its
-first row. The skip reads the file itself: a file with a byte in it, or a
-compressed file cut short, is still DuckDB's to read or refuse. A source that
+same happened to any table whose source materializes its columns and yields no
+row. The skip reads the file itself, and only a compressed one, dlt's default,
+because only its end shows that it is whole. A file with a byte in it, one cut
+short, or one written with compression off is still DuckDB's to read or refuse. A source that
 raises stops the load in extract, before any table is truncated.
 
 Parquet for a table without rows works too, but it takes a step on every

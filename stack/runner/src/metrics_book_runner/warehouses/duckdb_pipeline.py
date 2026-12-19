@@ -21,14 +21,14 @@ from dlt.destinations.impl.duckdb.duck import DuckDbClient, DuckDbCopyJob
 
 
 def holds_nothing(path: Path) -> bool:
-    """Whether a load file is a whole JSON lines file without a byte in it. A
-    compressed file cut short is not whole: it is left to DuckDB to refuse."""
+    """Whether a load file is a whole JSON lines file without a byte in it. Only
+    a compressed file, dlt's default, says where it ends. One that was cut short,
+    or that is not compressed, is left to DuckDB to read or refuse."""
     file = ParsedLoadJobFileName.parse(str(path))
-    if file.file_format != "jsonl":
+    if file.file_format != "jsonl" or not file.is_compressed:
         return False
-    size = path.stat().st_size
-    if not file.is_compressed or size == 0:
-        return size == 0 and not file.is_compressed
+    if path.stat().st_size == 0:
+        return False
     try:
         with gzip.open(path) as lines:
             return not lines.read(1)

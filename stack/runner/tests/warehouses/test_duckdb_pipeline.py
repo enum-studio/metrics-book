@@ -14,18 +14,25 @@ from metrics_book_runner.warehouses.duckdb_pipeline import (
     holds_nothing,
 )
 
+pytestmark = pytest.mark.usefixtures("no_telemetry")
 NOTHING = gzip.compress(b"")
 ROW = b'{"id":"a"}\n'
+
+
+@pytest.fixture
+def no_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RUNTIME__DLTHUB_TELEMETRY", "false")
 
 
 @pytest.mark.parametrize(
     ("name", "content", "expected"),
     [
         ("stock.1a.0.jsonl.gz", NOTHING, True),
-        ("stock.1a.0.jsonl", b"", True),
         ("stock.1a.0.jsonl.gz", gzip.compress(ROW), False),
         ("stock.1a.0.jsonl", ROW, False),
-        # Cut short: what it held is not known, so DuckDB reads and refuses it.
+        # Cut short, or it could be: what it held is not known, so DuckDB reads
+        # or refuses it.
+        ("stock.1a.0.jsonl", b"", False),
         ("stock.1a.0.jsonl.gz", b"", False),
         ("stock.1a.0.jsonl.gz", NOTHING[:-4], False),
         ("stock.1a.0.jsonl.gz", gzip.compress(ROW)[:12], False),
