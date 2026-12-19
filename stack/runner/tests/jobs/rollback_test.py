@@ -744,6 +744,36 @@ def test_rollback_to_a_target_with_no_lineage_record_is_refused_before_any_switc
 
 @pytest.mark.usefixtures("rollback_runs")
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_declared_policy_tag_alone_refuses_an_unrecorded_target(
+    runs: Runs, database: Database
+) -> None:
+    """A policy tag in the catalog is enough: with no lineage record saying a
+    column declares one, the api still refuses an unrecorded run, so the
+    rollback refuses it before writing an intent or switching."""
+    _, target, current = three_runs(runs)
+    with psycopg.connect(database.url("migrator"), autocommit=True) as admin:
+        admin.execute(
+            "insert into catalog_node (id, kind, layer, name) "
+            "values ('policy_tag:alone', 'policy_tag', 'semantic', 'alone') "
+            "on conflict do nothing"
+        )
+        admin.execute("update policy_tag_lineage set declares_tags = false")
+        assert admin.execute(
+            "select count(*) from policy_tag_lineage where run_id::text = %s",
+            (target,),
+        ).fetchone() == (0,)
+    status, report, _ = attempt(runs, current)
+    assert status == "RollbackError: policy_tags.rollback_unrecorded"
+    checks = report["checks"]
+    assert isinstance(checks, list) and len(checks) == 1
+    assert checks[0]["value"] == target
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0
+    assert pending(database) == []
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_tagless_rollback_to_a_target_the_ledger_lacks_is_refused_with_a_check(
     runs: Runs, database: Database
 ) -> None:
