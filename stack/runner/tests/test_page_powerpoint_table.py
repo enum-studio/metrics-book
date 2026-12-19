@@ -15,7 +15,11 @@ from metrics_book_runner.page_powerpoint_capture import (
     RenderedPage,
     Section,
 )
-from metrics_book_runner.page_powerpoint_table import LINE_HEIGHT, fit_table
+from metrics_book_runner.page_powerpoint_table import (
+    LINE_HEIGHT,
+    _width,
+    fit_table,
+)
 
 LOOK = Look("Arial", "Arial", "112233", "FFFFFF", "0000FF")
 SALES = (
@@ -136,6 +140,59 @@ def test_a_tall_section_gives_tables_its_width_and_pictures_their_shape() -> Non
     assert table.width / 914400 == pytest.approx(560 * 12.1 / 1000, abs=0.01)
     assert picture.width / picture.height == pytest.approx(2, abs=0.01)
     assert picture.left >= table.left + table.width
+
+
+# Widths measured in Inter, the kit's own font, as regular and bold text. Its
+# figures and hyphens are the widest of the fonts a machine falls back to.
+@pytest.mark.parametrize(
+    ("text", "regular", "bold"),
+    [
+        ("-", 0.46, 0.47),
+        ("2024-04-04", 5.83, 6.16),
+        ("4400440044", 6.39, 6.85),
+        ("142,813.18 €", 6.57, 6.89),
+        ("(GHOWM)", 4.8, 5.06),
+        ("number", 3.65, 3.83),
+    ],
+)
+def test_text_is_estimated_at_least_as_wide_as_inter_draws_it(
+    text: str, regular: float, bold: float
+) -> None:
+    assert _width(text, bold=False) >= regular
+    assert _width(text, bold=True) >= bold
+
+
+def test_a_column_as_wide_as_its_text_keeps_it_on_one_line() -> None:
+    rows = tuple((f"2026-01-{day:02}", "Fine", "142,813.18 €") for day in range(1, 29))
+    remark = ("2026-01-31", "A remark of many words. " * 11, "7")
+    fit = fit_table((("Day", "Remark", "Net sales"), *rows, remark), 6, 4, margin=0.08)
+    assert max(fit.heights[:-1]) == pytest.approx(min(fit.heights))
+    assert fit.heights[-1] > 1.5 * fit.heights[0]
+
+
+def test_a_place_too_short_for_its_rows_still_gives_a_file() -> None:
+    rows = (SALES[0], (), *SALES[1:] * 9)
+    slide = _slide(
+        Block("table", (0, 0, 1150, 8000), rows),
+        Block("table", (0, 8020, 1150, 8000), rows),
+        Block("table", (0, 16040, 1150, 40), (("Word",), ("x" * 50_000,))),
+    )
+    tables = [shape for shape in slide.shapes if shape.has_table]
+    for shape in tables:
+        assert sum(row.height for row in shape.table.rows) <= shape.height + len(rows)
+
+
+def test_a_long_title_stays_on_its_side_of_the_line() -> None:
+    def size(title: str) -> float:
+        page = RenderedPage(
+            "Sales", LOOK, (Section(title, (Block("table", (0, 0, 9, 9), ORDERS),)),)
+        )
+        deck = export.powerpoint(page, {}, exported_on=date(2026, 12, 19))
+        shape = next(iter(Presentation(BytesIO(deck)).slides[1].shapes))
+        return shape.text_frame.paragraphs[0].runs[0].font.size.pt
+
+    assert size("Where sales grow and fall") == 28
+    assert size("Where sales grow and fall, by product and market " * 2) < 18
 
 
 def test_a_table_whose_rows_fit_keeps_its_text_size() -> None:

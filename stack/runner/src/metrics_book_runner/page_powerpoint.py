@@ -20,12 +20,14 @@ from metrics_book_runner.page_powerpoint_capture import (
     RenderedPage,
     capture_page,
 )
-from metrics_book_runner.page_powerpoint_table import LINE_HEIGHT, fit_table
+from metrics_book_runner.page_powerpoint_table import LINE_HEIGHT, fit_table, fit_text
 
 # The page format permits 200 rows per table page, plus its header.
 MAX_TABLE_ROWS = 201
 # The space left and right of a cell's text, in inches.
 CELL_MARGIN = 0.04
+# The smallest text a file can hold, in points.
+SMALLEST_TEXT = 1.0
 
 # python-pptx 1.0.2 leaves these public library methods unannotated.
 _color: Callable[[str], RGBColor] = RGBColor.from_string
@@ -57,7 +59,7 @@ def _style(frame: TextFrame, look: Look, size: float, *, title: bool = False) ->
         # PowerPoint reads the text's own properties, not its paragraph's defaults.
         for font in (paragraph.font, *(run.font for run in paragraph.runs)):
             font.name = look.display_font if title else look.text_font
-            font.size = Pt(size)
+            font.size = Pt(max(SMALLEST_TEXT, size))
             font.color.rgb = _color(look.ink)
         paragraph.space_after = Pt(0)
 
@@ -73,6 +75,9 @@ def _text(
 ) -> None:
     shape = slide.shapes.add_textbox(*(Inches(value) for value in box))
     shape.text = text
+    # A text box keeps 0.1 inch free at each side and 0.05 above and below.
+    _, _, width, height = box
+    size = fit_text(text, max(0.1, width - 0.2), max(0.01, height - 0.1), size)
     _style(shape.text_frame, look, size, title=title)
 
 
@@ -147,8 +152,8 @@ def powerpoint(
             width = max(block.box[0] + block.box[2] for block in section.blocks) - left
             height = max(block.box[1] + block.box[3] for block in section.blocks) - top
             scale = min(12.1 / max(1, width), 5.8 / max(1, height))
-            # A table's text can use the width a tall section leaves free. A
-            # picture keeps its shape.
+            # Text can use the width a tall section leaves free beside a table.
+            # A picture keeps its shape.
             across = (
                 12.1 / max(1, width)
                 if any(_native_table(block) for block in section.blocks)
@@ -159,7 +164,7 @@ def powerpoint(
                 box = (
                     0.6 + (x - left) * across,
                     1.25 + (y - top) * scale,
-                    max(0.01, w * (across if _native_table(block) else scale)),
+                    max(0.01, w * (scale if block.png else across)),
                     max(0.01, h * scale),
                 )
                 _block(slide, block, box, page.look)
