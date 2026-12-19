@@ -855,6 +855,27 @@ def test_a_dataset_dimension_takes_the_tags_of_a_metric_it_names_bare() -> None:
     assert tags_of(graph, "dimension:teams.team_id") is None
 
 
+def test_a_dataset_dimension_takes_the_tags_of_one_it_names() -> None:
+    graph, found, models = teams_and_people()
+    dataset = block(
+        "dataset",
+        "shop",
+        (
+            replace(
+                over_teams("team_key", "lower(teams.team_id)"),
+                tags=("policy:other",),
+            ),
+            over_teams("team_through", "teams.team_key"),
+        ),
+        models=("teams",),
+    )
+
+    apply_to_teams(graph, found, (*models, dataset))
+
+    assert tags_of(graph, "dimension:teams.team_key") == [OTHER]
+    assert tags_of(graph, "dimension:teams.team_through") == [OTHER]
+
+
 @pytest.mark.parametrize("tagged_first", [True, False])
 @pytest.mark.parametrize("known", [True, False])
 def test_a_dimension_two_datasets_declare_takes_the_tags_of_both(

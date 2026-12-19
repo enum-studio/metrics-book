@@ -14,8 +14,8 @@ export type Connection =
 
 /** Who is calling, and through which door. */
 export type Principal = {
-  kind: "person" | "service_account" | "anonymous";
-  /** The user id, the service account name, or "anonymous". */
+  kind: "person" | "service_account" | "anonymous" | "channel";
+  /** The user id, the service account name, "anonymous", or "channel:<name>" (channel-reader.ts). */
   id: string;
   /** Resolved on every request, never kept in a token or session. */
   roles: string[];

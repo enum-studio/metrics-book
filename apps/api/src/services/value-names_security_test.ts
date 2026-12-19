@@ -35,6 +35,23 @@ it("keeps the names when row rules may hide one of the values", () => {
   ).toHaveProperty(["products.category", "names"], names);
 });
 
+it("sends a field's order only where its names would be sent", () => {
+  const order = ["tv", "gift_card"];
+  const ordered = {
+    value_names: [
+      { field: "products.category", datasets: ["sales", "returns"], order },
+    ],
+  };
+  const sent = { "products.category": { order } };
+  expect(readableValueNames(ordered, rules(), new Set(["sales"]))).toEqual(
+    sent,
+  );
+  expect(readableValueNames(ordered, rules(), new Set(["stock"]))).toEqual({});
+  expect(
+    readableValueNames(ordered, rules("sales"), new Set(["sales"])),
+  ).toEqual({});
+});
+
 it("asks who may query, not who may describe, before the shell carries a name", async () => {
   const shellFor = async (allowed: Record<string, string[]>) => {
     const service = createPageService({

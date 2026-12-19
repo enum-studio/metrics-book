@@ -756,7 +756,11 @@ it("reports preview failures when the asking admin's query quota refuses evaluat
       body: JSON.stringify({ dry_run: true }),
     });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ notifications: [], failures: 1 });
+    expect(await response.json()).toEqual({
+      notifications: [],
+      failures: 1,
+      channels: [],
+    });
     expect(
       (
         await pool.query("select count from query_rate where principal_id=$1", [

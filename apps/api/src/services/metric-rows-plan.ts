@@ -26,6 +26,7 @@ export type How =
 
 /** A `where(field == max(field))`, whose value the list must be held to. */
 export type Pin = { field: string; aql: string };
+export type ModelPair = readonly [string, string];
 
 export type RowList = {
   kind: "list";
@@ -55,7 +56,19 @@ export type RowList = {
   /** Every field the value reads: the field a count counts is left out. */
   reads: string[];
   pins: Pin[];
+  /**
+   * The two models of every join the value sets for itself (with_relationships),
+   * on or off; null where one is written in a way this reading cannot place.
+   */
+  switches: ModelPair[] | null;
+  /**
+   * The steps that pick the rows, in order, to count them by
+   * (countOf); null where no one set of steps picks them.
+   */
+  steps: Step[] | null;
 };
+/** A `where` as its conditions, or another step as it is written. */
+type Step = { where: string[] } | { text: string };
 export type NoList = {
   kind: "none";
   why: NoRows;
@@ -345,6 +358,14 @@ export function planRows(
         ),
     ),
   ]);
+  const written = new Map([
+    ...texts,
+    ...(definition.models ?? []).flatMap((model) =>
+      model.fields.map(
+        (field) => [`${model.name}.${field.name}`, field.definition] as const,
+      ),
+    ),
+  ]);
   const governed = new Set((definition.metrics ?? []).map(({ name }) => name));
   const opened = new Set<string>();
   /** A definition's text, noted as read when it is a governed metric's. */
@@ -470,8 +491,61 @@ export function planRows(
       of: counts ? field : null,
       reads: counts ? [] : fields,
       pins: [],
+      switches: switchesIn([value]),
+      steps: [],
     };
   };
+
+  /** The joins a with_relationships sets: `a.x > b.y`, or relationship(a.x > b.y, true). */
+  const switchesOf = (call: Call): ModelPair[] | null => {
+    const found: ModelPair[] = [];
+    for (const { label, node } of call.args) {
+      const join =
+        node.kind === "call" && node.name === "relationship"
+          ? node.args[0]?.node
+          : node;
+      const ends =
+        label === null && join?.kind === "operation"
+          ? join.sides.flatMap((side) =>
+              side.kind === "name" ? [side.name.split(".")] : [],
+            )
+          : [];
+      const [from, to] = ends;
+      // A relationship named as a text does not say its models.
+      if (from?.length !== 2 || to?.length !== 2 || ends.length !== 2)
+        return null;
+      found.push([from[0] ?? "", to[0] ?? ""]);
+    }
+    return found;
+  };
+
+  /**
+   * The joins expressions set for themselves inside what they read, in their own
+   * text or in that of a field they are built on.
+   */
+  const switchesIn = (
+    nodes: readonly Node[],
+    seen = new Set<string>(),
+  ): ModelPair[] | null =>
+    bothOf(
+      nodes.flatMap((node) => [
+        ...callsIn(node)
+          .filter(({ name }) => name === "with_relationships")
+          .map(switchesOf),
+        ...namesIn(node).map((name) => {
+          const text = written.get(name);
+          if (text === undefined || seen.has(name)) return [];
+          seen.add(name);
+          try {
+            return switchesIn([parse(text)], seen);
+          } catch (error) {
+            if (!(error instanceof Unread)) throw error;
+            // A column's SQL joins nothing.
+            return text.includes("with_relationships") ? null : [];
+          }
+        }),
+      ]),
+    );
 
   /** The `field == max(field)` conditions of a `where`. */
   const pinsOf = (call: Call, text: string): Pin[] =>
@@ -552,6 +626,24 @@ export function planRows(
       name: null,
       reads,
       conditions,
+      switches: bothOf([
+        part.switches,
+        where
+          ? switchesIn(call.args.map((arg) => arg.node))
+          : call.name === "with_relationships"
+            ? switchesOf(call)
+            : [],
+      ]),
+      steps: part.steps && [
+        ...part.steps,
+        where
+          ? {
+              where: call.args.map(({ node }) =>
+                text.slice(node.from, node.to),
+              ),
+            }
+          : { text: step },
+      ],
       pins: [
         ...part.pins.map((pin) => ({ ...pin, aql: `${pin.aql} | ${step}` })),
         ...pins,
@@ -594,6 +686,12 @@ export function planRows(
               ? [...shape.reads, ...(shape.of === null ? [] : [shape.of])]
               : [],
           ),
+        ),
+        switches: bothOf(
+          lists.map((shape) => (additive(shape) ? shape.switches : null)),
+        ),
+        steps: eitherOf(
+          lists.map((shape) => (additive(shape) ? shape.steps : null)),
         ),
       };
     return { kind: "parts", parts: shapes.flatMap(partsOf) };
@@ -741,6 +839,50 @@ export function planRows(
   return { kind: "parts", parts, metrics };
 }
 
+/** Every join one of these sets, or null where one of them cannot be read. */
+const bothOf = (lists: readonly (ModelPair[] | null)[]): ModelPair[] | null =>
+  lists.reduce((all, each) => all && each && [...all, ...each], []);
+
+/** The steps that pick every row one of these picks, or null where none can be written. */
+function eitherOf(lists: readonly (Step[] | null)[]): Step[] | null {
+  const [first] = lists;
+  if (first === undefined || first === null) return null;
+  const same = JSON.stringify(first);
+  if (lists.every((steps) => JSON.stringify(steps) === same)) return first;
+  const conditions: string[] = [];
+  for (const steps of lists) {
+    if (steps === null) return null;
+    const all: string[] = [];
+    for (const step of steps) {
+      if (!("where" in step)) return null;
+      all.push(...step.where);
+    }
+    // One of them picks every row.
+    if (all.length === 0) return [];
+    conditions.push(`(${all.map((each) => `(${each})`).join(" and ")})`);
+  }
+  return [{ where: [conditions.join(" or ")] }];
+}
+
+/**
+ * How many rows the list has with the columns of its own model alone, as one
+ * AQL expression beside the number. A count's own value says it, and so does a
+ * distinct count's. Null where it cannot be written.
+ */
+export function countOf(part: RowList, key: string): string | null {
+  if (part.how === "count" || part.how === "distinct") return part.aql;
+  if (part.steps === null) return null;
+  const steps = [
+    ...part.steps,
+    ...(part.present === null
+      ? []
+      : [{ where: [`${part.present} is not null`] }]),
+  ].map((step) =>
+    "where" in step ? `where(${step.where.join(", ")})` : step.text,
+  );
+  return [`count(${key})`, ...steps].join(" | ");
+}
+
 /** Every name an expression writes. */
 function namesIn(node: Node): string[] {
   switch (node.kind) {
@@ -757,15 +899,19 @@ function namesIn(node: Node): string[] {
   }
 }
 
-function hasCall(node: Node, named: (name: string) => boolean): boolean {
+/** Every call an expression makes. */
+function callsIn(node: Node): Call[] {
   switch (node.kind) {
     case "call":
-      return named(node.name) || node.args.some((a) => hasCall(a.node, named));
+      return [node, ...node.args.flatMap((arg) => callsIn(arg.node))];
     case "pipe":
-      return hasCall(node.input, named) || hasCall(node.call, named);
+      return [...callsIn(node.input), ...callsIn(node.call)];
     case "operation":
-      return node.sides.some((side) => hasCall(side, named));
+      return node.sides.flatMap(callsIn);
     default:
-      return false;
+      return [];
   }
 }
+
+const hasCall = (node: Node, named: (name: string) => boolean): boolean =>
+  callsIn(node).some(({ name }) => named(name));

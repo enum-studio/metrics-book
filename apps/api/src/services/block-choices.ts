@@ -51,6 +51,29 @@ export const opensRows = (search: FilterSearch) =>
   Object.keys(search).some((key) => openRowsPlace(key) !== undefined);
 
 /**
+ * What names rows one by one in a search: a table opened row by row, which
+ * opening every row shortens, and any other listed rows, which go only with
+ * the table's keys.
+ */
+export function listedRows(search: FilterSearch) {
+  const places = new Set(
+    Object.keys(search).flatMap((key) => openRowsPlace(key) ?? []),
+  );
+  const tables = [...places].map((place) => {
+    const prefix = openRowsPrefix(place);
+    const { all, named } = openRowsOf(prefix, search);
+    const listed = ["open", "closed"].some(
+      (name) => [search[`${prefix}${name}`] ?? []].flat().length > 0,
+    );
+    return { opened: !all && named.length > 0, listed };
+  });
+  return {
+    opened: tables.some(({ opened }) => opened),
+    listed: tables.some(({ opened, listed }) => listed && !opened),
+  };
+}
+
+/**
  * Refuses open rows for a place that holds no table whose rows fold out: the
  * caller would take the closed rows for the open ones. `sections` hold each
  * table at the split asked for. A row that is not in the table is no refusal,

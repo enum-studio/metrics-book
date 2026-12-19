@@ -24,6 +24,7 @@ from metrics_book.project.owner_policies import (
     owner_policy_gaps,
     owner_roles,
 )
+from metrics_book.project.slack_channels import channel_targets, slack_channels
 from metrics_book.project.syncs import origin_problem
 from metrics_book.project.writes import (
     SCHEMAS,
@@ -908,6 +909,8 @@ def check_writes(
                     )
 
     values = read_metric_values(root) if definitions["alerts"] else {}
+    naming = any(channel_targets(d.document) for d in definitions["alerts"].values())
+    listed = slack_channels(root.parent) if naming else {}
     for d in definitions["alerts"].values():
         doc, metric = d.document, d.document["metric"]
         missing = unknown(d, "metric", metric, metrics, "metric")
@@ -931,6 +934,34 @@ def check_writes(
                     "Alert breakdown dimensions belong to the metric's dataset",
                     nearest(dim, available, "Omit by to check the total."),
                 )
+        channels = channel_targets(doc)
+        for name in channels:
+            if name not in listed:
+                refuse(
+                    d,
+                    "channel_unlisted",
+                    "notify",
+                    f"channel:{name}",
+                    "An alert names only a channel listed under "
+                    "notifications.slack_channels in stack.yml",
+                    nearest(
+                        f"channel:{name}",
+                        [f"channel:{each}" for each in listed],
+                        f"Add {name}: <Slack channel id> under "
+                        "notifications.slack_channels in stack.yml.",
+                    ),
+                )
+        if channels and dataset and dataset.row_rules:
+            refuse(
+                d,
+                "channel_row_rule",
+                "notify",
+                f"channel:{channels[0]}",
+                f"{dataset.name} shows each reader their own rows, and a channel's "
+                "readers are not known. A channel gets only what every viewer may see",
+                "Notify people or roles instead of the channel, or use a metric of "
+                "a dataset without row rules.",
+            )
         when = doc["when"]
         # JSON has no NaN or infinity, and JavaScript reads a larger integer as one.
         finite = True

@@ -26,6 +26,7 @@ import {
   type PlanRelation,
   refusedName,
   type PlanTags,
+  verifyMaskedPlan,
 } from "../semantic/masked-plan.js";
 import {
   type PassthroughCall,
@@ -35,6 +36,7 @@ import {
   inputAqlTexts,
   type QueryTransforms,
 } from "../semantic/query-input.js";
+import { AnfraError } from "../semantic/engine.js";
 import type { QueryColumn } from "../semantic/types.js";
 import { clipName } from "../semantic/plan-syntax.js";
 import type { ReadPool } from "./catalog.js";
@@ -218,6 +220,13 @@ type TagCatalog = {
   /** Tagged dimensions whose tags sit on the columns they read. */
   placed: Set<string>;
   /**
+   * The dataset's tagged dimensions with no `reads` edge, by folded
+   * `model.field`: their tags sit on no column the catalog names, so a query
+   * that names one places them on the columns anfra compiles it to
+   * (QueryMasking.place).
+   */
+  unread: Map<string, { field: string } & FieldTags>;
+  /**
    * A measure's or metric's tags that sit on no column it reads, where the
    * catalog publishes them: its own `policy:` tags, its fallback's, and
    * those of the fields it references. Every tag of a metric marked
@@ -349,8 +358,12 @@ async function tagCatalog(
     measures_own: unknown;
     own: unknown;
     fallback: unknown;
+    datasets: string[] | null;
+    declared_in: unknown;
   }>(
-    `select id, kind, masking->'tags' as tags, masking->'unfit' as unfit,
+    `select id, kind, datasets,
+         case when kind = 'dimension' then attrs->'declared_in' end as declared_in,
+         masking->'tags' as tags, masking->'unfit' as unfit,
          masking->'measures' as measures, masking->'measures_unfit' as measures_unfit,
          masking->'measures_own' as measures_own, masking->'own' as own, masking->'fallback' as fallback
        from catalog_node where masking is not null order by id`,
@@ -373,6 +386,7 @@ async function tagCatalog(
     listed: new Set(),
     metrics: new Set(),
     placed: new Set(),
+    unread: new Map(),
     own: new Map(),
     targets: new Map(),
     all: new Set(),
@@ -382,7 +396,10 @@ async function tagCatalog(
     digest: "",
     policies: new Map(),
   };
-  const dimensions = new Map<string, { tags: string[]; unfit: string[] }>();
+  const dimensions = new Map<
+    string,
+    { tags: string[]; unfit: string[]; here: boolean }
+  >();
   for (const node of nodes.rows) {
     const tags = node.tags === null ? [] : tagList.parse(node.tags);
     const unfit = node.unfit === null ? [] : tagList.parse(node.unfit);
@@ -401,7 +418,14 @@ async function tagCatalog(
       if (tags.length === 0 && unfit.length === 0) continue;
       add(catalog.fields, key, tags);
       if (unfit.length) add(catalog.fieldsUnfit, key, unfit);
-      dimensions.set(node.id, { tags, unfit });
+      // A dimension a dataset declares is one only its queries can name. A
+      // node that says neither counts in every dataset.
+      const declared =
+        node.declared_in == null
+          ? node.datasets
+          : tagList.parse(node.declared_in);
+      const here = !declared?.length || declared.includes(dataset);
+      dimensions.set(node.id, { tags, unfit, here });
     } else if (node.kind === "metric") {
       const [owner, name = ""] = splitId(node.id, "metric");
       // A project metric's name is one dataset's alone, and a target is set on
@@ -534,6 +558,11 @@ async function tagCatalog(
       addColumn(catalog.unfit, mart, column, unfit);
       add(catalog.unfitByName, column, unfit);
     }
+  }
+  for (const [id, { tags, unfit, here }] of dimensions) {
+    const field = id.slice("dimension:".length);
+    if (here && !catalog.placed.has(fold(field)))
+      catalog.unread.set(fold(field), { field, tags, unfit });
   }
   catalog.digest = await placementDigest(
     db,
@@ -1400,10 +1429,16 @@ const fieldWords = (catalog: TagCatalog): ReadonlySet<string> =>
  * listed field joined by an underscore: `plan_x` is no `x`, and no operator
  * ends in one.
  */
-const names = (text: string, name: string, words: ReadonlySet<string>) => {
+const names = (
+  text: string,
+  name: string,
+  words: ReadonlySet<string>,
+  /** Whether the whole word from `at` to `end` names something else. */
+  other: (at: number, end: number) => boolean = () => false,
+) => {
   for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
     const end = at + name.length;
-    if (/\w/.test(text.charAt(end))) continue;
+    if (/\w/.test(text.charAt(end)) || other(at, end)) continue;
     if (text.charAt(at - 1) !== "_") return true;
     let start = at;
     while (start > 0 && /\w/.test(text.charAt(start - 1))) start--;
@@ -1411,6 +1446,27 @@ const names = (text: string, name: string, words: ReadonlySet<string>) => {
   }
   return false;
 };
+
+/**
+ * Whether a text may name a dimension, by the dimension's own folded name. The
+ * label a block gives an output, written `{ <name>: …` or `, <name>: …`, does
+ * not. Every other shape does, the same name on another model included: a
+ * function a query declares can give a model any other model's name. Exported
+ * for its test.
+ */
+export const namesDimension = (
+  text: string,
+  name: string,
+  words: ReadonlySet<string>,
+) =>
+  names(
+    text,
+    name,
+    words,
+    (at, end) =>
+      /^\s*:(?!:)/.test(text.slice(end, end + 64)) &&
+      /[{,]\s*$/.test(text.slice(Math.max(0, at - 64), at)),
+  );
 
 /** Every text of a query that may name a field, folded. */
 const queryTexts = (query: {
@@ -1670,6 +1726,19 @@ export type QueryMasking = {
    */
   passthrough(aql: string, input?: unknown): Promise<void>;
   /**
+   * Puts the tags of each masked dimension the query names, and the catalog
+   * places on no column, on the columns anfra compiles that dimension to, so
+   * every plan of this query is proved as if the sync had recorded them. A
+   * tag whose mask does not fit the dimension denies it here. Runs before the
+   * query's own compile; `compile` compiles the probe. Where anfra refuses the
+   * probe, the query's own compile answers first, with the caller's own error,
+   * and a plan it still gives is refused before it runs.
+   */
+  place(
+    query: { aql: string; input: QueryTransforms | undefined },
+    compile: (aql: string) => Promise<string>,
+  ): Promise<void>;
+  /**
    * Decides the tags a compiled plan's columns carry, then proves the plan
    * wherever a tag is masked. Runs on the candidate and the streamed plan.
    */
@@ -1772,6 +1841,7 @@ export function requestMasking(
       ? null
       : timeMethods(masking, "mask", [
           "passthrough",
+          "place",
           "verify",
           "header",
           "mask",
@@ -1818,6 +1888,10 @@ async function readMasking(
       else masked.set(tag, decision.policy);
     record(maskingAudit({ unmasked, masked: new Set(masked.keys()) }));
   };
+  // The columns this query's probes put tags on (QueryMasking.place).
+  const probed = new Map<string, Columns>();
+  // The refusal of every plan of a query whose probe anfra refused.
+  let unprobed: ServiceError | undefined;
   // The masked semantic tags of the last plan that sit on no column it reads.
   let unplaced = new Map<string, string>();
   // The plan's tags, plus each masked semantic tag on the columns it reads.
@@ -1839,15 +1913,17 @@ async function readMasking(
         const columns = relationColumns(catalog, catalog.marts, relation);
         const placed = extra.get(fold(relation.name));
         if (!placed) return columns;
-        const merged = new Map(columns);
+        // A relation the catalog cannot name still carries tags by name.
+        const merged = new Map(columns ?? byName);
         for (const [column, tags] of placed) add(merged, column, tags);
         return merged;
       },
       unfit: (relation, column) =>
         (relation
-          ? relationColumns(catalog, catalog.unfit, relation)
+          ? (relationColumns(catalog, catalog.unfit, relation) ??
+            catalog.unfitByName)
           : catalog.unfitByName
-        )?.get(column) ?? [],
+        ).get(column) ?? [],
     };
   };
   let checked: readonly MaskedOutput[] | undefined;
@@ -1872,12 +1948,14 @@ async function readMasking(
     extra: Map<string, Columns> = new Map(),
     unattributed: ReadonlyMap<string, string> = new Map(),
   ) => {
+    if (unprobed) throw unprobed;
     checkedWith = masked.size;
+    const placements = probed.size > 0 ? mergePlacements(extra, probed) : extra;
     checked = await provedPlan(
       catalog,
       sql,
-      planTags(extra, unattributed),
-      extra,
+      planTags(placements, unattributed),
+      placements,
     );
     return checked;
   };
@@ -1910,6 +1988,31 @@ async function readMasking(
         a.tag.localeCompare(b.tag),
       )[0];
       if (policy) throw passthroughRefusal(call, policy);
+    },
+    async place(query, compile) {
+      if (catalog.unread.size === 0) return;
+      const texts = queryTexts(query);
+      const words = fieldWords(catalog);
+      for (const [key, { field, tags, unfit }] of catalog.unread) {
+        const name = key.slice(key.indexOf(".") + 1);
+        if (!texts.some((text) => namesDimension(text, name, words))) continue;
+        await decide([...tags, ...unfit]);
+        const denied = unfit.flatMap((tag) => masked.get(tag) ?? [])[0];
+        if (denied) throw unplaceable(field, denied, true);
+        const policy = tags.flatMap((tag) => masked.get(tag) ?? [])[0];
+        if (!policy) continue;
+        const reads = await dimensionReads(field, compile);
+        if (reads === undefined) {
+          unprobed ??= unplaceable(field, policy);
+          continue;
+        }
+        // No column to put the tags on, so no plan could be checked for them.
+        if (reads.length === 0) throw unplaceable(field, policy);
+        for (const read of reads) {
+          const dot = read.indexOf(".");
+          addColumn(probed, read.slice(0, dot), read.slice(dot + 1), tags);
+        }
+      }
     },
     async verify(sql) {
       // Every column the plan references, read from its parse tree, and
@@ -2544,6 +2647,67 @@ const notChecked = (field: string, masked: ReadonlyMap<string, TagPolicy>) =>
       field,
       rule: "Every output column must match a column of the checked plan.",
       suggestion: plainColumnsSuggestion(masked.values()),
+    },
+  );
+
+/** The tags of every placement given, by mart and column. */
+const mergePlacements = (
+  ...placements: ReadonlyMap<string, Columns>[]
+): Map<string, Columns> => {
+  const merged = new Map<string, Columns>();
+  for (const each of placements)
+    for (const [mart, columns] of each)
+      for (const [column, tags] of columns)
+        addColumn(merged, mart, column, tags);
+  return merged;
+};
+
+/** With no tags at all, a plan's proof only says what each output reads. */
+const NO_TAGS: PlanTags = {
+  table: () => new Map(),
+  byName: new Map(),
+  masked: new Map(),
+};
+
+/**
+ * The columns whose values reach a dimension, from its own compiled plan:
+ * none where the plan shows none or cannot be read, and undefined where anfra
+ * refuses to compile it.
+ */
+async function dimensionReads(
+  field: string,
+  compile: (aql: string) => Promise<string>,
+): Promise<readonly string[] | undefined> {
+  if (!/^\w+\.\w+$/u.test(field)) return [];
+  try {
+    const sql = await compile(`explore { dimensions { value: ${field} } }`);
+    const outputs = await verifyMaskedPlan(sql, NO_TAGS);
+    return outputs.flatMap((output) => output.reads);
+  } catch (error) {
+    if (error instanceof ServiceError && error.status === 403) return [];
+    if (
+      error instanceof AnfraError &&
+      (error.reason !== undefined ||
+        error.status === 400 ||
+        error.status === 422)
+    )
+      return undefined;
+    throw error;
+  }
+}
+
+/** Refuses a query that names a masked dimension in any use at all. */
+const unplaceable = (field: string, policy: TagPolicy, unfit = false) =>
+  new ServiceError(
+    403,
+    unfit ? "masked_field_denied" : "masked_field_filter",
+    `${field} carries the policy tag ${policy.tag}, which is masked for you, and ${unfit ? "its mask does not fit the field" : "the api cannot tell which columns it reads"}.`,
+    undefined,
+    {
+      field,
+      value: policy.tag,
+      rule: `${policy.tag}: ${policy.description ?? "no description is published"}. A query names a masked field only where its mask can be checked.`,
+      suggestion: `Leave ${field} out of the query, and any other field or value written ${field.slice(field.indexOf(".") + 1)}: the api cannot tell them apart.`,
     },
   );
 

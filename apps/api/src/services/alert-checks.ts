@@ -8,6 +8,7 @@ import {
   type CatalogAction,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
+import { channelOf } from "../access/channel-reader.js";
 import { mayCarryEmail, type Principal } from "../access/principal.js";
 import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
@@ -26,6 +27,7 @@ import {
   type DatasetCatalog,
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
+import { readForChannel } from "./alert-channel-read.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
 import { linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
@@ -657,6 +659,8 @@ export function createAlertChecks(deps: {
       roles = [];
       for (const target of rule.notify) {
         if (target === "owner" || target === "followers") continue;
+        // A channel is a reader of its own, never a role a person holds.
+        if (channelOf(target) !== null) continue;
         if (target.startsWith("person:"))
           named.add(target.slice("person:".length));
         else roles.push(target);
@@ -1257,6 +1261,32 @@ export function createAlertChecks(deps: {
             ...withoutTags(notice),
             ...resolveStored(deps.ui, notice.link),
           }));
+          // What each channel would get, decided as at a send.
+          const channels = [];
+          let channelFailures = 0;
+          for (const target of as === undefined ? rule.notify : []) {
+            const channel = channelOf(target);
+            if (channel === null) continue;
+            const read = await readForChannel(
+              deps,
+              rule,
+              channel,
+              requestId,
+              deps.now?.() ?? new Date(),
+              { actor: principal, request_id: requestId },
+            ).catch((error: unknown) => {
+              channelFailures++;
+              failure(requestId, rule.name, error);
+              return { refused: "unavailable" as const };
+            });
+            channels.push({
+              channel,
+              would_send:
+                read.refused === null &&
+                read.answer.groups.some((group) => group.triggered),
+              refused: read.refused,
+            });
+          }
           const matching =
             as === undefined
               ? notifications
@@ -1265,7 +1295,8 @@ export function createAlertChecks(deps: {
                 );
           return {
             answer: {
-              failures: result.failures + resolved.failures,
+              failures: result.failures + resolved.failures + channelFailures,
+              channels,
               // Decided on the caller, not on the test's copy of them.
               notifications: mayCarryEmail(principal)
                 ? matching

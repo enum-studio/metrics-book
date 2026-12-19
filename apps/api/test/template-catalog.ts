@@ -78,11 +78,13 @@ const TemplateGraph = z.object({
  * Writes the whole semantic graph of the template, its models, metrics and the
  * edges between them, as the catalog job does, and returns the ids it wrote.
  * Datasets carry `digest`, which says the served definitions are these files.
- * A node another fixture wrote gets its definition here too.
+ * A node another fixture wrote gets its definition here too. `project` is the
+ * template's folder, or a copy of it with other semantic files.
  */
 export async function seedTemplateGraph(
   migrator: pg.Pool,
   digest: string,
+  project = "templates/ecommerce",
 ): Promise<string[]> {
   const source = execFileSync(
     "uv",
@@ -92,16 +94,18 @@ export async function seedTemplateGraph(
       "-c",
       `
 import json
+import sys
 from pathlib import Path
 from metrics_book_runner.catalog.graph import downstream_datasets
 from metrics_book_runner.catalog.semantic import read_semantic
-graph = downstream_datasets(read_semantic(Path("templates/ecommerce")))
+graph = downstream_datasets(read_semantic(Path(sys.argv[1])))
 nodes = [dict(id=n.id, kind=n.kind, name=n.name, label=n.label, dataset=n.dataset,
               datasets=n.datasets, attrs=n.attrs)
          for n in graph.nodes.values()]
 edges = [[e.child_id, e.parent_id, e.level, e.edge_type] for e in graph.edges]
 print(json.dumps(dict(nodes=nodes, edges=edges)))
 `,
+      project,
     ],
     { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );

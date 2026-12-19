@@ -360,6 +360,19 @@ blocks before reading their data or definitions, and print and Present hosts
 do not mount them. Present uses one section per step, or one block per step
 on phones, with the step preserved in the URL.
 
+## A PowerPoint table fits its place on the slide
+
+PowerPoint makes a row taller when its text wraps, and moves nothing below it.
+So the export works out the wrapped lines itself and picks the largest text, up
+to 16 points, with which a table ends where its place ends. A table also takes
+the width that a tall section leaves free on the slide, and its columns share
+it by what they hold. Titles and KPI tiles shrink to their boxes the same way.
+The text's width is estimated as about the widest of the common fonts and its
+line height is set, since the reader's machine may draw another font.
+
+One section stays one slide, so a table of many rows gets very small text. This
+stops being right when a section may run over several slides.
+
 ## Page exports render as the person who asked
 
 A PDF or PowerPoint export uses the requester's live session or OAuth connection, with current

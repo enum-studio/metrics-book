@@ -387,6 +387,16 @@ it("says why when the parts are more than one read holds, or did not come", asyn
   served.answer = undefined;
   await press("Try again");
   expect(rows()[1]?.[0]).toBe("Boots");
+  close();
+
+  served.answer = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await open("?table.0.0.open=Footwear");
+  expect(rows()[1]?.[0]).toContain("These parts are not available right now.");
+  served.answer = undefined;
+  await press("Try again");
+  expect(rows()[1]?.[0]).toBe("Boots");
 });
 
 it("a table without a breakdown has no button to open a row", async () => {
