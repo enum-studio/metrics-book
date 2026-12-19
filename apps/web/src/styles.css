@@ -275,15 +275,15 @@
 
   @media (width >= 640px) {
     .page-title {
-      font-size: var(--mb-type-page, var(--mb-type-title));
+      font-size: var(--mb-type-page, var(--type-title));
     }
   }
 
   .section-title {
     @apply font-display text-body font-semibold tracking-tight text-ink;
-    font-size: var(--mb-type-section, var(--mb-type-body));
+    font-size: var(--mb-type-section, var(--type-body));
     font-weight: var(--mb-weight-heading, 600);
-    line-height: var(--mb-leading-section, var(--mb-leading-body));
+    line-height: var(--mb-leading-section, inherit);
   }
 
   /* On or off, drawn as a switch where a checkbox would read as a choice. */
