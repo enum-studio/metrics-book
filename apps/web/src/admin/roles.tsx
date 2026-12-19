@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { sentence } from "../shell/text";
 import { accessRolesQuery, type AccessRoles } from "./access";
@@ -205,6 +206,7 @@ function Choices({
       {names.filter(inSight).map(choice)}
       {folded !== undefined && inside.some(inSight) && (
         <details
+          className="group"
           open={find === "" ? opened : closedAt !== find}
           onToggle={(event) => {
             const { open } = event.currentTarget;
@@ -213,6 +215,11 @@ function Choices({
           }}
         >
           <summary className="flex min-h-(--tap) cursor-pointer items-center gap-2 text-ink">
+            <ChevronRight
+              size={14}
+              aria-hidden="true"
+              className="shrink-0 text-ink-muted group-open:rotate-90"
+            />
             <span className="font-medium">{folded.label}</span>
             <span className="text-meta text-ink-secondary">
               {inside.length} {inside.length === 1 ? "role" : "roles"}
