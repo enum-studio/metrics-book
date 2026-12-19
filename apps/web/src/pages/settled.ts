@@ -27,7 +27,13 @@ export function pageSettled(
     .filter(
       (query) => query.state.fetchStatus !== "idle" || !query.isDisabled(),
     );
-  if (queries.some((query) => query.state.status === "error")) return "failed";
+  if (
+    queries.some(
+      ({ state, meta }) =>
+        state.status === "error" && !saysWhy(meta?.says, state.error),
+    )
+  )
+    return "failed";
   if (
     !queries.some(
       (query) => query.queryKey[0] === "pages" && query.queryKey[1] === "page",
@@ -42,6 +48,11 @@ export function pageSettled(
     return "pending";
   return "passed";
 }
+
+/** Whether the block draws this error as its answer, by its query's `meta.says`. */
+const saysWhy = (says: unknown, error: unknown) =>
+  typeof says === "function" &&
+  (says as (error: unknown) => unknown)(error) === true;
 
 /**
  * Whether this is the page's read with its stream not yet ended: the page is
