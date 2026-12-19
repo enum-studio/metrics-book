@@ -17,7 +17,12 @@ afterEach(() => {
   document.head.querySelector("style[data-planner-test]")?.remove();
 });
 
-function draw(count: number, snapshot: boolean, onHand = 7) {
+async function draw(
+  count: number,
+  snapshot: boolean,
+  onHand = 7,
+  day: string | null = "2026-12-18",
+) {
   const rows = Array.from({ length: count }, (_, i) => ({
     product_id: String(i),
     product_title: "Item " + String(i),
@@ -31,6 +36,8 @@ function draw(count: number, snapshot: boolean, onHand = 7) {
     result: { rows },
     error: { message: "Stock unavailable" },
   };
+  const lastDay = { state: "success", result: { rows: [{ day }] } };
+  const declared: string[] = [];
   let update: () => void = vi.fn();
   vi.stubGlobal("Anfra", {
     block: {
@@ -42,25 +49,34 @@ function draw(count: number, snapshot: boolean, onHand = 7) {
       actions: ["save_reorder_decision"],
     },
     createApp: () => ({
-      createQuery: () => stock,
+      createQuery: (name: string, { aql }: { aql: string }) => {
+        declared.push(aql);
+        return name === "stock" ? stock : lastDay;
+      },
       subscribe: (render: () => void) => {
         update = render;
       },
-      execute: vi.fn(),
+      execute: () => Promise.resolve(),
     }),
   });
   runInThisContext(`(() => {\n${script}\n})();`);
   document.head.lastElementChild?.setAttribute("data-planner-test", "");
-  return (state: string) => {
-    stock.state = state;
-    update();
-  };
+  // The stock is asked for once the day's read has answered.
+  await Promise.resolve();
+  update();
+  return Object.assign(
+    (state: string) => {
+      stock.state = state;
+      update();
+    },
+    { declared },
+  );
 }
 
 it.each([false, true])(
   "keeps missing stock distinct from sufficient stock, snapshot %s",
-  (snapshot) => {
-    draw(0, snapshot);
+  async (snapshot) => {
+    await draw(0, snapshot);
     expect(document.body.textContent).toContain(
       "No stock data for this period.",
     );
@@ -68,8 +84,22 @@ it.each([false, true])(
   },
 );
 
-it("keeps a covered range and a refused query distinct on the screen", () => {
-  const setState = draw(1, false, 9);
+it("reads the stock of the warehouse's last day alone", async () => {
+  const { declared } = await draw(1, false);
+  expect(declared).toHaveLength(2);
+  expect(declared[1]).toContain(
+    "fct_ecommerce_high_level__variant_days.calendar_date == @2026-12-18",
+  );
+});
+
+it("asks for no stock when the warehouse holds no day", async () => {
+  const { declared } = await draw(0, false, 7, null);
+  expect(declared).toHaveLength(1);
+  expect(document.body.textContent).toContain("No stock data for this period.");
+});
+
+it("keeps a covered range and a refused query distinct on the screen", async () => {
+  const setState = await draw(1, false, 9);
   expect(document.body.textContent).toContain("No orders needed");
   const controls =
     document.querySelectorAll<HTMLButtonElement>(".controls button");
@@ -98,8 +128,8 @@ it("keeps a covered range and a refused query distinct on the screen", () => {
   expect(document.querySelector(".list button")).toBeNull();
 });
 
-it("includes every category in a bounded, read-only snapshot", () => {
-  draw(9, true);
+it("includes every category in a bounded, read-only snapshot", async () => {
+  await draw(9, true);
   expect(document.querySelector("button,select")).toBeNull();
   expect(document.body.textContent).toContain("8 weeks");
   expect(document.querySelector(".sum")?.textContent).toContain("9 units");
