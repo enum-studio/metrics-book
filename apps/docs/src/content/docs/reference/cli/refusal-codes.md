@@ -226,6 +226,7 @@ and add a line under Changes. Do not delete the row.
 | `alerts.paused` | current |
 | `alerts.being_checked` | current |
 | `alerts.being_sent` | current |
+| `alerts.reset_recently` | current |
 | `alerts.invalid_period` | current |
 | `alert_editors.not_member` | current |
 | `alert_editors.unknown_team` | current |

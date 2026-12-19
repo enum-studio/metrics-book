@@ -4054,6 +4054,7 @@ export interface components {
         | "alerts.paused"
         | "alerts.being_checked"
         | "alerts.being_sent"
+        | "alerts.reset_recently"
         | "goals.direction_without_sort"
         | "goals.invalid_period"
         | "alerts.invalid_period"
@@ -14828,6 +14829,7 @@ export interface operations {
             alerts: {
               by: string | null;
               channels: ("inbox" | "email" | "slack")[] | null;
+              check_failed: boolean;
               checking: boolean;
               enabled: boolean;
               filters: {
@@ -14862,6 +14864,7 @@ export interface operations {
             team_alerts: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;
@@ -15402,7 +15405,9 @@ export interface operations {
   };
   reset_personal_alert: {
     parameters: {
-      query?: never;
+      query?: {
+        dry_run?: "true" | "false";
+      };
       header?: never;
       path: {
         id: string;
@@ -29816,6 +29821,7 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;
@@ -30262,6 +30268,7 @@ export interface operations {
             alert: {
               by: string | null;
               can_edit: boolean;
+              check_failed: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;

@@ -12,6 +12,7 @@ import { authorizedAlertSource } from "./alert-source.js";
 import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
 import {
+  CHECK_FAILED,
   LAST_CHECKED,
   lastCheckShape,
   RUN_CHECKS,
@@ -178,6 +179,7 @@ export function createPersonalAlerts(deps: {
     action: Action,
     id: string,
     error?: ServiceError,
+    reason?: string,
   ) {
     try {
       await audit.record({
@@ -187,6 +189,7 @@ export function createPersonalAlerts(deps: {
         resource: { kind: "personal_alert", id },
         decision: error ? "deny" : "allow",
         status: error?.code ?? "ok",
+        ...(reason !== undefined && { reason }),
       });
     } catch (cause) {
       throw unavailable(cause);
@@ -218,14 +221,17 @@ export function createPersonalAlerts(deps: {
       throw error;
     }
   }
-  async function transaction<T>(work: (client: pg.PoolClient) => Promise<T>) {
+  async function transaction<T>(
+    work: (client: pg.PoolClient) => Promise<T>,
+    dryRun = false,
+  ) {
     const client = await pool.connect().catch((cause: unknown) => {
       throw unavailable(cause);
     });
     try {
       await client.query("begin");
       const result = await work(client);
-      await client.query("commit");
+      await client.query(dryRun ? "rollback" : "commit");
       client.release();
       return result;
     } catch (cause) {
@@ -353,9 +359,14 @@ export function createPersonalAlerts(deps: {
               "select rule_channels from notification_setting where user_id=$1",
               [principal.id],
             ),
-            pool.query<{ id: string; at: Date | null; checking: boolean }>(
+            pool.query<{
+              id: string;
+              at: Date | null;
+              checking: boolean;
+              failed: boolean;
+            }>(
               `with k as materialized (${RUN_CHECKS})
-               select r.id,${LAST_CHECKED} as at,coalesce(o.status='pending',false) as checking
+               select r.id,${LAST_CHECKED} as at,coalesce(o.status='pending',false) as checking,${CHECK_FAILED} as failed
                from personal_alert_rule r left join alert_check o on o.personal_rule_id=r.id
                left join k on k.dataset=split_part(r.metric,'.',1) where r.user_id=$1`,
               [principal.id],
@@ -389,6 +400,7 @@ export function createPersonalAlerts(deps: {
               }),
               last_checked_at: checked.get(id)?.at?.toISOString() ?? null,
               checking: checked.get(id)?.checking ?? false,
+              check_failed: checked.get(id)?.failed ?? false,
             }));
           await allow();
           return { alerts };
@@ -514,11 +526,20 @@ export function createPersonalAlerts(deps: {
         }),
       );
     },
-    /** Starts the caller's own alert over; the database writes the allow decision with it. */
-    async reset(principal: Principal, requestId: string, id: string) {
-      return decide(principal, requestId, "reset", id, () => {
+    /**
+     * Starts the caller's own alert over. The database writes the allow decision
+     * with it. A dry run asks the database the same and takes it back, so its
+     * decision is written here.
+     */
+    async reset(
+      principal: Principal,
+      requestId: string,
+      id: string,
+      dryRun = false,
+    ) {
+      return decide(principal, requestId, "reset", id, async () => {
         if (!isAlertId(id)) throw projectAlertRefusal();
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const stored = await client.query<{
             revision: string;
             grain: z.infer<typeof grain>;
@@ -527,15 +548,15 @@ export function createPersonalAlerts(deps: {
             [principal.id, id],
           );
           if (!stored.rows[0]) throw notFound("not_found");
-          const result = await resetAlert(
-            client,
-            principal,
-            requestId,
-            weekStarts,
-            { id, team: null, ...stored.rows[0] },
-          );
-          return { applied: true, reset: true, ...result };
-        });
+          return resetAlert(client, principal, requestId, weekStarts, {
+            id,
+            team: null,
+            ...stored.rows[0],
+          });
+        }, dryRun);
+        if (dryRun)
+          await record(principal, requestId, "reset", id, undefined, "dry_run");
+        return { applied: !dryRun, reset: !dryRun, ...result };
       });
     },
   };

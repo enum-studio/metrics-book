@@ -12,7 +12,11 @@ import {
   removedPersonalAlertShape,
   type createPersonalAlerts,
 } from "../services/personal-alerts.js";
-import { alertResetId, alertResetShape } from "../services/alert-reset.js";
+import {
+  alertResetId,
+  alertResetQuery,
+  alertResetShape,
+} from "../services/alert-reset.js";
 import {
   callers,
   describe,
@@ -161,7 +165,7 @@ export function personalAlertRoutes(
       "Start a personal alert over for its current period",
       alertResetShape,
     ),
-    validate("query", emptyQuery),
+    validate("query", alertResetQuery),
     validate("param", alertResetId),
     (c) =>
       answer(c, async () =>
@@ -170,6 +174,7 @@ export function personalAlertRoutes(
             c.get("principal"),
             c.get("requestId"),
             c.req.valid("param").id,
+            c.req.valid("query").dry_run === "true",
           ),
           200,
           { "cache-control": "no-store" },

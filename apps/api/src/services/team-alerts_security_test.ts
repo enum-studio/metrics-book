@@ -291,7 +291,7 @@ it("mutes only the caller and validates dry runs without saving rule, mute or hi
     ).status,
   ).toBe(200);
 });
-it("says when an alert was last checked: by its own check, or by a data run of its dataset since it exists", async () => {
+it("says when a check of an alert last passed, its own or a data run's of its dataset since it exists, and when its own failed", async () => {
   const listed = async () =>
     z
       .object({ team_alerts: z.array(teamAlertShape) })
@@ -310,9 +310,14 @@ it("says when an alert was last checked: by its own check, or by a data run of i
   expect(await listed()).toMatchObject({
     last_checked_at: own,
     checking: false,
+    check_failed: false,
   });
   const runs: string[] = [];
-  const checkedByRun = async (dataset: string, at: string) => {
+  const checkedByRun = async (
+    dataset: string,
+    at: string,
+    status = "passed",
+  ) => {
     const run = randomUUID();
     runs.push(run);
     await migrator.query(
@@ -320,8 +325,8 @@ it("says when an alert was last checked: by its own check, or by a data run of i
       [run],
     );
     await migrator.query(
-      "insert into alert_check(run_id,datasets,status,finished_at) values($1,array[$2],'passed',$3)",
-      [run, dataset, at],
+      "insert into alert_check(run_id,datasets,status,finished_at) values($1,array[$2],$4,$3)",
+      [run, dataset, at, status],
     );
   };
   try {
@@ -337,8 +342,28 @@ it("says when an alert was last checked: by its own check, or by a data run of i
       last_checked_at: null,
       checking: true,
     });
+    // A run whose checks failed may have told no one.
+    await checkedByRun("team_sales", later, "failed");
+    expect(await listed()).toMatchObject({ last_checked_at: null });
+    await migrator.query(
+      "update alert_check set status='failed',finished_at=$2 where team_rule_id=$1",
+      [id, own],
+    );
+    expect(await listed()).toMatchObject({
+      last_checked_at: null,
+      checking: false,
+      check_failed: true,
+    });
     await checkedByRun("team_sales", later);
-    expect(await listed()).toMatchObject({ last_checked_at: later });
+    expect(await listed()).toMatchObject({
+      last_checked_at: later,
+      check_failed: false,
+    });
+    // As it was: the next test starts while its own check waits.
+    await migrator.query(
+      "update alert_check set status='pending',finished_at=null where team_rule_id=$1",
+      [id],
+    );
   } finally {
     await migrator.query("delete from run where id=any($1)", [runs]);
   }
@@ -392,6 +417,24 @@ it("resets a team alert for an editor only, with the reason in the audit, and ch
     { action: "team_alert_reset", decision: "allow", reason: "reset" },
   ]);
 
+  // Each reset tells the whole team, so the next one waits, in a dry run too.
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1",
+    [id],
+  );
+  for (const query of ["", "?dry_run=true"]) {
+    const again = await request("editor", "POST", `${path}${query}`);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({
+      error: "alerts.reset_recently",
+      field: "id",
+      rule: expect.stringContaining("once in 10 minutes") as string,
+      suggestion: expect.stringMatching(
+        /^Reset it again in \d+ minutes?, from \d\d:\d\d UTC\.$/u,
+      ) as string,
+    });
+  }
+
   // A project alert changes in git, whether or not one has this name.
   const project = await request(
     "editor",
@@ -403,6 +446,96 @@ it("resets a team alert for an editor only, with the reason in the audit, and ch
     error: "alerts.project_alert",
     field: "id",
   });
+});
+it("refuses a reset while a message of the alert is being sent, and says so", async () => {
+  const made = z.object({ alert: teamAlertShape }).parse(
+    await (
+      await request("editor", "POST", "/teams/finance/alerts", {
+        ...body,
+        label: "Being sent",
+      })
+    ).json(),
+  ).alert;
+  const period = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  try {
+    await migrator.query(
+      "update alert_check set status='passed',finished_at=now() where team_rule_id=$1",
+      [made.id],
+    );
+    const note = await migrator.query<{ id: string }>(
+      `insert into notification(recipient_user_id,rule,severity,metric,period,"group",withheld,link)
+        values($1,$2,'warning','team_sales.sales',$3,'{}',true,'/catalog/metrics/team_sales/sales') returning id`,
+      [people.member?.principal.id, made.name, period],
+    );
+    await migrator.query(
+      `insert into notification_delivery(notification_id,channel,status,due_at,batch_key,attempted_at)
+        values($1,'email','sending',now(),'digest',now())`,
+      [note.rows[0]?.id],
+    );
+    for (const query of ["", "?dry_run=true"]) {
+      const response = await request(
+        "editor",
+        "POST",
+        `/teams/finance/alerts/${made.id}/reset${query}`,
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        error: "alerts.being_sent",
+        field: "id",
+        suggestion: "Wait a minute for the message to end, then reset it.",
+      });
+    }
+    expect(
+      (
+        await pool.query("select id from notification where rule=$1", [
+          made.name,
+        ])
+      ).rowCount,
+    ).toBe(1);
+  } finally {
+    await migrator.query("delete from notification where rule=$1", [made.name]);
+    await migrator.query("delete from team_alert_rule where id=$1", [made.id]);
+  }
+});
+it("resets a weekly alert from the project's own first day of the week", async () => {
+  const editor = people.editor?.principal;
+  if (!editor) throw new Error("Missing editor");
+  const made = z.object({ alert: teamAlertShape }).parse(
+    await (
+      await request("editor", "POST", "/teams/finance/alerts", {
+        ...body,
+        label: "Weekly sales",
+        grain: "week",
+      })
+    ).json(),
+  ).alert;
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1",
+    [made.id],
+  );
+  try {
+    for (const [weekStarts, weekday] of [
+      ["sunday", 0],
+      ["saturday", 6],
+      ["monday", 1],
+    ] as const) {
+      const { period } = await createTeamAlerts({ ...deps, weekStarts }).reset(
+        editor,
+        randomUUID(),
+        "finance",
+        made.id,
+        true,
+      );
+      const start = new Date(period);
+      expect(start.getUTCDay(), weekStarts).toBe(weekday);
+      // The last complete week: it ended within the last seven days.
+      const ended = (Date.now() - start.getTime()) / 86_400_000 - 7;
+      expect(ended, weekStarts).toBeGreaterThanOrEqual(0);
+      expect(ended, weekStarts).toBeLessThan(7.01);
+    }
+  } finally {
+    await migrator.query("delete from team_alert_rule where id=$1", [made.id]);
+  }
 });
 it("refuses a reset by an editor who may not query the metric", async () => {
   const denied: Authorizer = {
@@ -1114,15 +1247,29 @@ it("refuses a filter field masked for the writer as a missing metric, writing on
       "update",
     ),
   );
+  // Nor reset it: what the new check sends would answer what they may not ask.
+  await migrator.query(
+    "update alert_check set status='passed',finished_at=now() where team_rule_id=$1",
+    [made.id],
+  );
+  for (const dryRun of [false, true])
+    await refusedFor((request) =>
+      service.reset(masked, request, "finance", made.id, dryRun),
+    );
+  expect(
+    await service.reset(open, randomUUID(), "finance", made.id, true),
+  ).toMatchObject({ applied: false, id: made.id });
   expect(await count()).toEqual(stored);
   expect(
     (
       await pool.query(
-        "select revision,label from team_alert_rule where id=$1",
+        "select revision,label,reset_at from team_alert_rule where id=$1",
         [made.id],
       )
     ).rows,
-  ).toEqual([{ revision: made.revision, label: filtered.label }]);
+  ).toEqual([
+    { revision: made.revision, label: filtered.label, reset_at: null },
+  ]);
   expect(await secretInAudit()).toBe(0);
   await migrator.query("delete from team_alert_rule where id=$1", [made.id]);
   await migrator.query(
@@ -1336,6 +1483,62 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
     await migrator.query(
       "delete from team_alert_editor where role='finance' and user_id=any($1::text[])",
       [[open.id, masked.id]],
+    );
+  }
+});
+
+it("says nothing about the checks of an alert it withholds", async () => {
+  await tagFields();
+  const masked = await person(["finance", "viewer"]);
+  const open = await person(["finance", "viewer", "tapii_reader"]);
+  await migrator.query(
+    "insert into team_alert_editor(role,user_id,added_by) values('finance',$1,'test')",
+    [open.id],
+  );
+  const made = alertOf(
+    await service.change(
+      open,
+      randomUUID(),
+      "finance",
+      null,
+      filtered,
+      "create",
+    ),
+  );
+  const queryless = createTeamAlerts({ ...deps, authorizer: describeOnly });
+  const at = new Date(Date.now() - 60_000).toISOString();
+  try {
+    for (const [status, seen] of [
+      ["passed", { last_checked_at: at, check_failed: false }],
+      ["failed", { last_checked_at: null, check_failed: true }],
+    ] as const) {
+      await migrator.query(
+        "update alert_check set status=$2,finished_at=$3 where team_rule_id=$1",
+        [made.id, status, at],
+      );
+      const read = async (who: Principal, from: typeof service) =>
+        (await from.list(who, randomUUID())).team_alerts.find(
+          (alert) => alert.id === made.id,
+        );
+      expect(await read(open, service), status).toMatchObject({
+        withheld: false,
+        ...seen,
+      });
+      for (const [who, from] of [
+        [masked, service],
+        [open, queryless],
+      ] as const)
+        expect(await read(who, from), status).toMatchObject({
+          ...withheldRule,
+          last_checked_at: null,
+          check_failed: null,
+        });
+    }
+  } finally {
+    await migrator.query("delete from team_alert_rule where id=$1", [made.id]);
+    await migrator.query(
+      "delete from team_alert_editor where role='finance' and user_id=$1",
+      [open.id],
     );
   }
 });

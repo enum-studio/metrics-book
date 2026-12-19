@@ -969,7 +969,7 @@ mb alerts history ALERT_ID --team finance --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts list`
 
@@ -994,7 +994,7 @@ mb alerts list --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts mute`
 
@@ -1020,7 +1020,7 @@ mb alerts mute ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts preview`
 
@@ -1114,7 +1114,7 @@ mb alerts remove ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts reset`
 
@@ -1129,7 +1129,7 @@ mb alerts reset [OPTIONS] ALERT_ID
 **Options**
 
 - `--team VALUE`: Team role; omit for personal.
-- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--dry-run`: Ask the API whether the reset works; change nothing. Default: `false`.
 - `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
 - `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
 
@@ -1141,7 +1141,7 @@ mb alerts reset ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alerts.reset_recently`, `usage`.
 
 ### `mb alerts set`
 
@@ -1186,7 +1186,7 @@ mb alerts set shop.sales --team finance --label Sales --below 38 --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ### `mb alerts test`
 
@@ -1239,7 +1239,7 @@ mb alerts unmute ALERT_ID --json
 
 **Refusal codes**
 
-`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alerts.project_alert`, `alerts.paused`, `alerts.being_checked`, `alerts.being_sent`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
+`usage`, `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `alerts.not_team_editor`, `alerts.stale_revision`, `alerts.team_limit`, `alerts.no_change`, `alert_editors.not_member`, `alert_editors.unknown_team`, `usage`.
 
 ## auth
 

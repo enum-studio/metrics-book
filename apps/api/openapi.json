@@ -4811,6 +4811,7 @@
               "alerts.paused",
               "alerts.being_checked",
               "alerts.being_sent",
+              "alerts.reset_recently",
               "goals.direction_without_sort",
               "goals.invalid_period",
               "alerts.invalid_period",
@@ -27734,6 +27735,9 @@
                               }
                             ]
                           },
+                          "check_failed": {
+                            "type": "boolean"
+                          },
                           "checking": {
                             "type": "boolean"
                           },
@@ -27875,7 +27879,8 @@
                           "filters",
                           "by",
                           "last_checked_at",
-                          "checking"
+                          "checking",
+                          "check_failed"
                         ],
                         "type": "object"
                       },
@@ -27899,6 +27904,9 @@
                           },
                           "can_edit": {
                             "type": "boolean"
+                          },
+                          "check_failed": {
+                            "type": ["boolean", "null"]
                           },
                           "checking": {
                             "type": "boolean"
@@ -28516,7 +28524,8 @@
                           "last_fired_at",
                           "recipient_count",
                           "last_checked_at",
-                          "checking"
+                          "checking",
+                          "check_failed"
                         ],
                         "type": "object"
                       },
@@ -29326,6 +29335,15 @@
       "post": {
         "operationId": "reset_personal_alert",
         "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "default": "false",
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "id",
@@ -56483,6 +56501,9 @@
                         "can_edit": {
                           "type": "boolean"
                         },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
                         "checking": {
                           "type": "boolean"
                         },
@@ -57093,7 +57114,8 @@
                         "last_fired_at",
                         "recipient_count",
                         "last_checked_at",
-                        "checking"
+                        "checking",
+                        "check_failed"
                       ],
                       "type": "object"
                     },
@@ -57672,6 +57694,9 @@
                         "can_edit": {
                           "type": "boolean"
                         },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
                         "checking": {
                           "type": "boolean"
                         },
@@ -58282,7 +58307,8 @@
                         "last_fired_at",
                         "recipient_count",
                         "last_checked_at",
-                        "checking"
+                        "checking",
+                        "check_failed"
                       ],
                       "type": "object"
                     },

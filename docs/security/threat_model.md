@@ -12849,8 +12849,8 @@ remain valid after downgrade.
 
 ## Resetting a personal or team alert, 19 December 2026
 
-A reset deletes the inbox rows and messages of one alert from its current period
-on, and asks for its check. `alert_rule_reset` is its only writer. The api role
+A reset deletes the inbox rows and messages of one alert for its current period,
+and asks for its check. `alert_rule_reset` is its only writer. The api role
 cannot set `reset_at`, delete a notification or write a message itself.
 
 - Who may ask. A personal alert's owner, or an editor of the team's alert who is
@@ -12859,13 +12859,19 @@ cannot set `reset_at`, delete a notification or write a message itself.
   session under impersonation and a connector token are refused. Another
   person's alert, another team's and a missing one read the same. The name of a
   project alert gets one fixed refusal, which does not say whether it exists.
-- What it can reach. One rule, by its id, and only its last complete period and
-  later. The definer bounds the date to the rule's grain, so an api bug cannot
-  clear the history of an alert.
+- What it can reach. One rule, by its id, and only two dates: the first day of
+  its last complete period and of the one after it, for a check that ran past
+  midnight. The definer bounds the first to the rule's grain, so an api bug
+  cannot clear the history of an alert, and a change from daily to monthly does
+  not turn older daily rows into the current period.
 - What it deletes of others. A team reset removes unread and read inbox rows of
-  every member for that period, which the new check writes again under each
-  member's own permissions. The answer names no count, because a count would say
-  how many members the alert told.
+  the alert's recipients for that period. The new check writes them again, under
+  each member's own permissions, if the latest period is still past the limit. It
+  keeps the rows of members who muted the alert, because checks skip them and the
+  rows would not come back. A person who has left the team since is skipped too,
+  and their rows of that period are removed for good. Messages already sent are
+  out of reach. The answer names no count, because a count would say how many
+  members the alert told. The audit row holds it.
 - Probing. The reset is decided as an edit is: the editor must be authorized for
   the metric and see every field of the alert unmasked. It changes no limit, so
   it answers no new question. `alerts.being_sent` says that a message of the
@@ -12874,9 +12880,17 @@ cannot set `reset_at`, delete a notification or write a message itself.
   refused. Both claims take a transaction lock of their lane, and the reset holds
   both before it looks, so no claim can begin until it has committed. A claim does
   not wait for the lock; the reset wakes the sender when it ends.
-- Repeats. Nothing limits how often an editor resets, so an editor can send a
-  team the same values again and again. Each reset waits for the check before it,
-  and each is in the audit with the person's name. Members can mute the alert.
+- Repeats. The definer refuses a reset within 10 minutes of the last one, by
+  `reset_at`, which the api role cannot write. So an editor can send a team the
+  same values six times an hour at most, and each reset is in the audit with the
+  person's name. An alert whose own check failed is exempt. A check can fail for
+  one recipient and still tell the others, so such an alert can be reset as often
+  as its check ends. Members can mute the alert.
+- What the lists say. `last_checked_at` and `check_failed` are null for a
+  withheld alert: the time of a data refresh can tell which dataset it is, and so
+  can a failure that a refresh made good.
+- A dry run. It takes the same decisions and locks, then rolls back, so it
+  deletes nothing and wakes no one. Its decision is audited.
 
 The audit rows commit with the reset, and a failed audit rolls it back.
 

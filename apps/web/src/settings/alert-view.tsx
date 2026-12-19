@@ -202,7 +202,7 @@ export function AlertView({
   onClose: () => void;
 }) {
   const preview = usePreview(rule.input);
-  const saved = useSavedAlert(rule.name);
+  const { alert: saved, slow } = useSavedAlert(rule.name);
   const reset = useReset();
   const facts = useMetricFacts(rule.shape.metric);
   const format = useNumbers(preview.data?.format ?? facts?.format);
@@ -252,7 +252,7 @@ export function AlertView({
   // Under the numbers, or on their own where there are none to show.
   const checks = (
     <>
-      <LastChecked alert={saved} />
+      <LastChecked alert={saved} slow={slow} />
       <Refused error={reset.error} />
     </>
   );

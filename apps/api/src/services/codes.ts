@@ -207,6 +207,7 @@ export const SERVICE_CODES = [
   "alerts.paused",
   "alerts.being_checked",
   "alerts.being_sent",
+  "alerts.reset_recently",
   "goals.direction_without_sort",
   "goals.invalid_period",
   "alerts.invalid_period",

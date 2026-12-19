@@ -224,6 +224,7 @@ TEAM_ALERT = {
     "withheld": False,
     "last_checked_at": "2026-12-19T08:12:00.000Z",
     "checking": False,
+    "check_failed": False,
     "filters": [],
     "by": None,
 }
@@ -307,6 +308,21 @@ RESET_RESULT: dict[str, object] = {
             None,
             RESET_RESULT,
         ),
+        # The API decides a dry run too, so it says what a reset would say.
+        (
+            ["reset", ALERT_ID, "--dry-run"],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance", "--dry-run"],
+            "POST",
+            TEAM_PATH + "/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
+        ),
         (
             ["mute", ALERT_ID],
             "PUT",
@@ -386,8 +402,6 @@ def test_team_alert_requests(
         ["set", "shop.sales", "--team", "finance", "--label", "Sales", "--above", "10"],
         ["set", *UPDATE_OPTIONS, "--pause"],
         ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
-        ["reset", ALERT_ID],
-        ["reset", ALERT_ID, "--team", "finance"],
         ["mute", ALERT_ID],
         ["unmute", ALERT_ID],
     ],
@@ -437,6 +451,7 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "by",
             "last_checked_at",
             "checking",
+            "check_failed",
         )
     }
     personal["channels"] = None
@@ -584,8 +599,20 @@ def test_team_alert_codes_are_declared_where_they_can_be_returned() -> None:
 
     for words in (["alerts", "set"], ["alerts", "list"], ["alerts", "mute"]):
         assert "alerts.not_team_editor" in codes_of(*words)
-    for code in ("project_alert", "paused", "being_checked", "being_sent"):
-        assert f"alerts.{code}" in codes_of("alerts", "reset")
+    reset_only = {
+        f"alerts.{code}"
+        for code in (
+            "project_alert",
+            "paused",
+            "being_checked",
+            "being_sent",
+            "reset_recently",
+        )
+    }
+    assert reset_only <= set(codes_of("alerts", "reset"))
+    for command, refusals in listed.items():
+        if command != "alerts reset":
+            assert not reset_only & set(refusals), command
     editors = codes_of("curation", "alert-editors", "set")
     assert "alert_editors.not_member" in editors
     assert "alert_editors.unknown_team" in editors

@@ -648,37 +648,60 @@ def remove_alert(
     )
 
 
+RESET_CODES = (
+    *codes.REMOTE_CODES,
+    codes.ALERTS_NOT_TEAM_EDITOR,
+    codes.ALERTS_STALE_REVISION,
+    *codes.ALERT_RESET_CODES,
+)
+
+
 @app.command("reset")
-@refusing("alerts reset", (codes.USAGE, *TEAM_CODES))
+@refusing("alerts reset", (codes.USAGE, *RESET_CODES))
 def reset_alert(
     alert_id: Annotated[str, typer.Argument(help="Alert ID from mb alerts list.")],
     team: Annotated[
         str | None, typer.Option(help="Team role; omit for personal.")
     ] = None,
-    dry_run: DryRunOption = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run", help="Ask the API whether the reset works; change nothing."
+        ),
+    ] = False,
     url: UrlOption = None,
     json_output: JsonOption = False,
 ) -> None:
     """Start an alert over for its current period and check it again now.
 
-    Everyone who gets the alert is told again if it is still over its limit. The
-    inbox entries and messages of the current period are removed first; older
-    periods, the definition and the team's history stay. A team reset needs
-    --team and an alert editor. Refused while the alert is paused, is being
-    checked or has a message being sent: wait for its check, which alerts list
-    shows as checking. A project alert changes in git and cannot be reset.
+    Everyone who gets the alert is told again if the latest period is still past
+    its limit. Inbox entries of the current period are removed, and messages not
+    sent yet are dropped. Slack messages and emails already sent stay, and a new
+    message is sent. Older periods, the definition and the team's history stay.
+    Members who muted the alert keep their entries and are not told.
+
+    A team reset needs --team and an alert editor. It messages the whole team:
+    agents run it only when a person asks. Refused while the alert is paused, is
+    being checked or has a message being sent, and within 10 minutes of its last
+    reset, unless its own check failed. alerts list shows checking and
+    check_failed. A project alert changes in git and cannot be reset.
+
+    --dry-run calls the API, which makes every one of these checks and changes
+    nothing: applied is false.
     Example: mb alerts reset ALERT_ID --json
     """
     parameters = {"id": alert_id}
     if team is not None:
         parameters["role"] = team
+    reply = remote_client(url).call(
+        "reset_team_alert" if team is not None else "reset_personal_alert",
+        path_parameters=parameters,
+        parameters={"dry_run": "true"} if dry_run else None,
+    )
     answer(
         "alerts reset",
-        personal_request(
-            "reset_team_alert" if team is not None else "reset_personal_alert",
-            url=url,
-            parameters=parameters,
-            dry_run=dry_run,
+        remote_result(
+            reply.data, status_code=reply.status_code, request_id=reply.request_id
         ),
         json_output,
     )

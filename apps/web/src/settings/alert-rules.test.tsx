@@ -100,6 +100,7 @@ const MINE: PersonalAlert = {
   channels: ["inbox", "email"],
   last_checked_at: "2026-12-01T08:12:00.000Z",
   checking: false,
+  check_failed: false,
 };
 const TEAM: Alerts["teams"][number] = {
   role: "finance",
@@ -130,6 +131,7 @@ const TEAM_ALERT: Alerts["team_alerts"][number] = {
   withheld: false,
   last_checked_at: null,
   checking: false,
+  check_failed: false,
 };
 
 const period = (month: number, over: number, value: string | null) => ({
@@ -455,8 +457,9 @@ it("resets an opened alert after one question, and says while it is checked", as
   );
   await openAt("/settings/alerts", (client) => {
     seed(client);
-    // The harness reads nothing by itself; this list is read again.
-    client.setQueryDefaults(personalAlertsQuery.queryKey, { enabled: true });
+    // The harness reads nothing by itself; these would be read again.
+    for (const queryKey of [personalAlertsQuery.queryKey, ["alert-preview"]])
+      client.setQueryDefaults(queryKey, { enabled: true });
   });
   act(() => {
     button(MINE.label).click();
@@ -473,9 +476,13 @@ it("resets an opened alert after one question, and says while it is checked", as
     button("Reset").click();
   });
   expect(openSheet()?.textContent).toContain(
-    "You are told again if it is still over its limit.",
+    "You are told again if the latest period is still past the limit. Its entries leave your inbox first.",
   );
   expect(writes()).toEqual([]);
+  const previews = () =>
+    traffic.requests.filter((request) => request.url.includes("preview"))
+      .length;
+  const previewed = previews();
   act(() => {
     button("Reset alert").click();
   });
@@ -484,6 +491,101 @@ it("resets an opened alert after one question, and says while it is checked", as
   });
   expect(writes()).toEqual([`/api/v1/me/alerts/${MINE.id}/reset`]);
   expect(button("Reset").disabled).toBe(true);
+  // A reset changes no number, so the numbers on screen stay as they are.
+  expect(previews()).toBe(previewed);
+  traffic.done();
+});
+
+it("says that the last check failed, and to press Reset only where that works", async () => {
+  const failed = { checking: false, check_failed: true };
+  const again = "Press Reset to try again, or wait for the next data refresh.";
+  const wait = "The last check failed. Wait for the next data refresh.";
+  for (const [alerts, text] of [
+    [{ alerts: [{ ...MINE, ...failed }] }, again],
+    [{ alerts: [{ ...MINE, ...failed, enabled: false }] }, wait],
+    [{ team_alerts: [{ ...TEAM_ALERT, ...failed, can_edit: true }] }, again],
+    [{ team_alerts: [{ ...TEAM_ALERT, ...failed, can_edit: false }] }, wait],
+  ] as [Partial<Alerts>, string][]) {
+    await openAt("/settings/alerts", (client) => {
+      seed(client, {
+        alerts: [],
+        teams: [TEAM],
+        team_alerts: [],
+        ...alerts,
+      });
+    });
+    act(() => {
+      button(
+        alerts.alerts ? MINE.label : (TEAM_ALERT.label ?? "Missing"),
+      ).click();
+    });
+    expect(openSheet()?.textContent).toContain("The last check failed.");
+    expect(openSheet()?.textContent).toContain(text);
+    expect(openSheet()?.textContent).not.toMatch(/Checked|Checking/u);
+    close();
+  }
+});
+
+it("reads a checked alert again until its check ends, then the inbox, and gives up after two minutes", async () => {
+  let alert = { ...MINE, checking: true };
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/me/alerts"
+      ? Response.json({ alerts: [alert], teams: [], team_alerts: [] })
+      : undefined,
+  );
+  const asked = (path: string) =>
+    traffic.requests.filter((request) => new URL(request.url).pathname === path)
+      .length;
+  const reads = () => asked("/api/v1/me/alerts");
+  const inbox = () => asked("/api/v1/me/notifications");
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const open = async () => {
+    await openAt("/settings/alerts", (client) => {
+      seed(client, { alerts: [alert], teams: [], team_alerts: [] });
+      for (const queryKey of [personalAlertsQuery.queryKey, ["notifications"]])
+        client.setQueryDefaults(queryKey, { enabled: true });
+    });
+    vi.useFakeTimers({
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+      ],
+    });
+    act(() => {
+      button(MINE.label).click();
+    });
+  };
+  await open();
+  expect(openSheet()?.textContent).toContain("Checking now");
+  await pass(8_500);
+  expect(reads()).toBe(2);
+  const before = inbox();
+  alert = { ...MINE, checking: false };
+  await pass(4_000);
+  expect(openSheet()?.textContent).toContain("Checked 1 Dec");
+  expect(inbox()).toBeGreaterThan(before);
+  const ended = reads();
+  await pass(60_000);
+  expect(reads()).toBe(ended);
+  close();
+
+  alert = { ...MINE, checking: true };
+  await open();
+  await pass(121_000);
+  expect(openSheet()?.textContent).toContain(
+    "The check is taking longer than usual.",
+  );
+  expect(openSheet()?.textContent).not.toContain("Checking now");
+  const given = reads();
+  expect(given).toBeGreaterThan(ended + 20);
+  await pass(60_000);
+  expect(reads()).toBe(given);
   traffic.done();
 });
 
@@ -520,7 +622,7 @@ it("offers a reset of a team's alert to its editors only, and shows a refusal", 
         button("Reset").click();
       });
       expect(openSheet()?.textContent).toContain(
-        "Everyone who gets this alert is told again if it is still over its limit.",
+        "Everyone who gets this alert is told again if the latest period is still past the limit. Its entries leave their inboxes first.",
       );
       act(() => {
         button("Reset alert").click();
