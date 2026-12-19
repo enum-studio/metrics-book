@@ -202,7 +202,7 @@
         }
       }
       /* look end */
-      /* kit 0.6.1: written by mb fmt from the core's kit; change the brand, not this block */
+      /* kit 0.7.0: written by mb fmt from the core's kit; change the brand, not this block */
       /* The design kit's thirteen components (docs/specs/2026-12-07-design-kit,
          K3), written only in --mb- tokens, at the app's sizes.
          A class says what an instance is (mb-button, primary, destructive); a
@@ -416,9 +416,9 @@
       .mb-kpi-label,
       .mb-glow-label {
         color: var(--mb-ink-secondary);
-        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
-          var(--mb-font-labels);
-        letter-spacing: var(--mb-label-tracking);
+        font: var(--mb-weight-kpi, 400) var(--mb-type-meta) /
+          var(--mb-leading-meta) var(--mb-font-labels);
+        letter-spacing: var(--mb-label-tracking-kpi, var(--mb-label-tracking));
         text-transform: var(--mb-label-case-kpi, var(--mb-label-case));
       }
 
@@ -442,6 +442,11 @@
           var(--mb-font-numbers);
         font-feature-settings: "ss01", "tnum";
         white-space: nowrap;
+      }
+
+      /* A tile's change is as bold as its name; a table's stays as it is. */
+      :where(.mb-kpi, .mb-glow) .mb-change {
+        font-weight: var(--mb-weight-kpi, 400);
       }
 
       /* Status: a value its format section names a status for, such as
@@ -561,9 +566,6 @@
         justify-content: space-between;
         gap: var(--mb-space-2);
         color: var(--mb-ink-muted);
-        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
-          var(--mb-font-numbers);
-        font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
 
@@ -572,21 +574,29 @@
         max-width: 100%;
         overflow-x: auto;
         border: 1px solid var(--mb-border);
-        border-radius: var(--mb-radius-control);
+        border-radius: var(--mb-radius-table, var(--mb-radius-control));
         background: var(--mb-surface);
+      }
+
+      /* Weightless: a card that is also the table keeps the card's shadow. */
+      :where(.mb-table) {
+        box-shadow: var(--mb-shadow-table);
       }
 
       .mb-table table {
         width: 100%;
         border-collapse: collapse;
-        color: var(--mb-ink-secondary);
+        color: var(--mb-table-ink, var(--mb-ink-secondary));
         text-align: left;
       }
 
       .mb-table thead th {
         padding: calc(var(--mb-space-3) / 2) var(--mb-space-3);
         border-bottom: 1px solid var(--mb-border);
-        background: color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface));
+        background: var(
+          --mb-table-head,
+          color-mix(in srgb, var(--mb-sunken) 65%, var(--mb-surface))
+        );
         font-size: var(--mb-type-meta);
         font-weight: 500;
         white-space: nowrap;
@@ -601,7 +611,7 @@
       }
 
       .mb-table tbody tr {
-        height: var(--mb-density-row);
+        height: var(--mb-table-row, var(--mb-density-row));
       }
 
       .mb-table tbody tr:last-child > * {
@@ -614,6 +624,12 @@
           var(--mb-ink) var(--mb-state-hover),
           var(--mb-surface)
         );
+      }
+
+      /* A card table's bold names and numbers. No more weight than the rules
+         around them, so a report's own Total row still wins. */
+      .mb-table tbody tr > :where(.mb-table-num, :first-child) {
+        font-weight: var(--mb-table-weight, 400);
       }
 
       .mb-table tbody > tr > :first-child {
@@ -638,6 +654,7 @@
           border: 0;
           border-radius: 0;
           background: none;
+          box-shadow: none;
         }
 
         .mb-table :is(table, tbody, tr) {
@@ -693,6 +710,7 @@
         .mb-table tbody tr > [data-label]:not(:first-child)::before {
           color: var(--mb-ink-muted);
           font-size: var(--mb-type-meta);
+          font-weight: var(--mb-table-label);
           content: attr(data-label);
           content: attr(data-label) / "";
         }
@@ -813,15 +831,18 @@
           [aria-selected="true"],
           [aria-current="page"]
         ) {
-        background: var(--mb-surface);
+        background: var(--mb-selected-ground, var(--mb-surface));
         box-shadow: var(--mb-shadow-pane);
-        color: var(--mb-ink);
+        color: var(--mb-selected-ink, var(--mb-ink));
         font-weight: 500;
+        --mb-ring: var(--mb-selected-ink);
       }
 
+      /* No corners of its own: two rows of pills would be cut by them. */
       .mb-segmented[data-style="pills"] {
         gap: var(--mb-space-2);
         padding: 0;
+        border-radius: 0;
         background: none;
       }
 
@@ -831,7 +852,7 @@
 
       .mb-segmented[data-style="pills"] > [aria-pressed="true"] {
         border-color: var(--mb-accent);
-        background: var(--mb-accent-soft);
+        background: var(--mb-selected-ground, var(--mb-accent-soft));
         box-shadow: none;
       }
 
@@ -864,6 +885,10 @@
       }
 
       .mb-section-title {
+        font: var(--mb-weight-heading, 600)
+          var(--mb-type-section, var(--mb-type-body)) /
+          var(--mb-leading-section, var(--mb-leading-body))
+          var(--mb-font-display);
         letter-spacing: -0.01em;
       }
 
@@ -921,6 +946,7 @@
           var(--mb-font-text);
       }
 
+      .mb-trend-axis,
       .mb-chart-value,
       .mb-chart-axis {
         fill: var(--mb-chart-text);
@@ -943,7 +969,7 @@
       /* Focus: one ring in the accent, on keyboard focus only; every browser
          the kit draws in rings only on keyboard focus by itself. */
       :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
-        outline: var(--mb-focus-width) solid var(--mb-accent);
+        outline: var(--mb-focus-width) solid var(--mb-ring, var(--mb-accent));
         outline-offset: var(--mb-focus-offset);
       }
 

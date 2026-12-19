@@ -2915,6 +2915,10 @@ export interface components {
     AccessRoles: {
       datasets: number;
       restricted_datasets: number;
+      /** @description How many datasets each restricted domain has. */
+      restricted_domain_datasets: {
+        [key: string]: number;
+      };
       roles: {
         actions: string[];
         /** @description What it may do as an admin. */
@@ -2942,6 +2946,10 @@ export interface components {
         record_types: string[];
         reports: string[];
         restricted_datasets: number;
+        /** @description How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full. */
+        restricted_domain_datasets: {
+          [key: string]: number;
+        };
         restricted_domains: string[];
         role: string;
         /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
@@ -2961,7 +2969,7 @@ export interface components {
           | "hidden_values"
           | "target_folder"
           | "assignment";
-        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
         target_folders: string[];
         /** @description True for a role shell.yml declares as a team. */
         team: boolean;
@@ -6737,6 +6745,10 @@ export interface operations {
             id: string;
             /** @description How many of them belong to a restricted domain. */
             restricted_datasets: number;
+            /** @description How many datasets each restricted domain has. */
+            restricted_domain_datasets: {
+              [key: string]: number;
+            };
             /** @description Each role the person holds and what it opens alone, so a right is given by the roles that list it. */
             roles: {
               actions: string[];
@@ -6761,6 +6773,10 @@ export interface operations {
               record_types: string[];
               reports: string[];
               restricted_datasets: number;
+              /** @description How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full. */
+              restricted_domain_datasets: {
+                [key: string]: number;
+              };
               restricted_domains: string[];
               role: string;
               /** @description The domain, policy tag or metric folder of a role that is one right with a scope, else null. */
@@ -6778,7 +6794,7 @@ export interface operations {
                 | "hidden_values"
                 | "target_folder"
                 | "assignment";
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
               target_folders: string[];
               /** @description True for a role shell.yml declares as a team. */
               team: boolean;
@@ -6814,14 +6830,20 @@ export interface operations {
               record_types: string[];
               reports: string[];
               restricted_datasets: number;
+              /** @description How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full. */
+              restricted_domain_datasets: {
+                [key: string]: number;
+              };
               restricted_domains: string[];
               /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
               secrets: boolean;
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
               target_folders: string[];
             };
             /** @description True when the person holds more roles than one answer lists. */
             truncated: boolean;
+            /** @description Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet. */
+            unread_target_folders: string[];
           };
         };
       };

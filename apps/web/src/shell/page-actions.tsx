@@ -1,6 +1,13 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import { Bookmark, Ellipsis, Pin, type LucideIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Popover } from "./popover";
 
 /**
@@ -54,6 +61,8 @@ function subscribe(listener: () => void) {
   };
 }
 
+const isSave = (action: PageAction) => action.kind === "save";
+
 /** The current page's actions, for the top bar. */
 export function usePageActions() {
   return useSyncExternalStore(subscribe, () => shown);
@@ -71,6 +80,9 @@ const saveAttributes = (save: Extract<PageAction, { kind: "save" }>) => ({
   title: save.title,
 });
 
+/** A layout that leaves Save out of the top bar keeps it in its row at every width. */
+export const SaveInRow = createContext(false);
+
 /** The page's header buttons, shown inline from 1024 px and handed to the top bar below it. */
 export function PageActions({
   actions,
@@ -79,17 +91,19 @@ export function PageActions({
   actions: readonly PageAction[];
   className?: string;
 }) {
+  const stays = useContext(SaveInRow) && actions.every(isSave);
   useLayoutEffect(() => {
+    if (stays) return;
     publish(actions);
     return () => {
       if (shown === actions) publish([]);
     };
-  }, [actions]);
+  }, [actions, stays]);
   if (actions.length === 0) return null;
   return (
     <div
       data-page-actions
-      className={`hidden shrink-0 flex-wrap items-center gap-2 lg:flex ${className}`}
+      className={`${stays ? "flex" : "hidden lg:flex"} shrink-0 flex-wrap items-center gap-2 ${className}`}
     >
       {actions.map((action) => {
         if (action.kind === "link") {
@@ -119,7 +133,12 @@ export function PageActions({
             }}
           >
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-            {action.label}
+            {stays ? (
+              // Below 1024 the row may say it with its icon alone.
+              <span className="button-words">{action.label}</span>
+            ) : (
+              action.label
+            )}
           </button>
         );
       })}

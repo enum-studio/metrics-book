@@ -46,6 +46,8 @@ EARLIER: frozenset[str] = frozenset(
         "080ad7540d39e60980d676e6ba2d1df14509198fa3b224bd2864b0cb0a92ec2c",
         # 0.6.0, shipped from core 0.5.19, before the plan line was dotted.
         "bcbbe1bf112ff7b0a0c07a4f23a617c58726fa2cf7190ced47169766aef18e3b",
+        # 0.6.1, before the look's bold tiles, filled choices and card tables.
+        "40aba2cae0ece06ef0702e0ada1ccfb827be0cb2e8d201bee0b902c213e7026d",
     }
 )
 # Copies of packages/kit, kept equal to it by apps/cli/scripts/sync_assets.py.

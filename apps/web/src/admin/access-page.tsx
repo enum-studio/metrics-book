@@ -153,7 +153,7 @@ function Offered({ roles }: { roles: readonly string[] }) {
  * the single rights beside them in words, and the team.
  */
 function useAccessCells() {
-  const { find, isTeam, hasTeams, nameOf } = useRoles();
+  const { find, isTeam, hasTeams, nameOf, domainDatasets } = useRoles();
   const right = (name: string) => {
     const role = find(name);
     return role !== undefined && isRight(role) ? [role] : [];
@@ -165,7 +165,7 @@ function useAccessCells() {
       attributes: readonly Attributes[],
       offered: readonly string[] = [],
     ) => {
-      const extras = extrasOf(roles.flatMap(right), attributes);
+      const extras = extrasOf(roles.flatMap(right), attributes, domainDatasets);
       return [
         <span key="role" className="flex flex-col items-start gap-1">
           <Roles

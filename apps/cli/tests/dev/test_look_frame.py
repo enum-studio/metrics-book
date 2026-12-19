@@ -16,7 +16,14 @@ import json
 from pathlib import Path
 
 from metrics_book.brand.fonts import PINS
-from metrics_book.brand.tokens import CASES, DENSITY, SHADOWS, TOOLTIP, frame
+from metrics_book.brand.tokens import (
+    CASES,
+    CHOSEN,
+    DENSITY,
+    SHADOWS,
+    TOOLTIP,
+    frame,
+)
 from metrics_book.palettes.resolve import CORE, resolve
 
 CUSTOM = Path(__file__).parents[3] / "web/src/pages/blocks/custom"
@@ -55,6 +62,17 @@ def emitted() -> dict[str, object]:
         kit = frame(
             {"fonts": {"labels": {"kpi_case": kpi_case}}}, resolve("bottle"), {}
         )
+        for mode in kit["tokens"].values():
+            for name, value in mode.items():
+                values.setdefault(name, set()).add(value)
+    # Each choice of the look that adds tokens of its own.
+    for part, key, choice in CHOSEN:
+        made: dict[str, object] = (
+            {"fonts": {key: choice}}
+            if part == "fonts"
+            else {"components": {part: {key: choice}}}
+        )
+        kit = frame(made, resolve("bottle"), {})
         for mode in kit["tokens"].values():
             for name, value in mode.items():
                 values.setdefault(name, set()).add(value)

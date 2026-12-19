@@ -2,11 +2,8 @@
 
 packages/layouts/README.md is the contract: the file format, the merge rules
 and the exact shape `resolve_layout` returns. The web app draws the arrangement
-of the window's width but reads only parts of it. These keys do nothing yet:
-top_bar, top.row, top.sticky, top.scroll, top.class, top.groups, top.views,
-top.freshness, parts.title.size, parts.title.subtitle, parts.title.crumb,
-parts.freshness.size, parts.actions.labels and parts.actions.counts. Of a row's
-classes it reads `mb-bar` alone."""
+of the window's width; an export, Present and a preview take the desktop's.
+These keys do nothing yet: top.groups, top.views and top.freshness."""
 
 import copy
 from functools import cache

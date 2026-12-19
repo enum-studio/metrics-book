@@ -10,6 +10,17 @@ type Parts = Arrangement["parts"];
 /** One of the three pieces at the top of a page: the title's header, and what may stand outside it. */
 export type Piece = "filters" | "head" | "tabs";
 
+/** What a layout says of the row a piece stands in. */
+export type PieceRow = {
+  name: string;
+  /** The row's own classes; `mb-bar` is read as the bar itself. */
+  classes: string | undefined;
+  /** It stays in view as the page scrolls. */
+  sticky: boolean;
+  /** It scrolls sideways in place of wrapping. */
+  sideways: boolean;
+};
+
 /**
  * Where the page's parts stand at one width, read from its layout
  * (docs/specs/2026-12-18-page-layouts.md). The title's header takes the rows
@@ -34,6 +45,10 @@ export type Placement = {
   /** The questions stand under the sections, else they open in a sheet. */
   questionsBelow: boolean;
   parts: Parts;
+  /** The row of each piece the layout places. */
+  rows: Partial<Record<Piece, PieceRow>>;
+  /** Save stands in the shell's top bar, which it does below 1024 only. */
+  saveInTopBar: boolean;
 };
 
 type Row = Arrangement["top"][number];
@@ -45,7 +60,7 @@ export function placement(
   definition: LayoutDefinition,
   width: LayoutWidth = "desktop",
 ): Placement {
-  const { top, body, below, parts } = definition.widths[width];
+  const { top, body, below, parts, top_bar } = definition.widths[width];
   const rowOf = (part: Part) =>
     top.findIndex((row) => held(row).includes(part));
   const title = rowOf("title");
@@ -67,7 +82,20 @@ export function placement(
     ["tabs", after(tabs)],
     ["filters", after(filters)],
   ];
+  const row = (index: number): PieceRow | undefined => {
+    const found = top[index];
+    if (found === undefined) return undefined;
+    return {
+      name: found.row,
+      classes:
+        found.class.filter((each) => each !== "mb-bar").join(" ") || undefined,
+      sticky: found.sticky,
+      sideways: found.scroll === "sideways",
+    };
+  };
   return {
+    rows: { head: row(title), filters: row(filters), tabs: row(tabs) },
+    saveInTopBar: top_bar.includes("actions.save"),
     fills: body.scroll === "block",
     order: order.sort(([, a], [, b]) => a - b).map(([piece]) => piece),
     bar,

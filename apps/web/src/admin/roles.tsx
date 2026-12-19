@@ -17,6 +17,11 @@ type Role = AccessRoles["roles"][number];
 /** A metric folder as its parents lead to it: sales.orders is Sales › Orders. */
 export const folderWords = (folder: string) =>
   folder.split(".").map(sentence).join(" › ");
+/**
+ * A folder's targets are what the policies let someone set. The write also
+ * refuses a metric whose value they cannot see, which no list here knows.
+ */
+export const TARGETS_LIMIT = "except for metrics whose values they cannot see";
 export const OPS = {
   read: "sees runs and system health",
   queue: "starts runs",
@@ -37,25 +42,42 @@ export const asSentence = (parts: readonly string[]) => {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 };
 
-const count = (n: number, kind: string) =>
-  `${String(n)} ${kind} ${n === 1 ? "dataset" : "datasets"}`;
+const datasetsWord = (n: number) => (n === 1 ? "dataset" : "datasets");
+export const count = (n: number, kind: string) =>
+  `${String(n)} ${kind} ${datasetsWord(n)}`;
+
+type DomainCounts = AccessRoles["restricted_domain_datasets"];
+/** A domain's count: none where the answer does not name it. */
+export const inDomain = (counts: DomainCounts, domain: string) =>
+  Object.hasOwn(counts, domain) ? (counts[domain] ?? 0) : 0;
+/** A domain that opens in part, such as 1 of 3 datasets in Finance. */
+export const partOfDomain = (n: number, total: number, domain: string) =>
+  `${String(n)} of ${String(total)} ${datasetsWord(total)} in ${sentence(domain)}`;
 
 function dataOf(role: Role, project: AccessRoles) {
   if (role.datasets === 0) return false;
   if (role.datasets === project.datasets) return "Reads all data.";
   const open = role.datasets - role.restricted_datasets;
   const everyOpen = open === project.datasets - project.restricted_datasets;
-  const domains = role.restricted_domains.map(sentence);
+  const domains = role.restricted_domains.map((domain) => ({
+    domain,
+    opens: inDomain(role.restricted_domain_datasets, domain),
+    of: inDomain(project.restricted_domain_datasets, domain),
+  }));
+  const full = domains.filter(({ opens, of }) => opens === of);
+  // A dataset that declares no domain is restricted, and has no name here.
+  const unnamed =
+    role.restricted_datasets -
+    domains.reduce((sum, { opens }) => sum + opens, 0);
   return `Reads ${list.format([
     ...(open > 0 ? [everyOpen ? "all open data" : count(open, "open")] : []),
-    // A dataset that declares no domain is restricted, and has no name here.
-    ...(role.restricted_datasets > 0
-      ? [
-          domains.length > 0
-            ? `${named(domains)} data`
-            : count(role.restricted_datasets, "restricted"),
-        ]
+    ...(full.length > 0
+      ? [`${named(full.map(({ domain }) => sentence(domain)))} data`]
       : []),
+    ...domains
+      .filter(({ opens, of }) => opens !== of)
+      .map(({ domain, opens, of }) => partOfDomain(opens, of, domain)),
+    ...(unnamed > 0 ? [count(unnamed, "restricted")] : []),
   ])}.`;
 }
 
@@ -93,7 +115,7 @@ export function meaningOf(
     runs.length > 0 && `Runs ${named(runs)}.`,
     writes.length > 0 && `Writes ${named(writes)}.`,
     role.target_folders.length > 0 &&
-      `Sets targets for ${named(role.target_folders.map(folderWords))}.`,
+      `Sets targets for ${named(role.target_folders.map(folderWords))}, ${TARGETS_LIMIT}.`,
     role.secrets && "Opens Secrets.",
     role.policy_tags.length > 0 &&
       `Sees hidden values tagged ${named(role.policy_tags.map(sentence))}.`,
@@ -115,6 +137,8 @@ export function useRoles() {
     nameOf: (name: string) => find(name)?.heading ?? sentence(name),
     find,
     isTeam: (name: string) => find(name)?.team === true,
+    /** How many datasets each restricted domain has. */
+    domainDatasets: data?.restricted_domain_datasets ?? {},
     hasTeams: data?.roles.some(({ team }) => team) === true,
     meaning: (name: string) => {
       const role = find(name);

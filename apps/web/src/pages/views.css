@@ -234,6 +234,15 @@
   flex: none;
 }
 
+/* The layout's `freshness: {size: chip}`: the clock and how old, not a circle. */
+.fresh[data-size="chip"] {
+  gap: var(--space-1);
+  aspect-ratio: auto;
+  padding-inline: var(--space-3);
+  font-size: var(--type-meta);
+  white-space: nowrap;
+}
+
 /* A tip takes no focus and no click: it only says what the chip means. */
 .fresh-tip {
   inline-size: max-content;

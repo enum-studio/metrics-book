@@ -1,7 +1,17 @@
 import { sentence } from "../shell/text";
 import type { AccessRoles, PersonAccess } from "./access";
 import { admits } from "./access-forms";
-import { ADMIN, asSentence, folderWords, named, OPS } from "./roles";
+import {
+  ADMIN,
+  asSentence,
+  count,
+  folderWords,
+  inDomain,
+  named,
+  OPS,
+  partOfDomain,
+  TARGETS_LIMIT,
+} from "./roles";
 
 type Held = PersonAccess["roles"][number];
 type Role = Pick<
@@ -10,6 +20,7 @@ type Role = Pick<
   | "source"
   | "scope"
   | "restricted_domains"
+  | "restricted_domain_datasets"
   | "policy_tags"
   | "target_folders"
 >;
@@ -44,27 +55,36 @@ export const isRight = (role: Role) => scopedOf(role) !== undefined;
 
 /**
  * The rights on top of a role, one sentence a kind, then the attributes. Only
- * the api knows whether a row rule reads one, so here it is just named.
+ * the api knows whether a row rule reads one, so here it is just named. A
+ * domain that opens in part is not read as a whole: `domains` counts each.
  */
 export function extrasOf(
   roles: readonly Role[],
   attributes: readonly Readonly<Record<string, readonly string[]>>[],
+  domains: AccessRoles["restricted_domain_datasets"],
 ): string {
   const by = new Map<string, string[]>();
   for (const role of roles) {
     const right = scopedOf(role);
     if (right === undefined) continue;
-    by.set(right.verb, [
-      ...(by.get(right.verb) ?? []),
-      right.words(right.scope),
-    ]);
+    const verb =
+      role.source === "restricted_data" &&
+      inDomain(role.restricted_domain_datasets, right.scope) <
+        inDomain(domains, right.scope)
+        ? "Reads data in"
+        : right.verb;
+    by.set(verb, [...(by.get(verb) ?? []), right.words(right.scope)]);
   }
   const values = new Map<string, string[]>();
   for (const each of attributes)
     for (const [name, held] of Object.entries(each))
       values.set(name, [...new Set([...(values.get(name) ?? []), ...held])]);
   return [
-    ...[...by].map(([verb, scopes]) => `${verb} ${named(scopes)}`),
+    ...[...by].map(([verb, scopes]) =>
+      verb === SCOPED.target_folder.verb
+        ? `${verb} ${named(scopes)}, ${TARGETS_LIMIT}`
+        : `${verb} ${named(scopes)}`,
+    ),
     ...[...values].map(
       ([name, held]) => `${sentence(name)}: ${named(held) || "none"}`,
     ),
@@ -76,6 +96,8 @@ export type Right = {
   value: string;
   /** The same names apart, for a screen that folds a long list. */
   names?: readonly string[];
+  /** Words that always follow the value, such as what the right leaves out. */
+  note?: string;
   /** What gives it: a role's name, "Given to this person", or the sign-in rule. */
   through: string;
   /** Where it counts, for a right that does not count everywhere. */
@@ -173,7 +195,7 @@ export function rightsOf(
     ]);
     if (anyRole)
       return text === ""
-        ? `${sentence(theirs)}, not a role`
+        ? `${sentence(theirs)}, with any of their roles`
         : `${text}, and ${theirs}`;
     return (
       text ||
@@ -216,34 +238,72 @@ export function rightsOf(
     together[kind].filter((name) => viewer?.[kind].includes(name) !== true);
   const open = together.datasets - together.restricted_datasets;
   const everyOpen = open === access.datasets - access.restricted_datasets;
-  const count = (n: number, kind: string) =>
-    `${String(n)} ${kind} ${n === 1 ? "dataset" : "datasets"}`;
   const all = together.datasets > 0 && together.datasets === access.datasets;
   // Where no single role opens it all, the parts follow, each with its giver.
   const alone = access.roles.some(
     ({ datasets }) => datasets === access.datasets,
   );
-  // Only where every restricted dataset is open to them is a domain's name
-  // known to be open in full: the api counts them together.
-  const restricted = together.restricted_datasets;
-  const byDomain =
-    restricted === access.restricted_datasets &&
-    together.restricted_domains.length > 0;
-  const restrictedCount = (): Right => ({
-    label: "Reads",
-    value: [
-      restricted === access.restricted_datasets
-        ? count(restricted, "restricted")
-        : `${String(restricted)} of ${count(access.restricted_datasets, "restricted")}`,
-      ...(together.restricted_domains.length > 0
-        ? [`in ${list.format(together.restricted_domains.map(sentence))}`]
-        : []),
-    ].join(", "),
-    through: through(
-      (role) => role.restricted_datasets === restricted,
-      (role) => role.restricted_datasets > 0,
-    ),
-  });
+  // The restricted datasets of a domain, a line each set of givers. A domain
+  // that opens in part says how many of its datasets do.
+  const inEach = (domain: string) =>
+    inDomain(together.restricted_domain_datasets, domain);
+  const domainLines = (): Right[] => {
+    const by = new Map<string, string[]>();
+    for (const domain of together.restricted_domains) {
+      const opens = inEach(domain);
+      const of = inDomain(access.restricted_domain_datasets, domain);
+      const from = through(
+        (role) => inDomain(role.restricted_domain_datasets, domain) === opens,
+        (role) => inDomain(role.restricted_domain_datasets, domain) > 0,
+        (role) => role.source === "restricted_data" && role.scope === domain,
+      );
+      by.set(from, [
+        ...(by.get(from) ?? []),
+        opens === of ? sentence(domain) : partOfDomain(opens, of, domain),
+      ]);
+    }
+    return [...by].map(([from, values]) => ({
+      label: "Reads",
+      value: values.join(", "),
+      names: values,
+      through: from,
+    }));
+  };
+  // A dataset that declares no domain is restricted and has no name.
+  const unnamed = (of: {
+    restricted_datasets: number;
+    restricted_domain_datasets: AccessRoles["restricted_domain_datasets"];
+  }) =>
+    of.restricted_datasets -
+    Object.values(of.restricted_domain_datasets).reduce((a, b) => a + b, 0);
+  const restricted = unnamed(together);
+  const unnamedLines = (): Right[] =>
+    restricted > 0
+      ? [
+          {
+            label: "Reads",
+            value:
+              restricted === unnamed(access)
+                ? count(restricted, "restricted")
+                : `${String(restricted)} of ${count(unnamed(access), "restricted")}`,
+            through: through(
+              (role) => unnamed(role) === restricted,
+              (role) => unnamed(role) > 0,
+            ),
+          },
+        ]
+      : [];
+  // A folder whose datasets their roles together cannot query takes no write
+  // yet. Each has its own line, as the words are about its own data.
+  const unread = new Set(access.unread_target_folders);
+  const targets = (folders: readonly string[], note: string) =>
+    lines(
+      "Sets targets for",
+      folders,
+      (role) => role.target_folders,
+      folderWords,
+      "target_folder",
+    ).map((line) => ({ ...line, note }));
   const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
@@ -281,18 +341,8 @@ export function rightsOf(
                 },
               ]
             : []),
-          ...(byDomain
-            ? lines(
-                "Reads",
-                together.restricted_domains,
-                (role) => role.restricted_domains,
-                sentence,
-                "restricted_data",
-              )
-            : // A dataset that declares no domain is restricted and has no name.
-              restricted > 0
-              ? [restrictedCount()]
-              : []),
+          ...domainLines(),
+          ...unnamedLines(),
         ]),
     ...lines(
       "Hidden values seen",
@@ -327,13 +377,15 @@ export function rightsOf(
       : []),
     ...lines("Runs", own("actions"), (role) => role.actions),
     ...lines("Writes", own("record_types"), (role) => role.record_types),
-    ...lines(
-      "Sets targets for",
-      together.target_folders,
-      (role) => role.target_folders,
-      folderWords,
-      "target_folder",
+    ...targets(
+      together.target_folders.filter((folder) => !unread.has(folder)),
+      TARGETS_LIMIT,
     ),
+    ...together.target_folders
+      .filter((folder) => unread.has(folder))
+      .flatMap((folder) =>
+        targets([folder], `once they can read its data, ${TARGETS_LIMIT}`),
+      ),
     ...(together.ops_actions.length > 0
       ? [
           {
