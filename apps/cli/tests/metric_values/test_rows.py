@@ -574,7 +574,10 @@ def test_takes_a_worked_out_dimension_over_its_own_models_way_alone(
         worked_out(project, *own, *joins)
         semantic = choose(project, buys=["buyers.worked"], buyers=["buyers.worked"])
         assert check_root(semantic) == []
-        assert row_notes(semantic) == []
+        # The count of buyers shows it too. The shop's BUYER is a two-way join.
+        assert {note.code for note in row_notes(semantic)} == {
+            "metric_values.rows_two_way"
+        }
         assert not_possible(project, "buys") == {}
         # One worked out from that goes on from the buyers as well.
         path = project / "semantic/shop.aml"
