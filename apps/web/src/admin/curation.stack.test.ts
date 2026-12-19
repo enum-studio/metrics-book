@@ -439,9 +439,15 @@ it("shows loading and a real API failure, then a read-only team home while viewi
     .getByRole("button", { name: "Impersonate team@example.com" })
     .click();
   await page.waitForURL((url) => url.pathname === "/");
+  // The team's only curated item is a number, so it leads the home under the
+  // team's name and has no card of its own.
   await check(
-    page.getByRole("heading", { name: "Your team · Sales team", exact: true }),
+    page.getByRole("heading", {
+      name: "Key numbers · Sales team",
+      exact: true,
+    }),
   ).toBeVisible();
+  await check(page.locator(`[data-key-number='${METRIC}']`)).toBeVisible();
   await check(viewingBar(page)).toContainText("Read only");
   await shots(page, "read-only");
   // The server refuses a full admin-page request during impersonation; this
