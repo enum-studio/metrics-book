@@ -145,6 +145,12 @@ def attach_read_only(
     )
 
 
+def set_extension_directory(
+    connection: duckdb.DuckDBPyConnection, directory: Path | str
+) -> None:
+    connection.execute(f"set extension_directory = {string_literal(directory)}")
+
+
 def allow_only_directory(
     connection: duckdb.DuckDBPyConnection, *directories: Path
 ) -> None:

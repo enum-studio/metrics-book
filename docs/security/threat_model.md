@@ -6644,6 +6644,9 @@ hold, on the same volume, written by the same identity.
   tables waits (`prune_raw_lake`) and is never recorded as applied.
 
 Proved by `raw_lake_security_test.py`, with the real identities in the jobs image.
+`raw_lake_step_sql_security_test.py` proves that the names and paths the copy
+writes into SQL text stay inside their quotes: the catalog it reads them from is
+input.
 
 #### Approved sync reads, not enabled
 

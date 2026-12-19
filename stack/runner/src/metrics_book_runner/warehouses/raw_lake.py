@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import duckdb
+from psycopg.sql import SQL, Identifier
 
 from metrics_book_runner.disk_floor import FloorWatch, build_floor_bytes
 from metrics_book_runner.refusals import StepRefusal
@@ -109,12 +110,12 @@ class RawLake:
             connection.close()
 
     def attach_read_only(self, connection: duckdb.DuckDBPyConnection) -> None:
-        directory = ddl.string_literal(lake.extension_directory())
         connection.execute("set autoinstall_known_extensions = false")
-        connection.execute(f"set extension_directory = {directory}")
+        ddl.set_extension_directory(connection, lake.extension_directory())
         connection.load_extension("ducklake")
-        catalog = ddl.string_literal(f"ducklake:{self.catalog}")
-        connection.execute(f"attach {catalog} as raw_lake (read_only)")
+        connection.execute(
+            raw_lake_step.attach_statement(self.catalog, ALIAS, "read_only")
+        )
 
 
 def drop_statement(schema: str) -> str:
@@ -131,8 +132,9 @@ def loaded_schemas(connection: duckdb.DuckDBPyConnection) -> frozenset[str]:
         schema
         for (schema,) in schemas
         if connection.execute(
-            "select exists(select 1 from "
-            f"{ddl.identifier(schema)}._dlt_loads where status = 0)"
+            SQL("select exists(select 1 from {}._dlt_loads where status = 0)")
+            .format(Identifier(ddl.identifier(schema)))
+            .as_string()
         ).fetchone()
         == (True,)
     )

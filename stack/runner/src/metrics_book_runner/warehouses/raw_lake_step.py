@@ -33,7 +33,8 @@ from typing import Any, NoReturn
 
 import duckdb
 
-# The SQL below writes these names as literal text.
+# The SQL below writes these names as literal text, and quotes every other one.
+# raw_lake_step_sql_security_test.py guards both.
 ALIAS = "raw_lake"
 FRESH = "fresh"
 CATALOG = "raw_lake.ducklake"
@@ -41,6 +42,9 @@ NEW_CATALOG = f"{CATALOG}.new"
 # The data folder is named after the moment it was made.
 DATA = re.compile(r"data-[0-9]{8}T[0-9]{12}Z")
 COMPRESSION = "zstd"
+# DuckLake's partition transforms that take a column and nothing else.
+TRANSFORMS = frozenset({"year", "month", "day", "hour"})
+BUCKET = re.compile(r"bucket\(([0-9]+)\)", re.ASCII)
 OPTION_REFUSED = "lake.option_refused"
 COPY_DIFFERS = "lake.copy_differs"
 
@@ -108,7 +112,80 @@ def quote(text: str) -> str:
 
 
 def name(text: str) -> str:
+    """A quoted SQL name. A source may name a table or a column anything."""
+    if "\x00" in text:
+        refuse("lake.identifier", "a name holds NUL")
     return '"' + text.replace('"', '""') + '"'
+
+
+def metadata(alias: str, table: str) -> str:
+    """A table of an attached lake's own catalog."""
+    return f"{name(f'__ducklake_metadata_{alias}')}.{name(f'ducklake_{table}')}"
+
+
+# DuckDB binds no name, no path of ATTACH and no setting's list, so each statement
+# that holds one is written here, with its names and paths quoted.
+
+
+def attach_statement(catalog: Path, alias: str, *options: str) -> str:
+    listed = f" ({', '.join(options)})" if options else ""
+    return f"attach {quote(f'ducklake:{catalog}')} as {name(alias)}{listed}"
+
+
+def option_statement(alias: str) -> str:
+    return f"call {name(alias)}.set_option(?, ?)"
+
+
+def data_path_statement(alias: str) -> str:
+    return f"select value from {metadata(alias, 'metadata')} where key = 'data_path'"
+
+
+def live_bytes_statement(alias: str) -> str:
+    return (
+        "select coalesce(sum(file_size_bytes), 0)::bigint "
+        f"from {metadata(alias, 'data_file')} where end_snapshot is null"
+    )
+
+
+def described_statement(kind: str, alias: str) -> str:
+    return DESCRIBED[kind].format(meta=name(f"__ducklake_metadata_{alias}"))
+
+
+def held_statement(table: str, *, ended: bool) -> str:
+    where = " where end_snapshot is null" if ended else ""
+    return f"select exists(from {name(table)}{where})"
+
+
+def measure_statement(alias: str, schema: str, table: str) -> str:
+    where = f"{name(alias)}.{name(schema)}.{name(table)}"
+    return f"select count(*), sum(hash(t)) from {where} as t"
+
+
+def insert_statement(schema: str, table: str) -> str:
+    where = f"{name(schema)}.{name(table)}"
+    return f"insert into {FRESH}.{where} select * from {ALIAS}.{where}"
+
+
+def partition_key(column: str, transform: str) -> str:
+    """The transform is text from the catalog, so only DuckLake's own pass."""
+    if transform == "identity":
+        return name(column)
+    if transform in TRANSFORMS:
+        return f"{transform}({name(column)})"
+    if bucket := BUCKET.fullmatch(transform):
+        return f"bucket({int(bucket[1])}, {name(column)})"
+    refuse(COPY_DIFFERS, f"{transform[:80]!r} is not a partition transform")
+
+
+def partition_statement(schema: str, table: str, keys: list[str]) -> str:
+    """keys come from `partition_key`."""
+    where = f"{name(schema)}.{name(table)}"
+    return f"alter table {FRESH}.{where} set partitioned by ({', '.join(keys)})"
+
+
+def folders_statement(*folders: Path | str) -> str:
+    listed = ", ".join(quote(f"{folder}/") for folder in folders)
+    return f"set allowed_directories = [{listed}]"
 
 
 def connect(extension: str, settings: dict[str, Any]) -> Any:
@@ -126,18 +203,14 @@ def connect(extension: str, settings: dict[str, Any]) -> Any:
 
 
 def attach(connection: Any, catalog: Path, alias: str, *options: str) -> None:
-    listed = f" ({', '.join(options)})" if options else ""
-    path = quote(f"ducklake:{catalog}")
-    connection.execute(f"attach {path} as {name(alias)}{listed}")
+    connection.execute(attach_statement(catalog, alias, *options))
 
 
 def make(connection: Any, catalog: Path, data: Path, alias: str) -> None:
     """An empty lake. JSON documents take about a third of the room under zstd."""
     data.mkdir(mode=0o750)
     attach(connection, catalog, alias, f"data_path {quote(f'{data}/')}")
-    connection.execute(
-        f"call {name(alias)}.set_option(?, ?)", ["parquet_compression", COMPRESSION]
-    )
+    connection.execute(option_statement(alias), ["parquet_compression", COMPRESSION])
 
 
 def new_data(folder: Path) -> Path:
@@ -159,10 +232,7 @@ def create(folder: Path, extension: str) -> None:
 
 def data_folder(connection: Any, folder: Path, alias: str = ALIAS) -> Path:
     """The folder the attached catalog writes to, which must be one of its own."""
-    row = connection.execute(
-        f"select value from __ducklake_metadata_{alias}.ducklake_metadata "
-        "where key = 'data_path'"
-    ).fetchone()
+    row = connection.execute(data_path_statement(alias)).fetchone()
     for child in folder.iterdir():
         if row == (f"{child}/",) and DATA.fullmatch(child.name):
             return child
@@ -215,9 +285,8 @@ def refuse_what_a_copy_would_lose(catalog: Path) -> None:
                 "where table_name = ? and column_name = 'end_snapshot'",
                 [table],
             ).fetchone() == (1,)
-            where = " where end_snapshot is null" if ended else ""
-            held = f"select exists(from {name(table)}{where})"
-            if connection.execute(held).fetchone() != (False,):
+            held = connection.execute(held_statement(table, ended=ended)).fetchone()
+            if held != (False,):
                 refuse(COPY_DIFFERS, f"a copy would lose the lake's {kind}")
     finally:
         connection.close()
@@ -225,40 +294,34 @@ def refuse_what_a_copy_would_lose(catalog: Path) -> None:
 
 def described(connection: Any, alias: str) -> dict[str, list[tuple[Any, ...]]]:
     """All a catalog says of its tables beside their files."""
-    meta = f"__ducklake_metadata_{alias}"
     return {
-        kind: sorted(connection.execute(sql.format(meta=meta)).fetchall(), key=repr)
-        for kind, sql in DESCRIBED.items()
+        kind: sorted(
+            connection.execute(described_statement(kind, alias)).fetchall(), key=repr
+        )
+        for kind in DESCRIBED
     }
 
 
-def tables(connection: Any, alias: str) -> list[str]:
-    """The quoted `schema.table` of each table."""
-    return [
-        f"{name(schema)}.{name(table)}"
-        for schema, table in connection.execute(
-            "select schema_name, table_name from duckdb_tables() "
-            "where database_name = ? order by 1, 2",
-            [alias],
-        ).fetchall()
-    ]
+def tables(connection: Any, alias: str) -> list[tuple[str, str]]:
+    """The schema and name of each table."""
+    found: list[tuple[str, str]] = connection.execute(
+        "select schema_name, table_name from duckdb_tables() "
+        "where database_name = ? order by 1, 2",
+        [alias],
+    ).fetchall()
+    return found
 
 
-def measured(connection: Any, alias: str, table: str) -> tuple[Any, ...]:
+def measured(connection: Any, alias: str, schema: str, table: str) -> tuple[Any, ...]:
     """A table's rows and a checksum over every column of them, in any order."""
     found: tuple[Any, ...] = connection.execute(
-        f"select count(*), sum(hash(t)) from {name(alias)}.{table} as t"
+        measure_statement(alias, schema, table)
     ).fetchone()
     return found
 
 
 def live_bytes(connection: Any) -> int:
-    row = connection.execute(
-        f"select coalesce(sum(file_size_bytes), 0)::bigint "
-        f"from __ducklake_metadata_{ALIAS}.ducklake_data_file "
-        "where end_snapshot is null"
-    ).fetchone()
-    return int(row[0])
+    return int(connection.execute(live_bytes_statement(ALIAS)).fetchone()[0])
 
 
 def refuse_without_room(folder: Path, needed: int, floor: int) -> None:
@@ -277,21 +340,14 @@ def refuse_without_room(folder: Path, needed: int, floor: int) -> None:
 def fill(connection: Any, partitions: list[tuple[Any, ...]]) -> None:
     """The tables, and then their rows. A plain copy drops the partitions, so
     those are set while each table is empty."""
-    connection.execute(f"copy from database {ALIAS} to {FRESH} (schema)")
-    keys: dict[str, list[str]] = {}
+    connection.execute("copy from database raw_lake to fresh (schema)")
+    keys: dict[tuple[str, str], list[str]] = {}
     for schema, table, _, column, transform in sorted(partitions, key=lambda p: p[:3]):
-        key = name(column)
-        if bucket := re.fullmatch(r"bucket\(([0-9]+)\)", transform):
-            key = f"bucket({bucket[1]}, {key})"
-        elif transform != "identity":
-            key = f"{transform}({key})"
-        keys.setdefault(f"{name(schema)}.{name(table)}", []).append(key)
-    for table, by in keys.items():
-        connection.execute(
-            f"alter table {FRESH}.{table} set partitioned by ({', '.join(by)})"
-        )
-    for table in tables(connection, ALIAS):
-        connection.execute(f"insert into {FRESH}.{table} select * from {ALIAS}.{table}")
+        keys.setdefault((schema, table), []).append(partition_key(column, transform))
+    for (schema, table), by in keys.items():
+        connection.execute(partition_statement(schema, table, by))
+    for schema, table in tables(connection, ALIAS):
+        connection.execute(insert_statement(schema, table))
 
 
 def keep_on_disk(folder: Path, data: Path) -> None:
@@ -343,14 +399,12 @@ def copy(arguments: list[str]) -> None:
     refuse_without_room(folder, needed, int(floor))
     data = new_data(folder)
     make(connection, folder / NEW_CATALOG, data, FRESH)
-    connection.execute(
-        f"set allowed_directories = [{quote(f'{folder}/')}, {quote(f'{extension}/')}]"
-    )
+    connection.execute(folders_statement(folder, extension))
     connection.execute("set enable_external_access = false")
     connection.execute("set lock_configuration = true")
     fill(connection, before["partition_column"])
     # Closed and opened again, so what is compared is what the file holds.
-    connection.execute(f"detach {FRESH}")
+    connection.execute("detach fresh")
     attach(connection, folder / NEW_CATALOG, FRESH, "read_only")
     if data_folder(connection, folder, FRESH) != data:
         refuse(OPTION_REFUSED, "the copy writes to another folder")
@@ -359,12 +413,13 @@ def copy(arguments: list[str]) -> None:
         if after[kind] != expected:
             refuse(COPY_DIFFERS, f"the copy's {kind} differs from the raw lake's")
     rows = 0
-    for table in tables(connection, ALIAS):
-        expected_rows = measured(connection, ALIAS, table)
-        if measured(connection, FRESH, table) != expected_rows:
-            refuse(COPY_DIFFERS, f"{table} differs from the raw lake's")
+    for schema, table in tables(connection, ALIAS):
+        expected_rows = measured(connection, ALIAS, schema, table)
+        if measured(connection, FRESH, schema, table) != expected_rows:
+            shown = f"{name(schema)}.{name(table)}"
+            refuse(COPY_DIFFERS, f"{shown} differs from the raw lake's")
         rows += expected_rows[0]
-    connection.execute(f"detach {FRESH}")
+    connection.execute("detach fresh")
     os.chmod(folder / NEW_CATALOG, stat.S_IMODE(os.lstat(folder / CATALOG).st_mode))
     keep_on_disk(folder, data)
     take_the_name(folder)
