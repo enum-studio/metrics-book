@@ -1,6 +1,7 @@
 import { Explained } from "../../shell/explained";
 import { sentence } from "../../shell/text";
 import type { Dataset, Model } from "./queries";
+import { shortText } from "../short-text";
 
 /** A field's name, with its description where the dataset has one for it. */
 export function FieldName({
@@ -18,7 +19,10 @@ export function FieldName({
     ?.summary.trim();
   return (
     <span className="font-medium">
-      <Explained alone meaning={text ? { name, text } : undefined}>
+      <Explained
+        alone
+        meaning={text ? { name, text: shortText(text) } : undefined}
+      >
         {name}
       </Explained>
     </span>

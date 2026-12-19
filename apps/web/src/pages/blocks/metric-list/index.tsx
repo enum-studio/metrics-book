@@ -13,6 +13,7 @@ import {
   TIERS,
 } from "./data";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
+import { ShortText } from "../../../catalog/short-text";
 
 function MetricList({
   tree,
@@ -89,7 +90,7 @@ function MetricList({
                     <p className="text-meta text-ink-muted">Building block</p>
                   )}
                 </>,
-                metric.summary,
+                <ShortText text={metric.summary ?? ""} />,
                 areas?.find((area) => area.name === metric.area)?.label ??
                   sentence(metric.area),
                 metric.tier === null
