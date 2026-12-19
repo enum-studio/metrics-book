@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from metrics_book.project.labels import Label
-from metrics_book.project.source_docs import SourceDocsError
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.catalog.reports import read_reports
 from metrics_book_runner.catalog.search_text import search_text
@@ -92,11 +91,13 @@ def test_pipeline_labels_reach_the_source_node() -> None:
 
 
 @pytest.mark.parametrize("labels", ["shopify", ["Shopify"], [1], ["a"] * 21])
-def test_malformed_pipeline_labels_are_refused(labels: object) -> None:
+def test_malformed_pipeline_labels_are_left_out_and_named(labels: object) -> None:
     graph = Graph([Node("source:shop", "source", "source", "shop")])
 
-    with pytest.raises(SourceDocsError, match="labels"):
-        apply_source_docs(graph, "shop", {"labels": labels})
+    refused = apply_source_docs(graph, "shop", {"labels": labels})
+
+    assert refused[0].startswith("pipelines/shop/catalog.json: labels")
+    assert not graph.nodes["source:shop"].attrs.get("labels")
 
 
 def test_search_text_holds_each_label_and_its_description() -> None:

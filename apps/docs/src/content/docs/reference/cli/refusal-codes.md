@@ -1170,9 +1170,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 ## Changes
 
 - 2026-12-19: `pipelines.catalog_invalid` added. `mb check` refuses a
-  `pipelines/<name>/catalog.json` the chain's catalog step would refuse: a value
-  over its length, more than 20 labels, an unknown key or a file that is not
-  JSON.
+  `pipelines/<name>/catalog.json` a run cannot use in full: a value over its
+  length, more than 20 labels, an unknown key or a file that is not JSON.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
 - 2026-12-18: `metric_values.rows_unknown_model`, `metric_values.rows_no_key`,

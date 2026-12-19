@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -209,6 +210,27 @@ def test_values_warnings_reach_counts_and_file_changes_resync(built: Runs) -> No
         "select attrs -> 'values' ->> 'grain' from catalog_node where id = %s",
         ("metric:sales.total_sales",),
     ).fetchone() == ("week",)
+
+
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+@pytest.mark.usefixtures("cached_docs")
+def test_a_source_text_that_is_too_long_is_reported_and_fails_nothing(
+    built: Runs, capsys: pytest.CaptureFixture[str]
+) -> None:
+    package = built.project.root / "pipelines/shop"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "__init__.py").touch()
+    (package / "catalog.json").write_text(json.dumps({"description": "d" * 600}))
+
+    context, status = sync(built)
+
+    assert status == "passed"
+    assert built.connection.execute(
+        "select counts -> 'warnings' ->> 'source_texts' from catalog_sync "
+        "where run_id = %s",
+        (context.run_id,),
+    ).fetchone() == ("1",)
+    assert "pipelines/shop/catalog.json: description" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)

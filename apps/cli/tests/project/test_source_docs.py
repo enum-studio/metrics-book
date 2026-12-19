@@ -1,4 +1,4 @@
-"""A package's catalog.json: mb check refuses what the chain's catalog step does."""
+"""A package's catalog.json: mb check refuses what a run can only leave out."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import pytest
 
 from metrics_book.checks.project_files import project_of, source_doc_findings
 from metrics_book.output import codes
-from metrics_book.project.source_docs import source_doc_problems
+from metrics_book.project.source_docs import source_doc_problems, usable
 
 
 def package(root: Path, document: object, name: str = "shop") -> Path:
@@ -55,6 +55,20 @@ def test_each_refusal_names_the_field_and_the_measure(
 
     assert (problem.field, problem.value) == (field, value)
     assert problem.rule and problem.suggestion
+
+
+def test_a_run_keeps_the_keys_nothing_is_wrong_with() -> None:
+    document = {"owner": "@acme", "grains": {"orders": "g" * 513}, "title": "x"}
+
+    assert usable(document, source_doc_problems(document)) == {"owner": "@acme"}
+    assert usable([], source_doc_problems([])) == {}
+
+
+@pytest.mark.parametrize("text", ["a\x00b", "a\ud800b"])
+def test_text_the_database_cannot_store_is_refused(text: str) -> None:
+    (problem,) = source_doc_problems({"description": text})
+
+    assert problem.field == "description"
 
 
 def test_mb_check_reports_the_file_the_field_the_length_and_the_limit(

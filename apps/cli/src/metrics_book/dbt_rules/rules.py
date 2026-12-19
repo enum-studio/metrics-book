@@ -554,7 +554,7 @@ PROFILE_SETTING_RULE = "dbt_rules.profile_setting"
 
 
 def _profile_setting_failures(node: Document, root: Path) -> list[Failure]:
-    """The values the chain's catalog step refuses, after the numbers are out."""
+    """The values a run can only leave out and report."""
     found = [
         (node["name"], problem) for problem in model_setting_problems(_settings(node))
     ]

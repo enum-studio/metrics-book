@@ -1,11 +1,13 @@
 """A pipeline package's `catalog.json`: the words the catalog shows for a source.
 
-`mb check` and the chain's catalog step read the file by this one rule, so a
-file that passes the check does not fail after the numbers are published
+`mb check` and the runner read the file by this one rule. The check refuses
+what is wrong with it. A run does not: these are words, so it publishes, leaves
+out what it cannot use and reports it
 (docs/standards/pipelines.md, What the catalog says of a source).
 """
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,13 +36,12 @@ class SourceDocProblem:
 
 
 class SourceDocsError(ProjectError):
-    """The catalog step's refusal, naming the source's file, field and measure."""
+    """A file that cannot be read, naming the source's file, field and measure."""
 
     def __init__(self, package: str, problem: SourceDocProblem) -> None:
         field_name = f"{relative(package)}:{problem.field}"
         super().__init__(
-            f"{relative(package)}: {problem.field}: {problem.rule}; "
-            f"it is {problem.value}",
+            describe(package, problem),
             field=field_name,
             value=problem.value,
             suggestion=problem.suggestion,
@@ -49,6 +50,20 @@ class SourceDocsError(ProjectError):
 
 def relative(package: str) -> str:
     return f"pipelines/{package}/{FILE}"
+
+
+def describe(package: str, problem: SourceDocProblem) -> str:
+    return (
+        f"{relative(package)}: {problem.field}: {problem.rule}; it is {problem.value}"
+    )
+
+
+def usable(doc: object, problems: list[SourceDocProblem]) -> dict[str, object]:
+    """The keys of the file that nothing is wrong with."""
+    if not isinstance(doc, dict):
+        return {}
+    refused = {re.split(r"[.\[]", problem.field, maxsplit=1)[0] for problem in problems}
+    return {key: doc[key] for key in KEYS if key in doc and key not in refused}
 
 
 def read_source_doc(project_root: Path, package: str) -> object:
@@ -71,7 +86,7 @@ def read_source_doc(project_root: Path, package: str) -> object:
 
 
 def source_doc_problems(doc: object) -> list[SourceDocProblem]:
-    """Everything the catalog step refuses in one parsed file."""
+    """Everything that cannot be used of one parsed file."""
     if not isinstance(doc, dict):
         return [
             SourceDocProblem(
@@ -119,6 +134,15 @@ def _text(field: str, value: object, limit: int) -> list[SourceDocProblem]:
                 type(value).__name__,
                 f"is text of at most {limit} characters",
                 f"Write `{field}` as text.",
+            )
+        ]
+    if any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in value):
+        return [
+            SourceDocProblem(
+                field,
+                "a character the database cannot store",
+                "holds no NUL or unpaired surrogate",
+                f"Retype `{field}`.",
             )
         ]
     if len(value) <= limit:

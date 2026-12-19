@@ -193,16 +193,19 @@ def test_resource_grain_disposition_and_primary_key() -> None:
     assert "primary_key" not in graph.nodes["raw_column:raw_shop.orders.amount"].attrs
 
 
-def test_a_refused_source_file_is_named_with_the_field_and_length() -> None:
-    from metrics_book.project.source_docs import SourceDocsError
+def test_a_refused_text_is_left_out_and_named_with_the_field_and_length() -> None:
     from metrics_book_runner.catalog.graph import Node
     from metrics_book_runner.catalog.sources import apply_source_docs
 
     graph = Graph([Node("source:shop", "source", "source", "shop")])
 
-    with pytest.raises(SourceDocsError) as refused:
-        apply_source_docs(graph, "shop", {"description": "d" * 600})
-
-    assert str(refused.value) == (
-        "pipelines/shop/catalog.json: description: is at most 512 characters; it is 600"
+    refused = apply_source_docs(
+        graph, "shop", {"owner": "@shop/data", "description": "d" * 600}
     )
+
+    assert refused == [
+        "pipelines/shop/catalog.json: description: is at most 512 characters; it is 600"
+    ]
+    source = graph.nodes["source:shop"]
+    assert source.attrs["owner"] == "@shop/data"
+    assert source.description is None

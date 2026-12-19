@@ -1,9 +1,9 @@
 """The `meta.metrics_book` profile settings of a dbt model and its columns.
 
-`mb check` (dbt_rules) and the chain's catalog step read their values by this
-one rule, so a value that passes the check does not fail after the numbers are
-published. Whether a column may list categories at all also depends on its
-tests, constraints and `pii`, which the catalog step alone decides.
+`mb check` (dbt_rules) and the runner read their values by this one rule. The
+check refuses a bad value; a run publishes, leaves it out and reports it.
+Whether a column may list categories at all also depends on its tests,
+constraints and `pii`, which the runner alone decides.
 """
 
 import re

@@ -1,4 +1,4 @@
-"""The profile settings the chain's catalog step refuses, refused before a build."""
+"""The profile settings a run can only leave out, refused before a build."""
 
 from pathlib import Path
 from typing import Any
