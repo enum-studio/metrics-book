@@ -365,9 +365,10 @@ compressed file cut short, is still DuckDB's to read or refuse. A source that
 raises stops the load in extract, before any table is truncated.
 
 Parquet for a table without rows works too, but it takes a step on every
-resource of every source that notices no row came and yields a format hint. `insert_values` for every table costs the memory
-measured above. Found 2026-12-19 with dlt 1.31.0 and DuckDB 1.5.6. Remove the
-module when dlt loads an empty JSON lines file into DuckDB itself.
+resource of every source that notices no row came and yields a format hint.
+`insert_values` for every table costs the memory measured above. Found
+2026-12-19 with dlt 1.31.0 and DuckDB 1.5.6. Remove the module when dlt loads an
+empty JSON lines file into DuckDB itself.
 
 ## dlt in production
 
