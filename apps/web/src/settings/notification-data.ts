@@ -60,6 +60,7 @@ export const DEMO_PERSONAL_ALERT: PersonalAlert = {
   last_checked_at: null,
   checking: false,
   check_failed: false,
+  check_retries: false,
 };
 
 type SettingsRule = NotificationSettings["rules"][number];

@@ -14845,6 +14845,7 @@ export interface operations {
               by: string | null;
               channels: ("inbox" | "email" | "slack")[] | null;
               check_failed: boolean;
+              check_retries: boolean;
               checking: boolean;
               enabled: boolean;
               filters: {
@@ -14880,6 +14881,7 @@ export interface operations {
               by: string | null;
               can_edit: boolean;
               check_failed: boolean | null;
+              check_retries: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;
@@ -29865,6 +29867,7 @@ export interface operations {
               by: string | null;
               can_edit: boolean;
               check_failed: boolean | null;
+              check_retries: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;
@@ -30312,6 +30315,7 @@ export interface operations {
               by: string | null;
               can_edit: boolean;
               check_failed: boolean | null;
+              check_retries: boolean | null;
               checking: boolean;
               created_by: {
                 id: string;

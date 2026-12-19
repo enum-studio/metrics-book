@@ -27748,6 +27748,9 @@
                           "check_failed": {
                             "type": "boolean"
                           },
+                          "check_retries": {
+                            "type": "boolean"
+                          },
                           "checking": {
                             "type": "boolean"
                           },
@@ -27890,7 +27893,8 @@
                           "by",
                           "last_checked_at",
                           "checking",
-                          "check_failed"
+                          "check_failed",
+                          "check_retries"
                         ],
                         "type": "object"
                       },
@@ -27916,6 +27920,9 @@
                             "type": "boolean"
                           },
                           "check_failed": {
+                            "type": ["boolean", "null"]
+                          },
+                          "check_retries": {
                             "type": ["boolean", "null"]
                           },
                           "checking": {
@@ -28535,7 +28542,8 @@
                           "recipient_count",
                           "last_checked_at",
                           "checking",
-                          "check_failed"
+                          "check_failed",
+                          "check_retries"
                         ],
                         "type": "object"
                       },
@@ -56587,1197 +56595,7 @@
                         "check_failed": {
                           "type": ["boolean", "null"]
                         },
-                        "checking": {
-                          "type": "boolean"
-                        },
-                        "created_by": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": ["string", "null"]
-                            }
-                          },
-                          "required": ["id", "name"],
-                          "type": "object"
-                        },
-                        "enabled": {
-                          "type": "boolean"
-                        },
-                        "filters": {
-                          "anyOf": [
-                            {
-                              "items": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "field": {
-                                    "maxLength": 200,
-                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                                    "type": "string"
-                                  },
-                                  "values": {
-                                    "items": {
-                                      "anyOf": [
-                                        {
-                                          "maxLength": 200,
-                                          "minLength": 1,
-                                          "type": "string"
-                                        },
-                                        {
-                                          "maximum": 1e308,
-                                          "minimum": -1e308,
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        }
-                                      ]
-                                    },
-                                    "maxItems": 20,
-                                    "minItems": 1,
-                                    "type": "array"
-                                  }
-                                },
-                                "required": ["field", "values"],
-                                "type": "object"
-                              },
-                              "maxItems": 5,
-                              "type": "array"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "grain": {
-                          "enum": ["day", "week", "month"],
-                          "type": "string"
-                        },
-                        "id": {
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                          "type": "string"
-                        },
-                        "label": {
-                          "type": ["string", "null"]
-                        },
-                        "last_checked_at": {
-                          "anyOf": [
-                            {
-                              "format": "date-time",
-                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "last_fired_at": {
-                          "anyOf": [
-                            {
-                              "format": "date-time",
-                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "latest_change": {
-                          "anyOf": [
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "action": {
-                                  "enum": [
-                                    "create",
-                                    "update",
-                                    "pause",
-                                    "resume",
-                                    "delete"
-                                  ],
-                                  "type": "string"
-                                },
-                                "actor": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "id": {
-                                      "type": "string"
-                                    },
-                                    "name": {
-                                      "type": ["string", "null"]
-                                    }
-                                  },
-                                  "required": ["id", "name"],
-                                  "type": "object"
-                                },
-                                "after": {
-                                  "anyOf": [
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "by": {
-                                          "anyOf": [
-                                            {
-                                              "maxLength": 200,
-                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                                              "type": "string"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ],
-                                          "default": null
-                                        },
-                                        "condition": {
-                                          "anyOf": [
-                                            {
-                                              "anyOf": [
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "against": {
-                                                      "enum": [
-                                                        "prior_period",
-                                                        "prior_year"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "change": {
-                                                      "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "change",
-                                                    "against"
-                                                  ],
-                                                  "type": "object"
-                                                },
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "above": {
-                                                      "type": "number"
-                                                    },
-                                                    "at_most": {
-                                                      "type": "number"
-                                                    }
-                                                  },
-                                                  "required": ["above"],
-                                                  "type": "object"
-                                                },
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "at_least": {
-                                                      "type": "number"
-                                                    },
-                                                    "below": {
-                                                      "type": "number"
-                                                    }
-                                                  },
-                                                  "required": ["below"],
-                                                  "type": "object"
-                                                },
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "outside": {
-                                                      "const": "expected",
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": ["outside"],
-                                                  "type": "object"
-                                                }
-                                              ]
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "enabled": {
-                                          "type": "boolean"
-                                        },
-                                        "filters": {
-                                          "anyOf": [
-                                            {
-                                              "items": {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "field": {
-                                                    "maxLength": 200,
-                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                                                    "type": "string"
-                                                  },
-                                                  "values": {
-                                                    "items": {
-                                                      "anyOf": [
-                                                        {
-                                                          "maxLength": 200,
-                                                          "minLength": 1,
-                                                          "type": "string"
-                                                        },
-                                                        {
-                                                          "maximum": 1e308,
-                                                          "minimum": -1e308,
-                                                          "type": "number"
-                                                        },
-                                                        {
-                                                          "type": "boolean"
-                                                        }
-                                                      ]
-                                                    },
-                                                    "maxItems": 20,
-                                                    "minItems": 1,
-                                                    "type": "array"
-                                                  }
-                                                },
-                                                "required": ["field", "values"],
-                                                "type": "object"
-                                              },
-                                              "maxItems": 5,
-                                              "type": "array"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ],
-                                          "default": []
-                                        },
-                                        "grain": {
-                                          "enum": ["day", "week", "month"],
-                                          "type": "string"
-                                        },
-                                        "label": {
-                                          "type": ["string", "null"]
-                                        },
-                                        "metric": {
-                                          "type": ["string", "null"]
-                                        },
-                                        "severity": {
-                                          "enum": [
-                                            "info",
-                                            "warning",
-                                            "critical"
-                                          ],
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "label",
-                                        "metric",
-                                        "grain",
-                                        "severity",
-                                        "filters",
-                                        "by",
-                                        "condition",
-                                        "enabled"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "at": {
-                                  "format": "date-time",
-                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                                  "type": "string"
-                                },
-                                "before": {
-                                  "anyOf": [
-                                    {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "by": {
-                                          "anyOf": [
-                                            {
-                                              "maxLength": 200,
-                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                                              "type": "string"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ],
-                                          "default": null
-                                        },
-                                        "condition": {
-                                          "anyOf": [
-                                            {
-                                              "anyOf": [
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "against": {
-                                                      "enum": [
-                                                        "prior_period",
-                                                        "prior_year"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "change": {
-                                                      "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "change",
-                                                    "against"
-                                                  ],
-                                                  "type": "object"
-                                                },
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "above": {
-                                                      "type": "number"
-                                                    },
-                                                    "at_most": {
-                                                      "type": "number"
-                                                    }
-                                                  },
-                                                  "required": ["above"],
-                                                  "type": "object"
-                                                },
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "at_least": {
-                                                      "type": "number"
-                                                    },
-                                                    "below": {
-                                                      "type": "number"
-                                                    }
-                                                  },
-                                                  "required": ["below"],
-                                                  "type": "object"
-                                                },
-                                                {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "outside": {
-                                                      "const": "expected",
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": ["outside"],
-                                                  "type": "object"
-                                                }
-                                              ]
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "enabled": {
-                                          "type": "boolean"
-                                        },
-                                        "filters": {
-                                          "anyOf": [
-                                            {
-                                              "items": {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "field": {
-                                                    "maxLength": 200,
-                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                                                    "type": "string"
-                                                  },
-                                                  "values": {
-                                                    "items": {
-                                                      "anyOf": [
-                                                        {
-                                                          "maxLength": 200,
-                                                          "minLength": 1,
-                                                          "type": "string"
-                                                        },
-                                                        {
-                                                          "maximum": 1e308,
-                                                          "minimum": -1e308,
-                                                          "type": "number"
-                                                        },
-                                                        {
-                                                          "type": "boolean"
-                                                        }
-                                                      ]
-                                                    },
-                                                    "maxItems": 20,
-                                                    "minItems": 1,
-                                                    "type": "array"
-                                                  }
-                                                },
-                                                "required": ["field", "values"],
-                                                "type": "object"
-                                              },
-                                              "maxItems": 5,
-                                              "type": "array"
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ],
-                                          "default": []
-                                        },
-                                        "grain": {
-                                          "enum": ["day", "week", "month"],
-                                          "type": "string"
-                                        },
-                                        "label": {
-                                          "type": ["string", "null"]
-                                        },
-                                        "metric": {
-                                          "type": ["string", "null"]
-                                        },
-                                        "severity": {
-                                          "enum": [
-                                            "info",
-                                            "warning",
-                                            "critical"
-                                          ],
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "label",
-                                        "metric",
-                                        "grain",
-                                        "severity",
-                                        "filters",
-                                        "by",
-                                        "condition",
-                                        "enabled"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "withheld": {
-                                  "default": false,
-                                  "type": "boolean"
-                                }
-                              },
-                              "required": [
-                                "withheld",
-                                "actor",
-                                "action",
-                                "at",
-                                "before",
-                                "after"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "metric": {
-                          "type": ["string", "null"]
-                        },
-                        "muted": {
-                          "type": "boolean"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "recipient_count": {
-                          "type": "number"
-                        },
-                        "revision": {
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                          "type": "string"
-                        },
-                        "severity": {
-                          "enum": ["info", "warning", "critical"],
-                          "type": "string"
-                        },
-                        "team": {
-                          "type": "string"
-                        },
-                        "when": {
-                          "anyOf": [
-                            {
-                              "anyOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "against": {
-                                      "enum": ["prior_period", "prior_year"],
-                                      "type": "string"
-                                    },
-                                    "change": {
-                                      "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": ["change", "against"],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "above": {
-                                      "type": "number"
-                                    },
-                                    "at_most": {
-                                      "type": "number"
-                                    }
-                                  },
-                                  "required": ["above"],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "at_least": {
-                                      "type": "number"
-                                    },
-                                    "below": {
-                                      "type": "number"
-                                    }
-                                  },
-                                  "required": ["below"],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "outside": {
-                                      "const": "expected",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": ["outside"],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "withheld": {
-                          "default": false,
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "metric",
-                        "when",
-                        "grain",
-                        "severity",
-                        "filters",
-                        "by",
-                        "withheld",
-                        "id",
-                        "name",
-                        "team",
-                        "enabled",
-                        "revision",
-                        "muted",
-                        "can_edit",
-                        "created_by",
-                        "latest_change",
-                        "last_fired_at",
-                        "recipient_count",
-                        "last_checked_at",
-                        "checking",
-                        "check_failed"
-                      ],
-                      "type": "object"
-                    },
-                    "applied": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": ["applied", "alert"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "The authorized result."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "Invalid input."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthRefusal"
-                }
-              }
-            },
-            "description": "A valid API credential is required."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthRefusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/OriginRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The caller is not allowed."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "Missing or unavailable to this caller."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "The request conflicts with current state."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
-                }
-              }
-            },
-            "description": "The request body is too large."
-          },
-          "414": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UriTooLongRefusal"
-                }
-              }
-            },
-            "description": "The request URL is too long."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthMessageRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request limit was reached."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request failed."
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "A required service failed."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthMessageRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "A required service is unavailable."
-          }
-        },
-        "security": [
-          {
-            "cliToken": ["metrics:read"]
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Create a team alert",
-        "tags": ["Alerts"]
-      }
-    },
-    "/api/v1/teams/{role}/alerts/{id}": {
-      "delete": {
-        "operationId": "delete_team_alert",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "dry_run",
-            "schema": {
-              "default": "false",
-              "enum": ["true", "false"],
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "revision",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "role",
-            "required": true,
-            "schema": {
-              "maxLength": 63,
-              "pattern": "^[a-z][a-z0-9_]*$",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "applied": {
-                      "type": "boolean"
-                    },
-                    "id": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "removed": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": ["applied", "removed", "id"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "The authorized result."
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "Invalid input."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthRefusal"
-                }
-              }
-            },
-            "description": "A valid API credential is required."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthRefusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/OriginRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The caller is not allowed."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "Missing or unavailable to this caller."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "The request conflicts with current state."
-          },
-          "414": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UriTooLongRefusal"
-                }
-              }
-            },
-            "description": "The request URL is too long."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthMessageRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request limit was reached."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request failed."
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            },
-            "description": "A required service failed."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Refusal"
-                    },
-                    {
-                      "$ref": "#/components/schemas/AuthMessageRefusal"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "A required service is unavailable."
-          }
-        },
-        "security": [
-          {
-            "cliToken": ["metrics:read"]
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Delete a team alert",
-        "tags": ["Alerts"]
-      },
-      "patch": {
-        "operationId": "update_team_alert",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "dry_run",
-            "schema": {
-              "default": "false",
-              "enum": ["true", "false"],
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "role",
-            "required": true,
-            "schema": {
-              "maxLength": 63,
-              "pattern": "^[a-z][a-z0-9_]*$",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "by": {
-                    "anyOf": [
-                      {
-                        "maxLength": 200,
-                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "filters": {
-                    "items": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "field": {
-                          "maxLength": 200,
-                          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                          "type": "string"
-                        },
-                        "values": {
-                          "items": {
-                            "anyOf": [
-                              {
-                                "maxLength": 200,
-                                "minLength": 1,
-                                "type": "string"
-                              },
-                              {
-                                "maximum": 1e308,
-                                "minimum": -1e308,
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              }
-                            ]
-                          },
-                          "maxItems": 20,
-                          "minItems": 1,
-                          "type": "array"
-                        }
-                      },
-                      "required": ["field", "values"],
-                      "type": "object"
-                    },
-                    "maxItems": 5,
-                    "type": "array"
-                  },
-                  "grain": {
-                    "enum": ["day", "week", "month"],
-                    "type": "string"
-                  },
-                  "label": {
-                    "type": "string"
-                  },
-                  "revision": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
-                  },
-                  "severity": {
-                    "enum": ["info", "warning", "critical"],
-                    "type": "string"
-                  },
-                  "when": {
-                    "anyOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "against": {
-                            "enum": ["prior_period", "prior_year"],
-                            "type": "string"
-                          },
-                          "change": {
-                            "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
-                            "type": "string"
-                          }
-                        },
-                        "required": ["change", "against"],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "above": {
-                            "type": "number"
-                          },
-                          "at_most": {
-                            "type": "number"
-                          }
-                        },
-                        "required": ["above"],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "at_least": {
-                            "type": "number"
-                          },
-                          "below": {
-                            "type": "number"
-                          }
-                        },
-                        "required": ["below"],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "outside": {
-                            "const": "expected",
-                            "type": "string"
-                          }
-                        },
-                        "required": ["outside"],
-                        "type": "object"
-                      }
-                    ]
-                  }
-                },
-                "required": ["revision"],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "alert": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "by": {
-                          "anyOf": [
-                            {
-                              "maxLength": 200,
-                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "can_edit": {
-                          "type": "boolean"
-                        },
-                        "check_failed": {
+                        "check_retries": {
                           "type": ["boolean", "null"]
                         },
                         "checking": {
@@ -58391,7 +57209,1205 @@
                         "recipient_count",
                         "last_checked_at",
                         "checking",
-                        "check_failed"
+                        "check_failed",
+                        "check_retries"
+                      ],
+                      "type": "object"
+                    },
+                    "applied": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["applied", "alert"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Create a team alert",
+        "tags": ["Alerts"]
+      }
+    },
+    "/api/v1/teams/{role}/alerts/{id}": {
+      "delete": {
+        "operationId": "delete_team_alert",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "default": "false",
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "applied": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["applied", "removed", "id"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Delete a team alert",
+        "tags": ["Alerts"]
+      },
+      "patch": {
+        "operationId": "update_team_alert",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "default": "false",
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "anyOf": [
+                      {
+                        "maxLength": 200,
+                        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "filters": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "maxLength": 200,
+                          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                          "type": "string"
+                        },
+                        "values": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              {
+                                "maximum": 1e308,
+                                "minimum": -1e308,
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
+                          },
+                          "maxItems": 20,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["field", "values"],
+                      "type": "object"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "grain": {
+                    "enum": ["day", "week", "month"],
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "severity": {
+                    "enum": ["info", "warning", "critical"],
+                    "type": "string"
+                  },
+                  "when": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "against": {
+                            "enum": ["prior_period", "prior_year"],
+                            "type": "string"
+                          },
+                          "change": {
+                            "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["change", "against"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "above": {
+                            "type": "number"
+                          },
+                          "at_most": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["above"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at_least": {
+                            "type": "number"
+                          },
+                          "below": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["below"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "outside": {
+                            "const": "expected",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["outside"],
+                        "type": "object"
+                      }
+                    ]
+                  }
+                },
+                "required": ["revision"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alert": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "by": {
+                          "anyOf": [
+                            {
+                              "maxLength": 200,
+                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "can_edit": {
+                          "type": "boolean"
+                        },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
+                        "check_retries": {
+                          "type": ["boolean", "null"]
+                        },
+                        "checking": {
+                          "type": "boolean"
+                        },
+                        "created_by": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "type": "object"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "filters": {
+                          "anyOf": [
+                            {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "field": {
+                                    "maxLength": 200,
+                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "maximum": 1e308,
+                                          "minimum": -1e308,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
+                                    },
+                                    "maxItems": 20,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": ["field", "values"],
+                                "type": "object"
+                              },
+                              "maxItems": 5,
+                              "type": "array"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "grain": {
+                          "enum": ["day", "week", "month"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": ["string", "null"]
+                        },
+                        "last_checked_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "last_fired_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "latest_change": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "action": {
+                                  "enum": [
+                                    "create",
+                                    "update",
+                                    "pause",
+                                    "resume",
+                                    "delete"
+                                  ],
+                                  "type": "string"
+                                },
+                                "actor": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": ["string", "null"]
+                                    }
+                                  },
+                                  "required": ["id", "name"],
+                                  "type": "object"
+                                },
+                                "after": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "by": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "condition": {
+                                          "anyOf": [
+                                            {
+                                              "anyOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "against": {
+                                                      "enum": [
+                                                        "prior_period",
+                                                        "prior_year"
+                                                      ],
+                                                      "type": "string"
+                                                    },
+                                                    "change": {
+                                                      "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "change",
+                                                    "against"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "above": {
+                                                      "type": "number"
+                                                    },
+                                                    "at_most": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": ["above"],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "at_least": {
+                                                      "type": "number"
+                                                    },
+                                                    "below": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": ["below"],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "outside": {
+                                                      "const": "expected",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": ["outside"],
+                                                  "type": "object"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "enabled": {
+                                          "type": "boolean"
+                                        },
+                                        "filters": {
+                                          "anyOf": [
+                                            {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "field": {
+                                                    "maxLength": 200,
+                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                    "type": "string"
+                                                  },
+                                                  "values": {
+                                                    "items": {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 200,
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "maxItems": 20,
+                                                    "minItems": 1,
+                                                    "type": "array"
+                                                  }
+                                                },
+                                                "required": ["field", "values"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 5,
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": []
+                                        },
+                                        "grain": {
+                                          "enum": ["day", "week", "month"],
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": ["string", "null"]
+                                        },
+                                        "metric": {
+                                          "type": ["string", "null"]
+                                        },
+                                        "severity": {
+                                          "enum": [
+                                            "info",
+                                            "warning",
+                                            "critical"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "label",
+                                        "metric",
+                                        "grain",
+                                        "severity",
+                                        "filters",
+                                        "by",
+                                        "condition",
+                                        "enabled"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "at": {
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                  "type": "string"
+                                },
+                                "before": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "by": {
+                                          "anyOf": [
+                                            {
+                                              "maxLength": 200,
+                                              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "condition": {
+                                          "anyOf": [
+                                            {
+                                              "anyOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "against": {
+                                                      "enum": [
+                                                        "prior_period",
+                                                        "prior_year"
+                                                      ],
+                                                      "type": "string"
+                                                    },
+                                                    "change": {
+                                                      "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "change",
+                                                    "against"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "above": {
+                                                      "type": "number"
+                                                    },
+                                                    "at_most": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": ["above"],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "at_least": {
+                                                      "type": "number"
+                                                    },
+                                                    "below": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": ["below"],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "outside": {
+                                                      "const": "expected",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": ["outside"],
+                                                  "type": "object"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "enabled": {
+                                          "type": "boolean"
+                                        },
+                                        "filters": {
+                                          "anyOf": [
+                                            {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "field": {
+                                                    "maxLength": 200,
+                                                    "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+                                                    "type": "string"
+                                                  },
+                                                  "values": {
+                                                    "items": {
+                                                      "anyOf": [
+                                                        {
+                                                          "maxLength": 200,
+                                                          "minLength": 1,
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "maximum": 1e308,
+                                                          "minimum": -1e308,
+                                                          "type": "number"
+                                                        },
+                                                        {
+                                                          "type": "boolean"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "maxItems": 20,
+                                                    "minItems": 1,
+                                                    "type": "array"
+                                                  }
+                                                },
+                                                "required": ["field", "values"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 5,
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": []
+                                        },
+                                        "grain": {
+                                          "enum": ["day", "week", "month"],
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": ["string", "null"]
+                                        },
+                                        "metric": {
+                                          "type": ["string", "null"]
+                                        },
+                                        "severity": {
+                                          "enum": [
+                                            "info",
+                                            "warning",
+                                            "critical"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "label",
+                                        "metric",
+                                        "grain",
+                                        "severity",
+                                        "filters",
+                                        "by",
+                                        "condition",
+                                        "enabled"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "withheld": {
+                                  "default": false,
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "withheld",
+                                "actor",
+                                "action",
+                                "at",
+                                "before",
+                                "after"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "metric": {
+                          "type": ["string", "null"]
+                        },
+                        "muted": {
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "recipient_count": {
+                          "type": "number"
+                        },
+                        "revision": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "severity": {
+                          "enum": ["info", "warning", "critical"],
+                          "type": "string"
+                        },
+                        "team": {
+                          "type": "string"
+                        },
+                        "when": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "against": {
+                                      "enum": ["prior_period", "prior_year"],
+                                      "type": "string"
+                                    },
+                                    "change": {
+                                      "pattern": "^[+\\-±][0-9]+(?:\\.[0-9]+)?%$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["change", "against"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "above": {
+                                      "type": "number"
+                                    },
+                                    "at_most": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["above"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "at_least": {
+                                      "type": "number"
+                                    },
+                                    "below": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["below"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "outside": {
+                                      "const": "expected",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["outside"],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "withheld": {
+                          "default": false,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "metric",
+                        "when",
+                        "grain",
+                        "severity",
+                        "filters",
+                        "by",
+                        "withheld",
+                        "id",
+                        "name",
+                        "team",
+                        "enabled",
+                        "revision",
+                        "muted",
+                        "can_edit",
+                        "created_by",
+                        "latest_change",
+                        "last_fired_at",
+                        "recipient_count",
+                        "last_checked_at",
+                        "checking",
+                        "check_failed",
+                        "check_retries"
                       ],
                       "type": "object"
                     },

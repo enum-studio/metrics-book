@@ -12921,11 +12921,12 @@ cannot set `reset_at`, delete a notification or write a message itself.
 - Repeats. The definer refuses a reset within 10 minutes of the last one, by
   `reset_at`, which the api role cannot write. So an editor can send a team the
   same values six times an hour at most, and each reset is in the audit with the
-  person's name. An alert whose own check failed is exempt. A check can fail for
-  one recipient and still tell the others, so such an alert can be reset as often
-  as its check ends. Members can mute the alert.
-- What the lists say. `last_checked_at` and `check_failed` are null for a
-  withheld alert: the time of a data refresh can tell which dataset it is, and so
+  person's name. No failure lifts the limit: a check can fail for one recipient
+  and still tell the others, so an exempt one could be reset as often as its check
+  ends. A check that waits for another try can be reset within the same limit, and
+  the new check replaces it. Members can mute the alert.
+- What the lists say. `last_checked_at`, `check_failed` and `check_retries` are
+  null for a withheld alert: the time of a data refresh can tell which dataset it is, and so
   can a failure that a refresh made good.
 - A dry run. It takes the same decisions and locks, then rolls back, so it
   deletes nothing and wakes no one. Its decision is audited.

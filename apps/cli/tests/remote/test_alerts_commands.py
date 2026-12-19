@@ -226,6 +226,7 @@ TEAM_ALERT = {
     "last_checked_at": "2026-12-19T08:12:00.000Z",
     "checking": False,
     "check_failed": False,
+    "check_retries": False,
     "filters": [],
     "by": None,
 }
@@ -453,6 +454,7 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "last_checked_at",
             "checking",
             "check_failed",
+            "check_retries",
         )
     }
     personal["channels"] = None

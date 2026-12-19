@@ -698,8 +698,9 @@ def reset_alert(
     A team reset needs --team and an alert editor. It messages the whole team:
     agents run it only when a person asks. Refused while the alert is paused, is
     being checked or has a message being sent, and within 10 minutes of its last
-    reset, unless its own check failed. alerts list shows checking and
-    check_failed. A project alert changes in git and cannot be reset.
+    reset. alerts list shows checking, check_failed and check_retries: a failed
+    check that retries is tried again by itself within about 15 minutes. A
+    project alert changes in git and cannot be reset.
 
     --dry-run calls the API, which makes every one of these checks and changes
     nothing: applied is false.

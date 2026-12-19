@@ -534,6 +534,35 @@ it("refuses a paused or changed alert, one being checked, and a period that is n
   }
 });
 
+it("replaces a check that waits for another try with one that starts now, but not one at work", async () => {
+  for (const rule of [await teamRule(), await personalRule()]) {
+    const waits = (not_before: string) =>
+      owner.query(
+        `update alert_check set status='pending',attempts=2,not_before=${not_before} where team_rule_id=$1 or personal_rule_id=$1`,
+        [rule.id],
+      );
+    // Its next try is due, so it may be running.
+    await waits("now()");
+    await expect(reset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_checking",
+    });
+    await waits("now()+interval '15 minutes'");
+    const before = await ownCheck(rule);
+    expect((await reset(rule)).rows[0]?.result).toMatchObject({ id: rule.id });
+    const { rows } = await owner.query(
+      "select id<>$2 as new,status,attempts,not_before from alert_check where team_rule_id=$1 or personal_rule_id=$1",
+      [rule.id, before?.id],
+    );
+    expect(rows).toEqual([
+      { new: true, status: "pending", attempts: 0, not_before: null },
+    ]);
+    // Asked again, it is the new check that stands in the way.
+    await expect(reset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_checking",
+    });
+  }
+});
+
 it("takes a day's or a week's period back to its last complete one and a day of slack", async () => {
   for (const [grain, back] of [
     ["day", 2],
@@ -661,7 +690,7 @@ it("keeps what a member who muted the alert was told, and waits for no message o
   expect(await tell(rule, "editor")).toEqual({ inbox: 1, events: [FIRST] });
 });
 
-it("takes one reset in 10 minutes, and another at once after the alert's own check failed", async () => {
+it("takes one reset in 10 minutes, also after the alert's own check failed", async () => {
   for (const rule of [await teamRule(), await personalRule()]) {
     await checked(rule);
     await reset(rule);
@@ -680,8 +709,11 @@ it("takes one reset in 10 minutes, and another at once after the alert's own che
     expect(wait).toBeLessThanOrEqual(10 * 60_000 + 5_000);
     expect(await snapshot([rule.name])).toEqual(before);
 
+    // A failed check is tried again by itself, so it lifts no limit.
     await checked(rule, "failed");
-    expect(await tryReset(rule)).toMatchObject({ id: rule.id });
+    await expect(tryReset(rule)).rejects.toMatchObject({
+      constraint: "alert_reset_recent",
+    });
     await checked(rule);
     await owner.query(
       `update ${tableOf(rule)} set reset_at=now()-interval '9 minutes' where id=$1`,

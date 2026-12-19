@@ -13,6 +13,8 @@ import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
 import {
   CHECK_FAILED,
+  CHECK_RETRIES,
+  CHECKING,
   LAST_CHECKED,
   lastCheckShape,
   RUN_CHECKS,
@@ -364,9 +366,10 @@ export function createPersonalAlerts(deps: {
               at: Date | null;
               checking: boolean;
               failed: boolean;
+              retries: boolean;
             }>(
               `with k as materialized (${RUN_CHECKS})
-               select r.id,${LAST_CHECKED} as at,coalesce(o.status='pending',false) as checking,${CHECK_FAILED} as failed
+               select r.id,${LAST_CHECKED} as at,${CHECKING} as checking,${CHECK_FAILED} as failed,${CHECK_RETRIES} as retries
                from personal_alert_rule r left join alert_check o on o.personal_rule_id=r.id
                left join k on k.dataset=split_part(r.metric,'.',1) where r.user_id=$1`,
               [principal.id],
@@ -401,6 +404,7 @@ export function createPersonalAlerts(deps: {
               last_checked_at: checked.get(id)?.at?.toISOString() ?? null,
               checking: checked.get(id)?.checking ?? false,
               check_failed: checked.get(id)?.failed ?? false,
+              check_retries: checked.get(id)?.retries ?? false,
             }));
           await allow();
           return { alerts };

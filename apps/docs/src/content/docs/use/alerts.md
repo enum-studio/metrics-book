@@ -23,7 +23,7 @@ The alert is checked as soon as you save it, so you hear at once if the number i
 
 Each alert in the list shows its recent trend against the limit and its latest number, in red when it is over. Open one to see which values are over now, and change it with Edit alert.
 
-An opened alert says when it was last checked, or that its last check failed. Press Reset to start it over: it is checked again now, and everyone who gets it is told again if the latest period is still past the limit. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent. You can reset your own alerts, and a team's alert if you are one of its editors, once in 10 minutes.
+An opened alert says when it was last checked, or that its last check failed. A failed check is tried again by itself after a few minutes. Press Reset to start it over: it is checked again now, and everyone who gets it is told again if the latest period is still past the limit. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent. You can reset your own alerts, and a team's alert if you are one of its editors, once in 10 minutes.
 
 ## Read your alerts newest first
 

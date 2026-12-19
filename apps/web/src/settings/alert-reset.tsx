@@ -11,6 +11,8 @@ type Saved = {
   last_checked_at: string | null;
   /** Its own last check failed and nothing has passed since. Null when withheld. */
   check_failed: boolean | null;
+  /** That check is tried again by itself within minutes. */
+  check_retries: boolean | null;
   /** The team whose alert it is, or null for the reader's own. */
   team: string | null;
   canReset: boolean;
@@ -28,12 +30,15 @@ function savedAlert(
 }
 
 const POLL_MS = 4000;
+/** While a failed check waits for its next try, which comes within minutes. */
+const RETRY_POLL_MS = 30_000;
 /** Most checks end in seconds. After this the sheet says so and stops asking. */
 const SLOW_MS = 120_000;
 
 /**
  * The alert an open sheet shows, read again until its own check has ended or
- * takes longer than usual.
+ * takes longer than usual, and less often while a failed one waits for its next
+ * try.
  */
 export function useSavedAlert(name: string): {
   alert: Saved | undefined;
@@ -43,8 +48,11 @@ export function useSavedAlert(name: string): {
   const [slow, setSlow] = useState(false);
   const { data } = useQuery({
     ...personalAlertsQuery,
-    refetchInterval: (query) =>
-      !slow && savedAlert(query.state.data, name)?.checking ? POLL_MS : false,
+    refetchInterval: (query) => {
+      const read = savedAlert(query.state.data, name);
+      if (read?.check_retries) return RETRY_POLL_MS;
+      return !slow && read?.checking ? POLL_MS : false;
+    },
   });
   const alert = savedAlert(data, name);
   const checking = alert?.checking ?? false;
@@ -60,6 +68,14 @@ export function useSavedAlert(name: string): {
       void client.invalidateQueries({ queryKey: ["notifications"] });
     };
   }, [checking, client]);
+  const retries = alert?.check_retries ?? false;
+  useEffect(() => {
+    if (!retries) return;
+    return () => {
+      // The next try may have begun and ended between two reads.
+      void client.invalidateQueries({ queryKey: ["notifications"] });
+    };
+  }, [retries, client]);
   return { alert, slow };
 }
 
@@ -76,6 +92,8 @@ export function checkedAt(iso: string, now = new Date()) {
 }
 
 function checkText(alert: Saved, slow: boolean): string | null {
+  if (alert.check_retries)
+    return "The last check failed. It is tried again in a few minutes.";
   if (alert.check_failed)
     return alert.canReset
       ? "The last check failed. Press Reset to try again, or wait for the next data refresh."

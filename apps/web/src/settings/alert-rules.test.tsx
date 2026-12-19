@@ -101,6 +101,7 @@ const MINE: PersonalAlert = {
   last_checked_at: "2026-12-01T08:12:00.000Z",
   checking: false,
   check_failed: false,
+  check_retries: false,
 };
 const TEAM: Alerts["teams"][number] = {
   role: "finance",
@@ -132,6 +133,7 @@ const TEAM_ALERT: Alerts["team_alerts"][number] = {
   last_checked_at: null,
   checking: false,
   check_failed: false,
+  check_retries: false,
 };
 
 const period = (month: number, over: number, value: string | null) => ({
@@ -500,8 +502,15 @@ it("says that the last check failed, and to press Reset only where that works", 
   const failed = { checking: false, check_failed: true };
   const again = "Press Reset to try again, or wait for the next data refresh.";
   const wait = "The last check failed. Wait for the next data refresh.";
+  const retried = "The last check failed. It is tried again in a few minutes.";
+  const waiting = { ...failed, check_retries: true };
   for (const [alerts, text] of [
     [{ alerts: [{ ...MINE, ...failed }] }, again],
+    [{ alerts: [{ ...MINE, ...waiting }] }, retried],
+    [
+      { team_alerts: [{ ...TEAM_ALERT, ...waiting, can_edit: false }] },
+      retried,
+    ],
     [{ alerts: [{ ...MINE, ...failed, enabled: false }] }, wait],
     [{ team_alerts: [{ ...TEAM_ALERT, ...failed, can_edit: true }] }, again],
     [{ team_alerts: [{ ...TEAM_ALERT, ...failed, can_edit: false }] }, wait],
@@ -522,6 +531,9 @@ it("says that the last check failed, and to press Reset only where that works", 
     expect(openSheet()?.textContent).toContain("The last check failed.");
     expect(openSheet()?.textContent).toContain(text);
     expect(openSheet()?.textContent).not.toMatch(/Checked|Checking/u);
+    // A check that waits for another try can be replaced by one that starts now.
+    if (alerts.alerts?.[0]?.enabled)
+      expect(button("Reset").disabled).toBe(false);
     close();
   }
 });
@@ -586,6 +598,53 @@ it("reads a checked alert again until its check ends, then the inbox, and gives 
   expect(given).toBeGreaterThan(ended + 20);
   await pass(60_000);
   expect(reads()).toBe(given);
+  traffic.done();
+});
+
+it("reads an alert again while its failed check waits for another try, then the inbox", async () => {
+  let alert = { ...MINE, check_failed: true, check_retries: true };
+  const traffic = answering((request) =>
+    new URL(request.url).pathname === "/api/v1/me/alerts"
+      ? Response.json({ alerts: [alert], teams: [], team_alerts: [] })
+      : undefined,
+  );
+  const asked = (path: string) =>
+    traffic.requests.filter((request) => new URL(request.url).pathname === path)
+      .length;
+  await openAt("/settings/alerts", (client) => {
+    seed(client, { alerts: [alert], teams: [], team_alerts: [] });
+    for (const queryKey of [personalAlertsQuery.queryKey, ["notifications"]])
+      client.setQueryDefaults(queryKey, { enabled: true });
+  });
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+    ],
+  });
+  act(() => {
+    button(MINE.label).click();
+  });
+  expect(openSheet()?.textContent).toContain(
+    "The last check failed. It is tried again in a few minutes.",
+  );
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  await pass(20_000);
+  expect(asked("/api/v1/me/alerts")).toBe(0);
+  const before = asked("/api/v1/me/notifications");
+  alert = { ...MINE, check_failed: false, check_retries: false };
+  await pass(15_000);
+  expect(asked("/api/v1/me/alerts")).toBe(1);
+  expect(openSheet()?.textContent).toContain("Checked 1 Dec");
+  expect(asked("/api/v1/me/notifications")).toBeGreaterThan(before);
+  await pass(60_000);
+  expect(asked("/api/v1/me/alerts")).toBe(1);
   traffic.done();
 });
 

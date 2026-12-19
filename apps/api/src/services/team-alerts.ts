@@ -11,6 +11,8 @@ import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
 import {
   CHECK_FAILED,
+  CHECK_RETRIES,
+  CHECKING,
   LAST_CHECKED,
   lastCheckShape,
   RUN_CHECKS,
@@ -92,8 +94,9 @@ export const teamAlertShape = teamAlertInput.extend({
     .pipe(z.iso.datetime())
     .nullable(),
   checking: lastCheckShape.checking,
-  /** Null when the alert is withheld. */
+  /** Both null when the alert is withheld. */
   check_failed: lastCheckShape.check_failed.nullable(),
+  check_retries: lastCheckShape.check_retries.nullable(),
 });
 export const teamShape = z.object({
   role: z.string(),
@@ -141,7 +144,7 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
       from team_alert_change h left join "user" u on u.id=h.actor where h.rule_id=r.id order by h.id desc limit 1),
     'last_fired_at',(select max(created_at) from notification where team_rule_id=r.id and recipient_user_id=$1),
     'recipient_count',(select count(*) from members m where m.role=r.role and not exists(select from team_alert_mute muted where muted.rule_id=r.id and muted.user_id=m.id)),
-    'last_checked_at',${LAST_CHECKED},'checking',coalesce(o.status='pending',false),'check_failed',${CHECK_FAILED}) as alert
+    'last_checked_at',${LAST_CHECKED},'checking',${CHECKING},'check_failed',${CHECK_FAILED},'check_retries',${CHECK_RETRIES}) as alert
     from team_alert_rule r join members caller on caller.role=r.role and caller.id=$1
       left join alert_check o on o.team_rule_id=r.id left join k on k.dataset=split_part(r.metric,'.',1) where ($3::uuid is null or r.id=$3))
   select jsonb_build_object('role',t.role,'member_count',t.member_count,'editors',t.editors,'can_edit',t.can_edit) as team,
@@ -477,6 +480,7 @@ export function createTeamAlerts(deps: Deps) {
               // so can a failed check that a refresh of it made good.
               last_checked_at: null,
               check_failed: null,
+              check_retries: null,
             }
           : {}),
         latest_change: alert.latest_change

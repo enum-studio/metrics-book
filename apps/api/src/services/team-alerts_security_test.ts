@@ -353,7 +353,33 @@ it("says when a check of an alert last passed, its own or a data run's of its da
       last_checked_at: null,
       checking: false,
       check_failed: true,
+      check_retries: false,
     });
+    // One that waits for another try is not at work, and says that it failed.
+    await migrator.query(
+      "update alert_check set status='pending',finished_at=null,attempts=1,not_before=now()+interval '5 minutes' where team_rule_id=$1",
+      [id],
+    );
+    expect(await listed()).toMatchObject({
+      last_checked_at: null,
+      checking: false,
+      check_failed: true,
+      check_retries: true,
+    });
+    // Its next try is due.
+    await migrator.query(
+      "update alert_check set not_before=now()-interval '1 second' where team_rule_id=$1",
+      [id],
+    );
+    expect(await listed()).toMatchObject({
+      checking: true,
+      check_failed: false,
+      check_retries: false,
+    });
+    await migrator.query(
+      "update alert_check set status='failed',finished_at=$2,attempts=0,not_before=null where team_rule_id=$1",
+      [id, own],
+    );
     await checkedByRun("team_sales", later);
     expect(await listed()).toMatchObject({
       last_checked_at: later,
@@ -1532,6 +1558,7 @@ it("says nothing about the checks of an alert it withholds", async () => {
           ...withheldRule,
           last_checked_at: null,
           check_failed: null,
+          check_retries: null,
         });
     }
   } finally {

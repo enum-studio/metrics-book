@@ -151,7 +151,7 @@ it("says when an alert that was reset recently can be reset again", async () => 
         status: 409,
         code: "alerts.reset_recently",
         field: "id",
-        rule: "An alert can be reset once in 10 minutes, or sooner when its own check failed",
+        rule: "An alert can be reset once in 10 minutes",
         suggestion: `Reset it again ${wait}`,
       });
       expect(run.statements().at(-1)).toBe("rollback");

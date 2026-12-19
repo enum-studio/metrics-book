@@ -99,7 +99,7 @@ const REFUSALS = {
       undefined,
       {
         field: "id",
-        rule: "An alert can be reset once in 10 minutes, or sooner when its own check failed",
+        rule: "An alert can be reset once in 10 minutes",
         suggestion: `Reset it again in ${String(minutes)} ${minutes === 1 ? "minute" : "minutes"}, from ${clock} UTC.`,
       },
     );

@@ -47,7 +47,7 @@ An ambiguous name lists only visible candidates.
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
 | `alerts.paused` | 409 | Resume the alert; it is checked at once. A paused alert has nothing to reset. |
 | `alerts.project_alert` | 409 | Send the id of a personal or team alert. A project alert changes in git. |
-| `alerts.reset_recently` | 409 | Wait until the time `suggestion` names; an alert is reset at most once in 10 minutes, or sooner when its own check failed. |
+| `alerts.reset_recently` | 409 | Wait until the time `suggestion` names; an alert is reset at most once in 10 minutes. |
 | `alerts.stale_revision` | 409 | Read the alert and send its current revision. A reset sends none: try it again. |
 | `alerts.team_limit` | 409 | Delete a team alert before creating another; a team keeps at most 32. |
 | `ambiguous_name` | 409 | Retry with one of the visible ids in the suggestion. |

@@ -587,6 +587,7 @@ const unchecked = {
   last_checked_at: null,
   checking: true,
   check_failed: false,
+  check_retries: false,
 };
 it("creates a personal alert for only the signed-in person and uses per-rule channels", async () => {
   const owner = await signIn(built, ["viewer"]);
@@ -764,17 +765,47 @@ it("resets a personal alert for its owner only, between its checks, and says so 
     [id],
   );
   await refused(await reset(owner), 409, "alerts.reset_recently");
-  // Its own check failed: it can be tried again at once.
+  const listed = async () =>
+    z
+      .object({ alerts: z.array(z.looseObject({})) })
+      .parse(
+        await (await from(app, route, { headers: { cookie: owner } })).json(),
+      ).alerts[0];
+  // Out of tries. A failure lifts no limit: the tries took longer than it.
   await migrator.query(
-    "update alert_check set status='failed' where personal_rule_id=$1",
+    "update alert_check set status='failed',attempts=3 where personal_rule_id=$1",
     [id],
   );
-  expect(
-    await (await from(app, route, { headers: { cookie: owner } })).json(),
-  ).toMatchObject({
-    alerts: [{ id, last_checked_at: null, check_failed: true }],
+  expect(await listed()).toMatchObject({
+    id,
+    last_checked_at: null,
+    checking: false,
+    check_failed: true,
+    check_retries: false,
   });
+  await refused(await reset(owner), 409, "alerts.reset_recently");
+  // One that waits for another try is no check at work: a reset replaces it.
+  await migrator.query(
+    "update alert_check set status='pending',finished_at=null,attempts=1,not_before=now()+interval '5 minutes' where personal_rule_id=$1",
+    [id],
+  );
+  expect(await listed()).toMatchObject({
+    id,
+    last_checked_at: null,
+    checking: false,
+    check_failed: true,
+    check_retries: true,
+  });
+  await migrator.query(
+    "update personal_alert_rule set reset_at=now()-interval '11 minutes' where id=$1",
+    [id],
+  );
   expect((await reset(owner)).status).toBe(200);
+  expect(await listed()).toMatchObject({
+    checking: true,
+    check_failed: false,
+    check_retries: false,
+  });
 
   await pool.query("update personal_alert_rule set enabled=false where id=$1", [
     id,

@@ -8,7 +8,7 @@ create function public.alert_rule_reset(person_id text,session_id text,channel t
 language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare rule_name text; is_enabled boolean; current_revision uuid; metric_name text; grain_name text; roles text[];
   today date=(clock_timestamp() at time zone 'UTC')::date;
-  last_reset timestamptz; check_status text; periods date[]; notes integer; messages integer;
+  last_reset timestamptz; periods date[]; notes integer; messages integer;
 begin
   -- Access first, then editor set and rule, as team_alert_apply and the delivery take them.
   perform from public.access_state a where a.id for share;
@@ -54,13 +54,14 @@ begin
     else interval '1 month' end)::date];
   if not is_enabled then
     raise exception 'Alert is paused' using errcode='23514',constraint='alert_reset_paused'; end if;
-  select c.status into check_status from public.alert_check c
-    where c.personal_rule_id=target and team is null or c.team_rule_id=target and team is not null;
-  if check_status='pending' then
+  -- A check that failed and waits for another try is not at work: the reset replaces it, and
+  -- the new one starts at once with all its tries.
+  if exists(select from public.alert_check c where c.status='pending' and (c.not_before is null or c.not_before<=clock_timestamp())
+      and (c.personal_rule_id=target and team is null or c.team_rule_id=target and team is not null)) then
     raise exception 'Alert is being checked' using errcode='23514',constraint='alert_reset_checking'; end if;
   -- Each reset tells everyone again, so one alert gets one in 10 minutes. A check that
-  -- failed may be tried again at once. The detail is when the next reset works.
-  if check_status is distinct from 'failed' and last_reset>clock_timestamp()-interval '10 minutes' then
+  -- failed is tried again by itself within them. The detail is when the next reset works.
+  if last_reset>clock_timestamp()-interval '10 minutes' then
     raise exception 'Alert was reset recently' using errcode='23514',constraint='alert_reset_recent',
       detail=to_char((last_reset+interval '10 minutes') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'); end if;
   -- A check skips a member who muted the alert, so what they were told would not come
