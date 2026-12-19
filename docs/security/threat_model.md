@@ -965,8 +965,7 @@ file and grants no read or write operation.
   address with a search (`q`), which can hold an email: the API redirects to
   the tab and list alone, to the screen or to sign-in's `return`, with
   `no-store` and `no-referrer`, and the screens keep a typed search out of the
-  address. The first request still carries what was saved, so a proxy log or
-  browser history from before can hold it.
+  address. A saved address still reaches the API with its search once.
   `/assets/:name` keeps 401, as does a GET or HEAD of a screen that asks for
   no page or sends a token. A removed person keeps 403. With a cookie, POST,
   PUT, PATCH and DELETE of a screen answer 404 with our own origin and 403
@@ -1553,7 +1552,7 @@ file and grants no read or write operation.
   accepts: a stolen refresh token is good for up to 30 days rather than one,
   until a rotation reuse revokes the grant or someone revokes it; a person
   offboarded at the IdP keeps a connector up to 30 days unless removed in
-  People; and someone holding a person's browser session for a moment can
+  Access; and someone holding a person's browser session for a moment can
   approve a client of their own that outlives the person signing out, which
   only Sign out everywhere, a revoke or a password reset ends (Better Auth's
   `revoke-sessions` routes end browser sessions only). An admin's suspend
@@ -1874,7 +1873,7 @@ file and grants no read or write operation.
   process answers one at a time with ten waiting, so a burst cannot fill the
   queue to Cerbos that every reader's request shares. An address never goes in
   the path: `mb access people explain ADDRESS` finds the id in the people list.
-- People, access tests and own connections. The people and service-account
+- The people list, access tests and own connections. The people and service-account
   reads and address-only access test require an admin person through Cerbos
   `read_audit`; service accounts are refused before lookup. Sign-in events
   contain addresses, matched assignment indexes, roles and whether the provider
@@ -2254,7 +2253,7 @@ history. A missing or ambiguous response stays pending. Terminal evidence must
 cover every registered submission. The absence of history rows cannot settle
 a recorded request.
 
-Migration 0027 adds compact access storage ahead of the People and CLI write
+Migration 0027 adds compact access storage ahead of the Access and CLI write
 services. The existing file assignments remain the live admission source until
 that conversion lands. Database grants protect assignments and suspension
 columns. Access functions run as `access_owner`, a NOLOGIN, NOINHERIT role
@@ -10084,7 +10083,7 @@ every way of naming a hidden object.
 | B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; `impersonation_record` accepts `link_query` among its read actions since migration 0132; before it refused the row, so an impersonated metric values read, the one linked read the impersonation guard lets through, answered 503 (page and goals reads stay refused at the guard, `auth/impersonation-guard.ts`); every write action is still refused, and an ended impersonation records nothing, so impersonation stays read only (`page-read_security_test.ts`, which proves the service path of an impersonated page read, `admin-audit_security_test.ts`); every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
 | B3: a Postgres call that stalls                                                                                         | the audit write and the rate-limit count sit in the request's path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Better Auth is a young OAuth server                                                                                     | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
+| B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, Access, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions                                                                     | removing `password` from `sign_in.providers` hides the form and the link page only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | B1: an office behind one address shares the per-client limit                                                            | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | B1: a set-password link is a bearer secret in a URL                                                                     | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one                                                                                                                                                                                                                                                                                                                     |
@@ -10690,7 +10689,7 @@ and excludes their archived bodies.
 CLI writes require the fixed mb-cli API device grant with `access:write`,
 at most one hour and no refresh. Browser writes keep same-origin checks.
 Database mode resolves current roles for credentials, browser guards and
-People. Invitation admission and its audit share the identity transaction.
+the Access page. Invitation admission and its audit share the identity transaction.
 
 The CLI stores an explicit access write grant in origin-bound
 `access-write.json`, using the same owner/mode/link checks as the ops grant.
@@ -10734,19 +10733,19 @@ while keeping assignments, bans, audit and initialized state. The pinned schema
 restores trusted access guards. Browser impersonation is implemented below.
 
 Martin moved people's access assignments into the database, administered by
-People and `mb`. The [dated design](../specs/2026-11-07-people-access.md) and
+the Access page and `mb`. The [dated design](../specs/2026-11-07-people-access.md) and
 [decision record](../decisions/people_access.md) record his approval of
 `31c3b34f` with three cuts: "Yes, cut them". The implementation above covers
 scoped administration and browser impersonation. Production admission uses database grants. Retained legacy fixture controls
 remain subject to their separate rule 13 approval. Existing controls elsewhere
 in this model continue to apply.
 
-- B1: only an admin person's own live sign-in can change access. People and
-  `mb` apply changes directly through one service with a fresh Cerbos decision.
+- B1: only an admin person's own live sign-in can change access. The Access page
+  and `mb` apply changes directly through one service with a fresh Cerbos decision.
   Service accounts, API keys, MCP tokens, anonymous and impersonated sessions
   cannot change access. All raw Better Auth admin routes stay closed. Each
   change and its audit row commit together, naming the person and recording
-  `via: web` for People or `via: cli` for mb. CLI writes require an explicit
+  `via: web` for the Access page or `via: cli` for mb. CLI writes require an explicit
   `access:write` grant, obtained with `mb login --scopes access:write`, at most
   one hour, no refresh or offline access, fixed mb-cli device flow/API audience
   and a live approving session. Read and ops:write grants cannot change access;
@@ -12550,12 +12549,12 @@ A missing comparison, neutral direction or in-band direction has a null verdict,
 as in the values service. Open alerts are unread inbox entries; follow-ups use
 the current record's open status, independently of notification read state.
 
-### Owner assignment visibility and People titles
+### Owner assignment visibility and people's titles
 
 Metric ownership reads include the caller's `can_assign` decision from the
 same `metric/assign_owner` authorization used by PUT and DELETE. This does
 not grant a write; each write still decides and audits in its transaction.
-People remains admin-only and adds titles to its existing bounded response.
+Access remains admin-only and adds titles to its existing bounded response.
 The owner picker uses only that permitted directory, with the owner write
 still checking the recipient's current dataset access.
 

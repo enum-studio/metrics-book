@@ -623,13 +623,13 @@ lock through the write transaction, so writes cannot invalidate that check.
 The owners response includes `can_assign`, decided through the same Cerbos
 `metric/assign_owner` call as the owner write. It reveals only the caller's
 own right. The picker appears when that right is allowed; the write checks
-it again. People remains admin-only, and its response includes each title.
-Admins can select a person from the People directory. A lead who may assign
+it again. Access remains admin-only, and its response includes each title.
+Admins can select a person from the people list. A lead who may assign
 the metric can enter the owner's email directly. Both use the existing owner
 endpoint and confirmation.
 
 Stops being right when team leads need their own directory; give that
-read its own scoped service and authorization before widening People.
+read its own scoped service and authorization before widening Access.
 
 ## Name the questions a metric cannot answer
 

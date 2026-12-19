@@ -305,6 +305,15 @@ it.each([
     "/admin/access?tab=rules&show=invited",
   ],
   ["/admin/access?tab=invalid&show=invalid&q=", "/admin/access"],
+  // Every `q` goes, however often it is written or its name is encoded.
+  [
+    "/admin/access?q=reader%40example.test&tab=rules&q=other%40example.test",
+    "/admin/access?tab=rules",
+  ],
+  ["/admin/people?%71=reader%40example.test", "/admin/access"],
+  // An encoded letter is the same page.
+  ["/admin/%70eople?q=reader%40example.test", "/admin/access"],
+  ["/%61dmin/%41ccess?q=reader%40example.test", "/admin/access"],
 ])(
   "removes a saved Access search before sending HTML or a sign-in return for %s",
   async (path, clean) => {

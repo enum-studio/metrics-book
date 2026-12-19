@@ -3,19 +3,42 @@ import type { AccessRoles, PersonAccess } from "./access";
 import { admits } from "./access-forms";
 import { ADMIN, asSentence, folderWords, named, OPS } from "./roles";
 
-type Role = Pick<AccessRoles["roles"][number], "role" | "source" | "scope">;
+type Held = PersonAccess["roles"][number];
+type Role = Pick<
+  Held,
+  | "role"
+  | "source"
+  | "scope"
+  | "restricted_domains"
+  | "policy_tags"
+  | "target_folders"
+>;
 const list = new Intl.ListFormat("en-GB");
 
 /** Roles that are one right with a scope, and how a person says each. */
 const SCOPED = {
-  restricted_data: { verb: "Reads", words: sentence },
-  hidden_values: { verb: "Sees", words: sentence },
-  target_folder: { verb: "Sets targets for", words: folderWords },
+  restricted_data: {
+    verb: "Reads",
+    words: sentence,
+    held: "restricted_domains",
+  },
+  hidden_values: { verb: "Sees", words: sentence, held: "policy_tags" },
+  target_folder: {
+    verb: "Sets targets for",
+    words: folderWords,
+    held: "target_folders",
+  },
 } as const;
-const scopedOf = ({ source, scope }: Role) =>
-  scope !== null && source in SCOPED
-    ? { ...SCOPED[source as keyof typeof SCOPED], scope }
-    : undefined;
+/**
+ * The right a role's name stands for, only where the role's own answer holds
+ * it: a project's policies may give a `finance_viewer` nothing of finance.
+ */
+const scopedOf = (role: Role) => {
+  const { source, scope } = role;
+  if (scope === null || !(source in SCOPED)) return undefined;
+  const right = SCOPED[source as keyof typeof SCOPED];
+  return role[right.held].includes(scope) ? { ...right, scope } : undefined;
+};
 /** True for a role that is one right with a scope, not a name for a person's job. */
 export const isRight = (role: Role) => scopedOf(role) !== undefined;
 
@@ -74,8 +97,9 @@ const giversText = (givers: readonly string[]) => {
 };
 
 /**
- * What a person can do, a line for each right and what gives it. What every
- * viewer opens, runs or writes says nothing about this person and is left out.
+ * What a person can do, a line for each right and what gives it. For a viewer,
+ * what every viewer opens, runs or writes says nothing about this person and is
+ * left out.
  */
 export function rightsOf(
   access: PersonAccess,
@@ -83,33 +107,76 @@ export function rightsOf(
   nameOf: (role: string) => string,
 ): Right[] {
   const { together, assignments } = access;
-  const giver = (role: PersonAccess["roles"][number]) => {
+  /**
+   * One role as a giver. On a line that is the role's own scope, the line says
+   * which role it is, so only how they got it is named. `needs` is the
+   * attribute without which this role does not give it.
+   */
+  const giver = (role: Held, ownScope: boolean, needs: string) => {
     const rules = assignments.filter(({ roles }) => roles.includes(role.role));
     const own = rules.some(({ email }) => email !== null);
     // A sign-in rule is always named, also beside a rule of their own: taking
     // the role from the person leaves what the sign-in rule gives.
     const shared = rules.filter(({ email }) => email === null).map(admits);
-    if (isRight(role))
-      return own || shared.length === 0
-        ? list.format([OWN, ...shared])
-        : list.format(shared);
-    if (shared.length === 0) return nameOf(role.role);
+    if (ownScope)
+      return (
+        (own || shared.length === 0
+          ? list.format([OWN, ...shared])
+          : list.format(shared)) + needs
+      );
+    const name = nameOf(role.role);
+    if (shared.length === 0) return name + needs;
     return own
-      ? `${nameOf(role.role)}, ${list.format(["given to this person", ...shared])}`
-      : `${nameOf(role.role)}, ${list.format(shared)}`;
+      ? `${name}, ${list.format(["given to this person", ...shared])}${needs}`
+      : `${name}, ${list.format(shared)}${needs}`;
   };
+  // The project's roles are described without anyone's attributes, so a right
+  // a role gives this person and not by itself comes with one of theirs.
+  const attributes = Object.keys(access.attributes).sort().map(sentence);
+  const theirs =
+    attributes.length === 1
+      ? `their ${attributes[0] ?? ""} attribute`
+      : `one of their attributes (${attributes.join(", ")})`;
+  const byItself = (name: string) =>
+    project?.roles.find((each) => each.role === name);
   const credited = new Set<string>();
-  type Held = PersonAccess["roles"][number];
   /** `adds` finds the roles that each give a part, when none gives it alone. */
   const through = (
-    gives: (role: Held) => boolean,
+    gives: (role: AccessRoles["roles"][number] | Held) => boolean,
     adds: (role: Held) => boolean = () => false,
+    ownScope: (role: Held) => boolean = () => false,
   ) => {
     const alone = access.roles.filter(gives);
     const givers = alone.length > 0 ? alone : access.roles.filter(adds);
-    for (const { role } of givers) credited.add(role);
+    const needs = new Set(
+      attributes.length === 0
+        ? []
+        : alone.filter(({ role }) => {
+            const without = byItself(role);
+            return without !== undefined && !gives(without);
+          }),
+    );
+    // Every role they hold gives it with the attribute, so the attribute does,
+    // and taking a role away would not take the right.
+    const anyRole =
+      needs.size > 0 &&
+      alone.length > 1 &&
+      alone.length === access.roles.length;
+    const named = anyRole ? givers.filter((role) => !needs.has(role)) : givers;
+    for (const { role } of named) credited.add(role);
+    const text = giversText([
+      ...new Set(
+        named.map((role) =>
+          giver(role, ownScope(role), needs.has(role) ? ` with ${theirs}` : ""),
+        ),
+      ),
+    ]);
+    if (anyRole)
+      return text === ""
+        ? `${sentence(theirs)}, not a role`
+        : `${text}, and ${theirs}`;
     return (
-      giversText([...new Set(givers.map(giver))]) ||
+      text ||
       // The role that gives it may be one the api left out of a long list.
       (access.truncated
         ? "A role not named here, or several together"
@@ -120,12 +187,18 @@ export function rightsOf(
   const lines = (
     label: string,
     names: readonly string[],
-    of: (role: PersonAccess["roles"][number]) => readonly string[],
+    of: (role: AccessRoles["roles"][number] | Held) => readonly string[],
     words: (name: string) => string = sentence,
+    /** The kind of role whose own scope these names are. */
+    source?: keyof typeof SCOPED,
   ): Right[] => {
     const by = new Map<string, string[]>();
     for (const name of names) {
-      const from = through((role) => of(role).includes(name));
+      const from = through(
+        (role) => of(role).includes(name),
+        undefined,
+        (role) => role.source === source && role.scope === name,
+      );
       by.set(from, [...(by.get(from) ?? []), words(name)]);
     }
     return [...by].map(([from, values]) => ({
@@ -135,7 +208,10 @@ export function rightsOf(
       through: from,
     }));
   };
-  const viewer = project?.roles.find((each) => each.role === "viewer");
+  // What every viewer opens is nothing new only for someone who is one.
+  const viewer = access.roles.some(({ role }) => role === "viewer")
+    ? byItself("viewer")
+    : undefined;
   const own = (kind: "pages" | "reports" | "actions" | "record_types") =>
     together[kind].filter((name) => viewer?.[kind].includes(name) !== true);
   const open = together.datasets - together.restricted_datasets;
@@ -147,6 +223,27 @@ export function rightsOf(
   const alone = access.roles.some(
     ({ datasets }) => datasets === access.datasets,
   );
+  // Only where every restricted dataset is open to them is a domain's name
+  // known to be open in full: the api counts them together.
+  const restricted = together.restricted_datasets;
+  const byDomain =
+    restricted === access.restricted_datasets &&
+    together.restricted_domains.length > 0;
+  const restrictedCount = (): Right => ({
+    label: "Reads",
+    value: [
+      restricted === access.restricted_datasets
+        ? count(restricted, "restricted")
+        : `${String(restricted)} of ${count(access.restricted_datasets, "restricted")}`,
+      ...(together.restricted_domains.length > 0
+        ? [`in ${list.format(together.restricted_domains.map(sentence))}`]
+        : []),
+    ].join(", "),
+    through: through(
+      (role) => role.restricted_datasets === restricted,
+      (role) => role.restricted_datasets > 0,
+    ),
+  });
   const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
@@ -184,24 +281,26 @@ export function rightsOf(
                 },
               ]
             : []),
-          ...lines(
-            "Reads",
-            together.restricted_domains,
-            (role) => role.restricted_domains,
-          ),
-          // A dataset that declares no domain is restricted and has no name here.
-          ...(together.restricted_datasets > 0 &&
-          together.restricted_domains.length === 0
-            ? [
-                {
-                  label: "Reads",
-                  value: count(together.restricted_datasets, "restricted"),
-                  through: through((role) => role.restricted_datasets > 0),
-                },
-              ]
-            : []),
+          ...(byDomain
+            ? lines(
+                "Reads",
+                together.restricted_domains,
+                (role) => role.restricted_domains,
+                sentence,
+                "restricted_data",
+              )
+            : // A dataset that declares no domain is restricted and has no name.
+              restricted > 0
+              ? [restrictedCount()]
+              : []),
         ]),
-    ...lines("Hidden values seen", together.policy_tags, (r) => r.policy_tags),
+    ...lines(
+      "Hidden values seen",
+      together.policy_tags,
+      (r) => r.policy_tags,
+      sentence,
+      "hidden_values",
+    ),
     ...(access.hidden_policy_tags.length > 0
       ? [
           {
@@ -233,6 +332,7 @@ export function rightsOf(
       together.target_folders,
       (role) => role.target_folders,
       folderWords,
+      "target_folder",
     ),
     ...(together.ops_actions.length > 0
       ? [

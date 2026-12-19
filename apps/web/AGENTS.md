@@ -122,7 +122,7 @@ stages it, its catalog seeded by the real catalog job and cached under
 spec's table at 1920, 1280, 768 and 375 px (wide monitor, laptop, tablet,
 phone) in light and dark into
 `test-results/check-ui/`, which it empties first. The dev person is the
-deployment's first database admin, so People manages access there. Each shot
+deployment's first database admin, so Access manages access there. Each shot
 starts with that person's whole query and sign-in allowance, so a full run
 stays inside the limits; a screen that alone spends more than a minute's
 allowance still fails on its 429. `--grep` matches a route's

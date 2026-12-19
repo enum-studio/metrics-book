@@ -779,6 +779,28 @@ it("offers a reader who may not see the page no way to add to it", async () => {
 });
 
 it.each([{ key: ["people"] }, { key: assignmentsQuery.queryKey }])(
+  "keeps an open form and what is typed in it when a background read of $key fails",
+  async ({ key }) => {
+    await openPeople([], []);
+    press("Add person");
+    const field = () => front().querySelector<HTMLInputElement>("input");
+    type(field(), "new@example.test");
+
+    const query = client.getQueryCache().find({ queryKey: key, exact: true });
+    if (!query) throw new Error("Missing access query.");
+    act(() => {
+      query.setState({
+        status: "error",
+        error: new ApiError(503, "unavailable", "Try again."),
+        errorUpdatedAt: Date.now(),
+      });
+    });
+    await until(() => document.body.textContent.includes("Try again."));
+    expect(field()?.value).toBe("new@example.test");
+  },
+);
+
+it.each([{ key: ["people"] }, { key: assignmentsQuery.queryKey }])(
   "closes the person panel and its form when a background read of $key is refused",
   async ({ key }) => {
     const email = "reader@example.test";

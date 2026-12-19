@@ -486,7 +486,7 @@ in. It is declared in `access/apps.yml` and becomes the OAuth client
   an API key, a service account's, the CLI's and a connector's are refused
   there.
 - **No audit log and no operations.** An app reads what the person may read,
-  minus the admin reads (the audit log, People and the usage report) and the
+  minus the admin reads (the audit log, Access and the usage report) and the
   stack's operations, which an app token is refused like a connector's, whatever the person's roles. Those reads stay
   with a browser session and `mb`: a script on an app's origin, or a
   compromised app server holding refresh tokens, must not get an admin's

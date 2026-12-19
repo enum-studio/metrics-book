@@ -25,7 +25,7 @@ doing. A company puts its own name, logo and colours on all of it with
 ## Not in Phase 8
 
 - Any screen that writes a metric, term, report, policy or pipeline.
-  Those definitions change in git (rule 6). People manages role assignments,
+  Those definitions change in git (rule 6). Access manages role assignments,
   invitations and suspension through the shared access service with
   transactional audit. Admins also curate team homes. See the approved
   [People access design](2026-11-07-people-access.md) and
@@ -272,14 +272,14 @@ belong to the accounts.
 
 ### Admin
 
-- **People and roles**: one list of everyone who has access, invited people
-  included, with their roles, status and last sign-in. A person opens in a
-  panel that shows each rule that gives them a role, what each role opens,
-  and what can be done; every change opens a modal. Two tabs beside it hold
-  the people no rule lets in, refusals included, and the rules for a domain or
-  a group, where "Test an address" takes an address and shows the rules and
-  roles it would get. Roles come from
-  Postgres and change through People or `mb access`, with the person's own
+- **Access**: two tabs. People is one list of everyone who has access, with
+  their role, the single rights on top of it, their team and last sign-in; it
+  can show instead the invited, the suspended and those no rule lets in,
+  refusals included. A person opens in a panel that shows what they can do and
+  which role or rule gives it; every change opens a modal. Sign-in rules lists
+  the rules for a domain or a group, where "Test an address" takes an address
+  and shows the rules and roles it would get. Roles come from
+  Postgres and change through Access or `mb access`, with the person's own
   sign-in, Cerbos and transactional audit. Admins invite with manual delivery,
   create/edit/revoke provider-bound assignments and suspend/unsuspend people.
   CLI changes need an explicit one-hour `access:write` grant with no refresh.
@@ -327,8 +327,8 @@ GitHub-style card, with the project's name and logo at the top.
 
 - **Sign-in**: the mark large above "Sign in to <name>", then Google,
   Microsoft and the company's OIDC provider by its name, each offered only
-  when configured. A note names People, `mb access`
-  and the admin to ask. When an MCP client sent the person, the page says
+  when configured. A note says to ask the
+  admin. When an MCP client sent the person, the page says
   so, with the two marks joined. A refused address gets one sentence: which
   access check refused it, and to sign in with the work account or ask the admin. The
   dev sign-in shows only while `NODE_ENV` is `development` or `test` and

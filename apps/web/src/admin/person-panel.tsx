@@ -375,7 +375,7 @@ export function PersonPanel({
                 The answer the access policies give now, and beside each line
                 the role or rule that gives it.
                 {find("viewer") !== undefined &&
-                  " What every viewer can open is left out."}
+                  " For a viewer, what every viewer can open, run or write is left out."}
               </Hint>
             </div>
             <CanDo id={id} suspended={status === "suspended"} rules={active} />

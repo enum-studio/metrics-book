@@ -7,6 +7,7 @@ import { Select } from "../shell/page";
 import { EmptyState } from "../shell/states";
 import { sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
+import { ApiError } from "../api/client";
 import { ASSIGNMENTS_READ, assignmentsQuery, type Assignment } from "./access";
 import {
   admits,
@@ -414,7 +415,15 @@ export default function AccessPage() {
   const opened = open === null ? undefined : entryOf(open.email);
   // Withdrawn or removed while their panel was open: it must not come back by
   // itself when the address does.
-  const canRead = people.isSuccess && rules.isSuccess;
+  // Only a refusal closes what is open. A background read that fails keeps the
+  // data it had, and an open form keeps what was typed in it.
+  const refused = [people.error, rules.error].some(
+    (error) =>
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403),
+  );
+  const canRead =
+    people.data !== undefined && rules.data !== undefined && !refused;
   if (open !== null && (!canRead || opened === undefined)) setOpen(null);
   if (doing !== null && !canRead) setDoing(null);
   const onRules = tab === "rules";
