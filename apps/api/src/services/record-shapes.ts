@@ -11,11 +11,13 @@ export const recordAnswer = z.object({
     .describe(
       "The account that wrote this version: a sign-in id or a service account's name.",
     ),
+  // Not required: mb and the client read an api older than this field.
   author_name: z
     .string()
     .nullable()
+    .optional()
     .describe(
-      "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+      "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
     ),
   version: z.number(),
   hidden: z.boolean(),

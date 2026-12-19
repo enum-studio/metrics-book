@@ -60,6 +60,18 @@ def test_records_text_marks_hidden_versions_and_escapes_values() -> None:
     assert records_text({"records": []}) == "No records."
 
 
+@pytest.mark.parametrize(
+    "operation", ["list_records", "find_records", "get_record_history"]
+)
+def test_a_record_from_an_api_without_author_names_is_read(operation: str) -> None:
+    older = {
+        "records": [{**RECORD, "attach_grain": None}],
+        **({"next_cursor": None} if operation == "find_records" else {}),
+    }
+    contracts.validate_response(operation, 200, older)
+    assert 'Author: "a\\"b"' in records_text(older)
+
+
 def test_record_operations_are_packaged_with_their_paths() -> None:
     listing = contracts.operation("list_records", json_response=True)
     assert (listing.method, listing.path) == ("GET", "/api/v1/records/{type}")
