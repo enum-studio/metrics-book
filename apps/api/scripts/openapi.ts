@@ -293,6 +293,7 @@ export const openApiApp = createApp({
     },
   },
   opsJobs: { current: notCalled, enqueue: notCalled, request: notCalled },
+  opsChain: { status: notCalled, start: notCalled },
   syncRequests: { list: notCalled, status: notCalled, enqueue: notCalled },
   syncReview: { act: notCalled, read: notCalled },
 } satisfies AppDeps);
@@ -524,6 +525,7 @@ export const contractDependencies = {
     enqueue: invalidInput,
   },
   syncReview: { act: invalidInput, read: invalidInput },
+  opsChain: { status: invalidInput, start: invalidInput },
   opsJobs: {
     current: invalidInput,
     enqueue: invalidInput,

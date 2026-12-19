@@ -439,6 +439,7 @@ it("blocks target sessions, product writes and every token escape before Better 
     ["PUT", "/api/v1/me/preferences"],
     ["POST", "/api/v1/admin/access"],
     ["GET", "/api/v1/ops/jobs"],
+    ["POST", "/api/v1/ops/chain"],
   ];
   for (const [method, path] of operations) {
     if (!method || !path) throw new Error("Incomplete operation");

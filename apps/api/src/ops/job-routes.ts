@@ -159,6 +159,55 @@ export function opsJobRoutes(
   jobs: OpsJobs,
 ): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
+  const { credential, context, queueSite, readSite, writeBody } = opsGuards(
+    authenticate,
+    resource,
+    sessionCookie,
+  );
+  const noQuery = (c: Context<AppEnv>) => {
+    if (new URL(c.req.url).search !== "")
+      throw invalid("query", "No query parameters are accepted.");
+  };
+  routes.post("/jobs/:job", credential, describeJob(true), queueSite, (c) =>
+    answer(c, async () => {
+      const input = await writeBody(c);
+      if (input instanceof Response) return input;
+      const job = JOB.safeParse(c.req.param("job"));
+      if (!job.success)
+        throw invalid(
+          "job",
+          "Choose ops_explain, ops_disk, bench, rollback or restore_test.",
+        );
+      return c.json(
+        await jobs.enqueue(context(c, noQuery), job.data, input.body),
+        202,
+      );
+    }),
+  );
+  routes.get(
+    "/rollback/current",
+    credential,
+    describeJob(false, true),
+    readSite,
+    (c) =>
+      answer(c, async () =>
+        c.json(await jobs.current(context(c, noQuery)), 200),
+      ),
+  );
+  routes.get("/requests/:id", credential, describeJob(false), readSite, (c) =>
+    answer(c, async () =>
+      c.json(await jobs.request(context(c, noQuery), c.req.param("id")), 200),
+    ),
+  );
+  return routes;
+}
+
+/** What every ops route that queues work, and the reads beside them, check first. */
+export function opsGuards(
+  authenticate: Authenticate,
+  resource: Resource,
+  sessionCookie: string,
+) {
   const origin = originCheck(new URL(resource.url).origin, sessionCookie);
   const boundBody = bodyLimit(MAX_BODY_BYTES);
   const credential = async (c: Context<AppEnv>, next: () => Promise<void>) => {
@@ -166,7 +215,10 @@ export function opsJobRoutes(
     c.set("principal", await authenticate(c, resource));
     await next();
   };
-  const context = (c: Context<AppEnv>): OpsContext => ({
+  const context = (
+    c: Context<AppEnv>,
+    check?: (c: Context<AppEnv>) => void,
+  ): OpsContext => ({
     principal: c.get("principal"),
     requestId: c.get("requestId"),
     validate: () => {
@@ -185,20 +237,29 @@ export function opsJobRoutes(
               "Run mb login --scope 'metrics:read ops:write' and retry the ops command.",
           },
         );
-      if (new URL(c.req.url).search !== "")
-        throw invalid("query", "No query parameters are accepted.");
+      check?.(c);
     },
   });
   const refuseWith = (rule: string) => (c: Context<AppEnv>) =>
     answer(c, () => Promise.reject(invalid("origin", rule, 403)));
   const queueRule =
     "Use a same-origin browser request or an API bearer without a session cookie.";
-  const queueSite = sameOrigin<AppEnv>({
-    origin: new URL(resource.url).origin,
-    refuse: refuseWith(queueRule),
-  });
-  routes.post("/jobs/:job", credential, describeJob(true), queueSite, (c) =>
-    answer(c, async () => {
+  return {
+    credential,
+    context,
+    queueSite: sameOrigin<AppEnv>({
+      origin: new URL(resource.url).origin,
+      refuse: refuseWith(queueRule),
+    }),
+    readSite: sameOrigin<AppEnv>({
+      origin: new URL(resource.url).origin,
+      navigation: true,
+      refuse: refuseWith("Read ops reports from this site's own page."),
+    }),
+    /** The JSON of a write from this site, or the answer that refuses its size. */
+    writeBody: async <Path extends string>(
+      c: Context<AppEnv, Path>,
+    ): Promise<{ body: unknown } | Response> => {
       // A session cookie with no Origin, which the global guard refuses too.
       if (await origin(c, async () => {}))
         throw invalid("origin", queueRule, 403);
@@ -219,38 +280,12 @@ export function opsJobRoutes(
           413,
         );
       }
-      let input: unknown;
       try {
-        input = await c.req.json();
+        return { body: await c.req.json() };
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
         throw invalid("body", "Send a valid JSON object.");
       }
-      const job = JOB.safeParse(c.req.param("job"));
-      if (!job.success)
-        throw invalid(
-          "job",
-          "Choose ops_explain, ops_disk, bench, rollback or restore_test.",
-        );
-      return c.json(await jobs.enqueue(context(c), job.data, input), 202);
-    }),
-  );
-  const readSite = sameOrigin<AppEnv>({
-    origin: new URL(resource.url).origin,
-    navigation: true,
-    refuse: refuseWith("Read ops reports from this site's own page."),
-  });
-  routes.get(
-    "/rollback/current",
-    credential,
-    describeJob(false, true),
-    readSite,
-    (c) => answer(c, async () => c.json(await jobs.current(context(c)), 200)),
-  );
-  routes.get("/requests/:id", credential, describeJob(false), readSite, (c) =>
-    answer(c, async () =>
-      c.json(await jobs.request(context(c), c.req.param("id")), 200),
-    ),
-  );
-  return routes;
+    },
+  };
 }

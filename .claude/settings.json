@@ -36,6 +36,8 @@
       "Bash(uv run mb *ops *explain*)",
       "Bash(mb *ops *restore-test*)",
       "Bash(uv run mb *ops *restore-test*)",
+      "Bash(mb *ops*refresh*)",
+      "Bash(uv run mb *ops*refresh*)",
       "Bash(mb *auth *token*)",
       "Bash(uv run mb *auth *token*)",
       "Bash(mb *sa *keygen*)",

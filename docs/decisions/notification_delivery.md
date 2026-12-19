@@ -308,7 +308,7 @@ api does not send it again. A lane from before the limit on messages does not
 know the claim of a last message, also during a deploy that starts the api first,
 so it sends every message but that one, and the next check queues it again. Roll
 back the jobs image with the api, or expect the alerts waiting at that moment in
-the inbox only. A lane from before migration 0151 also reports `invalid` for a
+the inbox only. A lane from before migration 0152 also reports `invalid` for a
 message that left, when the provider's answer did not fit. With the newer
 database that message does not count against a limit, so a person can get
 more than it allows.
@@ -318,7 +318,7 @@ api reads an admin's notice about a channel as a question, and the inbox of ever
 admin who has one fails. The down migration deletes those notices. An alert check
 that waits for another try holds nothing up: the older api takes it at once.
 
-Run `down/0151` and then `down/0150` before it when the api goes back to a
+Run `down/0152` and then `down/0150` before it when the api goes back to a
 version without a limit on messages, for two reasons. That api reads a team's
 history strictly, and the list of a team's alerts fails on a change that holds
 `max_messages`. And it has no words for an admin's notice that a limit held a

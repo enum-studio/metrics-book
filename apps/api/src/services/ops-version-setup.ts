@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { RUNNER_GONE } from "./models-state.js";
 import type { OpsCheck, OpsItem } from "./ops-contracts.js";
 
 /** How long a version may go without a job before that is a fault. */
@@ -33,13 +34,11 @@ export type SetupRequest = { job: string; requested_at: Date };
  * sentence records.py writes for a run whose runner is gone.
  */
 const RUNS = `select id,job,status,started_at,finished_at,
-  status='running' and not exists(select from pg_catalog.pg_locks
-    where locktype='advisory' and granted and objsubid=2
-      and (classid::int,objid::int)=(hashtext('metrics_book.run'),hashtext(newest.id::text))) as abandoned,
+  ${RUNNER_GONE} as abandoned,
   case when error='the runner stopped mid-run' then 'runner_stopped'
     else substring(error from '^([A-Za-z][A-Za-z0-9_.]{0,79})(?::|$)') end as error,
   case when status='failed' then (
-    select name from run_step where run_id=newest.id and run_step.status='failed'
+    select name from run_step where run_id=r.id and run_step.status='failed'
       and name not like 'source_proof:%'
     order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
   ) end as step
@@ -48,7 +47,7 @@ from (
   where git_sha=$1 and trigger != 'bench' and status != 'skipped'
     and (trigger='deploy' or job in ('catalog','transform','chain'))
   order by job,started_at desc,id desc
-) newest order by started_at desc,id desc`;
+) r order by started_at desc,id desc`;
 /** A chain or transform names no SHA: the worker of the version takes it. */
 const REQUESTS = `select job,requested_at from job_request
 where taken_at is null and completed_at is null

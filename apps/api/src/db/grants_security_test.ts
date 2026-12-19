@@ -44,7 +44,7 @@ const INSERT_RUN =
 const INSERT_RUN_STEP = `insert into run_step (run_id, name, kind, started_at, wall_ms, status)
   values ($1, $2, $3, now(), 12, $4) returning id`;
 const INSERT_JOB_REQUEST =
-  "insert into job_request (job, requested_by) values ('chain', 'test') returning id";
+  "insert into job_request (job, requested_by) values ('ops_disk', 'test') returning id";
 
 it.each(["report_preview", "page_preview"])(
   "gives %s exactly the jobs writer and api reader grants",
@@ -353,7 +353,17 @@ describe("api_rw", () => {
         inserted.rows[0]?.id,
       ]);
     });
-    expect(rows).toEqual([{ job: "chain" }]);
+    expect(rows).toEqual([{ job: "ops_disk" }]);
+    await expect(
+      asRole("api_rw", (session) =>
+        session.query(
+          "insert into job_request (job, requested_by) values ('chain', 'test')",
+        ),
+      ),
+    ).rejects.toMatchObject({
+      code: CHECK_VIOLATION,
+      constraint: "job_request_api_enqueue_check",
+    });
     await expect(
       asRole("api_rw", (session) =>
         session.query("update job_request set taken_at = now()"),
@@ -2963,7 +2973,11 @@ const SYNC_FUNCTIONS = [
   ["sync_decide", true, ["api_rw"]],
   ["sync_enqueue_manual", true, ["api_rw"], 12],
   ["sync_generation_leased", true, ["jobs_rw"]],
-  ["sync_job_args_valid", false, ["api_rw", "jobs_rw", "sync_owner"]],
+  [
+    "sync_job_args_valid",
+    false,
+    ["api_rw", "chain_owner", "jobs_rw", "sync_owner"],
+  ],
   ["sync_job_enqueue_guard", false, []],
   ["sync_limits_valid", false, ["sync_owner"]],
   ["sync_lock", false, ["sync_owner"]],

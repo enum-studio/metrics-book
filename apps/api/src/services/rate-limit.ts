@@ -18,6 +18,11 @@ export const OPS_REQUEST_RATE_LIMIT: RateLimit = {
   limit: 120,
   windowSeconds: 60,
 };
+/** Runs a person may ask to start in an hour, refused ones included. */
+export const CHAIN_START_RATE_LIMIT: RateLimit = {
+  limit: 5,
+  windowSeconds: 3600,
+};
 /** Questions a person may file in an hour, on top of the database's 50 a day. */
 export const QUESTION_RATE_LIMIT: RateLimit = {
   limit: 10,
@@ -95,6 +100,7 @@ export type RateBucket =
   | "query"
   | "alert_preview"
   | "ops_request"
+  | "chain_start"
   | "question"
   | "question_answer"
   | "question_verify"
@@ -223,6 +229,7 @@ export function createRateLimiter(
     purpose?: "dataset_query",
   ): RateLimit => {
     if (bucket === "ops_request") return OPS_REQUEST_RATE_LIMIT;
+    if (bucket === "chain_start") return CHAIN_START_RATE_LIMIT;
     if (bucket === "question") return QUESTION_RATE_LIMIT;
     if (bucket === "question_answer") return QUESTION_ANSWER_RATE_LIMIT;
     if (bucket === "question_verify") return QUESTION_VERIFY_RATE_LIMIT;
@@ -392,11 +399,13 @@ export function createRateLimiter(
     ) {
       if (principal.kind === "anonymous" && hasAnonymousAdmission())
         return { allowed: true };
-      const reportFirstRefusal = bucketOrFirstRefusal === true;
       const bucket =
         typeof bucketOrFirstRefusal === "string"
           ? bucketOrFirstRefusal
           : "query";
+      // Both audit a window's first refusal and no later one.
+      const reportFirstRefusal =
+        bucketOrFirstRefusal === true || bucket === "chain_start";
       if (options.warmUncounted === true && warmQuery(principal, bucket))
         return { allowed: true };
       if (purpose === "prefetch") {

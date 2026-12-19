@@ -45,7 +45,7 @@ export type OpsContext = {
 };
 export type OpsAction = <T>(
   context: OpsContext,
-  action: "read" | "queue" | "rollback",
+  action: "read" | "queue" | "rollback" | "run",
   resourceId: string,
   work: (
     recordDataset: (
@@ -55,6 +55,13 @@ export type OpsAction = <T>(
       resource?: { kind: "dataset" | "record_type"; reason: string },
     ) => Promise<void>,
   ) => Promise<T>,
-  detail?: { job: string; load?: () => Promise<string | undefined> },
+  detail?: {
+    job: string;
+    load?: () => Promise<string | undefined>;
+    /** Counted here instead of with the other operational requests. */
+    bucket?: "chain_start";
+    /** What the person confirmed, kept with the decision. */
+    confirmed?: { replaces?: string; rollback_run?: string };
+  },
   resolveResourceId?: () => Promise<string>,
 ) => Promise<T>;

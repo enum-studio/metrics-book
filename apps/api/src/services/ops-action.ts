@@ -10,6 +10,24 @@ export const auditTarget = (value: string) =>
     value,
   )?.[0];
 
+/** What only a person may do, whatever a project's own policy allows. */
+const PERSON_ONLY: ReadonlySet<string> = new Set(["queue", "rollback", "run"]);
+
+/**
+ * An MCP connector and a declared app (access/apps.yml) act for a person in a
+ * client of someone else's making: neither reads or runs the stack's
+ * operations, whatever the person's roles.
+ */
+export const delegatedTo = ({
+  via,
+  client_id,
+}: OpsContext["principal"]): "mcp" | "app" | null =>
+  via === "mcp"
+    ? "mcp"
+    : client_id !== null && appOfClient(client_id) !== null
+      ? "app"
+      : null;
+
 export function queueCredentialAllowed(
   principal: OpsContext["principal"],
 ): boolean {
@@ -44,6 +62,8 @@ export function createOpsAction(deps: {
         resource: { kind: "ops", id: resourceId },
         decision,
         status,
+        ...(status === "decided" &&
+          detail?.confirmed && { confirmed: detail.confirmed }),
         ...(job !== undefined
           ? { reason: job }
           : reason !== undefined
@@ -59,7 +79,7 @@ export function createOpsAction(deps: {
         {
           field: "permission",
           value: action,
-          rule: `ops/${action}${["queue", "rollback"].includes(action) ? " and a person" : ""}`,
+          rule: `ops/${action}${PERSON_ONLY.has(action) ? " and a person" : ""}`,
           suggestion: "Ask an administrator for the required ops permission.",
         },
       );
@@ -74,12 +94,14 @@ export function createOpsAction(deps: {
       try {
         taken = await deps.limiter.take(
           context.principal,
-          detail ? "ops_request" : "query",
+          detail ? (detail.bucket ?? "ops_request") : "query",
         );
       } catch (cause) {
         throw unavailable(cause);
       }
-      if (!taken.allowed)
+      if (!taken.allowed) {
+        if (detail?.bucket && taken.first === true)
+          await record("deny", "rate_limited");
         throw new ServiceError(
           429,
           "rate_limited",
@@ -88,31 +110,24 @@ export function createOpsAction(deps: {
           {
             field: "principal",
             value: "exhausted",
-            rule: detail
-              ? "Operational requests must fit their per-principal allowance of 120 per minute."
-              : "Requests must fit the shared per-principal query allowance.",
+            rule: detail?.bucket
+              ? "A person may ask to start a run 5 times an hour, refused attempts included."
+              : detail
+                ? "Operational requests must fit their per-principal allowance of 120 per minute."
+                : "Requests must fit the shared per-principal query allowance.",
             suggestion: `Retry after ${String(taken.retryAfter)} seconds.`,
           },
         );
+      }
     };
     try {
       if (!emergencyRollback) {
         await charge();
       }
-      // An MCP connector and a declared app (access/apps.yml) act for a
-      // person in a client of someone else's making: neither reads or runs
-      // the stack's operations, whatever the person's roles.
-      const delegated =
-        context.principal.via === "mcp"
-          ? "mcp"
-          : context.principal.client_id !== null &&
-              appOfClient(context.principal.client_id) !== null
-            ? "app"
-            : null;
+      const delegated = delegatedTo(context.principal);
       if (
         delegated !== null ||
-        (["queue", "rollback"].includes(action) &&
-          context.principal.kind !== "person")
+        (PERSON_ONLY.has(action) && context.principal.kind !== "person")
       ) {
         if (emergencyRollback) await charge();
         await record("deny", "forbidden", delegated ?? "service_account");

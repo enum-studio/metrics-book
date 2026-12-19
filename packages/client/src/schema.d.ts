@@ -1839,6 +1839,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ops/chain": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the newest run of the whole chain
+     * @description Its state, and what starting a run would need confirmed now. With `id`, that one chain request.
+     */
+    get: operations["ops_chain"];
+    put?: never;
+    /**
+     * Start a run of the whole chain
+     * @description Loads every source, rebuilds the models and publishes the reports, which checks the alert rules and starts the syncs that follow a publish. Answers 202 before it runs. One run is pending or running at a time, and the project limits the runs of a day.
+     */
+    post: operations["ops_start_chain"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ops/check": {
     parameters: {
       query?: never;
@@ -3201,6 +3225,50 @@ export interface components {
       }[];
       values_truncated: boolean;
     };
+    ChainStartBody: {
+      confirm?: {
+        /** Format: date-time */
+        replaces?: string;
+        /** Format: uuid */
+        rollback_run?: string;
+      };
+    };
+    ChainStarted: {
+      alert_rules: number;
+      replaces: string | null;
+      /** Format: uuid */
+      request_id: string;
+      syncs: number;
+    };
+    ChainStatus: {
+      request: {
+        finished_at: string | null;
+        /** Format: uuid */
+        id: string;
+        requested_at: string;
+        started_at: string | null;
+        /** @enum {string} */
+        state:
+          "requested" | "running" | "stopped" | "passed" | "failed" | "skipped";
+      } | null;
+      start: {
+        alert_rules: number;
+        blocked: {
+          /** @enum {string} */
+          error:
+            | "ops_busy"
+            | "rollback_pending"
+            | "chain_limit"
+            | "chain_limit_unset";
+          message: string;
+          suggestion: string;
+        } | null;
+        replaces: string | null;
+        rollback_run: string | null;
+        syncs: number;
+        usual_seconds: number | null;
+      };
+    };
     ConnectionList: {
       connections: {
         client: {
@@ -4225,6 +4293,10 @@ export interface components {
         | "invalid_status"
         | "invalid_to"
         | "invalid_via"
+        | "chain_limit"
+        | "chain_limit_unset"
+        | "confirmation_required"
+        | "rollback_pending"
         | "key_exists"
         | "key_not_found"
         | "key_pair_not_allowed"
@@ -11829,6 +11901,7 @@ export interface operations {
         };
         content: {
           "application/json": {
+            can_start_run?: boolean;
             models?: {
               broke_at: ("transform" | "publish") | null;
               run_id: string | null;
@@ -22333,6 +22406,241 @@ export interface operations {
             | components["schemas"]["Refusal"]
             | components["schemas"]["AuthRefusal"]
             | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  ops_chain: {
+    parameters: {
+      query?: {
+        id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChainStatus"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  ops_start_chain: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChainStartBody"];
+      };
+    };
+    responses: {
+      /** @description Queued for the isolated jobs lane. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChainStarted"];
+        };
+      };
+      /** @description The request is invalid. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request limit was reached. */

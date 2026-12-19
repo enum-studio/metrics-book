@@ -10,7 +10,7 @@ from metrics_book.dev import DevError
 
 # Above the well-known range and below the ephemeral range macOS allocates
 # from (49152 and up), so an unrelated outbound socket does not take it. The
-# planner's databases use 20000 to 29999.
+# API tests' services use 10000 to 32499.
 FIRST_PORT = 30000
 PORT_COUNT = 10000
 

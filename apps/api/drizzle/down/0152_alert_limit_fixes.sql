@@ -1,4 +1,4 @@
--- Reverses 0151: a limit changed during a check fails that check again.
+-- Reverses 0152: a limit changed during a check fails that check again.
 drop function public.alert_personal_limit(text,text,text,text,uuid,uuid,jsonb,text);
 --> statement-breakpoint
 create function public.alert_personal_limit(owner_id text,target uuid,new_limit jsonb,week_starts text) returns boolean

@@ -1386,11 +1386,11 @@ it("goes back to the schema of 0149 with its down migration, and keeps what it c
   );
 });
 
-it("goes back to the schema of 0150 with the down migration of 0151", async () => {
+it("goes back to the schema of 0151 with the down migration of 0152", async () => {
   let before: string[] = [];
   await withMigrationDatabase(
     "alert_limit_before_fixes",
-    "0150_alert_message_limit",
+    "0151_run_now",
     async ({ owner: migrating, migrateUp }) => {
       await migrateUp();
       before = await shape(migrating);
@@ -1398,12 +1398,12 @@ it("goes back to the schema of 0150 with the down migration of 0151", async () =
   );
   await withMigrationDatabase(
     "alert_limit_fixes",
-    "0151_alert_limit_fixes",
+    "0152_alert_limit_fixes",
     async ({ owner: migrating, migrateUp }) => {
       await migrateUp();
       expect(await shape(migrating)).not.toEqual(before);
       const down = await readFile(
-        "drizzle/down/0151_alert_limit_fixes.sql",
+        "drizzle/down/0152_alert_limit_fixes.sql",
         "utf8",
       );
       for (const statement of down.split("--> statement-breakpoint"))

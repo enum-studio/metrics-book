@@ -33,6 +33,30 @@ begin
     raise exception 'Incompatible sync_owner membership' using errcode='42501';
   end if;
 
+  -- The owner of request_chain, the one way the API starts a chain
+  -- (docs/specs/2026-12-18-run-now.md, S5), under the same rules as sync_owner.
+  if not exists(select from pg_roles where rolname='chain_owner') then
+    create role chain_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+  end if;
+  if exists(select from pg_roles where rolname='chain_owner' and (
+    rolcanlogin or rolinherit or rolsuper or rolcreatedb or rolcreaterole
+    or rolreplication or rolbypassrls or rolconnlimit <> -1
+    or rolvaliduntil is not null or rolconfig is not null
+  )) or exists(select from pg_db_role_setting where setrole='chain_owner'::regrole)
+    or exists(select from pg_auth_members where member='chain_owner'::regrole)
+    or exists(select from pg_auth_members where roleid='chain_owner'::regrole
+      and member <> 'migrator'::regrole) then
+    raise exception 'Incompatible chain_owner role' using errcode='42501';
+  end if;
+  if not exists(select from pg_auth_members where roleid='chain_owner'::regrole
+    and member='migrator'::regrole) then
+    grant chain_owner to migrator with admin false, inherit false, set true;
+  end if;
+  if exists(select from pg_auth_members where roleid='chain_owner'::regrole
+    and member='migrator'::regrole and (admin_option or inherit_option or not set_option)) then
+    raise exception 'Incompatible chain_owner membership' using errcode='42501';
+  end if;
+
   if not exists (select from pg_roles where rolname = 'sync_grant_consumer') then
     create role sync_grant_consumer nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
   end if;

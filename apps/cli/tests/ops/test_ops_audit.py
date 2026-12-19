@@ -66,6 +66,8 @@ def test_ops_discovers_only_installed_leaves() -> None:
     assert not hasattr(group, "command")
     assert [command.name for command in group.app.registered_commands] == [
         "audit",
+        "refresh",
+        "refresh-status",
         "explain",
         "disk",
         "bench",

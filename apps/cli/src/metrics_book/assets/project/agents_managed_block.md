@@ -806,7 +806,13 @@ which, over which joins, and what a reader without a policy tag gets.
 (`metric_values.unreachable_field`); a join written with `=` or another operator
 than `>` and `-` counts as a way even where it is inactive. An interval join
 (`many_to_many`) counts only beside a join of the same two models, since anfra may
-take it instead: make it inactive, or leave the column out. It notes one over a two-way join
+take it instead: make it inactive, or leave the column out. A dimension worked out
+from another model needs one way alone from its own model to that one, whatever else
+the rows lead to. The lists leave it out where there is none, or where its definition
+holds anything not certain: a metric, another model's measure, a model named whole,
+`with_relationships` or an unknown word. `mb check` notes that as
+`metric_values.rows_unused` and says what would show it.
+`mb check` notes a column over a two-way join
 (`metric_values.rows_two_way`), and what to check first: that join drops a row
 that finds nothing, and the list is then made again without the column, named in
 `dropped_columns`. It also notes a choice that some list never shows
@@ -901,11 +907,22 @@ projection. The default window is 24h. Enqueue leaves are
 `ops/rollback` permission. `mb ops request <id> --watch --json --url <origin>`
 inspects the actual worker outcome; `--wait 0` on enqueue means accepted, not done.
 
+`mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by
+default). Run it only when a person tells you to: it sends alerts and starts syncs
+that follow a publish, and its answer counts both. It refuses with
+`ops.confirmation_required` when it takes the place of a planned run or publishes
+over a rollback, and prints the command that confirms it; let the person decide.
+`--wait N` follows it, `--dry-run` starts nothing, and
+`mb ops refresh-status --json` reads the newest run. Both say in `start.blocked`
+why a start would be refused. `manual_runs_per_day` in `stack.yml` (10, from 0 to
+100, 0 for none) limits the runs started by hand in one UTC day;
+`max_chain_runs_per_day` can allow fewer. The schedule stays in git.
+
 Request `ops:write` explicitly with `mb login --scopes ops:write --url <origin>`
 after an ordinary read login. A person approves on the device page. The grant
 lasts at most one hour, has no refresh token, and stays separate from the read
-login in `~/.config/mb/ops-write.json`, mode 0600. Rollback spends the local copy
-under the credential lock before sending, and restores it only for a definite
+login in `~/.config/mb/ops-write.json`, mode 0600. Rollback and refresh spend the local copy
+under the credential lock before sending, and restore it only for a definite
 refusal. Other jobs retain it until expiry. An enqueue 401 removes a rejected
 grant. `mb logout --url <origin> --json` removes both local credentials, including
 a corrupt write file. Same-user processes can read and copy the grant; the server

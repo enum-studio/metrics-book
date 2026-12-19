@@ -150,6 +150,8 @@ All paths below start with `/api/v1`; JSON replies use `OpsReport` or `OpsReques
 | GET `/ops/disk/{request_id}` | `ops_disk_report` | `ops disk` after completion | ops/read, report |
 | POST `/ops/jobs/{job}` | `ops_enqueue_job` | `ops explain`, `ops disk`, `ops bench`, `ops rollback`, `ops restore-test` | person-only queue for explain/disk; person-only rollback for bench/rollback/restore-test; HTTP 202 request |
 | GET `/ops/rollback/current` | `ops_rollback_current` | `ops rollback` without `--expect` | ops/read and audit; nullable confirmed run id; queues nothing |
+| GET `/ops/chain` | `ops_chain` | `ops refresh-status` | ops/read and audit; the chain that is going, or else the last one that ran, and what a start needs confirmed |
+| POST `/ops/chain` | `ops_start_chain` | `ops refresh` | person-only ops/run; HTTP 202 request id and counts |
 | GET `/ops/requests/{id}` | `ops_request` | `ops request <id> --watch --wait 60` | ops/read plus dataset/query for query plans, request |
 | GET `/ops/metrics` | `ops_metrics` | None | ops/read, Prometheus text |
 | GET `/admin/audit` | `read_audit` | `ops audit` | Person plus admin/read_audit, existing AuditPage |

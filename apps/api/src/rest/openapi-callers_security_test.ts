@@ -386,6 +386,7 @@ const UNMOUNTED: string[] = [
   "list_saved_views",
   "list_secrets",
   "list_usage",
+  "ops_chain",
   "ops_check",
   "ops_diff",
   "ops_disk_report",
