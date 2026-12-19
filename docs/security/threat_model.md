@@ -927,6 +927,12 @@ file and grants no read or write operation.
   `q=0`. `*/*` and `text/htmlx` do not count. Every other request without one
   gets 401. A screen sends such a browser there too when its cookie is dead
   (signed out, expired, forged) and it sends no `Authorization` header.
+  The one address that is not carried as written is Access and its old People
+  address with a search (`q`), which can hold an email: the API redirects to
+  the tab and list alone, to the screen or to sign-in's `return`, with
+  `no-store` and `no-referrer`, and the screens keep a typed search out of the
+  address. The first request still carries what was saved, so a proxy log or
+  browser history from before can hold it.
   `/assets/:name` keeps 401, as does a GET or HEAD of a screen that asks for
   no page or sends a token. A removed person keeps 403. With a cookie, POST,
   PUT, PATCH and DELETE of a screen answer 404 with our own origin and 403
