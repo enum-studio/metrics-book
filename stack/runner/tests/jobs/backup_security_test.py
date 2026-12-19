@@ -60,6 +60,9 @@ BACKUP_IN = frozenset(
         "notification_setting",
         "alert_message",
         "alert_message_event",
+        # What a Slack channel was told, or a restored alert tells it all again.
+        "alert_channel_event",
+        "alert_channel_refusal",
         "delivery_configuration",
         "sync_admission",
         "sync_authorization_request",

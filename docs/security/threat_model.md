@@ -768,7 +768,17 @@ file and grants no read or write operation.
     (`many_to_many`) counts only beside a join of the same two models, as anfra
     takes it over no other way. Where the catalog is cut short
     or cannot say, no joined column is taken but the date the period filters on,
-    which the list's own filter reads over the same way.
+    which the list's own filter reads over the same way. That date goes where an
+    interval join stands beside a join on the way. A dimension that is worked
+    out from others is held to the same ways, masked keys and row rules, by the
+    models its definition names. There the way from the dimension's own model has
+    to be sure, as anfra takes no other, and the way from the row does not count.
+    It is left out where its definition holds anything not known for certain,
+    such as a metric, a model named whole or a join it sets itself, and where the
+    catalog is cut short. Its tags are those the catalog sync gives it from what
+    it reads. The limit: names in `@sql` are read inside `{{ }}` only, so SQL in a
+    definition can read other rows or tables and these ways do not see it. Only a
+    project's author can write that, in git and through review, and no caller can.
     An entity page's label is never filled in by default where it, its key or the
     id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a
@@ -13035,6 +13045,11 @@ cannot set `reset_at`, delete a notification or write a message itself.
   session under impersonation and a connector token are refused. Another
   person's alert, another team's and a missing one read the same. The name of a
   project alert gets one fixed refusal, which does not say whether it exists.
+- What decides. A team reset needs the Cerbos decision on the metric, as an
+  edit does. A personal reset asks Cerbos nothing: it rests on the own-account
+  check, the caller's live sign-in and an alert of their own, in the api and
+  again in the definer. It shows no number: the new check asks Cerbos for the
+  owner before it reads one.
 - What it can reach. One rule, by its id, and only two dates: the first day of
   its last complete period and of the one after it, for a check that ran past
   midnight. The definer bounds the first to the rule's grain, so an api bug

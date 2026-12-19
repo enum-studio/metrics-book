@@ -33,6 +33,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   hidden: false,
   primary_key: false,
   calculated: false,
+  reads: [],
   tags: [],
   locked: false,
   ...rest,
@@ -86,6 +87,17 @@ const joins = joinsFrom([
   ["orders.created", "days.day"],
   ["days.month", "cohorts.month"],
 ]);
+// What each model's measures read.
+const MEASURES: Record<string, Record<string, string[] | null>> = {
+  orders: {
+    total: ["orders.order_id"],
+    doubled: ["orders.total"],
+    abroad: ["orders.order_id", "customers.country"],
+    of_lines: ["lines.count"],
+    unread: null,
+  },
+  lines: { count: ["lines.line_id"] },
+};
 function lay(
   part: Partial<RowList> & { model: string },
   models = MODELS,
@@ -104,6 +116,7 @@ function lay(
     models: Object.entries(models).map(([name, fields]) => ({
       name,
       label: null,
+      measures: MEASURES[name] ?? {},
       fields,
     })),
     relationships,
@@ -183,6 +196,31 @@ describe("the columns of a list", () => {
       "cohorts.cohort_id",
       "= sales",
       "cohorts.month",
+    ]);
+  });
+
+  it("takes no date past a join that an interval join stands beside", () => {
+    const over = (a: string, b: string, model: string) =>
+      lay({ model }, MODELS, "days.day", false, {}, "all", joins, {
+        truncated: false,
+        unsure_joins: [],
+        interval_joins: [[a, b]],
+      })?.columns.map(({ field: at, role }) => [at, role]);
+    // The filter may take the interval join, which finds a line many days.
+    for (const [a, b] of [
+      ["orders", "days"],
+      ["days", "orders"],
+    ] as const) {
+      const lines = over(a, b, "lines");
+      expect(lines?.filter(([at]) => at?.startsWith("days."))).toEqual([]);
+      const orders = over(a, b, "orders");
+      expect(orders).toContainEqual(["orders.created", "other"]);
+      expect(orders?.map(([, role]) => role)).not.toContain("date");
+    }
+    // Elsewhere it changes nothing.
+    expect(over("customers", "days", "lines")).toContainEqual([
+      "days.day",
+      "date",
     ]);
   });
 
@@ -656,6 +694,233 @@ describe("the columns a project chooses", () => {
             expect(laid?.columns.every(({ link }) => link === null)).toBe(true);
           expect(fieldsOf(laid)).toContain("orders.customer_id");
         }
+    });
+  });
+
+  describe("a dimension worked out from another model", () => {
+    const reading = (
+      at: "orders" | "customers",
+      reads: string[] | null,
+      more: Field[] = [],
+    ): Record<string, Field[]> => ({
+      ...PEOPLE,
+      [at]: [
+        ...((PEOPLE as Record<string, Field[]>)[at] ?? []),
+        field("worked_out", { calculated: true, reads }),
+        ...more,
+      ],
+    });
+    const HOME = reading("orders", ["customers.country"]);
+    const shownOf = (
+      models: Record<string, Field[]>,
+      model = "orders",
+      told: Partial<Parameters<typeof lay>[7]> = {},
+      part: Partial<RowList> = {},
+      chosen = "orders.worked_out",
+    ) =>
+      lay(
+        { model, ...part },
+        models,
+        "days.day",
+        false,
+        choosing(chosen),
+        "all",
+        joins,
+        { truncated: false, unsure_joins: [], interval_joins: [], ...told },
+      )?.columns.some((each) => each.field === chosen);
+
+    it("is taken only where one way leads to that model", () => {
+      const beside: [string, string][] = [["customers", "orders"]];
+      for (const model of ["orders", "lines"]) {
+        expect(shownOf(HOME, model)).toBe(true);
+        expect(shownOf(HOME, model, { interval_joins: beside })).toBe(false);
+        expect(shownOf(HOME, model, { unsure_joins: beside })).toBe(false);
+        expect(shownOf(HOME, model, { unsure_joins: null })).toBe(false);
+        expect(shownOf(HOME, model, { truncated: true })).toBe(false);
+      }
+      // A join the number sets is not the dimension's.
+      expect(shownOf(HOME, "orders", {}, { switches: beside })).toBe(true);
+      // Nor is a model nothing is told of.
+      expect(shownOf(reading("orders", ["staff.name"]))).toBe(false);
+    });
+
+    it("goes the way of its own model alone, whatever else the rows lead to", () => {
+      // An order ships to a city of its own, beside its customer's home.
+      const customers = reading("customers", ["cities.name"]);
+      const homes = {
+        ...customers,
+        orders: [
+          ...(customers.orders ?? []),
+          field("city_id"),
+          field("buyer_home", { reads: ["customers.worked_out"] }),
+        ],
+        cities: [key("city_id"), field("name")],
+      };
+      const lives = ["customers.country", "cities.city_id"];
+      const ships = ["orders.city_id", "cities.city_id"];
+      const over = (
+        more: string[][],
+        told: Partial<Parameters<typeof lay>[7]> = {},
+      ) =>
+        ["customers.worked_out", "orders.buyer_home"].flatMap((at) =>
+          [
+            { model: "orders" },
+            { model: "orders", counted: "orders.customer_id" },
+          ].map((part) =>
+            lay(
+              part,
+              homes,
+              "days.day",
+              false,
+              choosing(at),
+              "all",
+              [...joins, ...joinsFrom(more)],
+              {
+                truncated: false,
+                unsure_joins: [],
+                interval_joins: [],
+                ...told,
+              },
+            )?.columns.some((each) => each.field === at),
+          ),
+        );
+      // A list of the customers counted shows no column of the orders.
+      const shown = [true, true, true, false];
+      const none = [false, false, false, false];
+      expect(over([lives])).toEqual(shown);
+      expect(over([lives, ships])).toEqual(shown);
+      expect(over([ships])).toEqual(none);
+      for (const [pair, expected] of [
+        [["orders", "cities"], shown],
+        [["customers", "cities"], none],
+      ] as const)
+        for (const told of ["interval_joins", "unsure_joins"])
+          expect(
+            over([lives], { [told]: [pair] }),
+            `${told} of ${pair.join(" and ")}`,
+          ).toEqual(expected);
+    });
+
+    it("is left out of a cut catalog, also one of its own model alone", () => {
+      const own = reading("orders", ["orders.email"]);
+      expect(shownOf(own)).toBe(true);
+      for (const told of [{ truncated: true }, { unsure_joins: null }]) {
+        expect(shownOf(own, "orders", told)).toBe(false);
+        expect(shownOf(own, "orders", told, {}, "orders.customer_id")).toBe(
+          true,
+        );
+      }
+    });
+
+    it("dates a row only where it may be a column", () => {
+      const roleOf = (reads: string[] | null, chosen: object) => {
+        const month = field("worked_out", { type: "date", reads });
+        return lay(
+          { model: "orders" },
+          { ...PEOPLE, orders: [...(MODELS.orders ?? []), month] },
+          "orders.worked_out",
+          false,
+          chosen,
+        )?.columns.find((each) => each.field === "orders.worked_out")?.role;
+      };
+      for (const chosen of [{}, choosing("orders.worked_out")]) {
+        expect(roleOf([], chosen)).toBe("date");
+        expect(roleOf(["days.month"], chosen)).toBe("date");
+        for (const unsure of [null, ["lines.count"], ["cohorts.unknown"]])
+          expect(roleOf(unsure, chosen)).toBeUndefined();
+      }
+    });
+
+    it("is left out where it names another's measure or what is not certain", () => {
+      expect(shownOf(reading("orders", null))).toBe(false);
+      for (const name of [
+        "lines.count",
+        "orders.of_lines",
+        "orders.unread",
+        "orders.unknown",
+      ])
+        expect(shownOf(reading("orders", [name])), name).toBe(false);
+      const through = reading(
+        "orders",
+        ["orders.home"],
+        [field("home", { reads: null })],
+      );
+      expect(shownOf(through)).toBe(false);
+    });
+
+    it("is followed through a measure of its own model", () => {
+      const beside: [string, string][] = [["customers", "orders"]];
+      for (const [name, sure] of [
+        ["orders.total", true],
+        ["orders.doubled", true],
+        ["orders.abroad", false],
+      ] as const) {
+        const models = reading("orders", [name]);
+        expect(shownOf(models), name).toBe(true);
+        expect(
+          shownOf(models, "orders", { interval_joins: beside }),
+          name,
+        ).toBe(sure);
+      }
+    });
+
+    it("is followed through the fields it names", () => {
+      const through = reading(
+        "orders",
+        ["orders.home"],
+        [field("home", { reads: ["customers.country"] })],
+      );
+      const beside: [string, string][] = [["customers", "orders"]];
+      expect(shownOf(through)).toBe(true);
+      expect(shownOf(through, "orders", { interval_joins: beside })).toBe(
+        false,
+      );
+    });
+
+    it("may add up the rows that lead to its own model", () => {
+      const spent = reading("customers", ["orders.order_id"]);
+      const at = "customers.worked_out";
+      expect(shownOf(spent, "customers", {}, {}, at)).toBe(true);
+      expect(
+        shownOf(
+          spent,
+          "customers",
+          { interval_joins: [["customers", "orders"]] },
+          {},
+          at,
+        ),
+      ).toBe(false);
+    });
+
+    it("is joined as a column of that model is", () => {
+      const chosen = ["orders.worked_out"];
+      // Its join may lose a row, and may be left out for it.
+      const early = reading("orders", ["days.month"]);
+      expect(laying("orders", chosen, early).at(chosen[0] ?? "")).toMatchObject(
+        { loses: true, joined: true },
+      );
+      for (const taken of ["lossless", "own"] as const)
+        expect(
+          laying("orders", chosen, early, { taken }).dropped.map(
+            ({ name }) => name,
+          ),
+        ).toEqual(["worked_out"]);
+      // No query joins on a masked key, or past the model a row rule reads.
+      const closed = {
+        ...HOME,
+        customers: (HOME.customers ?? []).map((each) =>
+          each.name === "customer_id"
+            ? { ...each, tags: [tag("sha256")] }
+            : each,
+        ),
+      };
+      expect(laying("orders", chosen, closed).hidden).toContain("worked_out");
+      expect(
+        laying("orders", chosen, HOME, { ruled: ["orders"] }).hidden,
+      ).toContain("worked_out");
+      expect(
+        laying("orders", chosen, HOME, { ruled: ["customers"] }).shown,
+      ).toContain("orders.worked_out");
     });
   });
 

@@ -402,6 +402,11 @@ whole Definition section; anchors cut it at 240 characters. Executable AML
 field definitions are stored as `aql` for metrics and dimensions. Dimensions
 keep their existing aliases, distinction text and first-sentence summary.
 
+From 2026-12-19 a dimension also keeps `reads`, the names its definition reads, and a
+model keeps `measure_reads`, the same for each measure. `null` says that a definition
+holds something not known for certain. Only the plan of the rows behind a number uses
+them. They are not returned, as a definition may name what a reader may not see.
+
 `get_metric` returns `definition` (the prose), `when_to_use`, `formula` and
 `aql`, alongside its identity, dataset, format, owner, tags, terms, reports,
 lineage, freshness and catalog stamp. Its optional, nullable `defined_in` names

@@ -466,10 +466,7 @@ export function createMetricRows(deps: {
         return { layout, aql, listed, ...read };
       };
       const joinsMore = ({ columns }: Layout) =>
-        columns.some(
-          ({ field, role }) =>
-            role === "other" && !field?.startsWith(`${part.model}.`),
-        );
+        columns.some(({ joined }) => joined);
       /** The list again, without the joined columns `taken` leaves out. */
       const again = async (taken: Taken) => {
         const fewer = laid(taken);

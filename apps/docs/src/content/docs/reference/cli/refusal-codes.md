@@ -1169,6 +1169,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-19: `metric_values.rows_unused` also notes a chosen column that a
+  dataset's lists leave out, as what it is worked out from is not certain there:
+  a model no one way leads to or the dataset lacks, a metric, another model's
+  measure, or anything else the definition holds that is not known. It fails
+  nothing.
 - 2026-12-19: `pipelines.catalog_invalid` added. `mb check` refuses a
   `pipelines/<name>/catalog.json` a run cannot use in full: a value over its
   length, more than 20 labels, an unknown key or a file that is not JSON.

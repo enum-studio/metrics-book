@@ -812,7 +812,13 @@ which, over which joins, and what a reader without a policy tag gets.
 (`metric_values.unreachable_field`); a join written with `=` or another operator
 than `>` and `-` counts as a way even where it is inactive. An interval join
 (`many_to_many`) counts only beside a join of the same two models, since anfra may
-take it instead: make it inactive, or leave the column out. It notes one over a two-way join
+take it instead: make it inactive, or leave the column out. A dimension worked out
+from another model needs one way alone from its own model to that one, whatever else
+the rows lead to. The lists leave it out where there is none, or where its definition
+holds anything not certain: a metric, another model's measure, a model named whole,
+`with_relationships` or an unknown word. `mb check` notes that as
+`metric_values.rows_unused` and says what would show it.
+`mb check` notes a column over a two-way join
 (`metric_values.rows_two_way`), and what to check first: that join drops a row
 that finds nothing, and the list is then made again without the column, named in
 `dropped_columns`. It also notes a choice that some list never shows
