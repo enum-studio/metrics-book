@@ -1153,7 +1153,7 @@
         },
         "alert_check_attempts": {
           "name": "alert_check_attempts",
-          "value": "\"alert_check\".\"attempts\" between 0 and 3 and (\"alert_check\".\"not_before\" is null or \"alert_check\".\"status\"='pending')"
+          "value": "\"alert_check\".\"attempts\" between 0 and 3"
         },
         "alert_check_datasets": {
           "name": "alert_check_datasets",

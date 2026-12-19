@@ -50,7 +50,7 @@ ALTER TABLE "alert_check" ADD COLUMN "not_before" timestamp with time zone;--> s
 CREATE INDEX "alert_channel_event_due" ON "alert_channel_event" USING btree ("created_at") WHERE "alert_channel_event"."status"='pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "alert_channel_event_handle" ON "alert_channel_event" USING btree ("handle") WHERE "alert_channel_event"."handle" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "alert_channel_event_open" ON "alert_channel_event" USING btree ("channel","rule","period") WHERE "alert_channel_event"."status" in ('pending','sending');--> statement-breakpoint
-ALTER TABLE "alert_check" ADD CONSTRAINT "alert_check_attempts" CHECK ("alert_check"."attempts" between 0 and 3 and ("alert_check"."not_before" is null or "alert_check"."status"='pending'));--> statement-breakpoint
+ALTER TABLE "alert_check" ADD CONSTRAINT "alert_check_attempts" CHECK ("alert_check"."attempts" between 0 and 3);--> statement-breakpoint
 ALTER TABLE "notification" ADD CONSTRAINT "notification_kind" CHECK (("notification"."kind"='alert' and "notification"."severity" is not null and "notification"."metric" is not null and "notification"."period" is not null
       and "notification"."question_id" is null and "notification"."question_event" is null and "notification"."question_label" is null and "notification"."question_routed_to" is null)
       or ("notification"."kind"='question' and "notification"."question_id" is not null and "notification"."question_event" in ('asked','answered','verified')

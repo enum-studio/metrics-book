@@ -137,7 +137,8 @@ const FAILURES = {
     channel: `The message did not fit what may be sent. ${NOT_SENT}`,
     person: "The message could not be sent as it was. Tell an admin.",
   },
-  // The service's address was not found, so the message never left.
+  // The sender refused the address the service's name resolved to, so the message
+  // never left. A name that does not resolve ends as `network`.
   address: {
     channel: `Slack could not be reached. ${NOT_SENT_AGAIN}`,
     person: "The message service could not be reached, so nothing was sent.",
