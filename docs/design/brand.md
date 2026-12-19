@@ -183,7 +183,7 @@ text, never CSS. Left out, each is today's look.
 | `section_titles.number_font` | `numbers`, `display` | the number's family |
 | `section_titles.number_style` | `normal`, `italic` | `italic` sets the number at the regular weight |
 | `section_titles.number_colour` | `muted`, `previous` | `previous` must reach 4.5:1 on `page` and `surface` in each mode |
-| `table.style` | `lines`, `card` | `card`: the card's corners and shadow, a `sunken` header, 44 px rows, cells in `ink`, the first column and the numbers at weight 600 |
+| `table.style` | `lines`, `card` | `card`: the card's corners and shadow, a `sunken` header, 44 px rows, cells in `ink`, the first column and the numbers at weight 600; a pivot keeps its grid |
 | `strip.style` | `none`, `gradient` | a 4 px band of `gradient-start` to `gradient-end` across the top (palettes.md) |
 | `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
 | `charts.tooltip` | `raised`, `inverse` | `inverse`: a chart's tooltip in `surface` text on an `ink` ground with round corners, whatever `tooltip.style` is |
@@ -194,9 +194,10 @@ text, never CSS. Left out, each is today's look.
 | `sign_in.video` | a silent MP4 (H.264) directly under `brand/`, at most 4 MiB and 30 s; only with `image` | a loop over the photo, which is its poster |
 | `sign_in.position` | `center` (default), `top`, `bottom`, `left`, `right`, or two whole percentages across then down, such as `30% 60%` | the photo's focal point, kept in view as the panel narrows |
 
-`fonts.headings` takes `regular` (default) or `large`: page titles at 34 px in
-place of 28 (from 640 px wide) and section titles at 19 px in place of 15, both
-at weight 500 in place of 600.
+`fonts.headings` takes `regular` (default) or `large`: the app's page titles at
+34 px in place of 28 (from 640 px wide) and section titles at 19 px in place of
+15, both at weight 500 in place of 600. A guide's title and a report's page
+title stay as they are.
 
 A font entry of the project's own files also takes `fallback`: `sans-serif`
 (default), `serif` or `monospace`, the generic family the browser uses while the

@@ -442,10 +442,15 @@
       .mb-change {
         inline-size: fit-content;
         color: var(--mb-ink-secondary);
-        font: var(--mb-weight-kpi, 400) var(--mb-type-meta) /
-          var(--mb-leading-meta) var(--mb-font-numbers);
+        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
+          var(--mb-font-numbers);
         font-feature-settings: "ss01", "tnum";
         white-space: nowrap;
+      }
+
+      /* A tile's change is as bold as its name; a table's stays as it is. */
+      :where(.mb-kpi, .mb-glow) .mb-change {
+        font-weight: var(--mb-weight-kpi, 400);
       }
 
       /* Status: a value its format section names a status for, such as
@@ -565,9 +570,6 @@
         justify-content: space-between;
         gap: var(--mb-space-2);
         color: var(--mb-ink-muted);
-        font: 400 var(--mb-type-meta) / var(--mb-leading-meta)
-          var(--mb-font-numbers);
-        font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
 
@@ -837,6 +839,7 @@
         box-shadow: var(--mb-shadow-pane);
         color: var(--mb-selected-ink, var(--mb-ink));
         font-weight: 500;
+        --mb-ring: var(--mb-selected-ink);
       }
 
       /* No corners of its own: two rows of pills would be cut by them. */
@@ -947,6 +950,7 @@
           var(--mb-font-text);
       }
 
+      .mb-trend-axis,
       .mb-chart-value,
       .mb-chart-axis {
         fill: var(--mb-chart-text);
@@ -969,7 +973,7 @@
       /* Focus: one ring in the accent, on keyboard focus only; every browser
          the kit draws in rings only on keyboard focus by itself. */
       :is(.mb-button, .mb-segmented > *, .mb-kpi a, .mb-table a):focus-visible {
-        outline: var(--mb-focus-width) solid var(--mb-accent);
+        outline: var(--mb-focus-width) solid var(--mb-ring, var(--mb-accent));
         outline-offset: var(--mb-focus-offset);
       }
 

@@ -103,8 +103,9 @@ Another value is refused as `brand.component`, with the values that pass.
 Five look settings change how much something stands out. Each leaves the app
 and reports as they are until set:
 
-- `fonts.headings`: `regular` (default) or `large`, page and section titles at
-  34 and 19 px in place of 28 and 15.
+- `fonts.headings`: `regular` (default) or `large`, the app's page titles at
+  34 px in place of 28 (from 640 px wide) and section titles at 19 px in place
+  of 15. A guide's title and a report's page title stay as they are.
 - `components.kpi_tiles.text`: `regular` (default) or `bold`, a tile's name
   and change.
 - `components.segmented.selected`: `soft` (default) or `filled`, the chosen
@@ -112,7 +113,7 @@ and reports as they are until set:
 - `components.section_titles.rule`: `true` (default) or `false`, the line
   beside a section's title.
 - `components.table.style`: `lines` (default) or `card`, the card's corners
-  and shadow, taller rows, bold names and numbers.
+  and shadow, taller rows, bold names and numbers. A pivot keeps its grid.
 
 ```bash
 printf 'fonts: {headings: large}\ncomponents:\n  table: {style: card}\n' > look.yml

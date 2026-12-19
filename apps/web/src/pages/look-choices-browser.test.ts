@@ -12,13 +12,14 @@ const BASE = `
   --mb-accent-soft: rgb(220, 240, 235); --mb-surface: rgb(250, 250, 250);
   --mb-sunken: rgb(240, 240, 240); --mb-border: rgb(200, 200, 200);
   --mb-density-row: 36px; --mb-density-pad: 16px;
+  --mb-focus-width: 2px; --mb-focus-offset: 2px;
   --mb-shadow-card: rgb(4, 5, 6) 0px 0px 0px 1px;
 `;
 const CHOSEN = `
   --mb-table-ink: var(--mb-ink); --mb-table-weight: 600; --mb-table-row: 44px;
   --mb-shadow-table: rgb(1, 2, 3) 0px 0px 0px 2px;
   --mb-selected-ground: var(--mb-accent);
-  --mb-selected-ink: var(--mb-accent-ink);
+  --mb-selected-ink: var(--mb-accent-ink); --mb-weight-kpi: 600;
 `;
 const MARKUP = `
   <div id="frame" class="mb-table"><table><tbody>
@@ -29,9 +30,13 @@ const MARKUP = `
       <td id="total-number" class="mb-table-num">3</td></tr>
   </tbody></table></div>
   <div id="carded" class="mb-card mb-table"></div>
-  <div class="mb-segmented"><button id="joined" aria-pressed="true">A</button></div>
+  <div class="mb-segmented"><button id="joined" aria-pressed="true">A</button>
+    <button id="other">C</button></div>
   <div class="mb-segmented" data-style="pills">
     <button id="pill" aria-pressed="true">B</button></div>
+  <div class="mb-kpi"><p id="tile" class="mb-change">+1</p></div>
+  <div class="mb-table"><table><tbody><tr><td>Web</td>
+    <td><span id="cell" class="mb-change">+1</span></td></tr></tbody></table></div>
 `;
 // What a report writes of its own, after the kit's block.
 const OWN = `.falling { color: rgb(200, 0, 0) } tr.total td { font-weight: 700 }`;
@@ -80,13 +85,25 @@ async function drawn(tokens: string) {
       carded: of("carded").boxShadow,
       joined: chip("joined"),
       pill: chip("pill"),
+      changes: [of("tile").fontWeight, of("cell").fontWeight],
     };
   });
+  // The ring a keyboard draws, on each choice in turn.
+  const rings: string[] = [];
+  for (const id of ["joined", "other", "pill"]) {
+    await page.keyboard.press("Tab");
+    rings.push(
+      await page
+        .locator(`#${id}:focus-visible`)
+        .evaluate((element) => getComputedStyle(element).outlineColor),
+    );
+  }
   await page.close();
-  return styles;
+  return { ...styles, rings };
 }
 
 const INK = "rgb(10, 10, 10)";
+const ACCENT = "rgb(0, 100, 80)";
 const CARD = "rgb(4, 5, 6) 0px 0px 0px 1px";
 const KEPT = { own: "rgb(200, 0, 0)", totals: ["700", "700"], carded: CARD };
 
@@ -98,6 +115,8 @@ it("draws tables and choices as before when the look chooses nothing", async () 
     frame: "none",
     joined: ["rgb(250, 250, 250)", INK],
     pill: ["rgb(220, 240, 235)", INK],
+    changes: ["400", "400"],
+    rings: [ACCENT, ACCENT, ACCENT],
   });
 }, 30_000);
 
@@ -110,6 +129,9 @@ it("draws the card table and the filled choice, under a report's own rules", asy
     frame: "rgb(1, 2, 3) 0px 0px 0px 2px",
     joined: filled,
     pill: filled,
+    changes: ["600", "400"],
+    // On the filled choice the accent's ring would not show.
+    rings: ["rgb(255, 255, 255)", ACCENT, "rgb(255, 255, 255)"],
   });
 }, 30_000);
 
