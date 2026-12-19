@@ -61,7 +61,7 @@ A shared rule can also declare `follow_up: { records: sales_follow_up, assign: o
 
 A project alert can post to Slack channels, private ones too. [Slack must be enabled on the deployment](#enable-email-or-slack-on-a-deployment) first.
 
-1. Check that the Slack app has `channels:read` and `groups:read`. An app made before you used channels may lack them. [Permissions the Slack app needs](#set-up-the-slack-app)
+1. Check that the Slack app has `channels:read` and `groups:read`. An app set up for direct messages only lacks them. [Add a permission later](#add-a-permission-later)
 2. Add the app to the channel. In Slack, open the channel's details and choose **Integrations** > **Add an app**.
 3. List the channel in `stack.yml` under a name of your own, with its Slack channel ID. The ID is at the bottom of the channel's details and starts with `C` or `G`. It stays the same when the channel is renamed.
 
@@ -168,7 +168,7 @@ Configure infrastructure alerts, such as disk and warehouse budget alerts, throu
 
 ### Set up the Slack app
 
-Metrics Book sends through a Slack app that you create in your own workspace. The app needs these bot token scopes, which is Slack's name for permissions:
+Metrics Book sends through a Slack app that you create in your own workspace. Direct messages need three bot token scopes, which is Slack's name for permissions. Two more are for channels only:
 
 | Permission | What Metrics Book does with it | Needed for |
 |---|---|---|
@@ -178,10 +178,10 @@ Metrics Book sends through a Slack app that you create in your own workspace. Th
 | [`channels:read`](https://docs.slack.dev/reference/scopes/channels.read/) | Checks a public channel before each message: the app is in it, it is open, and no other organisation shares it | Public channels |
 | [`groups:read`](https://docs.slack.dev/reference/scopes/groups.read/) | Checks a private channel in the same way | Private channels |
 
-Give the app no more than these. It reads no messages, so it needs no `history` permission. Leave out `chat:write.public`: it would let the app post in public channels that nobody added it to.
+Give the app no more than you use, and none beyond these. It reads no messages, so it needs no `history` permission. Leave out `chat:write.public`: it would let the app post in public channels that nobody added it to.
 
 1. Open [your Slack apps](https://api.slack.com/apps), choose **Create New App** and **From a manifest**, and pick your workspace.
-2. Paste this manifest and create the app. It has all five permissions, so you can add channels later without installing the app again.
+2. Paste this manifest and create the app. It has the three permissions for direct messages. If alerts will post in channels, add `"channels:read"` and `"groups:read"` to the `bot` list first, or [add them later](#add-a-permission-later).
 
 ```json
 {
@@ -194,9 +194,7 @@ Give the app no more than these. It reads no messages, so it needs no `history` 
       "bot": [
         "chat:write",
         "users:read",
-        "users:read.email",
-        "channels:read",
-        "groups:read"
+        "users:read.email"
       ]
     }
   },
