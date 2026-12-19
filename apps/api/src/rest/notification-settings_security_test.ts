@@ -720,7 +720,7 @@ it("resets a personal alert for its owner only, between its checks, and says so 
   };
   await refused(await reset(owner), 409, "alerts.being_checked");
   await migrator.query(
-    "update alert_check set status='passed',finished_at='2026-12-01T08:12:00Z',evaluated=1 where personal_rule_id=$1",
+    "update alert_check set status='passed',finished_at='2026-12-01T08:12:00Z' where personal_rule_id=$1",
     [id],
   );
   expect(

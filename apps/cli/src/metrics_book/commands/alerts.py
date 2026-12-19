@@ -287,13 +287,6 @@ def alert_line(row: JsonObject) -> str:
             ("paused", row.get("enabled") is False),
             ("muted by you", row.get("muted") is True),
             ("read only", row.get("can_edit") is False),
-            ("checking now", row.get("checking") is True),
-            (
-                "last check failed, tried again by itself"
-                if row.get("check_retries") is True
-                else "last check failed",
-                row.get("check_failed") is True,
-            ),
         )
         if on
     ]

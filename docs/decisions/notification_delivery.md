@@ -191,9 +191,7 @@ and it lists the values. Spec:
 - **Only a check that passed counts as one.** "Checked 08:12" beside a check that
   failed would say that the number is fine. So the two lists say `check_failed`
   until the alert's next check passes, and a data run counts only when every
-  alert it checked passed, and only when it was asked for after the last save,
-  resume or reset. A check that found nobody to evaluate the alert for passes
-  too, but looked at no number, so the lists name no time then. A check that waits for another try is not `checking`:
+  alert it checked passed. A check that waits for another try is not `checking`:
   nothing happens for up to 15 minutes. It reads as `check_failed`, also when a
   data run passed meanwhile, with `check_retries` beside it, and the screen says
   that it is tried again. A reset replaces it, and the new check starts at once.

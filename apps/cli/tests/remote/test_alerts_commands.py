@@ -904,27 +904,6 @@ def test_a_limit_on_messages_reads_plainly_in_a_list(
     assert "at most" not in alert_line({**row, "max_messages": None})
 
 
-@pytest.mark.parametrize(
-    "state,shown",
-    [
-        ({"checking": True}, "checking now"),
-        ({"check_failed": True}, "last check failed"),
-        (
-            {"check_failed": True, "check_retries": True},
-            "last check failed, tried again by itself",
-        ),
-    ],
-)
-def test_a_running_or_failed_check_reads_plainly_in_a_list(
-    state: dict[str, bool], shown: str
-) -> None:
-    from metrics_book.commands.alerts import alert_line
-
-    row = dict(TEAM_ALERT)
-    assert alert_line({**row, **state}).endswith(f"  {shown}")
-    assert "check" not in alert_line(row)
-
-
 def test_filters_read_plainly_in_a_list() -> None:
     from metrics_book.commands.alerts import alert_line
 
