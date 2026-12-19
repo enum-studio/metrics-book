@@ -1002,6 +1002,8 @@ export const partsFailure = (error: Error, by: string, anonymous: boolean) => {
   if (
     !unjoined &&
     (!(error instanceof ApiError) ||
+      // 0 is a connection that was lost.
+      error.status === 0 ||
       error.status >= 500 ||
       error.status === 429)
   )
