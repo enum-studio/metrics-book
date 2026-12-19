@@ -4,6 +4,7 @@ joins of each dataset: what `mb check` refuses and `mb metric columns` shows.
 The api reads the same joins for each reader in metric-rows-joins.ts and
 metric-rows-layout.ts, and the answer says what it left out."""
 
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,13 @@ from metrics_book.semantic_rules.unique_source import rows_read, switched_joins
 MOST = 7
 # The masks that keep equal values equal, so a list can show them (masking.ts).
 HASHES = ("sha256", "sha256_number")
+# What a definition holds that names nothing, in @aql and in @sql.
+AQL_SKIPPED = re.compile(r"'''.*?'''|'(?:[^'\\]|\\.)*'|/\*.*?\*/|//[^\n]*", re.DOTALL)
+SQL_SKIPPED = re.compile(r"'(?:[^'\\]|\\.)*'|/\*.*?\*/|--[^\n]*", re.DOTALL)
+# A name, and no function, label of an argument, date or column of #SOURCE.
+NAME = re.compile(
+    r"(?<![\w.#@])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?![\w.]|\s*(?:\(|:(?!:)))"
+)
 
 
 @dataclass(frozen=True)
@@ -167,40 +175,104 @@ def way_from_counted(
     return way if way and way.only and counted in way.joins else None
 
 
-def unsure_reads(
+def names_read(definition: str) -> list[str]:
+    """Every name a dimension's definition reads, outside texts and comments, as
+    `model.field` or bare. A bare word of SQL outside {{ }} is a column of the
+    table. The api reads the same names (catalog.ts), and both are held to
+    tests/metric_values/names.json."""
+    sql = "{{" in definition
+    text = (SQL_SKIPPED if sql else AQL_SKIPPED).sub(" ", definition)
+    text = re.sub(r'"(\w+(?:\.\w+)*)"', r"\1", text)
+    inside = re.findall(r"\{\{(.*?)\}\}", text, re.DOTALL)
+    within = " ".join(inside) if sql else text
+    return list(
+        dict.fromkeys(
+            [
+                *(name for name in NAME.findall(text) if "." in name),
+                *NAME.findall(within),
+            ]
+        )
+    )
+
+
+@dataclass(frozen=True)
+class Unsure:
+    """What keeps a dimension worked out from elsewhere out of a list: a model it
+    reads, with the ways there from `start`, or a name that is no dimension."""
+
+    read: str
+    start: str = ""
+    way: Way | None = None
+
+
+@dataclass(frozen=True)
+class Reads:
+    """Over what a list would take a dimension's definition."""
+
+    joins: tuple[Join, ...] = ()
+    unsure: tuple[Unsure, ...] = ()
+
+
+def reads_of(
     blocks: Sequence[AmlBlock], dataset: AmlBlock, source: str, column: AmlField
-) -> dict[str, Way]:
-    """The other models a dimension is worked out from to which no one way leads
-    from the rows of `source`, with the ways there. Rows that are added up for it
-    may lead to its own model instead. The api decides the same
-    (metric-rows-layout.ts)."""
+) -> Reads:
+    """The joins from the rows of `source` to the other models a dimension is
+    worked out from, and what is not sure of them. One way alone may lead to such a
+    model, from the rows and from the dimension's own model both. Rows that are
+    added up for it may lead to its own model instead. No way tells the rows of a
+    metric or a measure. The api decides the same (metric-rows-layout.ts)."""
     models = {model.lower(): model for model in dataset.models}
-    written = {
+    dimensions = {
         f"{owner}.{field.name}".lower(): field
         for block in blocks
         if block.name in dataset.models or block is dataset
         for field in block.fields
-        if field.kind == "dimension" and (owner := field.model or block.name)
+        if field.kind == "dimension"
+        and (owner := field.model or block.name) in dataset.models
     }
+    metrics = {f.name.lower() for f in dataset.fields if f.kind == "metric"}
     owner = column.model or column.owner
-    read, seen, waiting = set[str](), set[str](), [column]
+    read, seen = set[str](), set[str]()
+    unsure: list[Unsure] = []
+    waiting = [column]
     while waiting:
-        for reference in references(waiting.pop().definition or ""):
-            name = reference.name.lower()
-            model, _, field = name.partition(".")
-            if not field or model not in models or name in seen:
-                continue
-            seen.add(name)
-            read.add(models[model])
-            if name in written:
-                waiting.append(written[name])
-    found = {}
+        field = waiting.pop()
+        home = field.model or field.owner
+        definition = field.definition or ""
+        for name in names_read(definition):
+            at = next(
+                (
+                    each
+                    for each in (name.lower(), f"{home}.{name}".lower())
+                    if each in dimensions
+                ),
+                None,
+            )
+            metric = name.lower() in metrics and not ("{{" in definition and at)
+            if metric or at is None:
+                measure = any(
+                    block.name == home and each.name.lower() == name.lower()
+                    for block in blocks
+                    for each in block.fields
+                    if each.kind == "measure"
+                )
+                if metric or measure or "." in name:
+                    unsure.append(Unsure(name))
+            elif at not in seen:
+                seen.add(at)
+                read.add(models[at.partition(".")[0]])
+                waiting.append(dimensions[at])
+    joins: list[Join] = []
     for model in sorted(read - {owner}):
         there = way_to(dataset, source, model)
+        on = way_to(dataset, owner, model)
         back = way_to(dataset, model, owner)
-        if not (there and there.only) and not (back and back.only):
-            found[model] = there or back or Way((), only=False)
-    return found
+        if there and there.only and on and on.only:
+            joins += [*there.joins, *on.joins]
+        elif not (back and back.only):
+            start, way = (owner, on) if not (on and on.only) else (source, there)
+            unsure.append(Unsure(model, start, way or Way((), only=False)))
+    return Reads(tuple(dict.fromkeys(joins)), tuple(dict.fromkeys(unsure)))
 
 
 def _texts(
@@ -455,8 +527,8 @@ def choices(
     masks: Mapping[str, str],
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     """The columns a list of a model's rows can take, by the model they are of and
-    its own first, with the way each dataset has there; and the models whose
-    columns it cannot, each with the reason."""
+    its own first, with the way each dataset has there; and the models and columns
+    it cannot, each with the reason."""
     chosen = chosen_rows(document).get(model.name, [])
     datasets = holding(blocks, model.name)
     owners = {block.name: block for block in blocks if block.kind == "model"}
@@ -485,6 +557,16 @@ def choices(
             if field.kind != "dimension":
                 continue
             at = f"{owner}.{field.name}"
+            refusing = [
+                dataset.name
+                for dataset, way in ways
+                if way.only and reads_of(blocks, dataset, model.name, field).unsure
+            ]
+            if len(refusing) == sum(way.only for _, way in ways):
+                refused.append(
+                    {"model": owner, "column": at, "reason": "worked_out_unsure"}
+                )
+                continue
             tags = sorted(tags_of(at))
             hashed = all(masks[tag] in HASHES for tag in tags)
             columns.append(
@@ -497,6 +579,18 @@ def choices(
                     "without_the_tag": (
                         "shown" if not tags else "hash" if hashed else "left_out"
                     ),
+                    # The datasets where mb check refuses it, as what it is worked
+                    # out from is reached over no one way.
+                    "refused_in": refusing,
+                    # The counted fields whose lists leave it out for that alone.
+                    "left_out_of_counts": [
+                        f"{join.source}.{join.source_field}"
+                        for dataset, _ in ways
+                        if dataset.name not in refusing
+                        for join in counted_joins(blocks, dataset, model)
+                        if way_from_counted(dataset, join, owner)
+                        and reads_of(blocks, dataset, join.source, field).unsure
+                    ],
                 }
             )
         possible.append(

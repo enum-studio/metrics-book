@@ -259,7 +259,7 @@ def test_a_period_reached_over_an_interval_join_moves_no_other_column(
 ) -> None:
     """Memberships reach the dates over the interval join alone. Their customer is
     still their own, and not the buyer of an order on one of those days."""
-    datasets = {}
+    datasets: dict[str, list[str]] = {}
     for way, one_way in (("", True), ("_two_way", False)):
         plain = [
             join(each, one_way=one_way) for each in (MEMBER, ORDER_CUSTOMER, ORDER_DATE)
@@ -297,3 +297,49 @@ def test_a_period_reached_over_an_interval_join_moves_no_other_column(
     for name, sql in compiled.items():
         assert "<=" in sql, f"{name} reaches the dates another way: {sql}"
         assert ORDERS not in sql, f"{name} goes past the orders: {sql}"
+
+
+def test_a_customers_region_is_never_the_one_an_order_ships_to(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """A dimension of the customers that is worked out from the regions, which the
+    orders join as well. anfra goes past the customer, and refuses the dataset where
+    the customers lead to no region."""
+    shipped = join(f"{ORDERS}.order_id > {REGIONS}.region_id")
+    buyer, lives = join(ORDER_CUSTOMER), join(CUSTOMER_REGION)
+    home = (
+        f"  dimension home {{\n    model: {CUSTOMERS}\n    label: 'Home'\n"
+        f"    type: 'text'\n    definition: @aql {REGIONS}.region ;;\n  }}\n}}\n"
+    )
+    compiled, refused = {}, {}
+    for name, joins in {
+        "region_first": [shipped, lives, buyer],
+        "region_last": [buyer, lives, shipped],
+        "inactive": [buyer, shipped, f"relationship({CUSTOMER_REGION}, false)"],
+        "absent": [buyer, shipped],
+    }.items():
+        text = dataset(name, [ORDERS, CUSTOMERS, REGIONS], joins, METRICS)
+        repo = write_files(
+            tmp_path / name,
+            {
+                ".anfra/config.yml": CORE_ANFRA_SETTINGS,
+                ".anfra/data_sources.yml": DATA_SOURCES,
+                **{f"{n}.model.aml": model(n, *c) for n, c in COLUMNS.items()},
+                f"{name}.dataset.aml": text.rstrip()[:-1] + home,
+            },
+        )
+        with anfra_client(repo) as client:
+            for metric in ("orders", "buyers"):
+                query = (
+                    f"explore {{ dimensions {{ {ORDERS}.{KEYS[metric]}, "
+                    f"{CUSTOMERS}.home }} measures {{ {metric} }} }}"
+                )
+                if name.startswith("region"):
+                    compiled[name, metric] = compiled_sql(client, name, query)
+                else:
+                    refused[name, metric] = compile_answer(client, name, query)
+    for at, sql in compiled.items():
+        assert f'"{CUSTOMERS}"."region_id" = "{REGIONS}"."region_id"' in sql, at
+        assert f'"{ORDERS}"."order_id" = "{REGIONS}"' not in sql, at
+    for at, answer in refused.items():
+        assert answer.status_code == 422 and "Fan-out error" in answer.text, at

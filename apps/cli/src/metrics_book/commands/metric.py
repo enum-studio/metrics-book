@@ -542,8 +542,9 @@ def columns(
     whose lists of this model leave the columns out, as they cannot be told to be
     those of the thing counted. left_out_of_metrics names the metrics whose lists
     leave them out, as with_relationships sets a join that may lead to another
-    row there. Models whose columns a list cannot take come last,
-    with the reason.
+    row there. A column worked out from another model has refused_in, the datasets
+    where mb check refuses it, and a left_out_of_counts of its own. Models and
+    columns a list cannot take come last, with the reason.
 
     Example: mb metric columns fct_orders_base__order_lines --json
 
@@ -622,7 +623,8 @@ def columns(
                 *_metric_lines(chosen_by_metric(document, model)),
                 *_columns_lines(found),
                 *(
-                    f"{each['model']}: not possible ({REASONS[str(each['reason'])]})"
+                    f"{each.get('column', each['model'])}: not possible "
+                    f"({REASONS[str(each['reason'])]})"
                     for each in refused
                 ),
             ]
@@ -634,6 +636,8 @@ REASONS = {
     "rows_repeat": "a row may find several of its rows",
     "rows_unreachable": "no active join leads there",
     "unreachable_field": "more than one way leads there",
+    "worked_out_unsure": "it is worked out from a metric or a measure, or from a "
+    "model that no one way leads to",
 }
 
 
@@ -679,6 +683,11 @@ def _columns_lines(found: list[dict[str, Any]]) -> list[str]:
                 names = ", ".join(tag["tag"] for tag in column["tags"])
                 gets = column["without_the_tag"].replace("_", " ")
                 told.append(f"{gets} without {names}")
+            if column["refused_in"]:
+                told.append(f"refused by mb check in {', '.join(column['refused_in'])}")
+            if column["left_out_of_counts"]:
+                counts = ", ".join(column["left_out_of_counts"])
+                told.append(f"left out of a list of what {counts} counts")
             lines.append(f"  {column['column']}: {'; '.join(filter(None, told))}")
     return lines
 

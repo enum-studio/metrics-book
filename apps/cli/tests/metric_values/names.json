@@ -1,0 +1,32 @@
+[
+  { "definition": "{{ #SOURCE.country }}", "names": [] },
+  { "definition": "{{ #SOURCE.\"country\" }}", "names": [] },
+  {
+    "definition": "{{ #SOURCE.a }} || 'orders.b' -- of orders.c",
+    "names": []
+  },
+  { "definition": "{{ #SOURCE.a }} // {{ named }}", "names": ["named"] },
+  { "definition": "main.upper({{ name }})", "names": ["name"] },
+  {
+    "definition": "case when {{ size }} > net_sales then 1 end",
+    "names": ["size"]
+  },
+  { "definition": "'orders.b'", "names": [] },
+  { "definition": "cities.name", "names": ["cities.name"] },
+  { "definition": "cities.name | month()", "names": ["cities.name"] },
+  { "definition": "\"cities\".\"name\"", "names": ["cities.name"] },
+  { "definition": "cities.name // not orders.name", "names": ["cities.name"] },
+  {
+    "definition": "cities.name /* was\n orders.name */ ",
+    "names": ["cities.name"]
+  },
+  { "definition": "'// ' | concat(cities.name)", "names": ["cities.name"] },
+  {
+    "definition": "case(when: cities.size > 1.5, then: regions.name, else: named)",
+    "names": ["cities.size", "regions.name", "named"]
+  },
+  {
+    "definition": "net_sales | where(dates.day > @2026-08-01) | dimensionalize(customers.customer_id)",
+    "names": ["dates.day", "customers.customer_id", "net_sales"]
+  }
+]

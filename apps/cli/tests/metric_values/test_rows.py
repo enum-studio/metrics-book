@@ -1,6 +1,7 @@
 """`rows` in metric_values.yml: the columns of the rows behind a number."""
 
 import json
+import re
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from typer.testing import CliRunner
 from metrics_book.checks import metric_values
 from metrics_book.checks.metric_values import Finding, check_root, row_notes
 from metrics_book.cli import app
-from metrics_book.project.row_columns import way_to
+from metrics_book.project.row_columns import names_read, way_to
 from metrics_book.semantic_rules.aml import read_repo
 
 FIELD = "  dimension {name} {{ label: '{label}' type: '{type}' {key} }}\n"
@@ -531,6 +532,142 @@ def test_refuses_a_dimension_worked_out_over_a_join_that_is_not_sure(
     assert beside.suggestion.startswith("Make order_open inactive in shop, as ")
     [two] = found(BUYER, PAYER)
     assert two.suggestion.startswith("Make all but one of these relationships")
+
+
+NAMES = json.loads(Path(__file__).with_name("names.json").read_text())
+
+
+@pytest.mark.parametrize("case", NAMES, ids=[case["definition"] for case in NAMES])
+def test_reads_the_names_the_api_reads(case: dict[str, Any]) -> None:
+    """The cases catalog.test.ts holds the api to."""
+    assert names_read(case["definition"]) == case["names"]
+
+
+def worked_out(project: Path, model_name: str, definition: str, *joins: str) -> None:
+    """The shop, with a dimension `worked` on one of its models."""
+    shaped(project, *joins)
+    path = project / "semantic/shop.aml"
+    field = f"dimension worked {{ type: 'text' definition: {definition} ;; }}"
+    measure = "measure spent { type: 'number' definition: @aql sum(buys.buy_id) ;; }"
+    text = re.sub(
+        r"Model buys \{\n", lambda found: f"{found[0]}{measure}\n", path.read_text()
+    )
+    path.write_text(
+        text.replace(f"Model {model_name} {{\n", f"Model {model_name} {{\n{field}\n")
+    )
+
+
+def not_possible(project: Path, model_name: str) -> dict[str, object]:
+    refused = columns(project, model_name)["not_possible"]
+    assert isinstance(refused, list)
+    return {each["column"]: each["reason"] for each in refused if "column" in each}
+
+
+def test_refuses_a_dimension_its_own_model_has_no_one_way_for(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A buy's own country is not its buyer's."""
+    answering(monkeypatch)
+    own = ("buyers", "@aql countries.country")
+    worked_out(project, *own, BUYER, LIVES)
+    assert check_root(choose(project, buys=["buyers.worked"])) == []
+    assert not_possible(project, "buys") == {}
+    for joins, start, several in (
+        ((BUYER, SHIPS), "buyers", False),
+        ((BUYER, SHIPS, LIVES.replace("true", "false")), "buyers", False),
+        ((BUYER, SHIPS, LIVES), "buys", True),
+    ):
+        worked_out(project, *own, *joins)
+        [finding] = check_root(choose(project, buys=["buyers.worked"]))
+        assert finding.code == "metric_values.unreachable_field"
+        assert (
+            f"worked out from countries, so one way alone may lead there from {start}"
+            in finding.rule
+        )
+        assert ("several do" in finding.rule) is several
+        assert finding.suggestion
+        # And the command an agent picks from does not offer it.
+        assert not_possible(project, "buys") == {"buyers.worked": "worked_out_unsure"}
+
+
+@pytest.mark.parametrize(
+    ("definition", "named"),
+    [
+        ("@aql buyer_count | dimensionalize(buyers.buyer_id)", "buyer_count"),
+        ("@aql buys.spent | dimensionalize(buyers.buyer_id)", "buys.spent"),
+    ],
+)
+def test_refuses_a_dimension_worked_out_from_a_total(
+    project: Path, monkeypatch: pytest.MonkeyPatch, definition: str, named: str
+) -> None:
+    answering(monkeypatch)
+    worked_out(project, "buyers", definition, BUYER)
+    [finding] = check_root(choose(project, buys=["buyers.worked"]))
+    assert finding.code == "metric_values.unreachable_field"
+    assert f"worked out from {named}, which is no dimension" in finding.rule
+    assert not_possible(project, "buys") == {"buyers.worked": "worked_out_unsure"}
+    # Adding up the rows themselves is told.
+    worked_out(project, "buyers", "@aql max(buys.status)", BUYER)
+    assert check_root(choose(project, buys=["buyers.worked"])) == []
+
+
+def test_columns_says_where_a_worked_out_one_is_refused(project: Path) -> None:
+    worked_out(project, "buyers", "@aql countries.country", BUYER, LIVES)
+    path = project / "semantic/shop.aml"
+    path.write_text(
+        path.read_text()
+        + "Dataset shut { data_source_name: 'serve' models: [buys, buyers, countries] "
+        f"relationships: [{BUYER}] }}\n"
+    )
+    models = columns(project, "buys")["models"]
+    assert isinstance(models, list)
+    [found] = [
+        column
+        for each in models
+        for column in each["columns"]
+        if column["column"] == "buyers.worked"
+    ]
+    assert found["refused_in"] == ["shut"]
+
+
+def test_notes_a_worked_out_column_a_distinct_counts_list_leaves_out(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The buyers lead to their country one way, and their buys two."""
+    answering(monkeypatch)
+    worked_out(project, "buyers", "@aql countries.country", BUYER, LIVES, SHIPS)
+    semantic = choose(project, buyers=["buyers.worked"])
+    assert check_root(semantic) == []
+    [note] = row_notes(semantic)
+    assert (note.code, note.value) == ("metric_values.rows_unused", "buyers.worked")
+    assert "what buys.buyer_id counts leaves buyers.worked out" in note.rule
+    models = columns(project, "buyers")["models"]
+    assert isinstance(models, list)
+    found = {
+        column["column"]: column["left_out_of_counts"]
+        for each in models
+        for column in each["columns"]
+    }
+    assert found["buyers.worked"] == ["buys.buyer_id"]
+    assert found["buyers.name"] == []
+    worked_out(project, "buyers", "@aql countries.country", BUYER, LIVES)
+    assert row_notes(choose(project, buyers=["buyers.worked"])) == []
+
+
+def test_notes_a_two_way_join_a_column_is_worked_out_over(project: Path) -> None:
+    for lives, joins in (
+        (LIVES, []),
+        (
+            LIVES.replace(", 'one_way'", ""),
+            ["buyers.country_id > countries.country_id"],
+        ),
+    ):
+        worked_out(project, "buyers", "@aql countries.country", BUYER, lives)
+        notes = row_notes(choose(project, buyers=["buyers.worked"]))
+        assert [note.code for note in notes] == [
+            "metric_values.rows_two_way" for _ in joins
+        ]
+        assert all(join in note.rule for note, join in zip(notes, joins, strict=True))
 
 
 @pytest.mark.parametrize("counts", [TO_PAYER, "| with_relationships('buys_to_payer')"])

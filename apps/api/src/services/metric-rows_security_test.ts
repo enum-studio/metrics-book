@@ -1608,6 +1608,12 @@ ${dimension("in_force_from", "date", "{{ #SOURCE.order_created_date }}")}}
     type: 'text'
     definition: @aql ${COUNTRIES}.shipping_country_code ;;
   }
+  dimension order_moment {
+    model: ${LINES}
+    label: 'Ordered at'
+    type: 'text'
+    definition: @aql ${ORDERS}.order_created_timestamp ;;
+  }
 }
 `,
       );
@@ -1767,6 +1773,58 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
     expect(answer.rows?.listed).toBe(Number(answer.value));
     expect(fieldsOf(answer)).not.toContain(country);
     expect(asked.join("\n")).not.toContain(COUNTRIES);
+  });
+
+  it("keeps the reader's rows where the proof refuses a dimension of their own", async () => {
+    // A time of day is read with a function the proof does not know.
+    const moment = `${LINES}.order_moment`;
+    const metric = `metric:${NET_SALES}`;
+    const { rows: nodes } = await migrator.query<{ values: object | null }>(
+      "select attrs->'values' as values from catalog_node where id = $1",
+      [metric],
+    );
+    const chosen = { [LINES]: [moment, `${LINES}.product_id`] };
+    const clear = await reading(chosen).read(viewer(), NET_SALES);
+    expect(fieldsOf(clear)).toContain(moment);
+    await patch(metric, {
+      values: { ...nodes[0]?.values, date: `${LINES}.order_created_date` },
+    });
+    await patch(`dataset:${dataset}`, {
+      row_scoped: true,
+      semantic_source_digest: fixtureSemanticDigest(),
+    });
+    const rule: RowRule = {
+      field: `${ORDERS}.shipping_country_code`,
+      attribute: "countries",
+      table: `marts.${ORDERS}`,
+      column: "shipping_country_code",
+    };
+    const rules = (name: string) => (name === dataset ? [rule] : []);
+    const limited = () => caller(["viewer"], "person", { countries: ["DK"] });
+    const plain = await service(rules).read(limited(), NET_SALES);
+    expect(plain).toMatchObject({ status: "adds_up", reason: null });
+    const { read, asked } = service(rules, undefined, undefined, { chosen });
+    const principal = limited();
+    const answer = await read(principal, NET_SALES);
+    expect(answer).toMatchObject({
+      status: "adds_up",
+      reason: null,
+      value: plain.value,
+    });
+    expect(answer.rows?.listed).toBe(plain.rows?.listed);
+    expect(answer.rows?.listed).toBeLessThan(clear.rows?.listed ?? 0);
+    expect(fieldsOf(answer)).not.toContain(moment);
+    expect(asked.join("\n")).not.toContain("order_moment");
+    // The number, the list that is refused, and the list without the column.
+    const { rows: audited } = await migrator.query<{ status: string }>(
+      "select status from audit_event where principal_id = $1 and action = 'query' and after ? 'rows_behind' order by id",
+      [principal.id],
+    );
+    expect(audited.map(({ status }) => status)).toEqual([
+      "ok",
+      "forbidden",
+      "ok",
+    ]);
   });
 
   it.each(["billed_value", "billed_cities"])(

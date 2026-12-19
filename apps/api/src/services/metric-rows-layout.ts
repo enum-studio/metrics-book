@@ -31,6 +31,8 @@ export type Column = NonNullable<RowsAnswer["rows"]>["columns"][number] & {
   aql: string;
   /** Whether taking it can lose a row (metric-rows-joins.ts). */
   loses: boolean;
+  /** Whether the query joins another model for it. */
+  joined: boolean;
 };
 export const maskOf = (tags: readonly PolicyTagNote[]) =>
   tags.find((tag) => tag.masked && !GROUPABLE_MASKS.has(tag.mask)) ??
@@ -308,12 +310,18 @@ export function layOut(
       ? way.steps
       : null;
   };
-  /** The other models a field's definition reads, through the fields it names. */
-  const modelsRead = (at: string): string[] => {
+  /**
+   * The other models a field's definition reads, through the fields it names, or
+   * null where it names a metric, a measure or what the catalog does not hold.
+   */
+  const modelsRead = (at: string): string[] | null => {
     // A set yields what is added to it while it is walked.
     const read = new Set([at]);
-    for (const each of read)
-      for (const name of fields.get(each)?.reads ?? []) read.add(name);
+    for (const each of read) {
+      const named = fields.get(each)?.reads;
+      if (!named) return null;
+      for (const name of named) read.add(name);
+    }
     const found = new Set([...read].map(modelOf));
     found.delete(modelOf(at));
     return [...found];
@@ -322,23 +330,33 @@ export function layOut(
   /**
    * The way to a field's model and to each model its definition reads, or null
    * where one of them is not sure: a dimension of the orders that is their
-   * city's name is taken as the city's name is. A definition may also add up
-   * the rows of a model that leads to the field's own, which loses no row.
+   * city's name is taken as the city's name is. The model has to be reached from
+   * the field's own as well: a customer's country is not the one an order ships
+   * to. A definition may also add up the rows of a model that leads to the
+   * field's own, which loses no row.
    */
   const waysTo = (at: string): Way[] | null => {
     const own = wayTo(at);
-    if (own === null) return null;
-    const ways: Way[] = [{ model: modelOf(at), steps: own }];
-    for (const model of modelsRead(at)) {
+    const read = modelsRead(at);
+    if (own === null || read === null) return null;
+    const owner = modelOf(at);
+    const ways: Way[] = [{ model: owner, steps: own }];
+    for (const model of read) {
+      if (!catalogued) return null;
       const there = declared.way(part.model, model);
-      const back = there?.only ? null : declared.way(model, modelOf(at));
-      if (!catalogued || !(there?.only || back?.only)) return null;
-      ways.push({
-        model,
-        steps: there?.only
-          ? there.steps
-          : (back?.steps ?? []).map((step) => ({ ...step, loses: false })),
-      });
+      const on = declared.way(owner, model);
+      const back = declared.way(model, owner);
+      if (there?.only && on?.only)
+        ways.push({
+          model,
+          steps: [...new Set([...there.steps, ...on.steps])],
+        });
+      else if (back?.only)
+        ways.push({
+          model,
+          steps: back.steps.map((step) => ({ ...step, loses: false })),
+        });
+      else return null;
     }
     return ways;
   };
@@ -433,6 +451,9 @@ export function layOut(
       link: null,
       aql: at,
       loses: role === "other" && losesOn(at),
+      joined:
+        role === "other" &&
+        (waysTo(at) ?? []).some(({ steps }) => steps.length > 0),
     };
     columns.push(column);
     return column;
@@ -450,6 +471,7 @@ export function layOut(
       link: null,
       aql: part.aql,
       loses: false,
+      joined: false,
     });
   };
 

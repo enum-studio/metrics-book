@@ -1151,6 +1151,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-19: `metric_values.unreachable_field` also refuses a chosen column that is
+  worked out from a model no one way leads to, or from a metric or a measure.
 - 2026-12-18: `metric_values.rows_unknown_model`, `metric_values.rows_no_key`,
   `metric_values.rows_repeat` and `metric_values.rows_unreachable` added.
   `mb check` refuses a choice of `rows` in `semantic/metric_values.yml` for a

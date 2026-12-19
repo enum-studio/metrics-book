@@ -688,7 +688,7 @@ describe("the columns a project chooses", () => {
   describe("a dimension worked out from another model", () => {
     const reading = (
       at: "orders" | "customers",
-      reads: string[],
+      reads: string[] | null,
       more: Field[] = [],
     ): Record<string, Field[]> => ({
       ...PEOPLE,
@@ -732,6 +732,41 @@ describe("the columns a project chooses", () => {
       expect(shownOf(reading("orders", ["staff.name"]))).toBe(false);
     });
 
+    it("is taken only where its own model leads there too", () => {
+      // An order has a city of its own, beside its customer's.
+      const homes = {
+        ...reading("customers", ["cities.name"]),
+        cities: [key("city_id"), field("name")],
+      };
+      const at = "customers.worked_out";
+      const over = (...more: string[][]) =>
+        [
+          { model: "orders" },
+          { model: "orders", counted: "orders.customer_id" },
+        ].map((part) =>
+          lay(part, homes, "days.day", false, choosing(at), "all", [
+            ...joins,
+            ...joinsFrom(more),
+          ])?.columns.some((each) => each.field === at),
+        );
+      expect(over(["customers.country", "cities.city_id"])).toEqual([
+        true,
+        true,
+      ]);
+      expect(over(["orders.email", "cities.city_id"])).toEqual([false, false]);
+    });
+
+    it("is left out where it names a metric, a measure or nothing known", () => {
+      expect(shownOf(reading("orders", null))).toBe(false);
+      expect(shownOf(reading("orders", ["orders.total"]))).toBe(false);
+      const through = reading(
+        "orders",
+        ["orders.home"],
+        [field("home", { reads: null })],
+      );
+      expect(shownOf(through)).toBe(false);
+    });
+
     it("is followed through the fields it names", () => {
       const through = reading(
         "orders",
@@ -764,8 +799,8 @@ describe("the columns a project chooses", () => {
       const chosen = ["orders.worked_out"];
       // Its join may lose a row, and may be left out for it.
       const early = reading("orders", ["days.month"]);
-      expect(laying("orders", chosen, early).at(chosen[0] ?? "")?.loses).toBe(
-        true,
+      expect(laying("orders", chosen, early).at(chosen[0] ?? "")).toMatchObject(
+        { loses: true, joined: true },
       );
       for (const taken of ["lossless", "own"] as const)
         expect(

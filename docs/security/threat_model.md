@@ -769,9 +769,10 @@ file and grants no read or write operation.
     takes it over no other way. Where the catalog is cut short
     or cannot say, no joined column is taken but the date the period filters on,
     which the list's own filter reads over the same way. That date goes where an
-    interval join stands beside a join on the way. A dimension of the row's own
-    model that is worked out from another model is held to all of this too, by
-    the models its definition reads.
+    interval join stands beside a join on the way. A dimension that is worked
+    out from another model is held to all of this too, by the models its
+    definition reads. The way there has to be sure from the row and from the
+    dimension's own model, and one that names a metric or a measure is left out.
     An entity page's label is never filled in by default where it, its key or the
     id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a
