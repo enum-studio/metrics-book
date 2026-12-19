@@ -197,6 +197,11 @@ ends each waiting message as a failed send after eight seconds, and the older
 api does not send it again. Roll back the jobs image with the api, or expect
 the alerts waiting at that moment in the inbox only.
 
+Run `down/0148` when the api goes back to a version without Slack channels. That
+api reads an admin's notice about a channel as a question, and the inbox of every
+admin who has one fails. The down migration deletes those notices. An alert check
+that waits for another try holds nothing up: the older api takes it at once.
+
 ## Stops being right when
 
 - a message needs something outside the closed list of forms, such as a button;
