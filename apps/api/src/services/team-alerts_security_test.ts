@@ -2,7 +2,7 @@ import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 import {
   BASE,
@@ -353,6 +353,47 @@ it("redacts metadata and history for members refused describe and permits MCP me
     id,
     false,
   );
+});
+it("tells the people around a team rule by the one naming rule", async () => {
+  const member = people.member?.principal;
+  const editor = people.editor?.principal;
+  if (!member || !editor) throw new Error("Missing people");
+  const mcp = { ...member, via: "mcp" as const, scopes: ["metrics:read"] };
+  const rename = (name: string) =>
+    migrator.query('update "user" set name=$2 where id=$1', [editor.id, name]);
+  const before = await migrator.query<{ name: string; email: string }>(
+    'select name,email from "user" where id=$1',
+    [editor.id],
+  );
+  onTestFinished(async () => {
+    await rename(before.rows[0]?.name ?? "");
+  });
+  const names = async (principal: Principal) => {
+    const listed = await service.list(principal, randomUUID());
+    const rule = listed.team_alerts.find((a) => a.id === id);
+    const history = await service.history(
+      principal,
+      randomUUID(),
+      "finance",
+      id,
+    );
+    return [
+      listed.teams
+        .find((t) => t.role === "finance")
+        ?.editors.find((e) => e.id === editor.id)?.name,
+      rule?.created_by.name,
+      rule?.latest_change?.actor.name,
+      history.history.at(-1)?.actor.name,
+    ];
+  };
+  await rename("Sam Reyes");
+  const plain = ["Sam Reyes", "Sam Reyes", "Sam Reyes", "Sam Reyes"];
+  expect(await names(member)).toEqual(plain);
+  expect(await names(mcp)).toEqual(plain);
+  const address = before.rows[0]?.email ?? "";
+  await rename(address);
+  expect(await names(member)).toEqual([address, address, address, address]);
+  expect(await names(mcp)).toEqual([null, null, null, null]);
 });
 it("records one decision outcome for no-change and stale writes", async () => {
   const person = people.editor?.principal;

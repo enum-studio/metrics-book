@@ -1,17 +1,22 @@
 import type { Principal } from "../access/principal.js";
-import type { CatalogService } from "./catalog.js";
+import type { CatalogService, RowSchema } from "./catalog.js";
 import type { PolicyTagNote } from "./catalog-shapes.js";
+import type { RowsChoice } from "./metric-rows-choice.js";
 import {
+  NO_CHOICE,
   type Column,
   describeParts,
   exposes,
   type Field,
   hiddenFilter,
+  labelOf,
+  type Layout,
   layOut,
   maskOf,
   namesRows,
+  type Taken,
 } from "./metric-rows-layout.js";
-import { planRows } from "./metric-rows-plan.js";
+import { countOf, planRows, type RowList } from "./metric-rows-plan.js";
 import type {
   RowsAnswer,
   RowsFilter,
@@ -29,6 +34,7 @@ import {
 import { LINEAGE_UNTAGGED } from "./lineage-untagged.js";
 import type { QueryResultLinks } from "./query-result-links.js";
 import type { ResultTally } from "./query-results-store.js";
+import type { LeftOut } from "./row-sieve.js";
 import type { PrepaidRead, QueryAnswer, QueryService } from "./query.js";
 import { literalOf } from "./filter-literal.js";
 import { ServiceError } from "./service-error.js";
@@ -69,10 +75,12 @@ export function createMetricRows(deps: {
   catalog: Pick<CatalogService, "getMetric" | "rowSchema" | "definitionHidden">;
   queries: Pick<QueryService, "queryDataset" | "definitionOf">;
   links: Pick<QueryResultLinks, "mint">;
+  /** The columns the project chose. Left out, it chose none. */
+  choice?: RowsChoice;
   /** Takes the reader's one token for a click (openPrepaidRead). */
   openRead: (principal: Principal) => Promise<PrepaidRead>;
 }) {
-  const { catalog, queries, links, openRead } = deps;
+  const { catalog, queries, links, openRead, choice = NO_CHOICE } = deps;
 
   return {
     async read(
@@ -219,30 +227,48 @@ export function createMetricRows(deps: {
         filters: auditedFilters(filters, fields),
       };
       const whole = plan.kind === "whole";
+      const adds = part.how === "sum";
+      const counts = part.how === "count" || part.how === "distinct";
+      const laid = (taken: Taken) =>
+        layOut(
+          { name: chosen.name, label: chosen.label, part },
+          filters,
+          definition,
+          schema,
+          fields,
+          {
+            ...choice,
+            columns: (model) =>
+              choice.columns(model, `${dataset}.${metric.name}`),
+            ruled: choice.ruled(dataset),
+          },
+          taken,
+        );
+      const layout = laid("all");
+      let counting = layout && countFor(part, layout, schema, fields);
       const numbers = [
         `value: ${metric.name}`,
         ...(whole ? [] : [`part: ${part.number}`]),
         ...part.pins.map((pin, index) => `pin_${String(index)}: ${pin.aql}`),
       ];
-      const numberAql = fitting(
-        `explore { measures { ${numbers.join(", ")} }${filtersOf(clauses)} }`,
-      );
+      const asking = (measures: readonly string[]) =>
+        `explore { measures { ${measures.join(", ")} }${filtersOf(clauses)} }`;
+      const numberAql = fitting(asking(numbers));
+      const countedAql =
+        counting && counting !== part.number
+          ? asking([...numbers, `rows: ${counting}`])
+          : numberAql;
+      const firstAql = countedAql.length > AQL_MAX ? numberAql : countedAql;
       // One click is one read, whatever it takes to answer it.
       const prepaid = await openRead(principal);
       const options = { responseSignal, requestId, prepaid, rowsBehind };
       const shownAs = whole ? "value" : "part";
       let masked: readonly string[] = [];
       let behind: readonly string[] | undefined;
-      let figures: QueryAnswer;
-      try {
-        figures = await queries.queryDataset(
+      const numbersOf = (aql: string) =>
+        queries.queryDataset(
           principal,
-          {
-            dataset,
-            aql: numberAql,
-            limit: 2,
-            page_size: 2,
-          },
+          { dataset, aql, limit: 2, page_size: 2 },
           {
             ...options,
             onMasking: (decision, behindOf) => {
@@ -251,6 +277,20 @@ export function createMetricRows(deps: {
             },
           },
         );
+      let figures: QueryAnswer;
+      try {
+        figures = await numbersOf(firstAql).catch((error: unknown) => {
+          // A tag that denies every total refuses a count of its model too, and
+          // anfra may not compile one. The number is then asked for alone, and
+          // its rows go uncounted.
+          if (
+            firstAql === numberAql ||
+            (refusedFor(error, filters, fields) === null && !uncompiled(error))
+          )
+            throw error;
+          counting = null;
+          return numbersOf(numberAql);
+        });
       } catch (error) {
         const refused = refusedFor(error, filters, fields);
         if (refused === null) throw error;
@@ -309,13 +349,6 @@ export function createMetricRows(deps: {
           ),
         );
 
-      const layout = layOut(
-        { name: chosen.name, label: chosen.label, part },
-        filters,
-        definition,
-        schema,
-        fields,
-      );
       if (layout === null)
         return none(
           reason(
@@ -344,17 +377,13 @@ export function createMetricRows(deps: {
           );
         pins.push({ field, value: at, clause: `${field} == ${literal}` });
       }
-      const columns = layout.columns;
-      const valueColumn = columns.find((column) => column.role === "value");
-      const keyColumn = columns.find((column) => column.role === "key");
-      if (valueColumn === undefined || keyColumn === undefined)
-        throw new Error("A list of rows has a key and a value");
       // A masked column can be neither filtered nor sorted on: either would
       // tell its real values. Where the rows are the masked things counted,
       // each adds 1, so their order says nothing, and the one row that stands
       // for no value adds 0.
       const keyMasked = maskOf(layout.key.tags) !== undefined;
-      const countsMasked = keyMasked && part.of === keyColumn.field;
+      const keyAt = layout.columns.find(({ role }) => role === "key")?.field;
+      const countsMasked = keyMasked && part.of === keyAt;
       const present = part.counted ?? part.present;
       const presentTag = maskOf(fields.get(present ?? "")?.tags ?? []);
       if (presentTag !== undefined && !countsMasked)
@@ -364,68 +393,147 @@ export function createMetricRows(deps: {
         ...new Set(pins.map((pin) => pin.clause)),
         ...(present === null || countsMasked ? [] : [`${present} is not null`]),
       ];
-      const sorts = [
-        ...(countsMasked
-          ? []
-          : [
-              `${valueColumn.name} ${part.how === "lowest" ? "asc" : "desc"} nulls last`,
-            ]),
-        ...(keyMasked ? [] : [`${keyColumn.name} asc`]),
-      ];
-      const dimensions = columns
-        .filter((column) => column.role !== "value")
-        .map((column) => `${column.name}: ${column.aql}`);
-      const aql = fitting(
-        `explore { dimensions { ${dimensions.join(", ")} } measures { ${valueColumn.name}: ${part.aql} }${filtersOf(rowClauses)}${sorts.length === 0 ? "" : ` sorts { ${sorts.join(", ")} }`} }`,
-      );
-      let tally: ResultTally | undefined;
-      let listed: QueryAnswer;
-      try {
-        listed = await queries.queryDataset(
-          principal,
-          { dataset, aql, limit: ROWS_MAX, page_size: input.page_size },
-          {
-            ...options,
-            tally: {
-              value: valueColumn.name,
-              key: keyColumn.name,
-              read: (read) => {
-                tally = read;
+      type Listed = {
+        layout: Layout;
+        aql: string;
+        listed: QueryAnswer;
+        tally: ResultTally;
+        left: LeftOut;
+      };
+      /** The rows with these columns, or why this reader gets none. */
+      const list = async (
+        layout: Layout,
+      ): Promise<Listed | { refused: Reason; query: boolean }> => {
+        const { columns } = layout;
+        const valueColumn = columns.find((column) => column.role === "value");
+        const keyColumn = columns.find((column) => column.role === "key");
+        if (valueColumn === undefined || keyColumn === undefined)
+          throw new Error("A list of rows has a key and a value");
+        const sorts = [
+          ...(countsMasked
+            ? []
+            : [
+                `${valueColumn.name} ${part.how === "lowest" ? "asc" : "desc"} nulls last`,
+              ]),
+          ...(keyMasked ? [] : [`${keyColumn.name} asc`]),
+        ];
+        const dimensions = columns
+          .filter((column) => column.role !== "value")
+          .map((column) => `${column.name}: ${column.aql}`);
+        const aql = fitting(
+          `explore { dimensions { ${dimensions.join(", ")} } measures { ${valueColumn.name}: ${part.aql} }${filtersOf(rowClauses)}${sorts.length === 0 ? "" : ` sorts { ${sorts.join(", ")} }`} }`,
+        );
+        let read: { tally: ResultTally; left: LeftOut } | undefined;
+        let listed: QueryAnswer;
+        try {
+          listed = await queries.queryDataset(
+            principal,
+            { dataset, aql, limit: ROWS_MAX, page_size: input.page_size },
+            {
+              ...options,
+              tally: {
+                value: valueColumn.name,
+                key: keyColumn.name,
+                // A 0 counts towards an average and a lowest value.
+                leaveOut: adds || counts ? "zero" : "empty",
+                read: (tally, left) => {
+                  read = { tally, left };
+                },
               },
             },
-          },
+          );
+        } catch (error) {
+          const refused = refusedFor(error, filters, fields);
+          if (refused === null) throw error;
+          return { refused, query: true };
+        }
+        // The proof above read the value alone. Whatever else masked it, a
+        // masked value is never shown as one, and is no number to add up.
+        const hidden = maskedTag(listed, valueColumn.name);
+        if (hidden !== null)
+          return {
+            refused: maskedReason("masked_value", hidden),
+            query: false,
+          };
+        // Nor is a column whose field is masked for them, and which came in the
+        // clear: the query took it for a total its tag allows.
+        for (const { name: column, field } of columns) {
+          const tag = maskOf(fields.get(field ?? "")?.tags ?? []);
+          if (tag !== undefined && maskedTag(listed, column) === null)
+            return { refused: maskedReason("masked_value", tag), query: false };
+        }
+        if (read === undefined) throw new Error("The rows were not added up");
+        return { layout, aql, listed, ...read };
+      };
+      const joinsMore = ({ columns }: Layout) =>
+        columns.some(
+          ({ field, role }) =>
+            role === "other" && !field?.startsWith(`${part.model}.`),
         );
-      } catch (error) {
-        const refused = refusedFor(error, filters, fields);
-        if (refused === null) throw error;
-        return none(refused);
-      }
-      // The proof above read the value alone. Whatever else masked it, a
-      // masked value is never shown as one, and is no number to add up.
-      const hidden = maskedTag(listed, valueColumn.name);
-      if (hidden !== null) return none(maskedReason("masked_value", hidden));
-      // Nor is a column whose field is masked for them, and which came in the
-      // clear: the query took it for a total its tag allows.
-      for (const { name: column, field } of columns) {
-        const tag = maskOf(fields.get(field ?? "")?.tags ?? []);
-        if (tag !== undefined && maskedTag(listed, column) === null)
-          return none(maskedReason("masked_value", tag));
-      }
-      if (tally === undefined) throw new Error("The rows were not added up");
-      const capped = listed.has_more;
-      const verdict = judge(part.how, partValue, tally, {
-        capped,
-        ignores: leavesOut(part, filters),
-        countsMasked,
-        called: whole ? null : chosen.label,
+      /** The list again, without the joined columns `taken` leaves out. */
+      const again = async (taken: Taken) => {
+        const fewer = laid(taken);
+        if (fewer === null) throw new Error("A list of rows lost its key");
+        return list(fewer);
+      };
+      const first = await list(layout).catch((error: unknown) => {
+        if (joinsMore(layout) && uncompiled(error)) return null;
+        throw error;
       });
-      const csv = await links.mint(
-        listed.result_id,
-        principal,
-        principal.connection,
-      );
-      const adds = part.how === "sum";
-      const counts = part.how === "count" || part.how === "distinct";
+      // A join that anfra does not compile, or that the proof of this reader's
+      // query does not accept, is no reason to keep the rows from them: the same
+      // rows are asked for without it, and are refused again where they are not
+      // theirs.
+      const refusedJoins =
+        first === null ||
+        ("refused" in first && first.query && joinsMore(layout));
+      let found = refusedJoins ? await again("own") : first;
+      if ("refused" in found) return none(found.refused);
+      const lossy = found.layout.columns.some((column) => column.loses);
+      const counted =
+        counting === part.number ? partValue : counting && figure("rows");
+      const before =
+        lossy && counted !== null && !found.listed.has_more
+          ? Number(counted)
+          : null;
+      // A count counts no row that adds nothing.
+      const rowsOf = ({ tally, left }: Pick<Listed, "tally" | "left">) =>
+        counts ? tally.keys : tally.keys + left.keys;
+      const judged = ({ listed, tally, left }: Listed) =>
+        judge(part.how, partValue, tally, {
+          capped: listed.has_more,
+          ignores: leavesOut(part, filters),
+          called: whole ? null : chosen.label,
+          left,
+        });
+      // A column only describes a row, so one whose join took a row away goes.
+      // Where the rows could not be counted, a list that does not come to its
+      // number is made again to see. A number that counts a row twice is larger
+      // too, and loses none.
+      let lost = false;
+      let compared = before !== null;
+      if (
+        before === null
+          ? lossy && judged(found).reason?.code === "does_not_add_up"
+          : rowsOf(found) < before
+      ) {
+        const fuller = await again("lossless");
+        if ("refused" in fuller) return none(fuller.refused);
+        compared = true;
+        lost = rowsOf(fuller) > rowsOf(found);
+        if (lost) found = fuller;
+      }
+      const { listed, tally, left, aql } = found;
+      const { columns } = found.layout;
+      const capped = listed.has_more;
+      const verdict = judged(found);
+      const [csv, mayOpen] = await Promise.all([
+        links.mint(listed.result_id, principal, principal.connection),
+        choice.open(
+          principal,
+          columns.flatMap(({ link }) => (link === null ? [] : [link.page])),
+        ),
+      ]);
       const stored = new Map(listed.columns.map((each) => [each.name, each]));
       return answer({
         value,
@@ -438,11 +546,12 @@ export function createMetricRows(deps: {
             : { field: pins[0].field, value: pins[0].value },
         rows: {
           total: !capped
-            ? tally.rows
+            ? tally.rows + left.rows
             : counts && partValue !== null
               ? Number(partValue)
               : null,
           listed: tally.rows,
+          left_out: left.rows,
           sum: adds || counts ? (tally.sum ?? "0") : null,
           share:
             verdict.status === "capped"
@@ -460,8 +569,26 @@ export function createMetricRows(deps: {
             mask:
               listed.masked_fields?.find(({ field }) => field === column.name)
                 ?.mask ?? null,
+            shown: column.shown,
+            link:
+              column.link !== null && mayOpen.has(column.link.page)
+                ? column.link
+                : null,
           })),
-          hidden_columns: layout.hidden,
+          hidden_columns: [
+            ...found.layout.hidden,
+            ...(refusedJoins ? named(found.layout.dropped) : []),
+          ],
+          dropped_columns: lost ? named(found.layout.dropped) : [],
+          unchecked_columns:
+            lossy && !compared
+              ? named(
+                  columns.flatMap(({ loses, field }) => {
+                    const read = loses && fields.get(field ?? "");
+                    return read ? [read] : [];
+                  }),
+                )
+              : [],
           records: inOrder(listed, columns),
           result_id: listed.result_id,
           next_cursor: listed.next_cursor,
@@ -474,6 +601,30 @@ export function createMetricRows(deps: {
   };
 }
 export type MetricRows = ReturnType<typeof createMetricRows>;
+
+/**
+ * How many rows the list has before any column is joined to it, asked beside
+ * the number where a chosen column's join can lose one. Null where none can, or
+ * where this reader's query may not count them. The row rule proof refuses a
+ * second measure under conditions of its own, so there it is not asked.
+ */
+function countFor(
+  part: RowList,
+  { key, columns }: Layout,
+  { row_scoped }: Pick<RowSchema, "row_scoped">,
+  fields: ReadonlyMap<string, Field>,
+): string | null {
+  const at = columns.find(({ role }) => role === "key")?.field;
+  const masked = [key, fields.get(part.present ?? "")].some(
+    (field) => field !== undefined && maskOf(field.tags) !== undefined,
+  );
+  return row_scoped || !at || !columns.some(({ loses }) => loses)
+    ? null
+    : // A distinct count's own value counts its rows, masked or not.
+      part.how === "count" || part.how === "distinct" || !masked
+      ? countOf(part, at)
+      : null;
+}
 
 /** The answer's rows with their cells in the order the columns are listed. */
 function inOrder(
@@ -625,6 +776,15 @@ const maskedReason = (
       : `A role that may see ${tag.name} in the clear can open these rows.`,
     tag,
   );
+
+/** The columns an answer may name as left out: the catalog names no hidden field. */
+const named = (left: readonly Field[]) =>
+  left.filter(({ hidden }) => !hidden).map(labelOf);
+
+/** Whether anfra refused the query's own AQL, as it does one it cannot join. */
+const uncompiled = (error: unknown) =>
+  error instanceof ServiceError &&
+  (error.code === "invalid_query" || error.code === "unrelated_dimensions");
 
 /** A query's refusal as a reason to show, or null when it is another failure. */
 function refusedFor(

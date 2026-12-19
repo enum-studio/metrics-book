@@ -391,6 +391,7 @@ describe("the range", () => {
       key: null,
       fields: { text: "Price change" },
       author: "person",
+      author_name: null,
       version: 1,
       hidden: false,
       metric: "net",

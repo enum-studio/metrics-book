@@ -12,6 +12,7 @@ from metrics_book.conventions.render import render
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project.codeowners import parse_ownership
+from metrics_book.project.slack_channels import alert_channels
 from metrics_book.secrets.stored import PLACEHOLDER_OWNERS
 
 
@@ -79,7 +80,14 @@ def owner_warnings(root: Path) -> list[dict[str, object]]:
         - PLACEHOLDER_OWNERS
     )
     findings: list[dict[str, object]] = []
-    for target in ("/conventions.yml", "/standards/"):
+    conventions = "Project conventions need a review owner."
+    targets = {"/conventions.yml": conventions, "/standards/": conventions}
+    if alert_channels(root):
+        # Nothing else decides who reads a channel: the reviewer answers for it.
+        targets["/alerts/"] = (
+            "An alert that posts numbers in a Slack channel needs a review owner."
+        )
+    for target, rule in targets.items():
         try:
             ownership.require_data_owners(owners, (target.removeprefix("/"),))
         except RefusalError:
@@ -88,7 +96,7 @@ def owner_warnings(root: Path) -> list[dict[str, object]]:
                     code=codes.CODEOWNERS_COVERAGE,
                     field=".github/CODEOWNERS",
                     value=target,
-                    rule="Project conventions need a review owner.",
+                    rule=rule,
                     suggestion=f"Add '{target} @owner' to .github/CODEOWNERS.",
                     file=".github/CODEOWNERS",
                     line=0,

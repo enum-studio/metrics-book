@@ -46,6 +46,7 @@ export const SPEC_ROUTES: readonly string[] = [
   "/settings/following",
   "/settings/quality",
   "/settings/secrets",
+  "/admin/access",
   "/admin/people",
   "/admin/curation",
   "/admin/service-accounts",
@@ -99,6 +100,14 @@ export const MAY_BE_EMPTY: Readonly<Record<string, string>> = {
   "/admin/usage": "the seed runs no hourly usage rollup, so no read is counted",
 };
 
+/**
+ * Old addresses that only send on: check:ui expects each to end where it says,
+ * and shoots what is there.
+ */
+export const REDIRECTS: Readonly<Record<string, string>> = {
+  "/admin/people": "/admin/access",
+};
+
 export function mayBeEmpty(route: string, excusedFailures: number): boolean {
   return route in MAY_BE_EMPTY || (excusedFailures > 0 && route in CANNOT_LOAD);
 }
@@ -137,6 +146,7 @@ export function routeTableProblems(
   listed: readonly string[] = [
     ...Object.keys(CANNOT_LOAD),
     ...Object.keys(MAY_BE_EMPTY),
+    ...Object.entries(REDIRECTS).flat(),
   ],
 ): string[] {
   const shot = new Map<string, string>();
@@ -160,7 +170,7 @@ export function routeTableProblems(
   for (const route of listed)
     if (!table.includes(route))
       problems.push(
-        `scripts/spec-routes.ts lists ${route} as allowed to fail or be empty, but it is no route of SPEC_ROUTES`,
+        `scripts/spec-routes.ts lists ${route} as allowed to fail, be empty or send on, but it is no route of SPEC_ROUTES`,
       );
   return problems;
 }

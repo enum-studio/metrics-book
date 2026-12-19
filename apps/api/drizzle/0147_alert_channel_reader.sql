@@ -1,0 +1,2 @@
+ALTER TABLE "audit_event" DROP CONSTRAINT "audit_event_principal_kind_check";--> statement-breakpoint
+ALTER TABLE "audit_event" ADD CONSTRAINT "audit_event_principal_kind_check" CHECK ("audit_event"."principal_kind" in ('person', 'service_account', 'anonymous', 'system', 'channel'));

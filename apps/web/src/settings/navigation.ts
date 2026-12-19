@@ -19,7 +19,7 @@ import {
 import { ADMIN_SETTINGS } from "./admin-preview";
 
 const ADMIN_ICONS = {
-  "/admin/people": UsersRound,
+  "/admin/access": UsersRound,
   "/admin/curation": Building2,
   "/admin/service-accounts": KeyRound,
   "/admin/connections": Plug,

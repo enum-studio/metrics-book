@@ -43,6 +43,7 @@ Keep the template marker when working with the shipped file. For a new rule, use
 | Check each group | Use dimensions from the same dataset, for example `by: [fct_orders_base__orders.channel]` for the net sales rule. Omit `by` to check the total. Add `skip_empty: true` to leave out a group whose `by` values are all empty, so a rating with no partner raises no alert that names nobody. It leaves nothing out when a `by` field is masked for the reader, because a masked value reads as empty. It defaults to false and needs `by`; personal and team alerts have no `by`. |
 | Change the period or severity | Use `grain: day`, `week` or `month` and `severity: info`, `warning` or `critical`. Both fields are required in YAML. |
 | Route to people | Add `owner`, `followers`, project role names or `person:<id>` to `notify`. Use `mb alerts recipients --json` to look up active people and roles. The web draft form offers the business owner, yourself and named people. |
+| Name a Slack channel | Add `channel:<name>` to `notify`, with the channel listed in `stack.yml`. The channel gets one message per period. [Send an alert to a Slack channel](#send-an-alert-to-a-slack-channel) |
 
 Each check runs with the recipient's dataset permissions. Reassigning the business owner changes who receives future owner-routed alerts. A withheld notice leaves out the metric value, change and group values.
 
@@ -55,6 +56,57 @@ mb alerts test net_sales_down --dry-run --json
 To surface notices in a Page, add an `alerts` block and list the rule name under `rules`. The ecommerce Management overview uses this pattern for `net_sales_down` in **Needs attention**. Each signed-in reader sees their own available notices. [Build Pages and reports](/docs/guides/pages/)
 
 A shared rule can also declare `follow_up: { records: sales_follow_up, assign: owner }` once your project defines that record type. The type must attach to the metric and have a choice field named `status` with `open` and `done` options. Grant the core `alerts` principal write access to that type. An action with `target.explanation` can save a dated explanation and close the follow-up in one write.
+
+## Send an alert to a Slack channel
+
+A project alert can post to Slack channels, private ones too. [Slack must be enabled on the deployment](#enable-email-or-slack-on-a-deployment) first.
+
+1. Give the Slack app two more rights, `channels:read` and `groups:read`, and install it again. Metrics Book uses them to ask Slack about the channel before each message.
+2. Add the app to the channel. In Slack, open the channel's details and choose **Integrations** > **Add an app**.
+3. List the channel in `stack.yml` under a name of your own, with its Slack channel ID. The ID is at the bottom of the channel's details and starts with `C` or `G`. It stays the same when the channel is renamed.
+
+```yaml
+notifications:
+  slack: true
+  slack_channels:
+    leadership: C0123ABCD
+```
+
+4. Add `channel:leadership` to the `notify` list of an alert in `alerts/`. Only project alerts can name a channel, so the choice is reviewed in a pull request like any other change.
+
+The channel gets one message per alert and period, with the groups over the limit and their numbers. A group that passes the limit later in the same period arrives as a reply in that message's thread. Text from your data cannot mention anyone. The link opens the alert in Metrics Book, where each reader signs in and sees what they have access to. Quiet hours and the daily digest are settings of a person and do not apply to a channel.
+
+A channel gets only what the role `viewer` sees, and otherwise nothing at all. Anyone in the Slack channel can read it, with or without a Metrics Book account. That includes guests of your Slack workspace, who can come from outside your company. A channel shared with another organisation through Slack Connect gets nothing.
+
+Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in `.github/CODEOWNERS`. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
+
+`mb check` refuses an alert that names a channel when:
+
+- the metric is in a restricted domain, or the project's policies keep it from `viewer`;
+- the dataset has row rules, so each person sees their own rows;
+- a policy tag hides the number or its `by` dimension from some readers. A total or count that the tag shows to everyone is allowed;
+- the channel is not listed in `stack.yml`.
+
+If a policy of your own keeps some people out by an attribute, such as external consultants, it does not match a channel, which has no attributes. Add a rule that denies `principal_kind` `channel` for that data.
+
+The same is decided again when the alert is checked and when the message is sent, so a policy changed later holds at once. The dry run lists each channel under `channels` with `would_send`, or the reason it gets nothing in `refused`.
+
+### When a channel gets nothing
+
+Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
+
+| What happened | What to do |
+|---|---|
+| The app is not in the channel | In Slack, write `/invite @Metrics Book` in the channel, with the name your app has. |
+| Slack finds no such channel | A private channel is hidden until the app is added to it. Otherwise correct the ID in `stack.yml`. |
+| The channel is archived | Unarchive it, or list another channel. |
+| The channel is shared with another organisation | Use a channel that only your own organisation can join. Metrics Book sends no numbers to a shared one. |
+| The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
+| Access changed, so the role `viewer` no longer sees the number | Notify people or roles instead. |
+| The numbers could not be read | The alert is read again up to three times, after about 1, 5 and 15 minutes. The notice comes when that did not help, and the alert is checked again after the next data refresh. |
+| The alert has more than 1,000 groups | Use a breakdown with fewer groups, or watch the total. |
+
+A message that surely never left is sent again up to three times, after about 1, 5 and 15 minutes: Slack was too busy, could not be reached or did not say whether the channel can take it, or Metrics Book restarted. Any other message that Slack refused goes out at the next check, if that one looks at the same period. When Slack did not confirm a message, nobody knows whether it arrived, so it is not sent again and the notice says so.
 
 ## Choose channels and delivery times
 
@@ -76,7 +128,7 @@ Repeat `--channel` to set the default channels, or use `--channel none` to clear
 
 ## Enable email or Slack on a deployment
 
-Email and Slack are off in a new project. In `stack.yml`, enable the channels you intend to offer. Email uses Resend and requires a sender address authorized by that account. Slack sends a direct message after looking up the recipient's Metrics Book sign-in email. Install the Slack app in the workspace and use its bot OAuth token with `users:read`, `users:read.email` and `chat:write`. [Email lookup permissions](https://docs.slack.dev/reference/scopes/users.read.email/) [Message permissions](https://docs.slack.dev/reference/methods/chat.postMessage/)
+Email and Slack are off in a new project. In `stack.yml`, enable the channels you intend to offer. Email uses Resend and requires a sender address authorized by that account. Slack sends a direct message after looking up the recipient's Metrics Book sign-in email. Install the Slack app in the workspace and use its bot OAuth token with `users:read`, `users:read.email` and `chat:write`. Channels need `channels:read` and `groups:read` too. Metrics Book never needs `chat:write.public`, which would let the app post where nobody added it. [Email lookup permissions](https://docs.slack.dev/reference/scopes/users.read.email/) [Message permissions](https://docs.slack.dev/reference/methods/chat.postMessage/)
 
 ```yaml
 notifications:
@@ -95,7 +147,7 @@ Add the declarations for the enabled channels to `secrets.yml`. A person supplie
   rotate_days: 90
 - name: NOTIFY__SLACK__TOKEN
   used_by: [jobs]
-  description: Slack token for direct alert notifications
+  description: Slack token for alert notifications
   required: true
   rotate_days: 90
 ```

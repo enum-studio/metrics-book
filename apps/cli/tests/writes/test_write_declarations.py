@@ -5,9 +5,11 @@ import pytest
 import yaml
 from writes_support import BY, ENTITY, KEY, METRIC, declarations, write
 
+from metrics_book.checks import cerbos
 from metrics_book.checks.project_files import project_of
 from metrics_book.checks.semantic import is_semantic_input
-from metrics_book.project import ProjectError, load_project
+from metrics_book.project import ProjectError, load_project, parse_yaml
+from metrics_book.project.slack_channels import alert_channels
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.semantic_rules.__main__ import run_rules
 from metrics_book.semantic_rules.aml import read_repo
@@ -734,3 +736,112 @@ def test_explanation_target_is_the_type_read_by_trends(declared: Path) -> None:
     assert any(
         p.path == path and p.code == "actions.invalid" for p in findings(declared)
     )
+
+
+def to_channel(root: Path, notify: list[str], listed: dict[str, str] | None) -> None:
+    document = declarations()["alerts/net_sales_up.yml"]
+    write(root, "alerts/net_sales_up.yml", {**document, "notify": notify})
+    stack = parse_yaml("stack.yml", (root / "stack.yml").read_text())
+    stack["notifications"] = {"slack": True}
+    if listed is not None:
+        stack["notifications"]["slack_channels"] = listed
+    write(root, "stack.yml", stack)
+
+
+def test_an_alert_names_a_channel_stack_yml_lists(declared: Path) -> None:
+    to_channel(declared, ["owner", "channel:leadership"], {"leadership": "C0123ABCD"})
+    assert findings(declared) == []
+    load_project(declared)
+
+
+@pytest.mark.parametrize(
+    ("listed", "suggestion"),
+    [
+        ({"leadership": "C0123ABCD"}, "channel:leadership"),
+        (None, "Add leaders: <Slack channel id> under "),
+    ],
+)
+def test_a_channel_stack_yml_does_not_list_is_refused(
+    declared: Path, listed: dict[str, str] | None, suggestion: str
+) -> None:
+    to_channel(declared, ["channel:leaders"], listed)
+    [problem] = findings(declared)
+    assert problem.code == "alerts.channel_unlisted"
+    assert (problem.field, problem.value) == ("notify", "channel:leaders")
+    assert problem.suggestion.startswith(suggestion)
+
+
+def test_the_sender_reads_which_alert_names_which_channel(declared: Path) -> None:
+    assert alert_channels(declared) == {}
+    to_channel(declared, ["owner", "channel:leadership"], {"leadership": "C0123ABCD"})
+    [name] = alert_channels(declared)
+    assert alert_channels(declared) == {name: ("leadership",)}
+    for unread, text in (
+        ("broken", "notify: [channel:leadership\n"),
+        ("empty", "notify:\n"),
+        ("odd", "notify: [1, {a: b}]\n"),
+        ("number", "notify: 5\n"),
+        ("flag", "notify: true\n"),
+    ):
+        (declared / f"alerts/{unread}.yml").write_text(text)
+    assert alert_channels(declared) == {name: ("leadership",)}
+
+
+def test_an_alert_names_each_slack_channel_once(declared: Path) -> None:
+    listed = {"leadership": "C0123ABCD", "boss": "C0123ABCD", "other": "C0999WXYZ"}
+    to_channel(declared, ["channel:leadership", "channel:other"], listed)
+    assert findings(declared) == []
+    to_channel(declared, ["channel:leadership", "channel:boss"], listed)
+    [problem] = findings(declared)
+    assert problem.code == "alerts.channel_twice"
+    assert problem.value == "channel:leadership, channel:boss"
+
+
+def test_a_channel_gets_no_number_of_a_dataset_with_a_row_rule(declared: Path) -> None:
+    to_channel(declared, ["channel:leadership"], {"leadership": "C0123ABCD"})
+    blocks = [
+        replace(block, row_rules=((BY, "country"),))
+        if block.kind == "dataset" and any(f.name == METRIC for f in block.fields)
+        else block
+        for block in read_repo(declared / "semantic")
+    ]
+    [problem] = check_writes(declared / "semantic", blocks)
+    assert problem.code == "alerts.channel_row_rule"
+    assert (problem.field, problem.value) == ("notify", "channel:leadership")
+
+
+@pytest.mark.parametrize(
+    "notifications",
+    [
+        # A name, not an id, and an id no channel has.
+        {"slack": True, "slack_channels": {"leadership": "#leadership"}},
+        {"slack": True, "slack_channels": {"leadership": "U0123ABCD"}},
+        {"slack": True, "slack_channels": {"Leadership": "C0123ABCD"}},
+        # A channel without the Slack sender would stay silent.
+        {"slack": False, "slack_channels": {"leadership": "C0123ABCD"}},
+        {"slack_channels": {"leadership": "C0123ABCD"}},
+    ],
+)
+def test_a_channel_list_slack_could_not_use_is_refused(
+    declared: Path, notifications: dict[str, object]
+) -> None:
+    stack = parse_yaml("stack.yml", (declared / "stack.yml").read_text())
+    write(declared, "stack.yml", {**stack, "notifications": notifications})
+    with pytest.raises(ProjectError, match="notifications"):
+        load_project(declared)
+
+
+def test_renaming_a_channel_or_moving_a_dataset_checks_the_alerts_that_name_one(
+    declared: Path,
+) -> None:
+    stack, dataset = declared / "stack.yml", next(declared.glob("semantic/**/*.aml"))
+    assert not is_semantic_input(stack)
+    assert cerbos.project_of(dataset) is None
+
+    to_channel(declared, ["channel:leadership"], {"leadership": "C0123ABCD"})
+
+    assert is_semantic_input(stack)
+    assert cerbos.project_of(dataset) == declared
+    assert [
+        p.code for p in run_rules(declared / "semantic") if p.code.startswith("alerts.")
+    ] == []

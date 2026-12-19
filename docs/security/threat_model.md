@@ -748,8 +748,42 @@ file and grants no read or write operation.
     catalog's `rowSchema` reads hidden fields to find keys and foreign keys, in
     the same visibility and audit scope as `getDataset`. A value that must not
     be read per row needs a policy tag.
+  - Rows that add nothing to the number are left out and counted (18 December
+    2026). `services/row-sieve.ts` takes both from the reader's own batches, after
+    the masks and before anything is stored, so the count covers no row that the
+    caller's own query would not return. A list that is refused gives no count.
+  - A column may come from another model (18 December 2026): one the project
+    chose in `semantic/metric_values.yml`, or an entity page's label over a
+    `one_way` join. It is one more field of the same query, so it carries its own
+    model's tags and visibility, and the proof decides the join. A field the
+    caller's catalog does not show is left out and not named. One reached over a
+    join key that is masked at either end is left out and named, and so is one
+    whose own mask cannot stand for a value. With a hash it shows the hash.
+    A field marked `hidden` is not named. A model reached more than one way is
+    left out, and so is a distinct count's column that the counting rows reach
+    past the counted field, as it might not be the thing's own. What anfra may
+    take and the catalog does not tell of counts as one more way: a join with an
+    operator the catalog leaves out, one the caller's catalog does not show, and
+    one the metric sets with `with_relationships`. An interval join
+    (`many_to_many`) counts only beside a join of the same two models, as anfra
+    takes it over no other way. Where the catalog is cut short
+    or cannot say, no joined column is taken but the date the period filters on,
+    which the list's own filter reads over the same way.
+    An entity page's label is never filled in by default where it, its key or the
+    id has a policy tag, whoever reads it. Only the project's choice shows it.
+  - A row rule narrows a joined model as it narrows any other. Under one, a
+    column whose model does not lead to the rule's is left out. Where the proof
+    refuses a join, or anfra does not compile it, the list is asked for again
+    without the joined columns. Where a join lost rows, or may have and the list
+    does not come to its number, it is made again without that column. Each is a full query
+    with its own decision, proof and audit row, and lists no row that the
+    caller's list without the column would not.
+  - A link names only an entity page the caller may open, by Cerbos, and only
+    where the key is a column of the list and is not masked.
   - Each query's audit row keeps the metric and its filters under
     `after.rows_behind`. The values of a filter on a tagged field are left out.
+    The `rows` of a list's audit row counts only the rows kept, without those that
+    add nothing.
   - The public demo's visitor reaches the route through `isMetricRowsRequest`
     on the door list (`apps/api/src/access/anonymous.ts`), under the query
     allowance. The impersonation guard refuses it, unlike `POST /api/v1/query`:
@@ -897,7 +931,9 @@ file and grants no read or write operation.
 - MCP tools use the authenticated principal. Responses carry
   `Cache-Control: no-store`. Catalog and query tools read data. The shared
   alert drafting tool returns project YAML for review. Signed-in people can
-  read active user IDs and email addresses to select recipients. This paginated,
+  read active user IDs to select recipients, each with an email address for a
+  person's own browser session and `mb`, and otherwise, MCP included, with the
+  name the naming rule tells, or none. This paginated,
   audited directory excludes suspended accounts, impersonation and anonymous
   sessions. Named recipients are resolved against current access at evaluation. Creating or removing a
   personal alert through MCP requires the person's consent to `alerts:write`.
@@ -927,6 +963,11 @@ file and grants no read or write operation.
   `q=0`. `*/*` and `text/htmlx` do not count. Every other request without one
   gets 401. A screen sends such a browser there too when its cookie is dead
   (signed out, expired, forged) and it sends no `Authorization` header.
+  The one address that is not carried as written is Access and its old People
+  address with a search (`q`), which can hold an email: the API redirects to
+  the tab and list alone, to the screen or to sign-in's `return`, with
+  `no-store` and `no-referrer`, and the screens keep a typed search out of the
+  address. A saved address still reaches the API with its search once.
   `/assets/:name` keeps 401, as does a GET or HEAD of a screen that asks for
   no page or sends a token. A removed person keeps 403. With a cookie, POST,
   PUT, PATCH and DELETE of a screen answer 404 with our own origin and 403
@@ -1370,7 +1411,10 @@ file and grants no read or write operation.
   a forged receipt or one issued to another principal.
   For the rows behind a metric, `app.ts` gives `services/metric-rows.ts`
   a function that opens a receipt for the reader. One token covers the
-  number and its rows. Both queries still pass through `queryDataset`.
+  number and its rows: two queries normally and four at most, when the count
+  beside the number is refused and the rows are listed again without a joined
+  column. Each still passes through `queryDataset`, with its own decision,
+  proof and audit row.
   For goals and pages, `payPrepaidBatch` draws one more token for each
   batch after the first. `services/goals.ts` runs at most 120 queries a
   read (`MAX_GOAL_QUERIES`), a batch per dataset and date.
@@ -1510,7 +1554,7 @@ file and grants no read or write operation.
   accepts: a stolen refresh token is good for up to 30 days rather than one,
   until a rotation reuse revokes the grant or someone revokes it; a person
   offboarded at the IdP keeps a connector up to 30 days unless removed in
-  People; and someone holding a person's browser session for a moment can
+  Access; and someone holding a person's browser session for a moment can
   approve a client of their own that outlives the person signing out, which
   only Sign out everywhere, a revoke or a password reset ends (Better Auth's
   `revoke-sessions` routes end browser sessions only). An admin's suspend
@@ -1831,7 +1875,7 @@ file and grants no read or write operation.
   process answers one at a time with ten waiting, so a burst cannot fill the
   queue to Cerbos that every reader's request shares. An address never goes in
   the path: `mb access people explain ADDRESS` finds the id in the people list.
-- People, access tests and own connections. The people and service-account
+- The people list, access tests and own connections. The people and service-account
   reads and address-only access test require an admin person through Cerbos
   `read_audit`; service accounts are refused before lookup. Sign-in events
   contain addresses, matched assignment indexes, roles and whether the provider
@@ -2211,7 +2255,7 @@ history. A missing or ambiguous response stays pending. Terminal evidence must
 cover every registered submission. The absence of history rows cannot settle
 a recorded request.
 
-Migration 0027 adds compact access storage ahead of the People and CLI write
+Migration 0027 adds compact access storage ahead of the Access and CLI write
 services. The existing file assignments remain the live admission source until
 that conversion lands. Database grants protect assignments and suspension
 columns. Access functions run as `access_owner`, a NOLOGIN, NOINHERIT role
@@ -5536,6 +5580,49 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `measure_policy_tags_own`, as a metric does in `policy_tags_own`. Every
   tag of a metric marked `policy_tags_fallback` counts as its own. Without
   them every tag of the field counts as its own.
+- **A dimension whose tag sits on no column.** The catalog sync writes no
+  `reads` edge for a dimension a dataset declares, or for one a model writes
+  without `#SOURCE.`, so its tags are on no column. When the AQL or input of a
+  query, row rules joined, names such a dimension that the dataset can name
+  (one its file declares, `declared_in` on the node, or one of its models')
+  and one of its tags is masked, the api compiles `explore { dimensions { value:
+  <model>.<field> } }`, reads from that plan which columns reach the output,
+  and proves every plan of the query with the dimension's tags on them,
+  before anfra runs it. A filter on it is refused with `masked_field_filter`,
+  a dimension that is the plain column shows the mask and is counted as the
+  tag's `aggregates` allow, and an expression over the column is refused with
+  `masked_field_use`, as over any tagged column. A tag whose
+  mask does not fit the dimension denies it. A plan that reads no column, or
+  that the api cannot prove, refuses the query, and so does a probe anfra
+  refuses, once the query's own compile has answered. The SQL of a
+  probe that placed its tags is kept in memory under the dataset's compile
+  digest and the runs in force, and dropped when the health check sees another
+  anfra process. The same holds for a tag the sync gave the dimension as a fallback for a definition it
+  could not read. An output label with the dimension's name is not the dimension;
+  every other occurrence of the name counts as it, another model's field of that
+  name included, because a function a query declares can give a model any name.
+  So a dimension that is denied, or whose columns cannot be told, refuses those
+  queries too.
+  Only the end of a longer listed field's name does not count.
+  A row rule on such a dimension refuses every query of a caller masked for
+  its tag, as a row rule on a masked column does.
+  A dimension defined through another takes its tags in the catalog sync, so it
+  is held the same way. Residual: the columns are those whose values reach the
+  output, so one a dimension only filters on inside its own aggregate is not
+  tagged; a metric or measure whose definition filters on the dimension carries
+  its tag as its own and is held as its `aggregates` say, with the value it
+  filters on fixed in git; a function a dataset's AML declares is not looked
+  into, so declare none that reads such a dimension (no template declares one);
+  a tag a dimension or a dataset takes on holds from
+  the next catalog sync; after a deploy that points the dimension at another
+  column, its kept columns are the old ones until the health check sees the new
+  anfra process; and a column stays clear to a query that does not name
+  the dimension.
+  `mb check` warns with `policy_tags.unplaced_dimension` about a dimension's own
+  tag, and not about one it got only as a fallback; the fix is to declare the
+  tag on the column. Tests:
+  `services/query-masking-dimension_security_test.ts` and
+  `stack/runner/tests/catalog/policy_tags_inheritance_security_test.py`.
 - **Semantic tags.** At the stream header the api places each masked tag of
   a dimension, measure or metric on the physical columns whose values reach
   its output and proves the streamed plan again, so a filter on a masked
@@ -7941,8 +8028,9 @@ runner escapes `&`, `<` and `>` in every item field, so a question title cannot
 spell a link or a mention.
 
 The guarded sender admits only core-fixed POST descriptors for
-`https://api.resend.com/emails`, `https://slack.com/api/users.lookupByEmail`
-and `https://slack.com/api/chat.postMessage`. The existing public-address check,
+`https://api.resend.com/emails`, `https://slack.com/api/users.lookupByEmail`,
+`https://slack.com/api/conversations.info` and
+`https://slack.com/api/chat.postMessage`. The existing public-address check,
 verified TLS, deadline and request/response caps apply. Provider bodies and
 errors never reach a result, only closed reasons. No retry follows an uncertain
 send. The queue marks abandoned sends failed. Daily digests fold queued rows;
@@ -7999,6 +8087,60 @@ Daily digests and question events stay on the queue above.
   its numbers, has told nobody a value, so a later check may queue it.
   `alert_message_finish` refuses a success for an event that was not released.
   After a restore, a pending or sending event counts as released.
+- A project alert may name a Slack channel listed in `stack.yml`. It gets what
+  the role `viewer` sees, and anyone in the Slack channel can read it, with or
+  without an account. That includes guests of the workspace, who can come from
+  other companies. A channel shared with another organisation through Slack
+  Connect is refused below. Posted numbers stay in Slack after access closes, and
+  people who join the channel later read them too. So the alert is read as a
+  principal of kind `channel` with the role `viewer` and no attribute. Cerbos
+  decides every dataset of the metric, a row rule refuses before any query runs,
+  and it unmasks no policy tag, whatever the project's policies say, so a
+  number or breakdown that a tag hides from anyone refuses the whole answer. A
+  total or count the tag's `aggregates` shows to every reader is not hidden. A
+  policy that keeps some people out by an attribute does not match a channel,
+  which has none: it can refuse `principal_kind` `channel` instead. A refusal
+  gives the channel nothing, since a line without the number still tells that a
+  limit was crossed. Every decision and query is audited under
+  `channel:<name>`.
+- A channel's messages have a queue of their own (`alert_channel_event`). No
+  role writes it: `api_rw` queues and approves and `sync_grant_consumer` takes,
+  releases and finishes, through security-definer functions. The queue refuses
+  a withheld state, a value behind a policy tag and a personal or team alert.
+  Before each send the api decides the channel's datasets again and audits it.
+  Release gives nothing to the lane when the access revision or the catalog
+  changed since, or after ten seconds.
+- A channel message goes again only when nothing can have reached Slack and the
+  cause can pass: it was not released, Slack limited the rate, the sender refused
+  the address the name of Slack resolved to, or Slack did not answer about the
+  channel. A name that does not resolve ends as `network`, like a lost connection,
+  so that message counts as sent. `alert_channel_end` alone
+  decides that. It drops the handle and the approval, so the old sender can release
+  and finish nothing, and the next claim is decided afresh on the access of then.
+  It allows three more tries, and none when the catalog changed. A timeout or any
+  other answer after the post left is final.
+- The database names a channel as the project does. Only `stack.yml` in the
+  image gives its Slack id, the lane accepts none of a direct message, and the
+  alert's file there must still name the channel. A written row cannot send a
+  number to a channel the project did not choose for that alert. The api is
+  trusted for the text. Before each message the lane asks
+  Slack about that channel. It sends nothing unless the app is a member, the
+  channel is open and no other organisation shares it, and nothing without an
+  answer. Guests of the own workspace are not seen: the reviewer of the pull
+  request answers for them. A new project's `CODEOWNERS` names one for `/alerts/`,
+  and `mb check` warns an existing project whose alert names a channel without. Slack could change the channel between the question
+  and the post.
+- When a channel gets nothing it should have had, every admin gets an inbox
+  notice with the alert, the channel and a reason from a closed list. A message
+  that a newer catalog overtook is told too, and so is an alert that four tries of
+  its check could not read, or one with more than 1,000 groups. These have none:
+  Slack turned off in `stack.yml`, before the check or while a message waits; a
+  message with no new value left; a value found while an earlier message is being sent, which the next check
+  of the same period says; and a new value of an alert with more than 500 over its
+  limit, once the channel was told some. The notice holds no value, no group and
+  none of Slack's text. One about a message that was not decided, refused or
+  failed, at the check or the send, also tells the admin that a limit was passed.
+  It is listed and counted only while its reader holds the role `admin`.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with
@@ -10041,7 +10183,7 @@ every way of naming a hidden object.
 | B3: a query's link row and decision row in one statement | a page, goal or other aggregate read links each query to itself with a `link_query` row, written with the query's decision row in one multi-row insert; the insert starts once the query is decided, runs while the query reads its masking and runs in force, and is committed before anfra is called | both rows or neither: an audit failure refuses the query with 503 before anfra, as before, and leaves no lone link row; rows, values and their order are those of two inserts, except that both share one `at`, and the link row is now written after the rate limit and Cerbos rather than before them (`audit-log_security_test.ts`); a query refused before its decision (an anonymous admission refusal) writes its link row alone; an impersonated read writes the two rows one by one through `impersonation_record`, as before, so its link row can stand alone when the second write fails, and anfra is still not called; `impersonation_record` accepts `link_query` among its read actions since migration 0132; before it refused the row, so an impersonated metric values read, the one linked read the impersonation guard lets through, answered 503 (page and goals reads stay refused at the guard, `auth/impersonation-guard.ts`); every write action is still refused, and an ended impersonation records nothing, so impersonation stays read only (`page-read_security_test.ts`, which proves the service path of an impersonated page read, `admin-audit_security_test.ts`); every later row of the query, a refusal included, waits for the insert, so rows keep their order, and a failed insert refuses the query with 503 before anfra, also when another error stopped the query first (`audit-log_security_test.ts`, `goals_security_test.ts`, which also holds the insert open and proves anfra waits for it) |
 | B3: a Postgres call that stalls                                                                                         | the audit write and the rate-limit count sit in the request's path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | server-side, a 5 s `statement_timeout` cancels the statement; client-side, a 6 s `query_timeout` gives up on a server that has stopped answering and cannot cancel. Either one refuses the request (503)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Better Auth is a young OAuth server                                                                                     | 27 advisories in 2026, three critical, all fixed; issues #11317 (refresh reuse) and #11318 open                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | pinned exact, advisories read on every bump, our own flow tests with the refresh-reuse test written first. The resource side trusts only the issuer, `aud` and scopes, so it can be replaced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, People, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
+| B1: a declared app's own site is compromised                                                                            | script on the app's origin, or its server, holds the person's token and refresh token for `/api/v1`, and can read what that person may read, minus the admin reads (audit log, Access, usage report) and the stack's operations, until the grant ends                                                                                                                                                                                                                                                                                                                                                                                                                                          | the token reads only and only `/api/v1`, and is refused the admin reads and the ops routes like a connector's, whatever the person's roles; it never carries the session cookie; the guide tells an app to keep the refresh token on its server or in memory, never in `localStorage`; the person or an admin ends the connection under Settings, the app's own sign-out ends it at the revocation endpoint, and removing the app from `access/apps.yml` ends every grant at the next deploy; a token with `profile` adds only the person's own `/me`, and the person's own lists and every personal write stay with their own browser session or the CLI; a reviewed pull request is the only way to declare an app or an origin |
 | B1: password sign-in turned off leaves its sessions                                                                     | removing `password` from `sign_in.providers` hides the form and the link page only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | password people's sessions and OAuth grants last until they expire; the operator removes their assignments to end them at once (`docs/decisions/password_sign_in.md`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | B1: an office behind one address shares the per-client limit                                                            | Better Auth counts 5 sign-ins a minute per client address, and its refusals reach no audit row, being answered before the plugin runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | a sixth attempt in the minute waits a minute; the plugin's refusals, per-address counts included, are audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | B1: a set-password link is a bearer secret in a URL                                                                     | an admin hands it over outside the stack, and it sits in the query string, so a proxy log, browser history or a chat preview can hold it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 24 hours, single use, revoked by a newer link; the page spends nothing on GET, sends no referrer off-site and is not cached; the api logs route patterns only; using it ends every session, so a person who finds their link spent asks for a new one; it sets nothing once the person's password assignment is gone; a restore brings back no link and no password, so every password person needs a new one                                                                                                                                                                                                                                                                                                                     |
@@ -10090,7 +10232,7 @@ every way of naming a hidden object.
 | A signed-in caller can learn from its own request's timing whether a compile, catalog read or result was already cached | a signed-in caller's page read and `/query` answers carry a `Server-Timing` header, a page read's last line and a measured MCP query carry `timing`: per-stage call counts and milliseconds, so a warm cache or a large scan shows more precisely than the total time already shows it                                                                                                                                                                                                                                                                                                                                                                                                                                | only fixed stage names and numbers, never a name, value, path or SQL; only the routes named in `TIMED_ROUTES` carry the header, never a search or a list, whose counts would show a hidden hit; a refusal carries none, so a hidden thing still answers exactly like a missing one; anonymous callers and download-link holders get none; readers of one project are one organisation; `docs/decisions/request_timing.md`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | A person can learn whether someone else searched the same text in the last 5 minutes                                    | the query cache is shared by all callers, so a hit is faster than a miss, and `cached` would say so                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `cached` is never returned by a route; the timing signal is accepted: the vector is not secret and the question is not shown                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | A report audience is absent or changed in the api image                                                                 | the report catalog is generated from project metadata and carries each audience as an access input                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | the image carries the root-owned catalog snapshot; a security test checks that all example report audiences survive serialization                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below. The records a script reads with `mb.records` leave the same way, up to what its reader may read of the declared types, and a script that draws a record field as markup gives that reach to whoever wrote the record. |
+| B1: a report in a reader's browser can still send the rows it holds out                                                 | its frame runs the report's code beside the reader's results. Measured 2026-11-01 in Chromium 156 under the policy `docs/decisions/reports.md` gives `GET /report-frame`, against a local listener: images, the frame navigating itself and `fetch` are blocked, but a WebRTC STUN packet reaches any address the script names (Chromium does not recognize `webrtc 'block'`) and a `<script src>` reaches the CDNs. Inferred, not measured: rows can ride a STUN host name or a CDN URL, style and font requests reach their CDNs alike, and `dns-prefetch` leaks a name.                                                                                                                     | a report reaches `main` only through a reviewed pull request, so review reads it as code; `integrity` on its external scripts, which `mb check` is to require (issue 16), keeps a compromised CDN from changing a pinned library; an attacker on a CDN sees only what reaches that CDN; this acceptance covers a reader's browser, while the unattended jobs renderer is covered below. The records a script reads with `mb.records`, with their writers' names, leave the same way, up to what its reader may read of the declared types, and a script that draws a record field as markup gives that reach to whoever wrote the record. |
 | B3: anfra's log holds what failed queries quote, outside `audit_event`                                                  | `ANFRA_HIDE_ERROR_CAUSES` changes answers, not logs. Measured 2026-11-01 on 0.14.2 with it set: each failed request's `docker logs` line carries its whole error chain, including a data file's full path, the line of SQL at the error, and, on a syntax error, the AQL with its filter value. A value in a `WHERE` that was run did not appear, whether the query failed or not. Inferred, not reproduced: a database error that quotes a stored value lands there too. Inferred from upstream's docs and compose, the file not opened: `anfra.log` holds the same in `ANFRA_HOME`, a tmpfs, so in memory, gone at restart, with no rotation short of that 512 MiB mount.                    | compose rotates the docker log at 5 files of 10 MB (`compose_security_test.py`); reading it takes Docker on the VM, or `mb dev logs anfra` on a person's own machine, where an agent sees it too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | B2/B3: stored answers expose warehouse rows through the app database and backups                                        | pages and streamed CSV reuse a stored run; backup retention, WAL and temporary writes outlive or exceed the live-result limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 256 MiB per result and principal, 2 GiB per deployment, 24-hour read expiry and hourly deletion; an oversized arriving result aborts and is deleted as `answer_too_large`; each read checks access and is audited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | B2: a compromised api can read the names and states of every container's secrets and the four-character hints of jobs' tokens | the api is to show them, and can send what it reads to any internet host | at most four characters of a value a reviewer marked as a vendor's token, with at least 20 hidden; never the value, its length or its change mark |
@@ -10320,6 +10462,23 @@ hidden key looks like a missing one. A read takes 1 to 200 keys, refused as
 - **History.** The service first looks up the saved entity key or the metric and narrowing, checks current access, then reads the versions. Component-level filters cannot confer access.
 - **Narrowing is not access.** `narrow.<dimension>=<value>` only chooses
   which annotations fit a line; it never widens what Cerbos allows.
+- **Who wrote it.** Each record carries `author_name` beside the account id.
+  It follows the one rule every name follows (`nameFor` in
+  `apps/api/src/access/principal.ts`), as do questions, their answers and
+  verified answers, metric owners and team alerts. Who may be told a name is a
+  list: a signed-in person or a service account, over the browser, `mb`, the
+  API or MCP. A visitor, an export renderer, a preview, a download link and an
+  alert check are told none, and so is a new kind of caller until it is listed.
+  A sign-in with no name of its own stores its email address as the name, so a
+  name holding `@` is told only to the channels that may carry an address (a
+  browser session and `mb`, never MCP, another OAuth client, a service account
+  or an impersonating admin), and a question notification stores none. A
+  block's or data app's script is never handed such a name, nor an address a
+  metric carries: the page drops it from a record, and from a card's technical
+  owner, annotation authors and business owner, before the frame gets them. A
+  person who has since lost access stays
+  named on what they wrote, since the record is kept and the name says who
+  wrote it, not who may read now.
 - **Orphans.** `orphans(type, currentKeys)` lists records whose key left the
   semantic layer and deletes none. No route calls it yet.
 - **Tests.** `apps/api/src/rest/records_security_test.ts`.
@@ -10439,7 +10598,7 @@ record attached to a metric period and a write decided by a metric tag
   `record_type.yaml` grants write to `budget_owner` and admin, and its
   `writers` rule no longer applies to an `edit: owner` type, so the roles of
   an action that writes budgets do not set them. A new team is a tag in git
-  and a role assignment through People or `mb access`, under `access:write`
+  and a role assignment through Access or `mb access`, under `access:write`
   and transactional audit; no policy changes.
 - **The basis comes from Cerbos.** The two rules that allow an owner write,
   `budget_owner_write` and `admin_write`, output the roles the allow rested
@@ -10647,7 +10806,7 @@ and excludes their archived bodies.
 CLI writes require the fixed mb-cli API device grant with `access:write`,
 at most one hour and no refresh. Browser writes keep same-origin checks.
 Database mode resolves current roles for credentials, browser guards and
-People. Invitation admission and its audit share the identity transaction.
+the Access page. Invitation admission and its audit share the identity transaction.
 
 The CLI stores an explicit access write grant in origin-bound
 `access-write.json`, using the same owner/mode/link checks as the ops grant.
@@ -10691,19 +10850,19 @@ while keeping assignments, bans, audit and initialized state. The pinned schema
 restores trusted access guards. Browser impersonation is implemented below.
 
 Martin moved people's access assignments into the database, administered by
-People and `mb`. The [dated design](../specs/2026-11-07-people-access.md) and
+the Access page and `mb`. The [dated design](../specs/2026-11-07-people-access.md) and
 [decision record](../decisions/people_access.md) record his approval of
 `31c3b34f` with three cuts: "Yes, cut them". The implementation above covers
 scoped administration and browser impersonation. Production admission uses database grants. Retained legacy fixture controls
 remain subject to their separate rule 13 approval. Existing controls elsewhere
 in this model continue to apply.
 
-- B1: only an admin person's own live sign-in can change access. People and
-  `mb` apply changes directly through one service with a fresh Cerbos decision.
+- B1: only an admin person's own live sign-in can change access. The Access page
+  and `mb` apply changes directly through one service with a fresh Cerbos decision.
   Service accounts, API keys, MCP tokens, anonymous and impersonated sessions
   cannot change access. All raw Better Auth admin routes stay closed. Each
   change and its audit row commit together, naming the person and recording
-  `via: web` for People or `via: cli` for mb. CLI writes require an explicit
+  `via: web` for the Access page or `via: cli` for mb. CLI writes require an explicit
   `access:write` grant, obtained with `mb login --scopes access:write`, at most
   one hour, no refresh or offline access, fixed mb-cli device flow/API audience
   and a live approving session. Read and ops:write grants cannot change access;
@@ -10822,7 +10981,7 @@ in this model continue to apply.
   block says agents do not run access-changing commands unless a person tells
   them to; that instruction governs conduct, not credential use. Rule 14's
   wording stays "No agent holds a production credential that can write."
-  Its access and curation exception is changes made by a person through People,
+  Its access and curation exception is changes made by a person through Access,
   the curation screen or `mb`, with their own sign-in and transactional audit.
   CLI changes need explicit `access:write`; a read login cannot change either.
   Agents run access-changing or curation-changing commands only when a person
@@ -11280,6 +11439,9 @@ projects may delegate to their team's lead in git. Titles require `admin/manage_
 Only the narrow `access_owner` definer writes these tables and reserved audit events.
 An audit failure rolls back the change. Runtime roles have no direct table writes.
 Following is a personal setting bound to the authenticated person, without a target person override.
+An owner read carries the owner's address for a person's own browser session, for
+`mb` and for the owner themself. Everyone else, an impersonating admin included,
+gets the title and the name the naming rule tells.
 Dataset query permission filters owner reads, follower counts and follow lists;
 hidden metrics answer exactly like missing ones. Impersonation cannot write.
 Recipients resolve signed-in person IDs by folded email; invited owners have no ID yet.
@@ -11311,7 +11473,11 @@ metric detail and MCP `get_metric`), for a metric the caller may see:
   person's own browser session and `mb`, the first-party CLI, whose token is
   issued to the fixed `mb-cli` client. MCP, any other OAuth client, an API
   key, a service account, the public demo, an export renderer and an
-  impersonating admin get the field left out. `technicalOwnerFor` in
+  impersonating admin get the field left out. A report's `owner`, an email
+  address, follows the same rule in `list_reports` and `get_report`. A source's
+  `owner` is free text: one that holds an address follows it in
+  `list_catalog_sources`, and a `@team` handle is no address.
+  `technicalOwnerFor` in
   `apps/api/src/services/metric-facts.ts` decides it, and
   `catalog-facts_security_test.ts` proves each channel against the real
   catalog service.
@@ -11401,7 +11567,9 @@ undoing the publish.
 
 One API worker holds a database advisory lock while draining. LISTEN wakes
 it; a periodic scan catches lost notifications. The queue pins its requested
-time, so retrying a check uses the same period. Recipient assignments and
+time, so retrying a check uses the same period. A check with a failure that can
+pass goes back to the queue at most three times. `alert_check.attempts` and
+`not_before` hold that, and no other check waits for it. Recipient assignments and
 roles come from current database access state and are resolved once per check.
 Notifications are saved before any follow-up is opened. Recipient, rule and
 follow-up failures are isolated and counted in `alert_check.failures`; a refused
@@ -11489,6 +11657,12 @@ no placeholder or hidden count. Filters and entity parameters use the same
 calendar and dimension filter logic as browser pages. Table exports contain
 only the first result page and name the authenticated stored-result CSV
 route when CSV is enabled. Markdown and MCP responses are not cached.
+Every value of the data in the file is escaped, in tables, headings, notes and
+filters, or stands in a code span it cannot close. So no value can write an
+image, HTML, a heading, a table column or a link with a text of its own
+(`page-markdown.test.ts`, `page-open-rows_security_test.ts`). A viewer may still
+make a bare address clickable, and a value stays text an agent reads: data is
+never an instruction.
 
 `get_page("book")` and `get_page("book/areas/<area>")` are answered by the
 book service instead of the export service: the overview lists only the guide
@@ -12507,12 +12681,12 @@ A missing comparison, neutral direction or in-band direction has a null verdict,
 as in the values service. Open alerts are unread inbox entries; follow-ups use
 the current record's open status, independently of notification read state.
 
-### Owner assignment visibility and People titles
+### Owner assignment visibility and people's titles
 
 Metric ownership reads include the caller's `can_assign` decision from the
 same `metric/assign_owner` authorization used by PUT and DELETE. This does
 not grant a write; each write still decides and audits in its transaction.
-People remains admin-only and adds titles to its existing bounded response.
+Access remains admin-only and adds titles to its existing bounded response.
 The owner picker uses only that permitted directory, with the owner write
 still checking the recipient's current dataset access.
 

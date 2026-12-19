@@ -5,7 +5,7 @@
 // (apps/cli/src/metrics_book/assets/project/access/policies/), where a dataset
 // with no declared domain is read by no one but admin; a domain's restricted
 // flag is access/domains.yml (project/domains.py); people's roles are database
-// state changed through People or mb access with an access:write grant of at
+// state changed through the Access page or mb access with an access:write grant of at
 // most one hour (docs/decisions/people_access.md); service accounts and MCP
 // sign-in are docs/concepts/security.md; row rules are
 // docs/guides/access-policies.md; and the policy tests run strict in mb check.
@@ -82,7 +82,7 @@ const faq = [
   },
   {
     q: "Who can change who sees what?",
-    a: "Admins, in People or with <code>mb access</code>, signed in as themselves. From the CLI a change needs its own <code>access:write</code> grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access.",
+    a: "Admins, on the Access page or with <code>mb access</code>, signed in as themselves. From the CLI a change needs its own <code>access:write</code> grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access.",
   },
   {
     q: "Do I redeploy when someone joins?",
@@ -94,7 +94,7 @@ const faq = [
   },
   {
     q: "Can an admin check what someone else sees?",
-    a: "Yes, with Impersonate beside their name in People. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record.",
+    a: "Yes, with Impersonate beside their name on the Access page. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record.",
   },
 ];
 ---
@@ -138,7 +138,7 @@ const faq = [
       </Fragment>
     </FeatureRow>
     <FeatureRow title="Add and remove people without a deploy" id="people">
-      An admin gives roles in People, matching an email, a company domain or a sign-in group. The change counts on the person's next request, and it goes on record.
+      An admin gives roles on the Access page, matching an email, a company domain or a sign-in group. The change counts on the person's next request, and it goes on record.
       <Fragment slot="show">
         <div class="term">
           <pre tabindex="0" aria-label="Giving a role from the CLI" set:html={assign} />
@@ -147,7 +147,7 @@ const faq = [
       </Fragment>
     </FeatureRow>
     <FeatureRow title="Show each rep only the rows they cover" id="rows">
-      Assign a rep's business units in People. The API checks that the filter is in the final query before it returns data, and refuses the request when it cannot.
+      Assign a rep's business units on the Access page. The API checks that the filter is in the final query before it returns data, and refuses the request when it cannot.
       <Fragment slot="show">
         <div class="card file">
           <p class="file-name">a row rule, in the dataset's definition</p>

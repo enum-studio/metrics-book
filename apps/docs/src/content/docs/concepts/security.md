@@ -13,7 +13,7 @@ A caller is either a person or a service account. Each arrives by one of four ro
 
 Better Auth runs inside the `api`. It handles four kinds of sign-in.
 
-- **People** sign in with Google, Microsoft or an OIDC provider such as Okta or Entra. Admins manage sign-in and roles through People or `mb access`. The assignments are database state. A person no rule matches is refused before an account exists.
+- **People** sign in with Google, Microsoft or an OIDC provider such as Okta or Entra. Admins manage sign-in and roles through Access or `mb access`. The assignments are database state. A person no rule matches is refused before an account exists.
 - **MCP clients** use OAuth with PKCE. Nothing is granted until a person presses Allow on a screen that names the client. Access tokens last one hour and are bound to one audience.
 - **The CLI** signs a person in with the OAuth device flow and keeps the token in `~/.config/mb/credentials.json`, readable by you only.
 - **Service accounts** are declared in `access/service_accounts.yml`. Remove a declaration from git and its credentials stop on the first request after deploy. A key pair is preferred: the private key stays on the caller's machine and tokens last 10 minutes. For scripts that cannot sign, the CLI saves a one-time API key in a private output file. The server stores only its digest, and it expires within 90 days.
@@ -61,6 +61,6 @@ An agent that maintains a project follows five rules:
 
 ## Restrict rows within a dataset
 
-A project can restrict a person or service account to rows matching values assigned in People. A sales team can use business units, markets or another declared dimension. The API checks the caller's current assignment and verifies the filter in the compiled warehouse query before returning data. If the assignment is missing or the query shape cannot be verified, the request is refused. [Configure a row rule](/docs/guides/access-policies/#restrict-rows-with-an-assigned-attribute).
+A project can restrict a person or service account to rows matching values assigned in Access. A sales team can use business units, markets or another declared dimension. The API checks the caller's current assignment and verifies the filter in the compiled warehouse query before returning data. If the assignment is missing or the query shape cannot be verified, the request is refused. [Configure a row rule](/docs/guides/access-policies/#restrict-rows-with-an-assigned-attribute).
 
 Read [How it works](/docs/concepts/how-it-works/) for the parts these checks sit in front of. To report a vulnerability, follow `SECURITY.md` in the core repository.

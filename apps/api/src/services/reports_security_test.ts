@@ -260,10 +260,20 @@ it("carries validated report conditions to anfra and distinguishes their audit h
 it("returns host metadata only after the report's view decision", async () => {
   const report = [...loadReportCatalog(root).values()][0];
   if (!report) throw new Error("No sample report");
-  const answer = await service().getReport(person(["viewer"]), report.path);
+  const viewer = person(["viewer"]);
+  const answer = await service().getReport(viewer, report.path);
+  // The owner is an address: the reader's own browser session is told it.
+  expect(answer.owner).toBeUndefined();
+  const browser: Principal = {
+    ...viewer,
+    via: "browser",
+    connection: { kind: "session", id: "report-owner" },
+  };
+  expect((await service().getReport(browser, report.path)).owner).toBe(
+    report.owner,
+  );
   expect(answer).toMatchObject({
     audience: report.audience,
-    owner: report.owner,
     endorsed: report.endorsed,
     og_image: report.og_image,
   });

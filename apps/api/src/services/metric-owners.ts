@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
-import { type Principal, viaMbCli } from "../access/principal.js";
+import { mayCarryEmail, nameFor, type Principal } from "../access/principal.js";
 import { createPersonAccess } from "./access-management.js";
 import { catalogTag } from "./catalog-tree.js";
 import { metricRecipients, type MetricNotify } from "./metric-recipients.js";
@@ -45,7 +45,11 @@ export const metricOwnersAnswer = z
     owner_team: z.string().nullable(),
     owner: z
       .object({
-        email: z.string(),
+        /**
+         * Left out where the channel may carry no address, unless it is the
+         * reader's own.
+         */
+        email: z.string().optional(),
         name: z.string().nullable(),
         title: z.string().nullable(),
       })
@@ -121,20 +125,6 @@ const VISIBLE_METRIC = `n.kind='metric' and n.dataset=any($2::text[]) and n.data
 const OWNER_COLUMNS = `o.email,(select u.name from "user" u where public.access_fold(u.email)=o.email order by u.id limit 1) as name,t.title`;
 const OWNER_JOINS =
   "left join metric_owner o on o.metric_key=substr(n.id,8) left join person_title t on t.email=o.email";
-
-/**
- * Whether a channel may carry an owner's email. Only a person's own browser
- * session and `mb` do; MCP and every other OAuth client get the name and
- * title (docs/specs/2026-11-07-people-access.md: no service-account or MCP
- * access to people's addresses). An impersonating admin reads as MCP does.
- */
-function ownerEmailChannel(principal: Principal): boolean {
-  if (principal.kind !== "person" || principal.impersonation !== undefined)
-    return false;
-  if (principal.via === "browser")
-    return principal.connection?.kind === "session";
-  return viaMbCli(principal);
-}
 
 export function createMetricBudget(
   authorizer: Authorizer,
@@ -341,10 +331,12 @@ export function createMetricOwners(deps: {
       email: string | null;
       name: string | null;
       title: string | null;
+      own: boolean | null;
       follower_count: number;
       following: boolean;
     }>(
       `select substr(n.id,8) as metric,n.attrs,${OWNER_COLUMNS},
+      o.email=(select public.access_fold(u.email) from "user" u where u.id=$2) as own,
       (select count(*)::int from metric_follower where metric_key=substr(n.id,8)) as follower_count,
       exists(select from metric_follower where metric_key=substr(n.id,8) and user_id=$2) as following
       from catalog_node n ${OWNER_JOINS}
@@ -368,7 +360,13 @@ export function createMetricOwners(deps: {
       owner:
         row.email === null
           ? null
-          : { email: row.email, name: row.name, title: row.title },
+          : {
+              ...((row.own === true || mayCarryEmail(person)) && {
+                email: row.email,
+              }),
+              name: row.own === true ? row.name : nameFor(person, row.name),
+              title: row.title,
+            },
       follower_count: row.follower_count,
       following: row.following,
     }));
@@ -726,8 +724,9 @@ export type MetricOwners = ReturnType<typeof createMetricOwners>;
  * datasets, decided once per request by the caller. The reader must be a
  * live person, as the owners service requires: a user who is not banned and
  * still has an access grant. Anyone else reads no owner. The email reaches
- * only the channels `ownerEmailChannel` names. The caller's audit row (goals)
- * records each owner it discloses. No assignment or follow data.
+ * only the channels `mayCarryEmail` names. The caller's audit row (goals)
+ * records each owner it discloses. No assignment or follow data. The name
+ * follows the rule every name does (nameFor).
  */
 export function createMetricOwnerReader(deps: { pool: Pick<Pool, "query"> }) {
   return {
@@ -755,9 +754,10 @@ export function createMetricOwnerReader(deps: { pool: Pick<Pool, "query"> }) {
       const row = rows[0];
       if (!row) throw notFound("metric_not_found");
       if (row.email === null || !row.live) return null;
-      return ownerEmailChannel(principal)
-        ? { email: row.email, name: row.name, title: row.title }
-        : { name: row.name, title: row.title };
+      const name = nameFor(principal, row.name);
+      return mayCarryEmail(principal)
+        ? { email: row.email, name, title: row.title }
+        : { name, title: row.title };
     },
   };
 }

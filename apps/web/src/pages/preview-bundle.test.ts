@@ -27,6 +27,7 @@ it("keeps the app shell's routes out of the page preview bundle", async () => {
     "/api/v1/shell",
     "/api/v1/me",
     "/admin/people",
+    "/admin/access",
     "/settings/connections",
   ].filter((route) =>
     new RegExp(`["\`]${route.replaceAll("/", "\\/")}["\`/]`, "u").test(script),

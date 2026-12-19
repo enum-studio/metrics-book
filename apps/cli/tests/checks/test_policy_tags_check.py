@@ -787,6 +787,36 @@ def test_a_narrow_by_dimension_with_its_own_policy_tag_warns(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
+    "definition",
+    ["@aql lower(fct_notes.channel)", "@sql lower(channel)"],
+)
+def test_a_dimensions_own_tag_that_sits_on_no_column_warns(
+    tmp_path: Path, definition: str
+) -> None:
+    root = notes_project(tmp_path, meta="{}")
+    aml = root / "semantic/models/fct_notes.model.aml"
+    aml.write_text(
+        aml.read_text().rstrip().removesuffix("}")
+        + "  @tag('policy:pii')\n  dimension channel_key {\n"
+        + f"    type: 'text'\n    definition: {definition} ;;\n  }}\n}}\n"
+    )
+
+    (warning,) = by_code(root)[codes.POLICY_TAGS_UNPLACED_DIMENSION]
+
+    assert warning["severity"] == "warning"
+    assert warning["value"] == "fct_notes.channel_key"
+    assert "pii" in str(warning["what"])
+    assert "on fct_notes.channel." in str(warning["suggestion"])
+
+
+def test_a_dimensions_tag_on_its_column_does_not_warn(tmp_path: Path) -> None:
+    # customer_email reads a column that declares pii itself.
+    root = notes_project(tmp_path, own="  @tag('policy:pii')")
+
+    assert codes.POLICY_TAGS_UNPLACED_DIMENSION not in by_code(root)
+
+
+@pytest.mark.parametrize(
     "meta",
     [
         # Untagged: nothing to mask.
@@ -1473,3 +1503,45 @@ def test_the_suggested_column_passes_the_whole_check(
     found = by_code(root)
     found.pop(codes.POLICY_TAGS_DECLASSIFIED, None)
     assert found == {}
+
+
+def channel_project(tmp_path: Path, by: str, notify: str) -> Path:
+    root = notes_project(tmp_path)
+    (root / "records/annotation.yml").unlink()
+    (root / "alerts").mkdir()
+    (root / "alerts/notes.yml").write_text(
+        f"metric: notes\nwhen: {{ above: 5 }}\nby: [{by}]\ngrain: week\n"
+        f"severity: info\nnotify: [{notify}]\n"
+    )
+    return root
+
+
+def test_a_channel_alert_on_a_tagged_breakdown_is_refused(tmp_path: Path) -> None:
+    root = channel_project(
+        tmp_path, "fct_notes.customer_email", "owner, channel:leadership"
+    )
+
+    (refused,) = by_code(root)[codes.ALERTS_CHANNEL_POLICY_TAG]
+
+    assert "severity" not in refused
+    assert refused["field"] == "alerts/notes.yml:notify"
+    assert refused["value"] == "channel:leadership"
+    assert refused["line"] == 3
+    assert "pii" in str(refused["what"])
+    assert policy_tags.project_of(root / "alerts/notes.yml") == root
+
+
+@pytest.mark.parametrize(
+    ("by", "notify"),
+    [
+        ("fct_notes.channel", "channel:leadership"),
+        # A person is masked for by their own roles.
+        ("fct_notes.customer_email", "owner"),
+    ],
+)
+def test_an_alert_no_unknown_reader_sees_a_tag_of_passes(
+    tmp_path: Path, by: str, notify: str
+) -> None:
+    root = channel_project(tmp_path, by, notify)
+
+    assert codes.ALERTS_CHANNEL_POLICY_TAG not in by_code(root)

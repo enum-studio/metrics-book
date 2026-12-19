@@ -440,19 +440,23 @@ Reading Delivery is for admins only. `ops_reader` does not read it: it names
 people, channels and what was sent.
 
 **When the git side is withdrawn**, the database row stays and stops working.
-A domain leaves `shared_email_domains`, `slack_channels` goes off, or a
+A domain leaves `shared_email_domains`, `slack_team_channels` goes off, or a
 connection loses `alerts:` or changes its declaration. The sender reads the
 reviewed project at send time, as a connection call does today. The
 destination goes broken with a fixed reason (`kind_off`, `domain_not_allowed`,
 `connection_changed`) and sends nothing until git allows it again.
 
-Project alerts in `alerts/*.yml` keep `notify` as it is. They do not name a
-shared destination in this design.
+Project alerts in `alerts/*.yml` name no linked destination. They can name a
+channel of `stack.yml`, see
+[A project alert names a channel](#a-project-alert-names-a-channel).
 
 ### D12. New outbound operations
 
 All are fixed-host operations of the notification lane, admitted by the
-isolated Python sender like the three that exist. The api gains none.
+isolated Python sender like the four that exist: `resend_email`,
+`slack_lookup`, `slack_message` and, since project alerts can name a channel,
+`slack_channel` (`POST https://slack.com/api/conversations.info`). The api gains
+none.
 
 | Operation | Method and address | Used for |
 |---|---|---|
@@ -746,7 +750,7 @@ and Slack direct messages, with today's lookup by email.
 - The Slack directory starts when the token holds `users:read`. Until then the
   People tab names what to add.
 - Each kind of shared destination is off until the project turns it on in
-  `stack.yml`: `notifications.slack_channels: true`,
+  `stack.yml`: `notifications.slack_team_channels: true`,
   `notifications.shared_email_domains: [example.com]`, and `alerts:` on a
   connection.
 - The new Cerbos policies ship with the core's project files. A project that
@@ -813,5 +817,16 @@ builds.
   each one's rights at every send, which Slack's membership does not allow.
 - A receiving system needs tagged values in clear. That is `unmask` on the
   connection in git (D1), designed and reviewed on its own.
-- Project alerts in git need to name a channel. The destination then needs a
-  name declared in git and not only a row an admin makes.
+- Project alerts in git need to name a channel. This has happened: see
+  "A project alert names a channel" below.
+
+### A project alert names a channel
+
+Added on 18 December 2026, ahead of the linked destinations of D7. A project
+alert may name `channel:<name>` in `notify`. `stack.yml` lists the allowed
+channels as `notifications.slack_channels: {<name>: <Slack channel id>}`. Both
+change in a pull request, so there is no link, no screen and no table for them.
+Their readers are not counted: the channel gets only what the role `viewer` may
+see, otherwise nothing at all, and the reviewer answers for guests. The rule is
+in [the decision](../decisions/notification_delivery.md). A team's linked
+channel (D7) stays as designed, with its own switch, `slack_team_channels`.

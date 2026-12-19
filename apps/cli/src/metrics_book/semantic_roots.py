@@ -32,7 +32,7 @@ ROOT_MARKERS = (STACK_FILE, MANIFEST)
 def semantic_root_of(path: Path) -> Path | None:
     """The nearest semantic root at or above path, or beside the terms folder path
     is in, or None outside every one."""
-    if path.name == "shell.yml" and any(
+    if path.name in ("shell.yml", STACK_FILE) and any(
         holds_file(path.parent, marker) for marker in ROOT_MARKERS
     ):
         return path.parent / SEMANTIC_FOLDER

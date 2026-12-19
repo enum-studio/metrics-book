@@ -19,8 +19,12 @@ import { cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { budgetType } from "../../test/records.js";
 import { createApp } from "../app.js";
+import type { Principal } from "../access/principal.js";
 import { createAuthorizer } from "../access/authorize.js";
-import { createMetricOwners } from "../services/metric-owners.js";
+import {
+  createMetricOwnerReader,
+  createMetricOwners,
+} from "../services/metric-owners.js";
 
 const metric = "owner_test.total_sales";
 // A metric whose budget the finance team sets, keyed as the runner writes it.
@@ -736,6 +740,69 @@ it("refuses owner, follow and title writes during impersonation", async () => {
   }
 });
 
+it("tells an impersonating admin who owns a metric by name, never by address", async () => {
+  const admin = await identity(["admin"]);
+  const person = await identity(["finance_viewer"]);
+  const owner = await identity(["finance_viewer"]);
+  await migrator.query(`update "user" set name='Sam Reyes' where id=$1`, [
+    owner.id,
+  ]);
+  expect(
+    (
+      await send(`/metrics/${metric}/owner`, "PUT", admin.cookie, {
+        email: owner.email,
+      })
+    ).status,
+  ).toBe(200);
+  // The list is the owner read an impersonated session is let through to: the
+  // home page shows the person viewed what they own.
+  async function readOwner(cookie: string) {
+    const response = await send("/metrics/owners?limit=200", "GET", cookie);
+    expect(response.status).toBe(200);
+    const listed = z
+      .object({
+        metrics: z.array(
+          z.object({
+            metric: z.string(),
+            owner: z
+              .strictObject({
+                email: z.string().optional(),
+                name: z.string().nullable(),
+                title: z.string().nullable(),
+              })
+              .nullable(),
+          }),
+        ),
+      })
+      .parse(await response.json()).metrics;
+    return listed.find((each) => each.metric === metric)?.owner;
+  }
+  async function impersonate(as: { id: string }) {
+    const by = await identity(["admin"]);
+    const started = await from(app, "/api/auth/impersonation/start", {
+      method: "POST",
+      headers: {
+        cookie: by.cookie,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ person_id: as.id }),
+    });
+    expect(started.status).toBe(200);
+    return started.headers
+      .getSetCookie()
+      .map((each) => each.split(";")[0])
+      .join("; ");
+  }
+  expect(await readOwner(admin.cookie)).toMatchObject({ email: owner.email });
+  const seen = await readOwner(await impersonate(person));
+  expect(seen).toEqual({ name: "Sam Reyes", title: null });
+  // Reading as the owner, the address is the reader's own.
+  expect(await readOwner(await impersonate(owner))).toMatchObject({
+    email: owner.email,
+  });
+});
+
 it("refuses owner, follow and title writes by an admin service account", async () => {
   const account = await enrolled({ roles: ["admin"] });
   const issued = await account.token();
@@ -860,4 +927,47 @@ it("returns titles only through the authorized People list", async () => {
     answer.people.find((entry) => entry.email === person.email)?.title,
   ).toBe("Finance lead");
   expect((await send("/admin/people", "GET", person.cookie)).status).toBe(403);
+});
+
+it("names an owner by the one naming rule, on every channel", async () => {
+  const admin = await identity(["admin"]);
+  const owner = await identity(["finance_viewer"]);
+  expect(
+    (
+      await send(`/metrics/${metric}/owner`, "PUT", admin.cookie, {
+        email: owner.email,
+      })
+    ).status,
+  ).toBe(200);
+  const reader = createMetricOwnerReader({ pool });
+  const browser: Principal = {
+    kind: "person",
+    id: admin.id,
+    roles: ["admin"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: admin.session.id },
+  };
+  const mcp: Principal = {
+    ...browser,
+    via: "mcp",
+    client_id: "test-client",
+    connection: undefined,
+  };
+  const ownerName = async (principal: Principal) =>
+    (await reader.ownerOf(principal, metric, ["owner_test"]))?.name;
+  const rename = (name: string) =>
+    migrator.query('update "user" set name=$2 where id=$1', [owner.id, name]);
+  await rename("Sam Reyes");
+  expect(await ownerName(browser)).toBe("Sam Reyes");
+  expect(await ownerName(mcp)).toBe("Sam Reyes");
+  expect(await ownerName({ ...browser, via: "download_link" })).toBeNull();
+  // A sign-in with no name of its own stores its address as the name.
+  await rename(owner.email);
+  expect(await ownerName(browser)).toBe(owner.email);
+  expect(await ownerName(mcp)).toBeNull();
+  expect(
+    (await send(`/metrics/${metric}/owner`, "DELETE", admin.cookie)).status,
+  ).toBe(200);
 });

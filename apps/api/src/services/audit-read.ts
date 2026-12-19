@@ -42,7 +42,7 @@ const FILTERS: string[] = [
 ];
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 const FORBIDDEN =
-  "Reading the audit log needs a person with the admin role (read_audit). Ask an admin to change your roles through People or mb access.";
+  "Reading the audit log needs a person with the admin role (read_audit). Ask an admin to change your roles through Access or mb access.";
 
 const refuse = (code: ServiceCode, message: string) =>
   new ServiceError(400, code, message);
