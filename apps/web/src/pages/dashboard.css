@@ -392,7 +392,9 @@
     padding-inline: 0;
   }
 
-  .filter-actions .resource-meta > :is(.u-chip, [data-questions-chip]) {
+  .filter-actions:not([data-counts="shown"])
+    .resource-meta
+    > :is(.u-chip, [data-questions-chip]) {
     display: none;
   }
 }

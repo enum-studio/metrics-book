@@ -1063,6 +1063,40 @@ the slice that says so.
    paragraph pointing here), and `layouts.core_changed`.
 7. **A guide's reading layout** as the core's `guide`, when it is asked for.
 
+### Where the build stands, 19 December 2026
+
+Slice 1 is built: the core's two layouts are data, and the web app reads them.
+Of slice 2 it reads every option of every part, each row's name, class, sticky
+and scroll, and what the top bar carries. What a layout still cannot do is
+listed in `packages/layouts/README.md`.
+
+Left of slice 2: the groups and the order inside a row, the rows of `views` and
+`freshness`, the public hooks, the seals, `mb-bar` in the kit (the fill bar is
+still `apps/web/src/pages/fill-page.css`) and the measured top band.
+
+Slices 3 to 6 are not started: no project `layouts/*.yml`, no `layouts.*`
+refusal or limit, no `in`, `class` or `two_thirds`, no `layout` in
+`shell.yml`.
+
+To settle before building them:
+
+- **`data-part` and `data-row` are taken.** Tables, their rows and the profit
+  and loss block already use both attributes for their own styling
+  (`apps/web/src/shell/data-table.tsx`, `data-parts.css`, `styles.css`). Pick
+  other names, or rename those, before the stylesheet makes the hooks a public
+  contract. The rows drawn today use `data-mb-row`.
+- **No slice draws the body's columns.** Slice 3 adds `in`, `class` and
+  `two_thirds` to the page schema, and none names the web app drawing them.
+  Count that with slice 3.
+- **Slice 4 needs slice 3's `class`**, and a security review.
+- **Slice 5 has parts to reuse:** the parser in
+  `apps/cli/src/metrics_book/kit/css.py` for `mb styles`, and resvg, which the
+  brand icons already draw with, for the previews.
+- **A project's layout can leave a part out of every row.** The web app puts it
+  last; ship `layouts.part_missing` before projects write layouts.
+- **`mb-bar` on a page that scrolls is not one slim bar.** Make it work or
+  refuse it.
+
 ## Decisions settled in review
 
 Agreed with Martin and the coordinating session on 18 December 2026:
