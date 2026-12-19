@@ -70,33 +70,33 @@ doing. A company puts its own name, logo and colours on all of it with
 
 ## Screens
 
-| Route | Screen |
-|---|---|
-| `/` | The person's home, the landing page (`docs/specs/2026-11-30-catalog-filters-and-home.md`, H1 to H4) |
-| `/catalog` | The catalog: areas and their metrics, then the reference lists |
-| `/catalog/metrics` | Every metric the person can read, by folder, with what it means and its tier |
-| `/catalog/metrics/{dataset}/{metric}` | A metric: About |
-| `/catalog/metrics/{dataset}/{metric}/values` | A metric: Values |
-| `/catalog/datasets/{name}` | A dataset's diagram (ERD) |
-| `/catalog/datasets` | Every dataset the person can read, with how many models and metrics it holds |
-| `/catalog/reports`, `/catalog/reports/{path}` | Report definitions: what each report reads, its file and its source |
-| `/catalog/models` | Searchable dbt model directory by transformation layer |
-| `/catalog/data-sources` | Published dlt pipelines |
-| `/catalog/data-sources/{source}` | A pipeline’s resources, raw tables, and load history |
-| `/catalog/reverse-etl` | Published syncs |
-| `/catalog/reverse-etl/{sync}` | A sync’s published model, trigger, field mapping, and run history |
-| `/catalog/lineage/{node}` | Full lineage |
-| `/catalog/terms`, `/catalog/terms/{name}` | Terms |
-| `/catalog/policy-tags`, `/catalog/policy-tags/{name}` | Policy tags: what each hides, what carries it and who sees the real values |
-| `/search?q=` | Search |
-| `/reports`, `/reports/{path}` | Reports overview, one report |
-| `/settings` | Settings links and browser-local appearance for demo visitors |
-| `/settings/connections` | A person's connections |
-| `/settings/notifications` | Personal alert delivery channels and schedule |
-| `/settings/alerts` | Visible alert rules and a draft for the project repository |
-| `/admin/people`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit`, `/admin/ops` | Admin |
-| `/admin/warehouse-resources` | Warehouse budgets and profiling resources |
-| `/sign-in`, `/consent`, `/device` | Access |
+| Route                                                                                          | Screen                                                                                              |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `/`                                                                                            | The person's home, the landing page (`docs/specs/2026-11-30-catalog-filters-and-home.md`, H1 to H4) |
+| `/catalog`                                                                                     | The catalog: areas and their metrics, then the reference lists                                      |
+| `/catalog/metrics`                                                                             | Every metric the person can read, by folder, with what it means and its tier                        |
+| `/catalog/metrics/{dataset}/{metric}`                                                          | A metric: About                                                                                     |
+| `/catalog/metrics/{dataset}/{metric}/values`                                                   | A metric: Values                                                                                    |
+| `/catalog/datasets/{name}`                                                                     | A dataset's diagram (ERD)                                                                           |
+| `/catalog/datasets`                                                                            | Every dataset the person can read, with how many models and metrics it holds                        |
+| `/catalog/reports`, `/catalog/reports/{path}`                                                  | Report definitions: what each report reads, its file and its source                                 |
+| `/catalog/models`                                                                              | Searchable dbt model directory by transformation layer                                              |
+| `/catalog/data-sources`                                                                        | Published dlt pipelines                                                                             |
+| `/catalog/data-sources/{source}`                                                               | A pipeline’s resources, raw tables, and load history                                                |
+| `/catalog/reverse-etl`                                                                         | Published syncs                                                                                     |
+| `/catalog/reverse-etl/{sync}`                                                                  | A sync’s published model, trigger, field mapping, and run history                                   |
+| `/catalog/lineage/{node}`                                                                      | Full lineage                                                                                        |
+| `/catalog/terms`, `/catalog/terms/{name}`                                                      | Terms                                                                                               |
+| `/catalog/policy-tags`, `/catalog/policy-tags/{name}`                                          | Policy tags: what each hides, what carries it and who sees the real values                          |
+| `/search?q=`                                                                                   | Search                                                                                              |
+| `/reports`, `/reports/{path}`                                                                  | Reports overview, one report                                                                        |
+| `/settings`                                                                                    | Settings links and browser-local appearance for demo visitors                                       |
+| `/settings/connections`                                                                        | A person's connections                                                                              |
+| `/settings/notifications`                                                                      | Personal alert delivery channels and schedule                                                       |
+| `/settings/alerts`                                                                             | Visible alert rules and a draft for the project repository                                          |
+| `/admin/access`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit`, `/admin/ops` | Admin                                                                                               |
+| `/admin/warehouse-resources`                                                                   | Warehouse budgets and profiling resources                                                           |
+| `/sign-in`, `/consent`, `/device`                                                              | Access                                                                                              |
 
 Every URL holds the screen's state (filters, ranges, depths, the query), so
 a link opens what the sender saw.
@@ -356,18 +356,18 @@ entry; only the exceptions do.
 defaults:
   periods: [7d, 28d, 90d, 12m]
   period: 90d
-  compare: last_year            # last_year | previous_period | none
-  grain: auto                   # auto | day | week | month
+  compare: last_year # last_year | previous_period | none
+  grain: auto # auto | day | week | month
 datasets:
   ecommerce_sales:
     date: dim_ecommerce_high_level__dates.calendar_date
-    breakdowns:                 # name -> field, named once per dataset
+    breakdowns: # name -> field, named once per dataset
       channel: dim_ecommerce_high_level__sessions.channel
       country: dim_ecommerce_high_level__orders.country
     breakdown: none
 metrics:
   ecommerce_marketing.customer_acquisition_cost:
-    breakdowns: []              # date only
+    breakdowns: [] # date only
   ecommerce_sales.net_sales:
     breakdown: channel
 ```
@@ -443,11 +443,11 @@ OpenAPI file and the authorization matrix test.
 
 ## CLI
 
-| Command | Does |
-|---|---|
+| Command                                                                              | Does                                             |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------ |
 | `mb metric values <name> [--period] [--grain] [--breakdown] [--png <file>] [--json]` | the Values page's numbers, or its chart as a PNG |
-| `mb reports preview <path> [--theme light\|dark] [--out <file>]` | the report's preview PNG |
-| `mb ops usage [--since 24h\|7d\|31d] [--json]` | the usage series |
+| `mb reports preview <path> [--theme light\|dark] [--out <file>]`                     | the report's preview PNG                         |
+| `mb ops usage [--since 24h\|7d\|31d] [--json]`                                       | the usage series                                 |
 
 Each exits 0, 1 or 2, takes `--json`, and is documented in the project's
 `AGENTS.md` managed block.

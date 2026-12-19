@@ -49,7 +49,7 @@ own:
 | `src/search/`                                       | `/search`                                                                                                 | 15                        |
 | `src/reports/`                                      | `/reports`, `/reports/{path}`                                                                             | 16                        |
 | None: the api renders them, in `apps/api/src/auth/` | `/sign-in`, `/consent`, `/device`                                                                         | 17                        |
-| `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/people`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
+| `src/settings/`, `src/admin/` but `src/admin/ops/`  | `/settings/connections`, `/admin/access`, `/admin/service-accounts`, `/admin/connections`, `/admin/audit` | 18                        |
 | `src/admin/ops/`                                    | `/admin/ops`                                                                                              | 19                        |
 
 A screen needs a new route, search param or dependency: ask the owner of

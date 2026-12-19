@@ -7,16 +7,28 @@ export function peopleSearch(search: { q?: unknown } & SearchSchemaInput): {
   return typeof search.q === "string" && search.q !== "" ? { q: search.q } : {};
 }
 
-export type PeopleView = "no-access" | "automatic";
-/** The People page: what is searched for and which list is open; its first list needs no name. */
+const SHOWN = ["invited", "suspended", "no-access"] as const;
+export type PeopleShown = (typeof SHOWN)[number];
+/** The Access page: the tab, who is listed and what is searched for. The first of each needs no name. */
+export type AccessSearch = { tab?: "rules"; show?: PeopleShown; q?: string };
+export function accessSearch(
+  search: { tab?: unknown; show?: unknown; q?: unknown } & SearchSchemaInput,
+): AccessSearch {
+  const show = SHOWN.find((each) => each === search.show);
+  return {
+    ...(search.tab === "rules" && { tab: "rules" }),
+    ...(show !== undefined && { show }),
+    ...peopleSearch(search),
+  };
+}
+/** An address of the People page as it was, in the Access page's words. */
 export function peoplePageSearch(
   search: { q?: unknown; view?: unknown } & SearchSchemaInput,
-): { q?: string; view?: PeopleView } {
+): AccessSearch {
   return {
+    ...(search.view === "automatic" && { tab: "rules" }),
+    ...(search.view === "no-access" && { show: "no-access" }),
     ...peopleSearch(search),
-    ...((search.view === "no-access" || search.view === "automatic") && {
-      view: search.view,
-    }),
   };
 }
 
