@@ -7,6 +7,7 @@ export const noAccessRoles: AccessRolesReader = {
       roles: [],
       datasets: 0,
       restricted_datasets: 0,
+      restricted_domain_datasets: {},
       truncated: false,
     }),
   held: () =>
@@ -18,6 +19,7 @@ export const noAccessRoles: AccessRolesReader = {
         datasets: 0,
         restricted_datasets: 0,
         restricted_domains: [],
+        restricted_domain_datasets: {},
         pages: [],
         reports: [],
         actions: [],
@@ -26,10 +28,12 @@ export const noAccessRoles: AccessRolesReader = {
         secrets: false,
         policy_tags: [],
       },
+      unread_target_folders: [],
       hidden_policy_tags: [],
       row_limits: [],
       datasets: 0,
       restricted_datasets: 0,
+      restricted_domain_datasets: {},
       truncated: false,
     }),
 };
