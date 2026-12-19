@@ -443,7 +443,7 @@ describe("the open rows of an export", () => {
     expect(text).not.toContain("query-results");
   });
 
-  it("lets no value of the data write Markdown of its own in a sentence", async () => {
+  it("lets no value of the data write Markdown of its own", async () => {
     const name = "[x](https://evil.example)";
     const { text } = await read(
       { "table.0.0.open": name },
@@ -459,8 +459,29 @@ describe("the open rows of an export", () => {
     );
     const quoted = text.split("\n").filter((line) => line.startsWith("> "));
     expect(quoted.join("\n")).toContain("overlap in customers");
-    // A table's cells hold the stored value, as in every table of the file.
     expect(quoted.join("\n")).toContain("evil.example");
-    expect(quoted.join("\n")).not.toContain(name);
+    expect(text).toContain("| \\[x\\](https://evil.example) |");
+    expect(text).not.toContain(name);
+  });
+
+  it.each([
+    ["# Heading", "> \\# Heading: "],
+    ["- item", "> \\- item: "],
+    ["1. item", "> 1\\. item: "],
+    ["    code", "> code: "],
+  ])("opens a quoted note with the row %s as text", async (name, opening) => {
+    const { text } = await read(
+      { "table.0.0.open": name },
+      {
+        rows: [[name, 30, 12]],
+        parts: () => ({
+          records: [
+            [name, "Boots", 20, 9],
+            [name, "Sandals", 10, 6],
+          ],
+        }),
+      },
+    );
+    expect(text).toContain(opening);
   });
 });

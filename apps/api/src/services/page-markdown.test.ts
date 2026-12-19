@@ -59,6 +59,42 @@ it("writes headings, every block answer and each metric definition once", () => 
   expect(markdown.match(/NET_SALES/g)).toHaveLength(1);
 });
 
+it.each([
+  ["a link", "[x](https://evil.example)", "\\[x\\](https://evil.example)"],
+  ["an image", "![x](//evil.example)", "!\\[x\\](//evil.example)"],
+  ["HTML", "<img src=x>", "\\<img src=x\\>"],
+  ["an entity", "&lt;b&gt; &#42;", "\\&lt;b\\&gt; \\&#42;"],
+  ["bold and struck text", "**a** ~~b~~", "\\*\\*a\\*\\* \\~\\~b\\~\\~"],
+  ["underscores around a word", "_a_ __b__", "\\_a\\_ \\_\\_b\\_\\_"],
+  ["code", "`a`", "\\`a\\`"],
+  ["a backslash before a pipe", "a\\|b", "a\\\\\\|b"],
+  ["a column name", "net_sales_dkk", "net_sales_dkk"],
+  ["an ampersand", "R&D; Food & drink", "R\\&D; Food & drink"],
+  ["a negative number", "-12.50", "-12.50"],
+])("writes %s of the data as text in a cell", (_name, value, written) => {
+  expect(markdownTable(["Name"], [[value]])).toBe(
+    `| Name |\n| --- |\n| ${written} |`,
+  );
+});
+
+it.each([
+  ["paid_search", "`paid_search`"],
+  ["a|b\\c", "`a|b\\c`"],
+  ["` [x](//evil.example) `", "`` ` [x](//evil.example) ` ``"],
+])(
+  "writes the stored value %s in a code span it cannot close",
+  (value, span) => {
+    const text = renderPageMarkdown(
+      { title: "Sales", subtitle: "Daily view" },
+      "",
+      [],
+      new Map(),
+      new Map([["orders.channel", new Map([[value, "Shown"]])]]),
+    );
+    expect(text).toContain(`- \`orders.channel\`: Shown is ${span}\n`);
+  },
+);
+
 it("escapes table cells without changing decimal strings", () => {
   expect(markdownTable(["Name", "Amount"], [["A|B\nC", "123.4500"]])).toBe(
     "| Name | Amount |\n| --- | --- |\n| A\\|B C | 123.4500 |",
