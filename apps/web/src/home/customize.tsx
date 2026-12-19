@@ -239,11 +239,12 @@ export function CustomizeKeyNumbers({
               aria-hidden="true"
               className="shrink-0 text-ink-muted"
             />
-            <span className="command-label">
+            {/* Wraps: names that share a start must stay apart. */}
+            <span className="command-label whitespace-normal! py-1">
               <Highlight text={option.label} words={words} />
             </span>
             {option.area !== null && (
-              <span className="ml-auto truncate pl-2 text-meta text-ink-muted">
+              <span className="ml-auto max-w-2/5 shrink-0 truncate pl-2 text-meta text-ink-muted">
                 {option.area}
               </span>
             )}
@@ -290,7 +291,7 @@ export function CustomizeKeyNumbers({
         </>
       }
     >
-      <div className="grid gap-4" data-customize>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4" data-customize>
         <p role="status" className="sr-only">
           {said}
         </p>
@@ -500,7 +501,7 @@ function Chosen({
             </button>
             <span
               className="min-w-0 flex-1 truncate max-sm:text-body"
-              title={choice.target}
+              title={`${choice.label} (${choice.target})`}
             >
               {choice.label}
             </span>
