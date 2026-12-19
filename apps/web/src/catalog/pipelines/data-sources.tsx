@@ -16,6 +16,7 @@ import { name, RunList, SourcesPanel } from "./source-runs";
 import { nextRun, useScheduleClock } from "./source-schedules";
 import { newestLoad, sourceState, verdict, whenWords } from "./source-state";
 import { count } from "./status";
+import { RunNow } from "./run-now";
 import "./pipelines.css";
 
 const route = getRouteApi("/shell/tree/catalog/data-sources");
@@ -24,6 +25,7 @@ type Source = Sources["sources"][number];
 type Schedule = NonNullable<Source["refresh_schedules"]>[number];
 
 const REFRESH_MS = 300_000;
+const FAILED_MS = 60_000;
 
 export default function DataSources() {
   const state = route.useSearch();
@@ -31,7 +33,8 @@ export default function DataSources() {
   // A page left open must not go on saying that all is well.
   const sources = useQuery({
     ...sourcesFor(state),
-    refetchInterval: REFRESH_MS,
+    refetchInterval: ({ state: { status } }) =>
+      status === "error" ? FAILED_MS : REFRESH_MS,
   });
   return (
     <>
@@ -133,6 +136,14 @@ function Verdict({ data, now }: { data: Sources; now: number }) {
           ))}
         </p>
       </div>
+      {data.can_start_run && (
+        <RunNow
+          now={now}
+          loading={data.sources.some(
+            (source) => !!source.freshness?.loading_since,
+          )}
+        />
+      )}
     </section>
   );
 }

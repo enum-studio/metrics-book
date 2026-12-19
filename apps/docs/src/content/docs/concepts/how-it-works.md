@@ -110,6 +110,14 @@ for a day, 7 days or 30 days. A source is late once the grace after a planned
 load has passed with nothing loaded: a quarter of the time to the nearest
 planned load, at least 15 minutes and at most 2 hours.
 
+**Start a run now**, on the same line as the answer, loads every source, rebuilds
+the models and publishes the reports. It shows only for a person whose role may
+start runs. The dialog names a planned run it takes the place of and a rollback
+it publishes over, and counts the alert rules it checks and the syncs it starts.
+One run goes at a time. The schedule does not change; it stays in git.
+[Operating](/docs/guides/operating/#start-a-run-now) has the limits and the
+command.
+
 A chain loads the sources, runs dbt and publishes the resulting tables. A
 standalone load finishes after ingestion. The ecommerce demo labels illustrative
 schedules as examples. Open a source's **Load history** to see the recorded
