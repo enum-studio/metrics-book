@@ -577,15 +577,15 @@
         background: var(--mb-surface);
       }
 
-      /* Weightless, so a card that is also the table keeps the card's shadow. */
+      /* Weightless: a card that is also the table keeps the card's shadow. */
       :where(.mb-table) {
-        box-shadow: var(--mb-shadow-table, none);
+        box-shadow: var(--mb-shadow-table);
       }
 
       .mb-table table {
         width: 100%;
         border-collapse: collapse;
-        color: var(--mb-ink-secondary);
+        color: var(--mb-table-ink, var(--mb-ink-secondary));
         text-align: left;
       }
 
@@ -626,12 +626,8 @@
       }
 
       /* A card table's bold names and numbers. No more weight than the rules
-         around them, so a report's own colour and Total row still win. */
-      :where(.mb-table tbody > tr > .mb-table-num) {
-        color: var(--mb-table-ink, inherit);
-      }
-
-      .mb-table tbody :is(th, td):where(.mb-table-num, :first-child) {
+         around them, so a report's own Total row still wins. */
+      .mb-table tbody tr > :where(.mb-table-num, :first-child) {
         font-weight: var(--mb-table-weight, 400);
       }
 
@@ -713,7 +709,7 @@
         .mb-table tbody tr > [data-label]:not(:first-child)::before {
           color: var(--mb-ink-muted);
           font-size: var(--mb-type-meta);
-          font-weight: var(--mb-table-label, inherit);
+          font-weight: var(--mb-table-label);
           content: attr(data-label);
           content: attr(data-label) / "";
         }
@@ -887,9 +883,10 @@
       }
 
       .mb-section-title {
-        font-size: var(--mb-type-section, var(--mb-type-body));
-        font-weight: var(--mb-weight-heading, 600);
-        line-height: var(--mb-leading-section, var(--mb-leading-body));
+        font: var(--mb-weight-heading, 600)
+          var(--mb-type-section, var(--mb-type-body)) /
+          var(--mb-leading-section, var(--mb-leading-body))
+          var(--mb-font-display);
         letter-spacing: -0.01em;
       }
 

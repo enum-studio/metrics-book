@@ -34,7 +34,7 @@ const MARKUP = `
     <button id="pill" aria-pressed="true">B</button></div>
 `;
 // What a report writes of its own, after the kit's block.
-const OWN = `.falling { color: rgb(200, 0, 0) } .total td { font-weight: 700 }`;
+const OWN = `.falling { color: rgb(200, 0, 0) } tr.total td { font-weight: 700 }`;
 
 let browser: Browser | undefined;
 let kit = "";

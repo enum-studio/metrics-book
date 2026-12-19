@@ -183,7 +183,7 @@ text, never CSS. Left out, each is today's look.
 | `section_titles.number_font` | `numbers`, `display` | the number's family |
 | `section_titles.number_style` | `normal`, `italic` | `italic` sets the number at the regular weight |
 | `section_titles.number_colour` | `muted`, `previous` | `previous` must reach 4.5:1 on `page` and `surface` in each mode |
-| `table.style` | `lines`, `card` | `card`: the card's corners and shadow, a `sunken` header, 44 px rows, the first column and the numbers at weight 600 in `ink` |
+| `table.style` | `lines`, `card` | `card`: the card's corners and shadow, a `sunken` header, 44 px rows, cells in `ink`, the first column and the numbers at weight 600 |
 | `strip.style` | `none`, `gradient` | a 4 px band of `gradient-start` to `gradient-end` across the top (palettes.md) |
 | `charts.line` | `regular`, `bold` | `bold`: the current line at 2.5 px, the comparison at 1.5 px |
 | `charts.tooltip` | `raised`, `inverse` | `inverse`: a chart's tooltip in `surface` text on an `ink` ground with round corners, whatever `tooltip.style` is |
