@@ -20,9 +20,12 @@ from metrics_book_runner.page_powerpoint_capture import (
     RenderedPage,
     capture_page,
 )
+from metrics_book_runner.page_powerpoint_table import LINE_HEIGHT, fit_table
 
 # The page format permits 200 rows per table page, plus its header.
 MAX_TABLE_ROWS = 201
+# The space left and right of a cell's text, in inches.
+CELL_MARGIN = 0.04
 
 # python-pptx 1.0.2 leaves these public library methods unannotated.
 _color: Callable[[str], RGBColor] = RGBColor.from_string
@@ -51,9 +54,11 @@ def capture_powerpoint(
 def _style(frame: TextFrame, look: Look, size: float, *, title: bool = False) -> None:
     frame.word_wrap = True
     for paragraph in frame.paragraphs:
-        paragraph.font.name = look.display_font if title else look.text_font
-        paragraph.font.size = Pt(size)
-        paragraph.font.color.rgb = _color(look.ink)
+        # PowerPoint reads the text's own properties, not its paragraph's defaults.
+        for font in (paragraph.font, *(run.font for run in paragraph.runs)):
+            font.name = look.display_font if title else look.text_font
+            font.size = Pt(size)
+            font.color.rgb = _color(look.ink)
         paragraph.space_after = Pt(0)
 
 
@@ -142,12 +147,19 @@ def powerpoint(
             width = max(block.box[0] + block.box[2] for block in section.blocks) - left
             height = max(block.box[1] + block.box[3] for block in section.blocks) - top
             scale = min(12.1 / max(1, width), 5.8 / max(1, height))
+            # A table's text can use the width a tall section leaves free. A
+            # picture keeps its shape.
+            across = (
+                12.1 / max(1, width)
+                if any(_native_table(block) for block in section.blocks)
+                else scale
+            )
             for block in section.blocks:
                 x, y, w, h = block.box
                 box = (
-                    0.6 + (x - left) * scale,
+                    0.6 + (x - left) * across,
                     1.25 + (y - top) * scale,
-                    max(0.01, w * scale),
+                    max(0.01, w * (across if _native_table(block) else scale)),
                     max(0.01, h * scale),
                 )
                 _block(slide, block, box, page.look)
@@ -166,6 +178,10 @@ def powerpoint(
     return output.getvalue()
 
 
+def _native_table(block: Block) -> bool:
+    return block.kind == "table" and bool(block.cells)
+
+
 def _block(
     slide: Slide, block: Block, box: tuple[float, float, float, float], look: Look
 ) -> None:
@@ -175,7 +191,7 @@ def _block(
         strip = min(0.3, height / 4)
         _text(slide, block.title, (x, y, width, strip), look, 11)
         y, height = y + strip, height - strip
-    if block.kind == "table" and block.cells:
+    if _native_table(block):
         # A cut table keeps its Total and the line on the parts it leaves out.
         own = len(block.cells) - block.closing
         cells, closing = block.cells[:own], block.cells[own:]
@@ -195,6 +211,11 @@ def _block(
             columns,
             *(Inches(value) for value in (x, y, width, height)),
         ).table
+        fit = fit_table(cells, width, height, margin=2 * CELL_MARGIN)
+        for index, inches in enumerate(fit.widths):
+            table.columns[index].width = Inches(inches)
+        for index, inches in enumerate(fit.heights):
+            table.rows[index].height = Inches(inches)
         for row_index, row in enumerate(cells):
             if len(row) == 1 and columns > 1:
                 # A line about the rows above it runs across the table.
@@ -204,10 +225,17 @@ def _block(
                 cell.text = value
                 _fill(cell.fill, look.surface)
                 cell.margin_top = cell.margin_bottom = Inches(0)
-                cell.margin_left = cell.margin_right = Inches(0.04)
-                _style(cell.text_frame, look, min(16, height * 60 / len(cells)))
-                if row_index == 0:
-                    cell.text_frame.paragraphs[0].font.bold = True
+                cell.margin_left = cell.margin_right = Inches(CELL_MARGIN)
+                _style(cell.text_frame, look, fit.size)
+                for paragraph in cell.text_frame.paragraphs:
+                    # An exact height, so no font's own spacing adds to a row.
+                    paragraph.line_spacing = Pt(fit.size * LINE_HEIGHT)
+                    if row_index == 0:
+                        for font in (
+                            paragraph.font,
+                            *(run.font for run in paragraph.runs),
+                        ):
+                            font.bold = True
         # Theme table styles must not override explicit project colours.
         table.first_row = False
         table.horz_banding = False
