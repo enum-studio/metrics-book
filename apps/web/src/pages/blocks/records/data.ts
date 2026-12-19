@@ -15,11 +15,11 @@ export type RecordEntry =
  * its own has its email address as the name, which the page's own screens may
  * show a reader and a script is never handed.
  */
-export const scriptName = (name: string | null) =>
-  name?.includes("@") ? null : name;
+export const scriptName = (name: string | null | undefined) =>
+  name?.includes("@") ? null : (name ?? null);
 /** Records as a script in a frame is given them. */
 export const forScript = <
-  T extends { records: readonly { author_name: string | null }[] },
+  T extends { records: readonly { author_name?: string | null }[] },
 >(
   answer: T,
 ): T => ({
