@@ -49,6 +49,8 @@ export type OpenRule = {
   input: AlertPreviewInput | null;
   /** What it is limited to, in words. */
   filtersText?: string;
+  /** How many messages it may send, in words; absent means no limit. */
+  messageLimit?: string;
   onEdit?: () => void;
   /** What became of the message to each Slack channel it names. */
   channels?: readonly ChannelState[];
@@ -256,6 +258,9 @@ export function AlertView({
   // Under the numbers, or on their own where there are none to show.
   const checks = (
     <>
+      {rule.messageLimit && (
+        <p className="text-meta text-ink-secondary">{rule.messageLimit}</p>
+      )}
       <LastChecked alert={saved} slow={slow} />
       <Refused error={reset.error} />
     </>

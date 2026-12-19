@@ -320,6 +320,7 @@ it("allows per-rule channel patches and masks choices for a rule with a denied s
       severity: "warning",
       grain: "day",
       when: { below: 3 },
+      max_messages: null,
     },
     {
       name: secondRule.name,
@@ -328,6 +329,7 @@ it("allows per-rule channel patches and masks choices for a rule with a denied s
       severity: "warning",
       grain: "week",
       when: { change: "+10%", against: "prior_year" },
+      max_messages: null,
     },
   ]);
   expect(settings).toMatchObject({
@@ -599,6 +601,7 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
     when: { below: 10 },
     grain: "day",
     channels: ["email"],
+    max_messages: { count: 3, per: "week" },
   };
   function post(cookie: string, body: object, origin = BASE) {
     return from(app, route, {
@@ -615,6 +618,12 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
   }
   expect((await post(owner, rule, "https://other.invalid")).status).toBe(403);
   expect((await post(owner, { ...rule, notify: ["admin"] })).status).toBe(400);
+  const unlimited = await post(owner, {
+    ...rule,
+    max_messages: { count: 101, per: "week" },
+  });
+  expect(unlimited.status).toBe(400);
+  expect(JSON.stringify(await unlimited.json())).toContain("max_messages");
   const hidden = await post(owner, {
     ...rule,
     metric: "notification_visible.private",
@@ -658,6 +667,7 @@ it("creates a personal alert for only the signed-in person and uses per-rule cha
     grain: "day",
     label: rule.label,
     source: "personal",
+    max_messages: rule.max_messages,
   });
   expect((await remove(other, id)).status).toBe(404);
   expect(await (await remove(owner, id)).json()).toEqual({ removed: true });
@@ -821,7 +831,98 @@ it("resets a personal alert for its owner only, between its checks, and says so 
     );
 });
 
-it("refuses a reset of a personal alert by an impersonated session, a service account and an MCP token", async () => {
+it("changes only the limit of a person's own alert, in place, and says so in the audit", async () => {
+  const owner = await signIn(built, ["viewer"]);
+  const other = await signIn(built, ["viewer"]);
+  const route = "/api/v1/me/alerts";
+  const created = await from(app, route, {
+    method: "POST",
+    headers: {
+      cookie: owner,
+      origin: BASE,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      label: "Orders watch",
+      metric: "notification_visible.orders",
+      when: { below: 10 },
+      grain: "month",
+    }),
+  });
+  const { id } = z
+    .object({ id: z.uuid() })
+    .parse(JSON.parse(await created.text()));
+  const limit = (
+    cookie: string,
+    body: object,
+    { target = id, origin = BASE } = {},
+  ) =>
+    from(app, `${route}/${target}`, {
+      method: "PATCH",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const stored = async () =>
+    (
+      await pool.query<{ max_messages: unknown; kept: unknown }>(
+        `select r.max_messages,jsonb_build_object('rule',to_jsonb(r)-'max_messages','check',to_jsonb(c)) as kept
+          from personal_alert_rule r join alert_check c on c.personal_rule_id=r.id where r.id=$1`,
+        [id],
+      )
+    ).rows[0];
+  const before = await stored();
+  expect(before?.max_messages).toBeNull();
+  const week = { count: 3, per: "week" };
+
+  for (const body of [
+    {},
+    { max_messages: { count: 0, per: "week" } },
+    { max_messages: { count: 101, per: "week" } },
+    { max_messages: week, label: "Another" },
+    { max_messages: week, when: { below: 1 } },
+  ])
+    expect((await limit(owner, body)).status, JSON.stringify(body)).toBe(400);
+  expect(
+    (
+      await limit(
+        owner,
+        { max_messages: week },
+        { origin: "https://x.invalid" },
+      )
+    ).status,
+  ).toBe(403);
+  // Another person's alert answers as one that does not exist.
+  const theirs = await limit(other, { max_messages: week });
+  const missing = await limit(
+    other,
+    { max_messages: week },
+    { target: crypto.randomUUID() },
+  );
+  expect(theirs.status).toBe(404);
+  expect(await theirs.json()).toEqual(await missing.json());
+  expect(await stored()).toEqual(before);
+
+  for (const max_messages of [week, null, { count: 1, per: "day" }]) {
+    const changed = await limit(owner, { max_messages });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    expect(await changed.json()).toEqual({ id, max_messages });
+    // The rule's revision and its check are as they were: nothing starts over.
+    expect(await stored()).toEqual({ ...before, max_messages });
+  }
+  expect(
+    (
+      await pool.query(
+        "select decision,count(*)::int as times from audit_event where resource_id=$1 and action='update' group by 1 order by 1",
+        [id],
+      )
+    ).rows,
+  ).toEqual([
+    { decision: "allow", times: 3 },
+    { decision: "deny", times: 1 },
+  ]);
+});
+
+it("refuses a reset or another limit of a personal alert by an impersonated session, a service account and an MCP token", async () => {
   const route = "/api/v1/me/alerts";
   const signedIn = await mcpSignIn(["viewer"]);
   const owner = (
@@ -891,6 +992,21 @@ it("refuses a reset of a personal alert by an impersonated session, a service ac
     personalAlerts: personal,
   });
 
+  const limit = (
+    target: Parameters<typeof from>[0],
+    headers: Record<string, string>,
+  ) =>
+    from(target, `${route}/${String(rule)}`, {
+      method: "PATCH",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ max_messages: { count: 1, per: "day" } }),
+    });
+  for (const [target, headers, status] of [
+    [app, { cookie: viewing, origin: BASE }, 403],
+    [accountApp, { authorization: `Bearer ${key}` }, 403],
+    [mcpApp, { authorization: `Bearer ${connector.accessToken}` }, 401],
+  ] as const)
+    expect((await limit(target, headers)).status).toBe(status);
   for (const query of ["", "?dry_run=true"]) {
     expect(
       (await reset(app, { cookie: viewing, origin: BASE }, query)).status,
@@ -916,11 +1032,11 @@ it("refuses a reset of a personal alert by an impersonated session, a service ac
   expect(
     (
       await migrator.query(
-        `select r.reset_at,c.status from personal_alert_rule r join alert_check c on c.personal_rule_id=r.id where r.id=$1`,
+        `select r.reset_at,r.max_messages,c.status from personal_alert_rule r join alert_check c on c.personal_rule_id=r.id where r.id=$1`,
         [rule],
       )
     ).rows,
-  ).toEqual([{ reset_at: null, status: "passed" }]);
+  ).toEqual([{ reset_at: null, max_messages: null, status: "passed" }]);
   // Control: the same alert, asked for by the owner.
   expect(
     (
@@ -987,6 +1103,7 @@ it("requires explicit MCP consent to create and remove personal alerts", async (
     metric: "notification_visible.orders",
     when: { above: 12 },
     grain: "day",
+    max_messages: { count: 2, per: "day" },
   };
   expect(
     await call(read.accessToken, "create_personal_alert", rule),
@@ -1114,6 +1231,7 @@ it("lists team channels and redacts the metric metadata a member cannot describe
       label: null,
       metric: null,
       when: null,
+      max_messages: null,
       withheld: true,
       grain: "day",
       severity: "warning",
@@ -1379,6 +1497,25 @@ describe("what became of an alert's Slack channels", () => {
         at: AT,
       },
     ]);
+  });
+
+  it("says that the alert's own limit held a message back, as no failure", async () => {
+    await event(firstRule.name, "leadership", 1, "failed", "message_limit");
+    await event(firstRule.name, "sales", 1, "done", "ok");
+    await migrator.query(
+      `update alert_channel_event set state=state||'{"message_limit":{"count":3,"per":"week","week_starts":"monday"}}'`,
+    );
+    const { text, channels } = await read();
+    expect(channels[firstRule.name]).toEqual([
+      {
+        channel: "leadership",
+        state: "limited",
+        message: "This alert reached its limit of 3 messages a week.",
+        at: AT,
+      },
+      { channel: "sales", state: "sent", message: null, at: AT },
+    ]);
+    expect(text).not.toMatch(/Secretland|987654/u);
   });
 
   it("names no alert, channel or state of an alert the reader may not read, nor a message about another metric", async () => {

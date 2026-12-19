@@ -1051,6 +1051,13 @@
       "when": 1797654513806,
       "tag": "0149_alert_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1797657218308,
+      "tag": "0150_alert_message_limit",
+      "breakpoints": true
     }
   ]
 }

@@ -713,7 +713,11 @@ it("says which email or Slack message of an entry did not arrive, from the newes
           user,
           channel,
           rule,
-          { metric: "shop.sales", severity },
+          {
+            metric: "shop.sales",
+            severity,
+            message_limit: { count: 3, per: "week", week_starts: "monday" },
+          },
           reason,
           released,
         ],
@@ -728,8 +732,12 @@ it("says which email or Slack message of an entry did not arrive, from the newes
     "not_checked",
     "waited",
     "withdrawn",
+    "held_back",
+    "held_then_told",
   ])
     await notice(one.id, rule);
+  await message(one.id, "held_back", "slack", ["ok", "message_limit"]);
+  await message(one.id, "held_then_told", "slack", ["message_limit", "ok"]);
   await message(one.id, "failed", "slack", ["ok", "slack_user_not_found"]);
   await message(one.id, "failed", "email", ["ok"]);
   await message(one.id, "arrived_later", "slack", ["network", "ok"]);
@@ -800,7 +808,21 @@ it("says which email or Slack message of an entry did not arrive, from the newes
     not_checked: [["slack", "not_reviewed", false]],
     waited: [["slack", "expired", false]],
     digest: [["email", "timeout", true]],
+    held_back: [["slack", "message_limit", false]],
   });
+  // The reader's own limit held it back: the words name it, and no failure.
+  expect(
+    inboxAnswer
+      .parse(
+        await (
+          await from(app, "/api/v1/me/notifications", {
+            headers: { cookie: one.cookie, origin: BASE },
+          })
+        ).json(),
+      )
+      .messages?.find((entry) => entry.rule === "held_back")?.undelivered?.[0]
+      ?.message,
+  ).toBe("This alert reached its limit of 3 messages a week.");
   expect(await undelivered(other.cookie)).toEqual({});
 });
 

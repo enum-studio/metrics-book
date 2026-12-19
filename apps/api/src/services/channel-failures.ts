@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AlertMaxMessages } from "../access/page-catalog.js";
 
 /** A failure in words. After an `uncertain` one nobody knows whether the message arrived. */
 export type DeliveryFailure = { message: string; uncertain?: true };
@@ -124,6 +125,13 @@ const FAILURES = {
     channel: "Slack messages are turned off in stack.yml.",
     reader: "Messages to Slack are turned off, so nothing is posted there.",
   },
+  // The alert's own limit. Who may read the alert gets limitReached() instead.
+  message_limit: {
+    channel:
+      "The alert reached its own limit on messages, and nothing confirmed that the channel was told so. Look in the channel. The alert and its metric show the numbers.",
+    reader:
+      "This alert reached its limit on messages, so nothing more is posted for now.",
+  },
   expired: {
     channel:
       "Nothing took the message for two days, so it was not sent. Check that the jobs service runs and that stack.yml lists the channel.",
@@ -196,3 +204,10 @@ export function readerFailure(reason: ChannelFailure): DeliveryFailure {
     ...(failure.uncertain && { uncertain: true as const }),
   };
 }
+
+/**
+ * Why a message was held back that its alert's own limit allowed no more of. It
+ * names no day, so it stays true when it is read in a later week.
+ */
+export const limitReached = ({ count, per }: AlertMaxMessages) =>
+  `This alert reached its limit of ${String(count)} ${count === 1 ? "message" : "messages"} a ${per}.`;

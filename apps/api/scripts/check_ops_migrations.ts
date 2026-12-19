@@ -246,6 +246,7 @@ const tags = [
   "0147_alert_channel_reader",
   "0148_alert_channel_messages",
   "0149_alert_reset",
+  "0150_alert_message_limit",
 ];
 const lastIndex = journal.entries.length - 1;
 const journalTags = journal.entries.slice(17).map((entry) => entry.tag);

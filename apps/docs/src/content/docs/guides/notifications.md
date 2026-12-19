@@ -42,6 +42,7 @@ Keep the template marker when working with the shipped file. For a new rule, use
 | Alert outside an expected range | Use `when: { outside: expected }`. Set `expected.min` and `expected.max` for that qualified metric under `metrics` in `semantic/metric_values.yml`. Quote both decimals in the metric's raw units. The endpoints are included in the range. |
 | Check each group | Use dimensions from the same dataset, for example `by: [fct_orders_base__orders.channel]` for the net sales rule. Omit `by` to check the total. Add `skip_empty: true` to leave out a group whose `by` values are all empty, so a rating with no partner raises no alert that names nobody. It leaves nothing out when a `by` field is masked for the reader, because a masked value reads as empty. It defaults to false and needs `by`; personal and team alerts have no `by`. |
 | Change the period or severity | Use `grain: day`, `week` or `month` and `severity: info`, `warning` or `critical`. Both fields are required in YAML. |
+| Limit its messages | Add `max_messages: { count: 3, per: week }`, with a count from 1 to 100 and `per: day`, `week` or `month`. Leave it out for no limit. [Limit an alert's messages](#limit-an-alerts-messages) |
 | Route to people | Add `owner`, `followers`, project role names or `person:<id>` to `notify`. Use `mb alerts recipients --json` to look up active people and roles. The web draft form offers the business owner, yourself and named people. |
 | Name a Slack channel | Add `channel:<name>` to `notify`, with the channel listed in `stack.yml`. The channel gets one message per period. [Send an alert to a Slack channel](#send-an-alert-to-a-slack-channel) |
 
@@ -93,7 +94,7 @@ The same is decided again when the alert is checked and when the message is sent
 
 ### When a channel gets nothing
 
-The alert itself says it, in **Settings > Alert rules**: "not delivered" or "not confirmed" per channel, with the day and the reason in words. Everyone who may read the alert sees that, never a number they may not see. `mb alerts list --json` gives the same under `slack_channels`.
+The alert itself says it, in **Settings > Alert rules**: "not delivered", "not confirmed" or "held back by the message limit" per channel, with the day and the reason in words. Everyone who may read the alert sees that, never a number they may not see. `mb alerts list --json` gives the same under `slack_channels`.
 
 Project admins also get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It opens the alert. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
 
@@ -111,6 +112,30 @@ Project admins also get a notice in their Metrics Book inbox when a message to a
 A message that surely never left is sent again up to three times, after about 1, 5 and 15 minutes: Slack was too busy, could not be reached or did not say whether the channel can take it, or Metrics Book restarted. Any other message that Slack refused goes out at the next check, if that one looks at the same period. When Slack did not confirm a message, nobody knows whether it arrived, so it is not sent again and the notice says so.
 
 To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent if the alert still fires for the latest period. Members who muted a team's alert keep their entries and are not told. An alert can be reset once in 10 minutes. This works for a personal alert and for a team's alert. A project alert changes in git.
+
+## Limit an alert's messages
+
+An alert can send at most a number of messages a day, week or month. Personal, team and project alerts all take the limit:
+
+```bash
+mb alerts create shop.sales --label "Sales drop" --change=-10% --max-messages 3/week
+mb alerts set --id ID --max-messages 1/day
+mb alerts set --team finance --id ID --expect-revision REVISION --max-messages none
+```
+
+The second line changes your own alert, the third a team's. In `alerts/<rule_name>.yml` it is `max_messages: { count: 3, per: week }`.
+
+The limit counts for each person, emails and Slack messages separately, and for each Slack channel. A reply in a thread counts as a message. One that was surely refused does not. Days, weeks and months are calendar ones, in the timezone of the person's notification settings and in UTC for a Slack channel. A week starts on the project's `week_starts`.
+
+The last message that the limit allows says so: "This is the last email from this alert this week. If it fires again, you will see it in Metrics Book." In a Slack channel it is posted to the whole channel, also when it is a reply in a thread.
+
+After that the inbox shows each person what was held back, as unread and with "Slack: not sent" beside it. That holds for someone who turned the inbox off for the alert too. A channel has no inbox. There, the opened alert says that the limit held the message back, and the alert and its metric show the numbers.
+
+If the alert still fires for the same day, week or month when the new window starts, the next check sends it. A daily alert has usually moved on to a newer day by then, so what was held back stays in Metrics Book only.
+
+A daily digest covers all alerts in one message, so it comes whatever the limit and uses up none of it. A reset starts the count over.
+
+A changed limit holds at once, also for a message that still waits, and what was sent before it counts. If the new limit is used up already, one more message goes out to say so. That holds too when you change the limit from a day to a week, or raise it and lower it again. The same happens when nothing confirmed that the last message arrived. If that one is not confirmed either, the project admins get a notice for a Slack channel. Changing only the limit of a personal alert starts no new check. Any other change on the screen replaces it with a new alert, and its count starts over.
 
 ## Choose channels and delivery times
 

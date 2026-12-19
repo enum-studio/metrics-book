@@ -727,6 +727,20 @@ export const alertCondition = z.union(
   ],
   { error: alertConditionError },
 );
+/**
+ * At most so many emails and so many Slack messages of one alert to one person
+ * or channel, a calendar day, week or month. The inbox keeps every value.
+ */
+export const alertMaxMessages = z.strictObject(
+  {
+    count: z.number().int().min(1).max(100),
+    per: z.enum(["day", "week", "month"]),
+  },
+  {
+    error: "Use count from 1 to 100 and per day, week or month, or null.",
+  },
+);
+export type AlertMaxMessages = z.infer<typeof alertMaxMessages>;
 const decimalBound = z
   .string()
   .max(128)
@@ -760,6 +774,7 @@ const alertRule = z.strictObject({
   grain: z.enum(["day", "week", "month"]),
   severity: z.enum(["info", "warning", "critical"]),
   notify: z.array(alertRecipient).min(1),
+  max_messages: alertMaxMessages.nullable().optional(),
   follow_up: z
     .strictObject({ records: name, assign: z.literal("owner") })
     .optional(),

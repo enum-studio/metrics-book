@@ -201,7 +201,7 @@
     "feature": null,
     "order": 12,
     "section": "follow",
-    "digest": "2287ddff86e0f210",
+    "digest": "2bdfb05c33db9ebd",
     "jobs": [
       {
         "title": "Set an alert",
@@ -225,6 +225,26 @@
         "title": "See why a value is hidden",
         "line": "Read what a hidden or masked number means for you.",
         "anchor": "not-visible-to-you-means-you-may-not-read-it"
+      }
+    ]
+  },
+  {
+    "slug": "alert-rules",
+    "path": "help/alert-rules",
+    "title": "Change an alert you get",
+    "description": "Start an alert over, limit how often it writes to you, or turn it off for yourself.",
+    "screens": [
+      "/settings/alerts"
+    ],
+    "feature": null,
+    "order": 14,
+    "section": "follow",
+    "digest": "8f0167549d1cfac7",
+    "jobs": [
+      {
+        "title": "Limit an alert",
+        "line": "Choose how often an alert writes to you.",
+        "anchor": "limit-how-often-an-alert-writes-to-you"
       }
     ]
   }

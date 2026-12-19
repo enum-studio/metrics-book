@@ -124,11 +124,13 @@ def test_restore_alert_filter_predicates_match_migrated_functions(
 ) -> None:
     query = """select proname, pg_get_functiondef(p.oid) from pg_proc p
         join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-        and proname in ('alert_filters_valid','alert_field_valid') order by proname"""
+        and proname in ('alert_filters_valid','alert_field_valid',
+            'alert_max_messages_valid') order by proname"""
     with psycopg.connect(database.url("migrator")) as connection:
-        assert len(migrated := connection.execute(query).fetchall()) == 2
+        assert len(migrated := connection.execute(query).fetchall()) == 3
         connection.execute("""drop function public.alert_filters_valid(jsonb),
-            public.alert_field_valid(text) cascade""")
+            public.alert_field_valid(text),
+            public.alert_max_messages_valid(jsonb) cascade""")
         connection.execute(ALERT_FILTER_PREDICATES)
         assert connection.execute(query).fetchall() == migrated
         connection.rollback()

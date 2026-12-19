@@ -210,6 +210,70 @@ and it lists the values. Spec:
   new claim that the api decides afresh, so the sender of an old one can send
   nothing. A changed catalog is final, because the stored numbers are of the old one. A timeout counts as told, and so does one of Slack's
   own server errors, which can follow a message that was posted.
+- **An alert may have a limit on its messages.** `max_messages` is a count from
+  1 to 100 per day, week or month, or null for none, on a personal, team or
+  project alert. It counts for each person and channel, and for each Slack
+  channel. What was sent or may have been sent counts, replies included. What
+  was surely refused does not. For a channel, `alert_channel_unsent` is the one
+  list of those reasons, for the count and for what counts as told. A message
+  that was too large counts although it was never sent, because not every path
+  to that reason is proven to come before the post. The inbox has no limit.
+- **The claim counts, not the check.** `alert_message_take` and
+  `alert_channel_take` count under the lock that every claim takes, so two
+  checks cannot both pass the limit. They count at the moment the message would
+  leave, because quiet hours can move it to another day. So a message over the
+  limit is queued first and then ends as `message_limit`, before any api or
+  provider sees it. An alert with a limit has one message at a time on its way
+  to a person and channel. Otherwise two could both call themselves the last.
+- **A message that was held back told nobody.** It ends before its release, so
+  the next check of the same period queues its values again, and in a new window
+  they go out. There is no timer: if no check looks at that period again, as for
+  most daily alerts, the inbox alone has them. So the claim that holds one back
+  also shows its inbox rows, unread, to a person who left the inbox out of the
+  alert. Otherwise it would be visible nowhere. Only the newest held-back event of
+  a message is kept, or an hourly check would add one each hour.
+- **The windows are calendar windows.** A day, week or month starts at midnight
+  in the person's timezone, as quiet hours do, and in UTC for a Slack channel.
+  The week starts on the project's `week_starts`. The database does not know
+  that day, so the api puts it in the event's state with the limit. For a
+  personal or team alert the queue refuses a limit that is not the rule's own.
+  Where clocks go back at midnight, as in Havana, that day starts at the second
+  midnight, so for one repeated hour a year the limit holds nothing back.
+- **The last message says that it is the last.** The claim tells the lane which
+  window is used up, and the lane adds one fixed line for that place: email, a
+  direct message or a channel, where the window is UTC's. The api does not write
+  it, so a message without its numbers has the line as well. A channel's last
+  message is broadcast when it is a reply, because the line is the only sign the
+  channel itself gets and a thread hides it.
+- **Nobody goes quiet without that line.** The event keeps in `last_line` that it
+  carried it. A limit set below what was sent already, or a last message without
+  an answer from the provider, would end in silence. So over the limit, when the
+  newest message of the window did not carry the line or was not confirmed, one
+  `extra` message goes out with it, and never two in a row. A line counts only for a limit
+  of the same kind: "the last today" does not say that the week is used up, so a
+  limit changed from a day to a week says it again. So does one that was raised,
+  sent more and was lowered again. If that one is not confirmed either, the
+  admins get the channel's notice with the reason `message_limit`; a person has
+  the inbox.
+- **The line is true for emails that another rule keeps back.** After the first
+  email of a period, a person gets at most one more a day from an alert. What
+  that keeps out of the emails of an alert with a limit shows in the inbox too,
+  because its last email said that Metrics Book has the rest.
+- **A message that was held back is no failure.** The inbox and the opened alert
+  say "not sent" with the limit, and an alert's Slack channel reads "held back by
+  the message limit" (`limited`), not "not delivered".
+- **A digest is outside the limit.** A daily digest is one message about every
+  alert, at most one a day. No single alert's limit holds it back, and it uses
+  up none of one. A person who asked for a digest already limited their messages.
+- **A changed limit holds at once, and a reset starts the count over.** The
+  count goes by the rule's name, so an edit of a team or project alert keeps
+  what was sent. A reset counts from `reset_at`, also for messages about older
+  periods. A personal alert has one edit of its own, its limit.
+  `alert_personal_limit` changes it in place and moves the messages that wait to
+  the new one. It makes no new revision and asks for no check, so limiting a
+  noisy alert does not send it once more. A check at work that read the old limit
+  is refused by the queue and tried again. For any other change the screen makes
+  a new alert in its place, and that one starts at zero.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
@@ -232,8 +296,11 @@ the api on the message queue. Until then both exist.
 
 An api from before this queue does not review it. A lane of this version then
 ends each waiting message as a failed send after eight seconds, and the older
-api does not send it again. Roll back the jobs image with the api, or expect
-the alerts waiting at that moment in the inbox only.
+api does not send it again. A lane from before the limit on messages does not
+know the claim of a last message, also during a deploy that starts the api first,
+so it sends every message but that one, and the next check queues it again. Roll
+back the jobs image with the api, or expect the alerts waiting at that moment in
+the inbox only.
 
 Run `down/0148` when the api goes back to a version without Slack channels. That
 api reads an admin's notice about a channel as a question, and the inbox of every

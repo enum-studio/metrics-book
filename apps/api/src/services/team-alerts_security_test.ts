@@ -1475,7 +1475,12 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
         randomUUID(),
         "finance",
         ruleId,
-        { revision: paused.revision, label: "Renamed", enabled: true },
+        {
+          revision: paused.revision,
+          label: "Renamed",
+          enabled: true,
+          max_messages: { count: 5, per: "month" },
+        },
         "update",
       ),
     );
@@ -1483,6 +1488,7 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
       label: "Renamed",
       filters: filtered.filters,
       by: CHANNEL,
+      max_messages: { count: 5, per: "month" },
     });
     expect(renamed.revision).not.toBe(paused.revision);
     const cleared = alertOf(
@@ -1495,7 +1501,12 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
         "update",
       ),
     );
-    expect(cleared).toMatchObject({ filters: [], by: CHANNEL });
+    // An edit that names no limit keeps it, and null removes it.
+    expect(cleared).toMatchObject({
+      filters: [],
+      by: CHANNEL,
+      max_messages: { count: 5, per: "month" },
+    });
     expect(cleared.revision).not.toBe(renamed.revision);
 
     // The masked member's history: the edit that dropped the masked filter
@@ -1538,11 +1549,11 @@ it("withholds a filtered rule from a masked member and one who may not query, ev
         randomUUID(),
         "finance",
         ruleId,
-        { revision: cleared.revision, by: null },
+        { revision: cleared.revision, by: null, max_messages: null },
         "update",
       ),
     );
-    expect(flat).toMatchObject({ filters: [], by: null });
+    expect(flat).toMatchObject({ filters: [], by: null, max_messages: null });
     expect(flat.revision).not.toBe(cleared.revision);
     expect(await secretInAudit()).toBe(0);
   } finally {

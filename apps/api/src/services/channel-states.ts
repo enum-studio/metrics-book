@@ -1,6 +1,13 @@
 import { z } from "zod";
-import type { CatalogAlertRule } from "../access/page-catalog.js";
-import { channelFailure, readerFailure } from "./channel-failures.js";
+import type {
+  AlertMaxMessages,
+  CatalogAlertRule,
+} from "../access/page-catalog.js";
+import {
+  channelFailure,
+  limitReached,
+  readerFailure,
+} from "./channel-failures.js";
 import type { Queryable } from "./freshness.js";
 
 /** The newest state of one Slack channel a project alert names. */
@@ -8,9 +15,10 @@ export const channelState = z.object({
   channel: z.string(),
   /**
    * `waiting` goes out or is tried again by itself. `not_confirmed` may have
-   * arrived. Nobody knows more, so it is never called not sent.
+   * arrived. Nobody knows more, so it is never called not sent. `limited` was
+   * held back by the alert's own limit, which is no failure.
    */
-  state: z.enum(["sent", "waiting", "not_sent", "not_confirmed"]),
+  state: z.enum(["sent", "waiting", "limited", "not_sent", "not_confirmed"]),
   /** In words for anyone who may read the alert, null once it is sent. */
   message: z.string().nullable(),
   /** When that was, null where no message was tried. */
@@ -23,6 +31,7 @@ type Row = {
   channel: string;
   status: string;
   reason: string | null;
+  limit: AlertMaxMessages | null;
   tries: number;
   at: Date;
 };
@@ -66,13 +75,13 @@ export async function channelStates(
     return states;
   }
   const { rows } = await db.query<Row>(
-    `select a.rule,a.channel,s.status,s.reason,s.tries,s.at
+    `select a.rule,a.channel,s.status,s.reason,s."limit",s.tries,s.at
       from unnest($1::text[],$2::text[],$3::text[],$4::boolean[]) with ordinality a(rule,channel,metric,messages,position)
       cross join lateral (
-        select 'failed' as status,r.reason,0 as tries,r.checked_at as at,0 as place,0 as sequence
+        select 'failed' as status,r.reason,null::jsonb as "limit",0 as tries,r.checked_at as at,0 as place,0 as sequence
           from alert_channel_refusal r where (r.channel,r.rule)=(a.channel,a.rule)
         union all
-        (select e.status,e.reason,e.tries,coalesce(e.attempted_at,e.created_at),1,e.sequence
+        (select e.status,e.reason,nullif(e.state->'message_limit','null'::jsonb),e.tries,coalesce(e.attempted_at,e.created_at),1,e.sequence
           from alert_channel_event e
           where a.messages and (e.channel,e.rule)=(a.channel,a.rule) and e.state->>'metric'=a.metric
             and e.reason is distinct from 'superseded'
@@ -86,7 +95,7 @@ export async function channelStates(
       named.map(({ messages }) => messages),
     ],
   );
-  for (const { rule, channel, status, reason, tries, at } of rows) {
+  for (const { rule, channel, status, reason, limit, tries, at } of rows) {
     const base = { channel, at: at.toISOString() };
     if (status === "done") add(rule, { ...base, state: "sent", message: null });
     else if (status !== "failed")
@@ -97,6 +106,12 @@ export async function channelStates(
           tries > 0
             ? "The message could not be posted yet. It is tried again."
             : "The message is on its way.",
+      });
+    else if (reason === "message_limit" && limit)
+      add(rule, {
+        ...base,
+        state: "limited",
+        message: limitReached(limit),
       });
     else {
       const { message, uncertain } = readerFailure(

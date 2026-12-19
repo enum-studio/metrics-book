@@ -3,6 +3,7 @@ import type { ChannelState } from "./notification-data";
 const WORDS: Record<ChannelState["state"], string> = {
   sent: "sent",
   waiting: "not sent yet",
+  limited: "held back by the message limit",
   not_sent: "not delivered",
   not_confirmed: "not confirmed",
 };
@@ -31,12 +32,13 @@ export function ChannelStates({
 }
 
 /**
- * The same on the alert's row, only for channels that may have got nothing.
+ * The same on the alert's row, only for channels that may have got nothing, also
+ * when the alert's own limit held it back.
  * Undefined without one, so the row leaves no empty line.
  */
 export function channelTrouble(channels: readonly ChannelState[] = []) {
   const lost = channels.filter(
-    ({ state }) => state === "not_sent" || state === "not_confirmed",
+    ({ state }) => state !== "sent" && state !== "waiting",
   );
   if (lost.length === 0) return undefined;
   return lost.map(({ channel, state }) => (

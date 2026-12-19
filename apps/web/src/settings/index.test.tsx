@@ -214,6 +214,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
       severity: "warning" as const,
       filters: [],
       by: null,
+      max_messages: null,
       when: { above: 1 },
       last_checked_at: null,
       checking: false,

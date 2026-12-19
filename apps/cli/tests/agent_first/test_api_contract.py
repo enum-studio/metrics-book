@@ -128,6 +128,7 @@ def test_every_phase_6_operation_has_a_response_contract() -> None:
         "mute_team_alert",
         "remove_personal_alert",
         "reset_personal_alert",
+        "set_personal_alert_limit",
         "reset_team_alert",
     }
     inbox_operations = {

@@ -26,6 +26,7 @@ from notify_message_security_test import (
     Database,
     clock,  # noqa: F401
     deliver,
+    last_block,
 )
 
 from metrics_book_runner import notify_lane
@@ -153,6 +154,24 @@ def test_a_reply_stays_in_the_stored_thread_of_the_listed_channel(slack) -> None
         **SLACK_CONSTANTS,
     }
     assert database.finished() == [(HANDLE, "ok", "{}")]
+
+
+def test_the_last_message_a_limit_allows_says_so_in_the_channel(slack) -> None:
+    requests, _ = slack
+    for one in (release(), reply()):
+        sent(copy.deepcopy(one))
+        without = json.loads(requests[-1][1])
+        database = ChannelDatabase(one, {"handle": HANDLE, "last": "week"})
+        listed = {"slack_channels": CHANNELS, "alert_channels": NAMED}
+        assert deliver(database, **listed) is True
+        body = json.loads(requests[-1][1])
+        assert body.pop("blocks") == [
+            *without.pop("blocks"),
+            last_block("week", "channel"),
+        ]
+        # The channel sees it also when it is a reply in an older thread.
+        assert body.pop("reply_broadcast", False) is (one["kind"] == "changed")
+        assert body == without
 
 
 def test_a_thread_of_another_channel_gets_no_reply(slack) -> None:

@@ -297,8 +297,9 @@ of") and check each value of one dimension with `by`. Each field must be in the
 metric's `split_by` and readable by the person unmasked; on the CLI use
 `--filter model.field=value` and `--by model.field`.
 Use `draft_alert_rule` to prepare YAML for a shared metric alert. Pass `name`,
-`metric`, `when` and `grain`, plus optional `severity` and `notify`. Save the
-returned draft in the project, run `mb check` and deploy the reviewed Git change.
+`metric`, `when` and `grain`, plus optional `severity`, `notify` and
+`max_messages`. Save the returned draft in the project, run `mb check` and deploy
+the reviewed Git change.
 Before joining, read the dataset's models, fields and relationships.
 `trace_lineage` takes the returned node id, `direction` (`up`, `down`,
 `both`), `level` (`table`, `column`) and `depth` (3 by default, at most 10).
@@ -2126,6 +2127,18 @@ other rule picks it up. A project alert with `by:` may say `skip_empty: true`
 to leave out a group whose `by` values are all empty, so a rating with no
 partner names nobody; the default is false. It leaves nothing out when a `by`
 field is masked for the reader, because a masked value reads as empty.
+
+`max_messages: {count: 3, per: week}` limits how many emails and how many Slack
+messages an alert sends each person, and each Slack channel, in a calendar day,
+week or month. `count` is 1 to 100 and leaving the field out means no limit.
+Personal and team alerts take `--max-messages 3/week` or `--max-messages none`
+on `mb alerts create` and `mb alerts set`. `mb alerts set --id ID --max-messages
+3/week` changes your own alert and nothing else of it. The last message says that
+it is the last. The inbox shows a person what was held back, unread, also when
+they turned the inbox off for the alert. For a Slack channel, the alert and its
+metric show the numbers. A new window sends what was held back only if a check
+still finds it for the same period, which a daily alert has usually left by then.
+A daily digest is outside the limit.
 
 `mb alerts test RULE --dry-run --json` asks the API to evaluate now as the
 rule's recipients. It requires admin permission and writes only audit rows.

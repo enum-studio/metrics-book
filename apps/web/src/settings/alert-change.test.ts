@@ -9,6 +9,7 @@ const snapshot: NonNullable<NonNullable<TeamAlert["latest_change"]>["after"]> =
     severity: "warning",
     filters: [],
     by: null,
+    max_messages: null,
     condition: { change: "-8%", against: "prior_period" },
     enabled: true,
   };
@@ -20,6 +21,23 @@ const change: NonNullable<TeamAlert["latest_change"]> = {
   after: { ...snapshot, condition: { change: "-5%", against: "prior_period" } },
   withheld: false,
 };
+it("describes a new and a removed limit on messages", () => {
+  const limited = {
+    ...change,
+    before: snapshot,
+    after: { ...snapshot, max_messages: { count: 3, per: "week" as const } },
+  };
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  expect(changeSentence(limited, now)).toBe(
+    "Ana limited it to 3 messages a week, 2 days ago",
+  );
+  expect(
+    changeSentence(
+      { ...limited, before: limited.after, after: limited.before },
+      now,
+    ),
+  ).toBe("Ana removed its limit on messages, 2 days ago");
+});
 it("names only the actor when the metric is withheld", () => {
   const hidden = {
     ...change,

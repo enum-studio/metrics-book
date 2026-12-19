@@ -6,12 +6,14 @@ import { databaseRolesForUser } from "../access/database-access.js";
 import {
   actionResource,
   type CatalogAction,
+  type AlertMaxMessages,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
 import { channelOf } from "../access/channel-reader.js";
 import { mayCarryEmail, type Principal } from "../access/principal.js";
 import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
+import { WEEK_STARTS } from "../brand/load.js";
 import type { Logger } from "../log.js";
 import { appOfClient } from "../auth/client-ids.js";
 import { jsonBytes, type AlertMessageState } from "./alert-message-render.js";
@@ -36,6 +38,7 @@ import { readForChannel, type ChannelRefusal } from "./alert-channel-read.js";
 import {
   CHANNEL_FAILURES,
   channelFailure,
+  limitReached,
   PERSON_FAILURES,
 } from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
@@ -572,18 +575,20 @@ export function createNotifications(
             channel: "email" | "slack";
             arrived: boolean;
             reason: string;
+            message_limit: AlertMaxMessages | null;
           }>(
-            `select distinct on (id,channel) id,channel,arrived,reason from (
+            `select distinct on (id,channel) id,channel,arrived,reason,message_limit from (
               select n.id,e.channel,e.status='done' as arrived,e.sequence,coalesce(e.attempted_at,e.created_at) as at,
                   case when e.status='cancelled' then 'expired'
-                    when e.reason='sender_failed' and e.released_at is null then 'not_reviewed' else e.reason end as reason
+                    when e.reason='sender_failed' and e.released_at is null then 'not_reviewed' else e.reason end as reason,
+                  e.state->'message_limit' as message_limit
                 from notification n
                 join alert_message m on (m.recipient_user_id,m.rule,m.period)=(n.recipient_user_id,n.rule,n.period)
                 join alert_message_event e on e.message_id=m.id and e.state->>'metric'=n.metric and e.state->>'severity'=n.severity
                 where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and n.kind='alert'
                   and (e.status in ('done','failed') or (e.status='cancelled' and m.withdrawn_at is null))
               union all
-              select n.id,d.channel,d.status='done',0,coalesce(d.attempted_at,d.due_at),d.reason
+              select n.id,d.channel,d.status='done',0,coalesce(d.attempted_at,d.due_at),d.reason,null
                 from notification n
                 join notification o on (o.recipient_user_id,o.rule,o.metric,o.period,o.severity,o.kind)=(n.recipient_user_id,n.rule,n.metric,n.period,n.severity,n.kind)
                 join notification_delivery d on d.notification_id=o.id and d.channel in ('email','slack') and d.status in ('done','failed')
@@ -594,7 +599,11 @@ export function createNotifications(
           );
           for (const entry of messages) {
             const undelivered = sends.flatMap((send) => {
-              const failure = PERSON_FAILURES[send.reason];
+              // Held back by the alert's own limit: the inbox has the value.
+              const failure =
+                send.reason === "message_limit" && send.message_limit
+                  ? { message: limitReached(send.message_limit) }
+                  : PERSON_FAILURES[send.reason];
               return send.id !== entry.ids[0] || send.arrived || !failure
                 ? []
                 : [
@@ -602,7 +611,8 @@ export function createNotifications(
                       channel: send.channel,
                       reason: send.reason,
                       message: failure.message,
-                      uncertain: failure.uncertain ?? false,
+                      uncertain:
+                        "uncertain" in failure && failure.uncertain === true,
                     },
                   ];
             });
@@ -712,6 +722,8 @@ export function createAlertChecks(deps: {
   logger: Logger;
   /** What the project serves; a tested notice's link follows it. */
   ui: Ui;
+  /** The project's first day of the week, where a limit of messages a week starts over. */
+  weekStarts?: string;
   now?: () => Date;
 }) {
   type Notice = {
@@ -748,6 +760,9 @@ export function createAlertChecks(deps: {
     }
     return { people, failures, followed: new Map<string, Set<string>>() };
   }
+  const weekStarts = z.enum(WEEK_STARTS).parse(deps.weekStarts ?? "monday");
+  const messageLimit = ({ max_messages: limit }: CatalogAlertRule) =>
+    limit ? { ...limit, week_starts: weekStarts } : null;
   type Recipients = Awaited<ReturnType<typeof recipients>>;
   function failure(check: string, rule: string, error: unknown) {
     deps.logger.error("Alert operation failed", {
@@ -858,6 +873,7 @@ export function createAlertChecks(deps: {
       personal_rule_id: personal?.id ?? null,
       team_rule_id: team?.id ?? null,
       rule_revision: personal?.revision ?? team?.revision ?? null,
+      message_limit: messageLimit(rule),
     };
     const denied: typeof people = [];
     const triggered = new Map<string, Notice>();
@@ -1111,6 +1127,7 @@ export function createAlertChecks(deps: {
             personal_rule_id: null,
             team_rule_id: null,
             rule_revision: null,
+            message_limit: messageLimit(rule),
           },
           over,
         );

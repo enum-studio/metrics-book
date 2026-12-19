@@ -2443,6 +2443,9 @@ const alertFiltersCheck = (filters: AnyPgColumn) =>
 /** A personal or team alert's one breakdown, a `model.field`, or none. */
 const alertBreakdownCheck = (breakdown: AnyPgColumn) =>
   sql`${breakdown} is null or public.alert_field_valid(${breakdown})`;
+/** At most `count` emails and Slack messages per day, week or month, or no limit. */
+const alertMaxMessagesCheck = (limit: AnyPgColumn) =>
+  sql`${limit} is null or public.alert_max_messages_valid(${limit})`;
 
 export const personalAlertRule = pgTable(
   "personal_alert_rule",
@@ -2458,6 +2461,7 @@ export const personalAlertRule = pgTable(
     severity: text("severity").notNull(),
     filters: jsonb("filters").notNull().default([]),
     breakdown: text("breakdown"),
+    maxMessages: jsonb("max_messages"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
     // When it last started over. Only alert_rule_reset of 0149 sets it.
@@ -2492,6 +2496,10 @@ export const personalAlertRule = pgTable(
     check(
       "personal_alert_rule_breakdown",
       alertBreakdownCheck(table.breakdown),
+    ),
+    check(
+      "personal_alert_rule_max_messages",
+      alertMaxMessagesCheck(table.maxMessages),
     ),
   ],
 );
@@ -2552,6 +2560,7 @@ export const teamAlertRule = pgTable(
     severity: text("severity").notNull(),
     filters: jsonb("filters").notNull().default([]),
     breakdown: text("breakdown"),
+    maxMessages: jsonb("max_messages"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
     // When it last started over. Only alert_rule_reset of 0149 sets it.
@@ -2582,6 +2591,10 @@ export const teamAlertRule = pgTable(
     check("team_alert_rule_condition", alertConditionCheck(table.condition)),
     check("team_alert_rule_filters", alertFiltersCheck(table.filters)),
     check("team_alert_rule_breakdown", alertBreakdownCheck(table.breakdown)),
+    check(
+      "team_alert_rule_max_messages",
+      alertMaxMessagesCheck(table.maxMessages),
+    ),
   ],
 );
 
@@ -3705,6 +3718,8 @@ export const alertMessageEvent = pgTable(
     state: jsonb("state").notNull(),
     payload: jsonb("payload"),
     emailDay: date("email_day"),
+    /** The message said it is the last its limit allows: `within` the limit, or the one `extra` over it. */
+    lastLine: text("last_line"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3740,7 +3755,11 @@ export const alertMessageEvent = pgTable(
     ),
     check(
       "alert_message_event_reason",
-      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed')`,
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed','message_limit')`,
+    ),
+    check(
+      "alert_message_event_last_line",
+      sql`${table.lastLine} is null or ${table.lastLine} in ('within','extra')`,
     ),
     check(
       "alert_message_event_lifecycle",
@@ -3816,6 +3835,8 @@ export const alertChannelEvent = pgTable(
     payload: jsonb("payload"),
     slackChannel: text("slack_channel"),
     slackTs: text("slack_ts"),
+    /** The message said it is the last its limit allows: `within` the limit, or the one `extra` over it. */
+    lastLine: text("last_line"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3840,7 +3861,11 @@ export const alertChannelEvent = pgTable(
     ),
     check(
       "alert_channel_event_reason",
-      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy')`,
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy','message_limit')`,
+    ),
+    check(
+      "alert_channel_event_last_line",
+      sql`${table.lastLine} is null or ${table.lastLine} in ('within','extra')`,
     ),
     check(
       "alert_channel_event_lifecycle",

@@ -16,9 +16,9 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `get_metric_rows` | `name`, optional `from`, `to`, `filters`, `part`, `page_size` | `POST /metrics/{name}/rows` |
 | `list_alert_recipients` | Optional `cursor` | `GET /me/alert-recipients` |
 | `list_personal_alerts` | none | `GET /me/alerts` |
-| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity` and `channels` | `POST /me/alerts` |
+| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity`, `channels` and `max_messages` | `POST /me/alerts` |
 | `remove_personal_alert` | `id` | `DELETE /me/alerts/{id}` |
-| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity` and `notify` | None |
+| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity`, `notify` and `max_messages` | None |
 | `get_dataset`   | `name`, optional `fields` to read in full, each `model.field` | `GET /datasets/{name}`, which gives every field in full |
 | `get_term`      | `name` or alias                                         | `GET /terms/{name}`                  |
 | `trace_lineage` | `node`, `direction`, `level`, optional `depth`          | `GET /lineage/{node}`                |
@@ -182,13 +182,21 @@ For a shared alert, select any combination of the metric business owner, yoursel
 `label`, `metric`, `when`, `grain`, `severity`, `enabled`, UUID `revision`,
 `muted`, `can_edit`, `created_by`, `latest_change`, `last_fired_at` and
 `recipient_count`. History snapshots contain `label`, `metric`, `condition`,
-`grain`, `severity` and `enabled`.
+`grain`, `severity`, `max_messages` and `enabled`.
+
+`max_messages` limits an alert's emails and Slack messages. It is `null` for no
+limit, or `{count, per}` with `count` from 1 to 100 and `per` one of `day`,
+`week` and `month`. It is optional when a personal or team alert is created, and
+in a PATCH `null` removes it. A personal alert's PATCH takes nothing else: the
+alert keeps its id, what it sent counts, and no check starts. In the inbox's `undelivered`, the reason
+`message_limit` marks a message that the limit held back.
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
-| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity` | `{applied, alert}` |
-| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `enabled` | `{applied, alert}` |
+| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity`; optional `max_messages` | `{applied, alert}` |
+| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `max_messages`, `enabled` | `{applied, alert}` |
 | DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
+| PATCH | `/api/v1/me/alerts/{id}` | `max_messages` | `{id, max_messages}` |
 | POST | `/api/v1/me/alerts/{id}/reset` | Optional query parameter `dry_run=true`; no body | `{applied, reset, id, period}` |
 | POST | `/api/v1/teams/{role}/alerts/{id}/reset` | Optional query parameter `dry_run=true`; no body | `{applied, reset, id, period}` |
 | GET | `/api/v1/teams/{role}/alerts/{id}/history` | None | `{history: [{actor: {id, name}, action, at, before, after, withheld}]}`; newest 100 |

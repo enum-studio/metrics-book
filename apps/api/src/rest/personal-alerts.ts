@@ -5,6 +5,8 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import {
   personalAlertId,
   personalAlertInput,
+  personalAlertLimitInput,
+  personalAlertLimitShape,
   personalAlertShape,
   recipientPage,
   recipientQuery,
@@ -32,6 +34,7 @@ callers(
   "list_alert_recipients",
   "list_personal_alerts",
   "create_personal_alert",
+  "set_personal_alert_limit",
   "remove_personal_alert",
   "reset_personal_alert",
 );
@@ -123,6 +126,35 @@ export function personalAlertRoutes(
           {
             "cache-control": "no-store",
           },
+        ),
+      ),
+  );
+  routes.patch(
+    "/me/alerts/:id",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe(
+      "set_personal_alert_limit",
+      "Change how many messages a personal alert may send",
+      personalAlertLimitShape,
+    ),
+    validate("query", emptyQuery),
+    validate("param", personalAlertId),
+    jsonBody("Use a JSON object with max_messages, or null for no limit."),
+    validate("json", personalAlertLimitInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.setLimit(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+            c.req.valid("json"),
+          ),
+          200,
+          { "cache-control": "no-store" },
         ),
       ),
   );

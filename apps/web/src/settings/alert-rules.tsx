@@ -28,6 +28,7 @@ import {
 import { AlertStarterList } from "./alert-starter-list";
 import { channelTrouble } from "./channel-states";
 import { AlertView, type OpenRule } from "./alert-view";
+import { messageLimitText } from "./alert-words";
 import { useFilterWords } from "./alert-filters";
 import {
   DEMO_ALERT_RULES,
@@ -384,6 +385,9 @@ export default function AlertRules() {
     shape: personalShape(alert),
     input: personalPreviewInput(alert),
     filtersText: alert.filters.map(filterWords).join(", ").toLowerCase(),
+    messageLimit: alert.max_messages
+      ? messageLimitText(alert.max_messages, "you")
+      : undefined,
     onEdit: () => {
       edit({ kind: "personal", alert }, opener);
     },
@@ -401,6 +405,9 @@ export default function AlertRules() {
       .map(filterWords)
       .join(", ")
       .toLowerCase(),
+    messageLimit: alert.max_messages
+      ? messageLimitText(alert.max_messages, "each person")
+      : undefined,
     onEdit: alert.can_edit
       ? () => {
           edit({ kind: "team", alert, team }, opener);
@@ -415,6 +422,13 @@ export default function AlertRules() {
         name: rule.name,
         shape,
         input: projectPreviewInput(rule),
+        messageLimit: rule.max_messages
+          ? messageLimitText(
+              rule.max_messages,
+              "each person",
+              (rule.slack_channels ?? []).length > 0,
+            )
+          : undefined,
         channels: rule.slack_channels,
       }
     );

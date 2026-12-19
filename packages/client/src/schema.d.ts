@@ -1180,7 +1180,8 @@ export interface paths {
     delete: operations["remove_personal_alert"];
     options?: never;
     head?: never;
-    patch?: never;
+    /** Change how many messages a personal alert may send */
+    patch: operations["set_personal_alert_limit"];
     trace?: never;
   };
   "/api/v1/me/alerts/{id}/reset": {
@@ -14881,6 +14882,11 @@ export interface operations {
               id: string;
               label: string;
               last_checked_at: string | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string;
               name: string;
               /** @enum {string} */
@@ -14966,6 +14972,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -15007,12 +15019,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -15154,6 +15177,11 @@ export interface operations {
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           metric: string;
           /**
            * @default warning
@@ -15197,6 +15225,11 @@ export interface operations {
             /** Format: uuid */
             id: string;
             label: string;
+            max_messages: {
+              count: number;
+              /** @enum {string} */
+              per: "day" | "week" | "month";
+            } | null;
             metric: string;
             name: string;
             /** @enum {string} */
@@ -15388,6 +15421,154 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request URL is too long. */
+      414: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UriTooLongRefusal"];
+        };
+      };
+      /** @description The request limit was reached. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+      /** @description The request failed. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description A required service failed. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A required service is unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthMessageRefusal"];
+        };
+      };
+    };
+  };
+  set_personal_alert_limit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          max_messages: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
+        };
+      };
+    };
+    responses: {
+      /** @description The authorized result. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            max_messages: {
+              count: number;
+              /** @enum {string} */
+              per: "day" | "week" | "month";
+            } | null;
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description A valid API credential is required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthRefusal"];
+        };
+      };
+      /** @description The caller is not allowed. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["Refusal"]
+            | components["schemas"]["AuthRefusal"]
+            | components["schemas"]["OriginRefusal"];
+        };
+      };
+      /** @description Missing or unavailable to this caller. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request conflicts with current state. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Refusal"];
+        };
+      };
+      /** @description The request body is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BodyTooLargeRefusal"];
         };
       };
       /** @description The request URL is too long. */
@@ -16558,6 +16739,11 @@ export interface operations {
               /** @enum {string} */
               grain?: "day" | "week" | "month";
               label?: string | null;
+              max_messages?: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string | null;
               name: string;
               /** @enum {string} */
@@ -16567,7 +16753,8 @@ export interface operations {
                 channel: string;
                 message: string | null;
                 /** @enum {string} */
-                state: "sent" | "waiting" | "not_sent" | "not_confirmed";
+                state:
+                  "sent" | "waiting" | "limited" | "not_sent" | "not_confirmed";
               }[];
               /** @enum {string} */
               source?: "personal" | "team";
@@ -16723,6 +16910,11 @@ export interface operations {
               /** @enum {string} */
               grain?: "day" | "week" | "month";
               label?: string | null;
+              max_messages?: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
+              } | null;
               metric: string | null;
               name: string;
               /** @enum {string} */
@@ -16732,7 +16924,8 @@ export interface operations {
                 channel: string;
                 message: string | null;
                 /** @enum {string} */
-                state: "sent" | "waiting" | "not_sent" | "not_confirmed";
+                state:
+                  "sent" | "waiting" | "limited" | "not_sent" | "not_confirmed";
               }[];
               /** @enum {string} */
               source?: "personal" | "team";
@@ -17029,6 +17222,7 @@ export interface operations {
                     | "slack_refused"
                     | "slack_busy"
                     | "channel_disabled"
+                    | "message_limit"
                     | "expired"
                     | "too_large"
                     | "invalid"
@@ -29887,6 +30081,11 @@ export interface operations {
           /** @enum {string} */
           grain: "day" | "week" | "month";
           label: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           metric: string;
           /** @enum {string} */
           severity: "info" | "warning" | "critical";
@@ -29985,6 +30184,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -30026,12 +30231,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -30334,6 +30550,11 @@ export interface operations {
           /** @enum {string} */
           grain?: "day" | "week" | "month";
           label?: string;
+          max_messages?: {
+            count: number;
+            /** @enum {string} */
+            per: "day" | "week" | "month";
+          } | null;
           /** Format: uuid */
           revision: string;
           /** @enum {string} */
@@ -30433,6 +30654,12 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
@@ -30474,12 +30701,23 @@ export interface operations {
                   /** @enum {string} */
                   grain: "day" | "week" | "month";
                   label: string | null;
+                  /** @default null */
+                  max_messages: {
+                    count: number;
+                    /** @enum {string} */
+                    per: "day" | "week" | "month";
+                  } | null;
                   metric: string | null;
                   /** @enum {string} */
                   severity: "info" | "warning" | "critical";
                 } | null;
                 /** @default false */
                 withheld: boolean;
+              } | null;
+              max_messages: {
+                count: number;
+                /** @enum {string} */
+                per: "day" | "week" | "month";
               } | null;
               metric: string | null;
               muted: boolean;
@@ -30689,6 +30927,12 @@ export interface operations {
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
+                /** @default null */
+                max_messages: {
+                  count: number;
+                  /** @enum {string} */
+                  per: "day" | "week" | "month";
+                } | null;
                 metric: string | null;
                 /** @enum {string} */
                 severity: "info" | "warning" | "critical";
@@ -30730,6 +30974,12 @@ export interface operations {
                 /** @enum {string} */
                 grain: "day" | "week" | "month";
                 label: string | null;
+                /** @default null */
+                max_messages: {
+                  count: number;
+                  /** @enum {string} */
+                  per: "day" | "week" | "month";
+                } | null;
                 metric: string | null;
                 /** @enum {string} */
                 severity: "info" | "warning" | "critical";

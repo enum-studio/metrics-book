@@ -46,6 +46,35 @@ it("answers a condition the database refuses with a 400, not unavailable", async
   ).rejects.toMatchObject({ status: 400, code: "invalid_body" });
 });
 
+it("takes a limit on messages from 1 to 100 a day, week or month, or none", () => {
+  const input = (max_messages: unknown) =>
+    personalAlertInput.safeParse({
+      label: "Band",
+      metric: "shop.orders",
+      when: { above: 50 },
+      grain: "day",
+      max_messages,
+    });
+  for (const limit of [
+    undefined,
+    null,
+    { count: 1, per: "day" },
+    { count: 100, per: "month" },
+  ])
+    expect(input(limit).data?.max_messages).toEqual(limit);
+  for (const limit of [
+    { count: 0, per: "week" },
+    { count: 101, per: "week" },
+    { count: 1.5, per: "week" },
+    { count: "3", per: "week" },
+    { count: 3, per: "hour" },
+    { count: 3 },
+    { count: 3, per: "week", channel: "email" },
+    3,
+  ])
+    expect(input(limit).error?.issues[0]?.path[0]).toBe("max_messages");
+});
+
 it("refuses outside: expected on a personal alert without suggesting it", () => {
   const result = personalAlertInput.safeParse({
     label: "Band",

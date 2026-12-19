@@ -27901,6 +27901,29 @@
                               }
                             ]
                           },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "metric": {
                             "maxLength": 200,
                             "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -27971,6 +27994,7 @@
                           "channels",
                           "filters",
                           "by",
+                          "max_messages",
                           "last_checked_at",
                           "checking",
                           "check_failed",
@@ -28279,6 +28303,34 @@
                                           "label": {
                                             "type": ["string", "null"]
                                           },
+                                          "max_messages": {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "count": {
+                                                    "maximum": 100,
+                                                    "minimum": 1,
+                                                    "type": "integer"
+                                                  },
+                                                  "per": {
+                                                    "enum": [
+                                                      "day",
+                                                      "week",
+                                                      "month"
+                                                    ],
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": ["count", "per"],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null
+                                          },
                                           "metric": {
                                             "type": ["string", "null"]
                                           },
@@ -28298,6 +28350,7 @@
                                           "severity",
                                           "filters",
                                           "by",
+                                          "max_messages",
                                           "condition",
                                           "enabled"
                                         ],
@@ -28459,6 +28512,34 @@
                                           "label": {
                                             "type": ["string", "null"]
                                           },
+                                          "max_messages": {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "count": {
+                                                    "maximum": 100,
+                                                    "minimum": 1,
+                                                    "type": "integer"
+                                                  },
+                                                  "per": {
+                                                    "enum": [
+                                                      "day",
+                                                      "week",
+                                                      "month"
+                                                    ],
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": ["count", "per"],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null
+                                          },
                                           "metric": {
                                             "type": ["string", "null"]
                                           },
@@ -28478,6 +28559,7 @@
                                           "severity",
                                           "filters",
                                           "by",
+                                          "max_messages",
                                           "condition",
                                           "enabled"
                                         ],
@@ -28501,6 +28583,29 @@
                                   "before",
                                   "after"
                                 ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
                                 "type": "object"
                               },
                               {
@@ -28608,6 +28713,7 @@
                           "severity",
                           "filters",
                           "by",
+                          "max_messages",
                           "withheld",
                           "id",
                           "name",
@@ -28878,6 +28984,29 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "metric": {
                     "maxLength": 200,
                     "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -29030,6 +29159,29 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "max_messages": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "per": {
+                              "enum": ["day", "week", "month"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["count", "per"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "metric": {
                       "maxLength": 200,
                       "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -29099,7 +29251,8 @@
                     "enabled",
                     "channels",
                     "filters",
-                    "by"
+                    "by",
+                    "max_messages"
                   ],
                   "type": "object"
                 }
@@ -29426,6 +29579,253 @@
           }
         ],
         "summary": "Remove a personal alert",
+        "tags": ["Alerts"]
+      },
+      "patch": {
+        "operationId": "set_personal_alert_limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["max_messages"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "max_messages": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "per": {
+                              "enum": ["day", "week", "month"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["count", "per"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["id", "max_messages"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change how many messages a personal alert may send",
         "tags": ["Alerts"]
       }
     },
@@ -31220,6 +31620,29 @@
                           "label": {
                             "type": ["string", "null"]
                           },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -31247,6 +31670,7 @@
                                   "enum": [
                                     "sent",
                                     "waiting",
+                                    "limited",
                                     "not_sent",
                                     "not_confirmed"
                                   ],
@@ -31619,6 +32043,29 @@
                           "label": {
                             "type": ["string", "null"]
                           },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -31646,6 +32093,7 @@
                                   "enum": [
                                     "sent",
                                     "waiting",
+                                    "limited",
                                     "not_sent",
                                     "not_confirmed"
                                   ],
@@ -32317,6 +32765,7 @@
                                   "slack_refused",
                                   "slack_busy",
                                   "channel_disabled",
+                                  "message_limit",
                                   "expired",
                                   "too_large",
                                   "invalid",
@@ -56680,6 +57129,29 @@
                   "label": {
                     "type": "string"
                   },
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "metric": {
                     "type": "string"
                   },
@@ -57053,6 +57525,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -57072,6 +57572,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -57230,6 +57731,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -57249,6 +57778,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -57272,6 +57802,29 @@
                                 "before",
                                 "after"
                               ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "max_messages": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "count": {
+                                  "maximum": 100,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "per": {
+                                  "enum": ["day", "week", "month"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["count", "per"],
                               "type": "object"
                             },
                             {
@@ -57379,6 +57932,7 @@
                         "severity",
                         "filters",
                         "by",
+                        "max_messages",
                         "withheld",
                         "id",
                         "name",
@@ -57875,6 +58429,29 @@
                   "label": {
                     "type": "string"
                   },
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "revision": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -58250,6 +58827,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -58269,6 +58874,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -58427,6 +59033,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -58446,6 +59080,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -58469,6 +59104,29 @@
                                 "before",
                                 "after"
                               ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "max_messages": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "count": {
+                                  "maximum": 100,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "per": {
+                                  "enum": ["day", "week", "month"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["count", "per"],
                               "type": "object"
                             },
                             {
@@ -58576,6 +59234,7 @@
                         "severity",
                         "filters",
                         "by",
+                        "max_messages",
                         "withheld",
                         "id",
                         "name",
@@ -58959,6 +59618,30 @@
                                   "label": {
                                     "type": ["string", "null"]
                                   },
+                                  "max_messages": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "count": {
+                                            "maximum": 100,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "per": {
+                                            "enum": ["day", "week", "month"],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["count", "per"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  },
                                   "metric": {
                                     "type": ["string", "null"]
                                   },
@@ -58974,6 +59657,7 @@
                                   "severity",
                                   "filters",
                                   "by",
+                                  "max_messages",
                                   "condition",
                                   "enabled"
                                 ],
@@ -59129,6 +59813,30 @@
                                   "label": {
                                     "type": ["string", "null"]
                                   },
+                                  "max_messages": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "count": {
+                                            "maximum": 100,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "per": {
+                                            "enum": ["day", "week", "month"],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["count", "per"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  },
                                   "metric": {
                                     "type": ["string", "null"]
                                   },
@@ -59144,6 +59852,7 @@
                                   "severity",
                                   "filters",
                                   "by",
+                                  "max_messages",
                                   "condition",
                                   "enabled"
                                 ],
