@@ -478,7 +478,7 @@ it("resets an opened alert after one question, and says while it is checked", as
     button("Reset").click();
   });
   expect(openSheet()?.textContent).toContain(
-    "You are told again if the latest period is still past the limit. Its entries leave your inbox first.",
+    "You are told again if the alert still fires for the latest period. Its entries leave your inbox first.",
   );
   expect(writes()).toEqual([]);
   const previews = () =>
@@ -681,7 +681,7 @@ it("offers a reset of a team's alert to its editors only, and shows a refusal", 
         button("Reset").click();
       });
       expect(openSheet()?.textContent).toContain(
-        "Everyone who gets this alert is told again if the latest period is still past the limit. Its entries leave their inboxes first.",
+        "Everyone who gets this alert is told again if the alert still fires for the latest period. Its entries leave their inboxes first.",
       );
       act(() => {
         button("Reset alert").click();

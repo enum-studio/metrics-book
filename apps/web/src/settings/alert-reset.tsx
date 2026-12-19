@@ -152,8 +152,8 @@ export function ResetButton({
       label="Reset"
       question={
         alert.team === null
-          ? "You are told again if the latest period is still past the limit. Its entries leave your inbox first."
-          : "Everyone who gets this alert is told again if the latest period is still past the limit. Its entries leave their inboxes first."
+          ? "You are told again if the alert still fires for the latest period. Its entries leave your inbox first."
+          : "Everyone who gets this alert is told again if the alert still fires for the latest period. Its entries leave their inboxes first."
       }
       confirm="Reset alert"
       disabled={alert.checking || reset.isPending}

@@ -166,8 +166,8 @@ and it lists the values. Spec:
 - **A reset makes an alert start over for its current period.** The owner of a
   personal alert, or an editor of a team's, asks for it. `alert_rule_reset`
   asks for its check as saving does, and the values told for the current period
-  count as untold, so everyone who gets the alert is told once more if the latest
-  period is still past the limit. Inbox entries of the current period are
+  count as untold, so everyone who gets the alert is told once more if it still
+  fires for the latest period. Inbox entries of the current period are
   removed, and messages not sent yet are dropped. Slack messages and emails
   already sent stay, and a new message is sent. Older periods, the rule, its
   revision and a team's history stay: nothing was edited. The audit names who

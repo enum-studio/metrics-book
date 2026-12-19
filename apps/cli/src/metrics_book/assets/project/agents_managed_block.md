@@ -2119,8 +2119,8 @@ edit permission and mute status. Personal alerts belong to you; project alerts
 change in git. Only appointed alert editors who are team members can create,
 change, pause or remove a team alert with `mb alerts set --team ROLE` and
 `mb alerts remove ID --team ROLE --expect-revision REVISION`. `mb alerts reset ID`
-checks your own alert again now and tells you again if the latest period is still
-past the limit. Run `mb alerts reset ID --team ROLE` only when a person asks: it
+checks your own alert again now and tells you again if it still fires for the
+latest period. Run `mb alerts reset ID --team ROLE` only when a person asks: it
 messages the whole team. Inbox entries of the current period are removed, and
 messages not sent yet are dropped. Slack messages and emails already sent stay,
 and a new message is sent. A reset works once in 10 minutes, and its `--dry-run`

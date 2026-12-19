@@ -110,7 +110,7 @@ Project admins also get a notice in their Metrics Book inbox when a message to a
 
 A message that surely never left is sent again up to three times, after about 1, 5 and 15 minutes: Slack was too busy, could not be reached or did not say whether the channel can take it, or Metrics Book restarted. Any other message that Slack refused goes out at the next check, if that one looks at the same period. When Slack did not confirm a message, nobody knows whether it arrived, so it is not sent again and the notice says so.
 
-To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent if the latest period is still past the limit. Members who muted a team's alert keep their entries and are not told. An alert can be reset once in 10 minutes. This works for a personal alert and for a team's alert. A project alert changes in git.
+To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent if the alert still fires for the latest period. Members who muted a team's alert keep their entries and are not told. An alert can be reset once in 10 minutes. This works for a personal alert and for a team's alert. A project alert changes in git.
 
 ## Choose channels and delivery times
 

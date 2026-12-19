@@ -99,6 +99,8 @@ const REFUSALS = {
       undefined,
       {
         field: "id",
+        // When it was reset last.
+        value: new Date(again.getTime() - 600_000).toISOString(),
         rule: "An alert can be reset once in 10 minutes",
         suggestion: `Reset it again in ${String(minutes)} ${minutes === 1 ? "minute" : "minutes"}, from ${clock} UTC.`,
       },
