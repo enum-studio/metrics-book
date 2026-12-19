@@ -752,10 +752,18 @@ def test_a_declared_policy_tag_alone_refuses_an_unrecorded_target(
     rollback refuses it before writing an intent or switching."""
     _, target, current = three_runs(runs)
     with psycopg.connect(database.url("migrator"), autocommit=True) as admin:
+        tag = {
+            "name": "alone",
+            "mask": "deny",
+            "aggregates": "deny",
+            "description": "alone",
+            "applies_when": "alone",
+            "examples": [],
+        }
         admin.execute(
-            "insert into catalog_node (id, kind, layer, name) "
-            "values ('policy_tag:alone', 'policy_tag', 'semantic', 'alone') "
-            "on conflict do nothing"
+            "insert into catalog_node (id, kind, layer, name, attrs) "
+            "values ('policy_tag:alone', 'policy_tag', 'semantic', 'alone', %s)",
+            (Jsonb(tag),),
         )
         admin.execute("update policy_tag_lineage set declares_tags = false")
         assert admin.execute(
