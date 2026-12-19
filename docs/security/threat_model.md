@@ -11420,7 +11420,9 @@ requests. An enqueue failure records a failed `alert_check` step without
 undoing the publish.
 
 One API worker holds a database advisory lock while draining. LISTEN wakes
-it; a periodic scan catches lost notifications. The queue pins its requested
+it; a periodic scan catches lost notifications. A data run's check waits until
+that run wrote its catalog or ended, and until the current catalog is that of
+the api's own version. The scan picks it up then. The queue pins its requested
 time, so retrying a check uses the same period. Recipient assignments and
 roles come from current database access state and are resolved once per check.
 Notifications are saved before any follow-up is opened. Recipient, rule and
