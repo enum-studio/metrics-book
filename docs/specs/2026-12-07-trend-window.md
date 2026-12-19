@@ -61,9 +61,28 @@ comparison (`compare` is not `none`):
   range.
 
 A day-grain window compared with last year moves both ends back twelve
-months, so across 29 February the comparison can be a day longer or shorter
-and its points pair with the window's by position, as the page's own
-`prior_year` already does.
+months, so across 29 February the comparison can be a day longer or shorter.
+
+**Points pair by their step, never by their place.** A query answers only the
+steps that hold rows, so a metric whose history is shorter than the
+comparison, or a week without rows, leaves the two answers with different
+counts. `pairSteps` in `packages/charts/src/page-filters.ts` gives each of the
+trend's steps its own comparison:
+
+- a comparison a year earlier: the same day, month, quarter or year a year
+  earlier, or the week 52 weeks earlier, as `trendRanges` moves a week. The
+  week 52 weeks earlier has another ISO week number after a 53-week year.
+  29 February has no day a year earlier;
+- the previous period: the step as far into the comparison range as the point
+  is into the trend's own. A shorter period before leaves the last steps
+  without one.
+
+A step without a comparison reads as no value, never 0 and never another
+step's. A step without rows between the trend's first and last is a gap in the
+line and a row without a value. A tile's weekly sparkline pairs the same way.
+The chart, its table, the tile and a drawing script all read these paired
+points. The Markdown export lists each period's rows with their own dates, as
+the queries answer them.
 
 The comparison line and its table column are named for what they show:
 "Last year" when the comparison is a year earlier, else "Previous period".

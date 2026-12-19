@@ -65,6 +65,7 @@ import {
 } from "../viewer";
 import {
   comparisonSparkQuery,
+  pairSpark,
   tileGroupQuery,
   tileQuery,
   type Point,
@@ -354,7 +355,11 @@ function TileView({
   const { label, governed, format, direction } = data;
   const about =
     governed === undefined ? undefined : figureAbout(governed, metric, nameOf);
-  const previousSpark = weekly?.data ?? data.previousSpark ?? [];
+  // A comparison read on inspection is raw: it is paired with the weeks here.
+  const previousSpark =
+    weekly?.data === undefined
+      ? (data.previousSpark ?? [])
+      : pairSpark(spark, weekly.data, filters).previousSpark;
   const atPoint = at === null ? undefined : spark[at];
   const lastPoint = spark.at(-1);
   const weekOf = ({ date }: Point) =>
@@ -709,6 +714,7 @@ function Sparkline({
   return (
     <ReportLine
       sparkline
+      dotLonePoints
       categories={categories}
       lines={lines}
       format={format}

@@ -585,6 +585,7 @@ function TrendLine({
             better={better}
             scope={whole ? undefined : seriesScope}
             zoom
+            dotLonePoints
             toDate={toDate}
             onSelect={
               open === undefined
