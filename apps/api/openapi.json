@@ -41412,6 +41412,9 @@
                                   "field": {
                                     "type": ["string", "null"]
                                   },
+                                  "format": {
+                                    "type": ["string", "null"]
+                                  },
                                   "label": {
                                     "type": "string"
                                   },

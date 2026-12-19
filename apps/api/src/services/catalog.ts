@@ -473,6 +473,7 @@ export type RowSchema = {
       name: string;
       label: string | null;
       type: string | null;
+      format: string | null;
       hidden: boolean;
       primary_key: boolean;
       /** Worked out by its definition, which may hold a total, and no plain column. */
@@ -1487,6 +1488,7 @@ function catalogService(
                     name,
                     label,
                     type: attrs.type,
+                    format: attrs.format,
                     hidden: attrs.hidden,
                     primary_key: attrs.primary_key,
                     // Without a definition anfra reads the column of its name.

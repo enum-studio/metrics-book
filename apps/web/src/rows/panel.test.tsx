@@ -381,6 +381,38 @@ it("shows the chosen columns, and links a name to its page by the key beside it"
   expect(text()).toContain("2 of 4 columns, all in the CSV");
 });
 
+it("writes a number as its field's format says, and without one as it is", async () => {
+  const number = (name: string, format: string | null) =>
+    column(name, "other", { type: "number", format });
+  const { shown } = await panel(() => ({
+    ...ANSWER,
+    rows: {
+      ...ROWS,
+      columns: [
+        number("Quantity", "#,##0"),
+        number("Price", "[$€]#,##0.00"),
+        number("Weight", null),
+        column("Code", "other"),
+      ],
+      records: [
+        ["40.0000", "12.5000", "40.0000", "40.0000"],
+        ["1200.0000", "1200.0000", "12.5000", "7"],
+        [null, null, "2026", "7.50"],
+        ["0.0000", "-3.0000", "0.0000", "7"],
+      ],
+    },
+  }));
+  const rows = [...(shown()?.querySelectorAll("tbody tr") ?? [])].map((row) =>
+    [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+  );
+  expect(rows).toEqual([
+    ["40", "€12.50", "40", "40.0000"],
+    ["1,200", "€1,200.00", "12.5", "7"],
+    ["", "", "2026", "7.50"],
+    ["0", "-€3.00", "0", "7"],
+  ]);
+});
+
 it("names the columns that would lose rows, and those that may have", async () => {
   const { text } = await panel(() => ({
     ...ANSWER,

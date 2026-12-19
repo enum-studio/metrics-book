@@ -1,6 +1,7 @@
 import {
   formatResultCell,
   formatValue,
+  isDecimal,
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -260,17 +261,23 @@ function NoRows({
   );
 }
 
+/** A number without a format, such as a year or an id: its digits, without the zeros a decimal type adds. */
+const digits = (value: string) =>
+  /^[+-]?\d+\.\d+$/u.test(value) ? value.replace(/\.?0+$/u, "") : value;
+
 function cellText(
   value: Cell,
-  { name, field, type, role, mask }: Column,
-  format: string | null,
+  { name, field, type, format = null, role, mask }: Column,
+  valueFormat: string | null,
   brand: NumberBrand,
   nameOf: NameOf,
 ): string {
   if (value === null) return "";
   if (typeof value === "boolean") return nameOf(String(value), field ?? name);
-  if (role === "value") return formatValue(value, format, brand);
+  if (role === "value") return formatValue(value, valueFormat, brand);
   if (mask !== null) return value;
+  if (type === "number" && isDecimal(value))
+    return format === null ? digits(value) : formatValue(value, format, brand);
   if (type === "date" && /^\d{4}-\d{2}-\d{2}/u.test(value))
     return calendarDate(value);
   if (type === "datetime") return value.replace(/\.0+(?=Z?$)/u, "");

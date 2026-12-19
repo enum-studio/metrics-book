@@ -163,6 +163,34 @@ def test_rows_text_prints_every_digit_and_no_control_characters(run: Run) -> Non
     assert "\x1b" not in stdout
 
 
+def test_rows_text_writes_a_number_in_its_fields_format(run: Run) -> None:
+    columns = ROWS["columns"]
+    assert isinstance(columns, list)
+    key, value = columns
+    number = {**key, "role": "other", "type": "number"}
+    rows = {
+        **ROWS,
+        "columns": [
+            {**number, "name": "quantity", "format": "#,##0"},
+            {**number, "name": "price", "format": "[$€]#,##0.00"},
+            {**number, "name": "weight", "format": None},
+            # An api older than the field sends none.
+            {**number, "name": "year"},
+            {**value, "type": "number", "format": "0"},
+        ],
+        "records": [
+            ["40.0000", "12.5000", "40.0000", "2026", "5.1000"],
+            ["1200.0000", "1200.0000", "12.5000", None, "0.0001"],
+        ],
+    }
+    body = {**ANSWER, "rows": rows}
+    _, stdout, _ = run("shop.sales", body=body)
+    assert '"40" | "€12.50" | "40" | "2026" | "5.1000"' in stdout
+    assert '"1,200" | "€1,200.00" | "12.5" | none | "0.0001"' in stdout
+    _, stdout, _ = run("shop.sales", "--json", body=body)
+    assert json.loads(stdout)["data"]["rows"]["records"] == rows["records"]
+
+
 def test_rows_of_a_deployment_older_than_this_mb_are_refused(run: Run) -> None:
     """0.5.23 answers without left_out. The wire contract says so, not a crash."""
     older = {key: value for key, value in ROWS.items() if key != "left_out"}

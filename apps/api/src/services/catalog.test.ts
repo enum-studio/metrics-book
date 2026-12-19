@@ -853,6 +853,7 @@ describe("getDataset", () => {
       ),
     });
     const plain = "{{ #SOURCE.amount }}";
+    await patch(field.id, { format: "#,##0.0" });
     for (const [attrs, reads] of [
       [{ reads: [`${model}.${other.name}`] }, [`${model}.${other.name}`]],
       [{ reads: [other.name.toUpperCase()] }, [`${model}.${other.name}`]],
@@ -885,6 +886,9 @@ describe("getDataset", () => {
         found?.fields.find(({ name }) => name === field.name)?.reads,
         JSON.stringify(attrs),
       ).toEqual(reads);
+      expect(
+        found?.fields.find(({ name }) => name === field.name)?.format,
+      ).toBe("#,##0.0");
       expect(found?.measures).toEqual(
         Object.fromEntries(
           measures.map((each) => [each, [`${model}.${other.name}`]]),

@@ -23,6 +23,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   name,
   label: null,
   type: "text",
+  format: null,
   hidden: false,
   primary_key: false,
   calculated: false,

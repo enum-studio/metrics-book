@@ -597,6 +597,12 @@ fields.
 - **The count gives away nothing.** It is taken from the reader's own rows, after
   the row rules and the masks, and from the same query. A list that is refused, as
   for a masked value, gives no count.
+- **A number is written as its field says.** `rows.columns[].format` is the format of
+  the AML field. The panel and the text of `mb metric rows` use it, so a quantity
+  reads 40 and a price €12.50. Without one a number keeps its digits and loses only
+  trailing zeros, as it may be a year or an id. The records and the CSV hold the
+  stored value, and in a terminal so does what each row adds. There a format with
+  words or conditions is shown as one without: only the web draws those.
 - The query in `rows.aql` is unchanged, so running it returns the rows of 0 too.
 - Past the cap, the 50,000 rows read still hold the rows of 0 among them. They are
   left out, and `rows.total` is then not known for a sum.

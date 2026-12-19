@@ -172,6 +172,12 @@ export const rowsAnswer = z.object({
           label: z.string(),
           field: z.string().nullable(),
           type: z.string().nullable(),
+          /**
+           * The number format its field declares, for showing its values; the
+           * records keep the stored ones. Not required: mb reads an api older
+           * than this.
+           */
+          format: z.string().nullable().optional(),
           role: z.enum(["key", "date", "value", "other"]),
           mask: z.enum(MASKS).nullable(),
           /** Whether the list shows it: every other column is in the records and the CSV alone. */
