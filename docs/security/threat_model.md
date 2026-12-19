@@ -8024,8 +8024,10 @@ Daily digests and question events stay on the queue above.
   Release gives nothing to the lane when the access revision or the catalog
   changed since, or after ten seconds.
 - A channel message goes again only when nothing can have reached Slack and the
-  cause can pass: it was not released, Slack limited the rate, its address was not
-  found, or Slack did not answer about the channel. `alert_channel_end` alone
+  cause can pass: it was not released, Slack limited the rate, the sender refused
+  the address the name of Slack resolved to, or Slack did not answer about the
+  channel. A name that does not resolve ends as `network`, like a lost connection,
+  so that message counts as sent. `alert_channel_end` alone
   decides that. It drops the handle and the approval, so the old sender can release
   and finish nothing, and the next claim is decided afresh on the access of then.
   It allows three more tries, and none when the catalog changed. A timeout or any

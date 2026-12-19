@@ -3191,10 +3191,9 @@ export const alertCheck = pgTable(
       "alert_check_counts",
       sql`${table.evaluated}>=0 and ${table.failures}>=0`,
     ),
-    check(
-      "alert_check_attempts",
-      sql`${table.attempts} between 0 and 3 and (${table.notBefore} is null or ${table.status}='pending')`,
-    ),
+    // Not that only a pending check waits: an api from before the wait ends a
+    // check without clearing it, and must be able to after a rollback.
+    check("alert_check_attempts", sql`${table.attempts} between 0 and 3`),
     check(
       "alert_check_datasets",
       sql`cardinality(${table.datasets}) <= 1000 and array_position(${table.datasets},null) is null`,
