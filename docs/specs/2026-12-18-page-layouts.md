@@ -1078,6 +1078,21 @@ Slices 3 to 6 are not started: no project `layouts/*.yml`, no `layouts.*`
 refusal or limit, no `in`, `class` or `two_thirds`, no `layout` in
 `shell.yml`.
 
+The groups and the rows of `views` and `freshness` are written but on the list
+for later, on the branch `claude/layout-groups` (commit `30f8d0dd`), cut from
+this work and from `main` as of 19 December 2026:
+
+- **What is there.** The filters' own row drawn by `start`, `middle` and `end`
+  in order (`placement.ts`, `filter-bar.tsx`), `views` and `freshness` beside
+  the title or in a row of their own (`actions-part.tsx`, `content.tsx`,
+  `page.tsx`), their tests, and the texts that list these keys as doing
+  nothing.
+- **What it still needs.** The web tests run on a test server, a comparison of
+  the core layouts with `main` at each width, pictures of a changed layout and
+  a review. Only the commit hook has checked it: lint, types and 77 tests.
+- **What it leaves out.** Groups and order in the title's row and a slim bar,
+  whose stylesheets place their parts (`page-head.css`, `fill-page.css`).
+
 To settle before building them:
 
 - **`data-part` and `data-row` are taken.** Tables, their rows and the profit
