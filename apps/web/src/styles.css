@@ -101,6 +101,9 @@
     /* A key hint, square enough to read as a key where chips are round. */
     --radius-nav-key: min(var(--radius-chip), 0.375rem);
     --radius-checkbox: min(var(--radius-control), 0.25rem);
+    /* A data source's small marks, and a project's card tables (look.table). */
+    --radius-mark: min(var(--radius-control), 0.1875rem);
+    --radius-table: var(--mb-radius-table, var(--mb-radius-control));
     --shadow-card: none;
     /* What floats on a map stands clear of any land under it. */
     --shadow-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 2px 8px rgb(0 0 0 / 0.12);
@@ -115,6 +118,7 @@
     --font-labels: var(--font-text);
     --label-case: none;
     --label-tracking: normal;
+    --heading-tracking: -0.01em;
     /* Keep intrinsic row heights, including wrapped cells and borderless last rows. */
     --density-row: auto;
     --density-pad: var(--space-4);

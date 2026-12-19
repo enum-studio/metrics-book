@@ -2,7 +2,10 @@
   container: waterfall / inline-size;
   min-width: 0;
   margin: 0;
-  font: 400 var(--mb-type-ui) / var(--mb-leading-ui) var(--mb-font-text);
+  font-family: var(--mb-font-text);
+  font-size: var(--mb-type-ui);
+  font-weight: 400;
+  line-height: var(--mb-leading-ui);
   color: var(--mb-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -20,8 +23,10 @@
 }
 .mb-waterfall-caption h3 {
   margin: 0;
-  font: 600 var(--mb-type-title) / var(--mb-leading-title)
-    var(--mb-font-display);
+  font-family: var(--mb-font-display);
+  font-size: var(--mb-type-title);
+  font-weight: 600;
+  line-height: var(--mb-leading-title);
   overflow-wrap: anywhere;
 }
 .mb-waterfall-facts {

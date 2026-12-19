@@ -101,7 +101,7 @@
   font-size: var(--type-heading);
   font-weight: 600;
   line-height: 1.75rem;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--heading-tracking);
   overflow-wrap: anywhere;
 }
 .source-run-now {
@@ -286,7 +286,7 @@ a.source-mark::after {
 .source-mark,
 .source-key,
 .source-day {
-  border-radius: min(var(--radius-control), 0.1875rem);
+  border-radius: var(--radius-mark);
 }
 .source-mark-loaded {
   background: var(--mb-accent);
@@ -301,7 +301,7 @@ a.source-mark::after {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--radius-mark);
   background: var(--mb-worse);
   clip-path: polygon(
     0 0,

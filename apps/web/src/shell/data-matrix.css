@@ -14,9 +14,9 @@
     container: data-table / inline-size;
     overflow: hidden;
     border: 1px solid var(--mb-border);
-    border-radius: var(--mb-radius-table, var(--mb-radius-control));
+    border-radius: var(--radius-table);
     background: var(--mb-surface);
-    box-shadow: var(--mb-shadow-table, none);
+    box-shadow: var(--mb-shadow-table);
   }
 
   .data-matrix > .table-frame {
