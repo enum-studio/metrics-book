@@ -76,7 +76,11 @@ notifications:
 
 The channel gets one message per alert and period, with the groups over the limit and their numbers. A group that passes the limit later in the same period arrives as a reply in that message's thread. Text from your data cannot mention anyone. The link opens the alert in Metrics Book, where each reader signs in and sees what they have access to. Quiet hours and the daily digest are settings of a person and do not apply to a channel.
 
-Metrics Book cannot know who reads a channel. A channel therefore gets only what every signed-in person may see, which is what the role `viewer` sees, and otherwise nothing at all. Whoever reviews the alert answers for guests in the channel and for people from other companies. `mb check` refuses an alert that names a channel when:
+A channel gets only what the role `viewer` sees, and otherwise nothing at all. Anyone in the Slack channel can read it, with or without a Metrics Book account. That includes guests of your Slack workspace, who can come from outside your company. A channel shared with another organisation through Slack Connect gets nothing.
+
+Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in `.github/CODEOWNERS`. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
+
+`mb check` refuses an alert that names a channel when:
 
 - the metric is in a restricted domain, or the project's policies keep it from `viewer`;
 - the dataset has row rules, so each person sees their own rows;
@@ -98,9 +102,11 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 | The channel is archived | Unarchive it, or list another channel. |
 | The channel is shared with another organisation | Use a channel that only your own organisation can join. Metrics Book sends no numbers to a shared one. |
 | The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
-| Access changed, so not everyone may see the number | Notify people or roles instead. |
+| Access changed, so the role `viewer` no longer sees the number | Notify people or roles instead. |
+| The numbers could not be read | The alert is read again up to three times, after about 1, 5 and 15 minutes. The notice comes when that did not help, and the alert is checked again after the next data refresh. |
+| The alert has more than 1,000 groups | Use a breakdown with fewer groups, or watch the total. |
 
-A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
+A message that surely never left is sent again up to three times, after about 1, 5 and 15 minutes: Slack was too busy, could not be reached or did not say whether the channel can take it, or Metrics Book restarted. Any other message that Slack refused goes out at the next check, if that one looks at the same period. When Slack did not confirm a message, nobody knows whether it arrived, so it is not sent again and the notice says so.
 
 ## Choose channels and delivery times
 

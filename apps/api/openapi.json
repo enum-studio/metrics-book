@@ -13380,6 +13380,7 @@
                                   "dataset_closed",
                                   "row_rule",
                                   "policy_tag",
+                                  "too_many_groups",
                                   "unavailable"
                                 ],
                                 "type": "string"
@@ -31861,6 +31862,8 @@
                                   "dataset_closed",
                                   "row_rule",
                                   "policy_tag",
+                                  "unavailable",
+                                  "too_many_groups",
                                   "no_longer_allowed",
                                   "not_reviewed",
                                   "slack_channel_unlisted",
@@ -31872,6 +31875,7 @@
                                   "slack_rights_missing",
                                   "slack_token_refused",
                                   "slack_refused",
+                                  "slack_busy",
                                   "channel_disabled",
                                   "expired",
                                   "too_large",

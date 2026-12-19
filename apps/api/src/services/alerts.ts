@@ -89,6 +89,17 @@ async function byRule<T, R>(
   return results;
 }
 
+/** The rule's breakdown does not fit one answer: no later try can read it. */
+export class TooManyGroups extends ServiceError {
+  constructor() {
+    super(
+      400,
+      "invalid_query",
+      "The rule has too many groups. Narrow its breakdown.",
+    );
+  }
+}
+
 const MASKING_REFUSALS: ReadonlySet<string> = new Set([
   "masked_field_denied",
   "masked_field_filter",
@@ -235,11 +246,7 @@ export function createAlertService({
     }
     // An incomplete breakdown must not silently claim that its remaining groups are quiet.
     if (answer.has_more || answer.next_cursor !== null)
-      throw new ServiceError(
-        400,
-        "invalid_query",
-        "The rule has too many groups. Narrow its breakdown.",
-      );
+      throw new TooManyGroups();
     const valueIndex = answer.result.fields.indexOf("value");
     if (valueIndex < 0)
       throw new Error("Alert query did not answer its value column");

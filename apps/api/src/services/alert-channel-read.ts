@@ -4,7 +4,7 @@ import { channelReader } from "../access/channel-reader.js";
 import type { Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { metricResources } from "./alert-source.js";
-import type { AlertService } from "./alerts.js";
+import { TooManyGroups, type AlertService } from "./alerts.js";
 import { auditedRead } from "./audited-read.js";
 import type { Queryable } from "./freshness.js";
 import type { DatasetCatalog } from "./query.js";
@@ -21,7 +21,9 @@ export const CHANNEL_REFUSALS = [
   "row_rule",
   /** A policy tag hides the number or its breakdown from some viewer. */
   "policy_tag",
-  /** The metric could not be read now; the next check tries again. */
+  /** The alert has more groups than one answer holds. */
+  "too_many_groups",
+  /** The metric could not be read now; the check tries again. */
   "unavailable",
 ] as const;
 export type ChannelRefusal = (typeof CHANNEL_REFUSALS)[number];
@@ -37,7 +39,7 @@ export type ChannelRead =
     };
 
 /**
- * Reads one project alert as a channel: only what every viewer may see,
+ * Reads one project alert as a channel: only what the role `viewer` sees,
  * otherwise nothing at all. Cerbos decides each dataset, no dataset may have a
  * row rule, and the channel unmasks no policy tag, so an answer that would hold
  * a masked field is refused whole. Every query is audited as the channel's own,
@@ -81,13 +83,14 @@ export async function readForChannel(
     // match, and whether rows came back would already tell something.
     if (rowScoped) return { refused: "row_rule" };
     if (calculationDigest === null) return { refused: "unavailable" };
-    const [answer] = await deps.alerts.evaluate(
-      reader,
-      [rule.name],
-      asOf,
-      undefined,
-      calculationDigest,
-    );
+    const answers = await deps.alerts
+      .evaluate(reader, [rule.name], asOf, undefined, calculationDigest)
+      .catch((error: unknown) => {
+        if (error instanceof TooManyGroups) return null;
+        throw error;
+      });
+    if (answers === null) return { refused: "too_many_groups" };
+    const [answer] = answers;
     if (answer === undefined) return { refused: "unavailable" };
     // A total or count the tag shows to everyone is no masked field.
     if ((answer.masked_fields?.length ?? 0) > 0)
