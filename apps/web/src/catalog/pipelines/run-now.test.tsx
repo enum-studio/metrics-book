@@ -17,6 +17,7 @@ afterEach(() => {
   close();
   onlineManager.setOnline(true);
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 type Chain = Awaited<ReturnType<NonNullable<typeof chainQuery.queryFn>>>;
@@ -144,16 +145,24 @@ it("offers a run only to a reader the api lets start one", async () => {
 });
 
 it.each([
-  ["requested", "Run requested 12:58"],
-  ["running", "A run is in progress"],
-  ["stopped", "The run stopped before it finished"],
-] as const)("says a run is %s and offers no other", async (state, text) => {
-  await show(chain(state));
-  expect(words()).toBe(text);
-  expect(off()).toBe(true);
-  await press("Start a run now");
-  expect(dialog()).toBeNull();
-});
+  ["requested", "12:03", "Run requested 12:58"],
+  ["requested", "12:04", "Run requested 12:58, but it has not started yet"],
+  ["running", "12:04", "A run is in progress"],
+  ["stopped", "12:04", "The run stopped before it finished"],
+] as const)(
+  "says a run is %s at %s and offers no other",
+  async (state, at, text) => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date(`2026-11-24T${at}:00Z`),
+    });
+    await show(chain(state));
+    expect(words()).toBe(text);
+    expect(off()).toBe(true);
+    await press("Start a run now");
+    expect(dialog()).toBeNull();
+  },
+);
 
 it("asks with one line, and adds only what the person has to weigh", async () => {
   await show(chain("passed"));

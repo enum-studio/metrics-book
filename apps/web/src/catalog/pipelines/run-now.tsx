@@ -20,6 +20,8 @@ type Start = Chain["start"];
 /** How often the page asks after a run that is going, and after a lost answer. */
 const GOING_MS = 10_000;
 const LOST_MS = 60_000;
+/** A free worker takes a run within seconds; past this the page says it has not. */
+const TAKEN_MS = 5 * 60_000;
 
 const isGoing = (state: string): state is keyof typeof GOING => state in GOING;
 /** The run that holds back another, and how it stands. */
@@ -137,7 +139,7 @@ export function RunNow({ now, loading }: { now: number; loading: boolean }) {
     run.isPending ||
     undefined;
   const words = going
-    ? GOING[going.state](going.requested_at)
+    ? GOING[going.state](going.requested_at, now)
     : run.isPending
       ? "Starting a run"
       : refusal && !asked
@@ -188,7 +190,8 @@ export function RunNow({ now, loading }: { now: number; loading: boolean }) {
 }
 
 const GOING = {
-  requested: (at: string) => `Run requested ${clockIn(at, readerZone())}`,
+  requested: (at: string, now: number) =>
+    `Run requested ${clockIn(at, readerZone())}${now - Date.parse(at) > TAKEN_MS ? ", but it has not started yet" : ""}`,
   running: () => "A run is in progress",
   stopped: () => "The run stopped before it finished",
 };
