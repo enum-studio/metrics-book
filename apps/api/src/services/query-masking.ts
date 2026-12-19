@@ -1448,34 +1448,25 @@ const names = (
 };
 
 /**
- * Whether a text names one dimension, by its folded `model.field`. Two shapes
- * of its own name are not it: the field of another model of the catalog,
- * written `<other model>.<name>`, and the label a block gives an output,
- * written `{ <name>: …` or `, <name>: …`. Every other shape counts. Exported
+ * Whether a text may name a dimension, by the dimension's own folded name. The
+ * label a block gives an output, written `{ <name>: …` or `, <name>: …`, does
+ * not. Every other shape does, the same name on another model included: a
+ * function a query declares can give a model any other model's name. Exported
  * for its test.
  */
 export const namesDimension = (
   text: string,
-  key: string,
+  name: string,
   words: ReadonlySet<string>,
-  models: ReadonlySet<string>,
-) => {
-  const [model = "", name = ""] = splitColumn(key);
-  return names(text, name, words, (at, end) => {
-    if (text.charAt(at - 1) !== ".") {
-      const labels = /^\s*:(?!:)/.test(text.slice(end, end + 64));
-      return labels && /[{,]\s*$/.test(text.slice(Math.max(0, at - 64), at));
-    }
-    let start = at - 1;
-    while (start > 0 && /\w/.test(text.charAt(start - 1))) start--;
-    const owner = text.slice(start, at - 1);
-    return (
-      owner !== model &&
-      models.has(owner) &&
-      (start === 0 || /[\s({[,:=!<>|&]/.test(text.charAt(start - 1)))
-    );
-  });
-};
+) =>
+  names(
+    text,
+    name,
+    words,
+    (at, end) =>
+      /^\s*:(?!:)/.test(text.slice(end, end + 64)) &&
+      /[{,]\s*$/.test(text.slice(Math.max(0, at - 64), at)),
+  );
 
 /** Every text of a query that may name a field, folded. */
 const queryTexts = (query: {
@@ -1929,9 +1920,10 @@ async function readMasking(
       },
       unfit: (relation, column) =>
         (relation
-          ? relationColumns(catalog, catalog.unfit, relation)
+          ? (relationColumns(catalog, catalog.unfit, relation) ??
+            catalog.unfitByName)
           : catalog.unfitByName
-        )?.get(column) ?? [],
+        ).get(column) ?? [],
     };
   };
   let checked: readonly MaskedOutput[] | undefined;
@@ -2002,10 +1994,8 @@ async function readMasking(
       const texts = queryTexts(query);
       const words = fieldWords(catalog);
       for (const [key, { field, tags, unfit }] of catalog.unread) {
-        if (
-          !texts.some((text) => namesDimension(text, key, words, catalog.known))
-        )
-          continue;
+        const name = key.slice(key.indexOf(".") + 1);
+        if (!texts.some((text) => namesDimension(text, name, words))) continue;
         await decide([...tags, ...unfit]);
         const denied = unfit.flatMap((tag) => masked.get(tag) ?? [])[0];
         if (denied) throw refusal("masked_field_denied", field, denied);

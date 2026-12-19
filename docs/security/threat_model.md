@@ -5582,15 +5582,19 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   <model>.<field> } }`, reads from that plan which columns reach the output,
   and proves every plan of the query with the dimension's tags on them,
   before anfra runs it. A filter on it is refused with `masked_field_filter`,
-  selecting it shows the mask and counting it follows `aggregates`. A tag whose
+  a dimension that is the plain column shows the mask and is counted as the
+  tag's `aggregates` allow, and an expression over the column is refused with
+  `masked_field_use`, as over any tagged column. A tag whose
   mask does not fit the dimension denies it. A plan that reads no column, or
   that the api cannot prove, refuses the query, and so does a probe anfra
-  refuses, once the query's own compile has answered. The probe's SQL is kept
-  in memory under the dataset's compile digest and the runs in force. The same
-  holds for a tag the sync gave the dimension as a fallback for a definition it
-  could not read. An output label, and a field of another model of the catalog,
-  with the dimension's name are not the dimension; every other occurrence of
-  the name counts as it.
+  refuses, once the query's own compile has answered. The SQL of a
+  probe that placed its tags is kept in memory under the dataset's compile
+  digest and the runs in force, and dropped when the health check sees another
+  anfra process. The same holds for a tag the sync gave the dimension as a fallback for a definition it
+  could not read. An output label with the dimension's name is not the dimension;
+  every other occurrence of the name counts as it, another model's field of that
+  name included, because a function a query declares can give a model any name.
+  Only the end of a longer listed field's name does not count.
   A row rule on such a dimension refuses every query of a caller masked for
   its tag, as a row rule on a masked column does.
   A dimension defined through another takes its tags in the catalog sync, so it
@@ -5599,10 +5603,13 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   tagged; a metric or measure whose definition filters on the dimension carries
   its tag as its own and is held as its `aggregates` say, with the value it
   filters on fixed in git; a tag a dimension or a dataset takes on holds from
-  the next catalog sync; and a column stays clear to a query that does not name
+  the next catalog sync; after a deploy that points the dimension at another
+  column, its kept columns are the old ones until the health check sees the new
+  anfra process; and a column stays clear to a query that does not name
   the dimension.
-  `mb check` warns with `policy_tags.unplaced_dimension`; the fix is to declare
-  the tag on the column. Tests:
+  `mb check` warns with `policy_tags.unplaced_dimension` about a dimension's own
+  tag, and not about one it got only as a fallback; the fix is to declare the
+  tag on the column. Tests:
   `services/query-masking-dimension_security_test.ts` and
   `stack/runner/tests/catalog/policy_tags_inheritance_security_test.py`.
 - **Semantic tags.** At the stream header the api places each masked tag of

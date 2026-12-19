@@ -85,6 +85,7 @@ const policy = tagPolicy("pii", "Identifies a single person.", {
 const LISTED = ["channel", "order_id", "shipping_country_code"].map(
   (name) => `dimension:${orders}.${name}`,
 );
+const DATES = "dim_ecommerce_high_level__dates";
 const COUNTRY = `${orders}.shipping_country_code`;
 const TAGGED = [FIELD, PLAIN, THROUGH, CONSTANT, UNFIT, GONE].map(
   (field) => `dimension:${field}`,
@@ -267,6 +268,25 @@ describe("a tagged dimension whose tag sits on no column", () => {
       });
   });
 
+  // A function's parameter may take the name of another model, so the text
+  // names the dimension on a model that does not have it.
+  it("holds it through a function the query declares", async () => {
+    const through = (field: string) =>
+      `function pick(${DATES}: model) = ${DATES}.${field};\n`;
+    for (const value of [real, "no-such-value"])
+      expect(
+        await outcome(
+          `${through("zz_channel_key")}explore { measures { ${count} } filters { pick(${orders}) == '${value}' } }`,
+        ),
+      ).toEqual({ refused: "masked_field_filter", ran: 0 });
+    const selected = await outcome(
+      `${through("zz_channel_plain")}explore { dimensions { c: pick(${orders}) } }`,
+    );
+    const shown = "rows" in selected ? selected.rows.flat() : [];
+    for (const value of shown) expect(value).toMatch(/^h_[0-9a-f]{16}$/);
+    expect(shown.length > 0 || "refused" in selected).toBe(true);
+  });
+
   // The selected expression is refused before its filter is checked.
   it.each(["present", "absent"] as const)(
     "refuses the selected expression when also filtered on a %s value",
@@ -395,7 +415,7 @@ describe("a tagged dimension whose tag sits on no column", () => {
     const id = "dbt_column:zz_other_mart.shipping_country_code";
     await migrator.query(
       `insert into catalog_node (id, kind, layer, name, attrs, datasets)
-       values ($1, 'dbt_column', 'marts', 'shipping_country_code', '{"policy_tags":["pii"]}'::jsonb, '{}')`,
+       values ($1, 'dbt_column', 'mart', 'shipping_country_code', '{"policy_tags":["pii"]}'::jsonb, '{}')`,
       [id],
     );
     try {
@@ -438,20 +458,16 @@ describe("a tagged dimension whose tag sits on no column", () => {
 });
 
 describe("whether a query's text names a dimension", () => {
-  const models = new Set(["orders", "other", "x_orders"]);
   const said = (text: string) =>
-    namesDimension(text, "orders.key", new Set(["key"]), models);
+    namesDimension(text, "key", new Set(["key", "long_key"]));
 
   it.each([
     "explore { dimensions { c: orders.key } }",
     "explore { dimensions { orders.key } }",
     "orders . key",
-    "other . key",
-    "other./* c */key",
-    "unknown.key",
-    "db.other.key",
-    "\u00e9other.key",
-    "'other.key'",
+    "other.key",
+    "function pick(other: model) = other.key;",
+    "orders./* c */key",
     'orders."key"',
     "{ key: orders.channel } filters { key == 'x' }",
     "explore { dimensions { orders.key: 1 } }",
@@ -466,8 +482,7 @@ describe("whether a query's text names a dimension", () => {
   });
 
   it.each([
-    "explore { dimensions { c: other.key } }",
-    "count(x_orders.key)",
+    "orders.long_key",
     "explore { dimensions { key: orders.channel } }",
     "explore { dimensions { a: orders.a, key : orders.channel } }",
     "orders.keys",

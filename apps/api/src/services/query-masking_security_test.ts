@@ -1939,15 +1939,20 @@ describe("a metric limited by dates inside the query", () => {
       mask: "sha256",
       aggregates: "allowed",
     });
-    // Its own tag sits on no column the catalog links, or does not fit.
-    for (const attrs of [own, { ...own, policy_tags_unfit: ["fix_day"] }])
+    // Its own tag sits on no column the catalog links, or does not fit and so
+    // denies the dimension in any use.
+    const unfit = { ...own, policy_tags_unfit: ["fix_day"] };
+    for (const [attrs, code] of [
+      [own, "masked_field_filter"],
+      [unfit, "masked_field_denied"],
+    ] as const)
       await withNodes([metricNode(), dimensionNode(attrs)], [], async () => {
         const { queries, asked } = services(sha256, [day]);
         for (const aql of [alone, explore(one)])
           expect(await refusal(ask(aql, viewer(), queries)), aql).toMatchObject(
             {
               status: 403,
-              code: "masked_field_filter",
+              code,
               field: date,
               value: "fix_day",
             },

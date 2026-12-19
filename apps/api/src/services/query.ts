@@ -1750,10 +1750,13 @@ export function createQueryService(deps: QueryDeps): QueryService {
     bytes: 4 * 1024 * 1024,
     charge: (sql) => sql.length * 2,
   });
+  // Counts the anfra processes seen: one may serve other definitions than the
+  // last (forgetDefinitions), so SQL compiled across a change is not kept.
+  let definitionsSeen = 0;
   /**
    * Compiles a definition of a dataset, or answers its kept SQL. A publish or
    * rollback in between serves other tags than these runs, and compiled other
-   * SQL than is kept for them: `keep` confirms the runs, then keeps the SQL.
+   * SQL than is kept for them: confirm the runs before `keep`.
    */
   const definitionCompile = (
     dataset: string,
@@ -1762,7 +1765,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
   ) => {
     const digest = compileDigest(catalog, dataset);
     const fresh = new Map<string, string>();
+    const seen = definitionsSeen;
     return {
+      fresh: () => fresh.size > 0,
       compile: async (aql: string) => {
         if (digest === undefined) return await compile(aql);
         const key = JSON.stringify([digest, runs.stamp, dataset, aql]);
@@ -1772,9 +1777,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
         fresh.set(key, compiled);
         return compiled;
       },
-      keep: async () => {
-        if (fresh.size === 0) return;
-        await confirmRunsInForce(pool, runs);
+      keep: () => {
+        if (seen !== definitionsSeen) return;
         for (const [key, sql] of fresh) definitionSql.set(key, sql);
       },
     };
@@ -1821,7 +1825,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
     );
     // A publish or rollback in between serves other tags than these.
     await confirmRunsInForce(pool, runsInForce);
-    await definitions.keep();
+    definitions.keep();
     return reading;
   };
   // The read in flight of a dataset, which every query under its sync shares.
@@ -2729,6 +2733,8 @@ export function createQueryService(deps: QueryDeps): QueryService {
       governedKept.clear();
       // A read in flight answers those who wait for it and is not kept.
       governedReads.clear();
+      definitionsSeen += 1;
+      definitionSql.clear();
     },
     metricWithholding(principal) {
       const tags = readTagDecisions(authorizer, principal, tagPolicies);
@@ -3532,7 +3538,10 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   },
                 );
                 await masking.place({ aql, input }, definitions.compile);
-                await definitions.keep();
+                if (definitions.fresh()) {
+                  await confirmRunsInForce(pool, inForce);
+                  definitions.keep();
+                }
               }
               // So is one of a metric's targets where the metric's own value
               // is withheld, whatever the plan's columns carry.
