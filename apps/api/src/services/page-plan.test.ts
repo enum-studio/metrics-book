@@ -490,6 +490,8 @@ describe("the cases mb check counts alike", () => {
     /** true compares with a prior year, a text names the comparison. */
     compare: boolean | "prior_period";
     entity: boolean;
+    /** The datasets with row rules. */
+    ruled?: string[];
     header?: PageReadContext["header"];
     sections: PageReadContext["sections"];
     queries: number;
@@ -549,12 +551,13 @@ describe("the cases mb check counts alike", () => {
           }),
         metrics: () => Promise.resolve([]),
       });
-      const planned = planPage(asks, { ...open, maxQueries: Infinity });
+      const ruled = (dataset: string) => page.ruled?.includes(dataset) ?? false;
+      const planned = planPage(asks, { ruled, maxQueries: Infinity });
       expect(planned).toHaveLength(page.queries);
       if (page.move === undefined) return;
       let refusal: unknown;
       try {
-        planPage(asks, open);
+        planPage(asks, { ruled });
       } catch (error) {
         refusal = error;
       }

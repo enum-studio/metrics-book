@@ -1563,8 +1563,11 @@ each query's compile and run time. Repeat `--filter period=last_30_days` and
 use `--parameter P-1` as for export. A page over 40 queries is refused with
 `page.too_many_queries`, whose suggestion names the blocks to move to a sub page.
 `mb check` counts the same plan from the page file and refuses such a page before
-it is deployed; it counts only the queries it is sure of (guide figures and row
-rules can add more), so `mb pages plan` stays the exact answer.
+it is deployed. On a dataset with row rules each number, sparkline and trend
+reads its comparison in a query of its own, so a page there needs up to twice as
+many. The count leaves out what the file does not show, such as a guide block's
+figures, so from 32 queries up `mb check` warns with `page.many_queries`: run
+`mb pages plan`, which gives the exact number.
 The api reuses a query's compiled SQL with a date bound only while every
 AML token is a fixed calendar: one call outside the allowed functions (such as
 `to_date(` in an `@sql` dimension), a clock word or a comment in a heredoc turns

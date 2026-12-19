@@ -180,7 +180,11 @@ refuses with the usual codes (`page.not_found`, `page.too_many_queries`,
 ### D7. Bounds
 
 A read runs at most 40 queries; a page that needs more is refused with
-`page.too_many_queries` naming the blocks to split. It charges rate-limit
+`page.too_many_queries` naming the blocks to split. `mb check` counts the plan
+from the page file (`metrics_book.page_plan`), row rules included, and refuses
+the same page. It warns with `page.many_queries` from 32 queries up, since a
+few are not in the file. Both sides count the pages of `page-plan-cases.json`
+in their tests. A read charges rate-limit
 tokens per batch, as a goals read does (`openPrepaidRead`). The anonymous
 rule of one query per request holds through lanes.
 

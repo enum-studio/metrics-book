@@ -38,6 +38,7 @@ def test_counts_a_page_as_the_api_read_plans_it(page: dict[str, Any]) -> None:
         header=None
         if "header" not in page
         else [fact for fact in page["header"]["facts"] if "metric" in fact],
+        ruled=page.get("ruled", ()),
     )
     assert len(planned) == page["queries"]
     assert blocks_to_move(planned) == page.get("move", [])
@@ -165,3 +166,65 @@ def test_check_counts_sparklines_by_the_shell_default_comparison(
         if p.code == "page.too_many_queries"
     ]
     assert [p.value for p in problems] == ([] if queries is None else [queries])
+
+
+ROW_RULE = (
+    "permission countries { field: r(partners.country) "
+    "operator: 'matches_user_attribute' value: 'countries' } "
+)
+
+
+@pytest.mark.parametrize(
+    ("trends", "ruled", "severity", "queries"),
+    [
+        (31, False, None, None),
+        (32, False, "warning", 32),
+        (40, False, "warning", 40),
+        (15, True, None, None),
+        (16, True, "warning", 32),
+        (21, True, "error", 42),
+    ],
+)
+def test_check_counts_row_rules_and_warns_near_the_bound(
+    page_project: Path,
+    trends: int,
+    ruled: bool,
+    severity: str | None,
+    queries: int | None,
+) -> None:
+    """Row rules keep a trend and its comparison in two queries, and the check
+    reads them from the dataset's own file."""
+    semantic = page_project / "semantic"
+    (semantic / "metric_values.yml").write_text(
+        "datasets:\n  sales:\n    date: partners.partner_id\n"
+    )
+    if ruled:
+        models = semantic / "models/partners.aml"
+        text = models.read_text()
+        models.write_text(
+            text.replace("models: [partners] ", f"models: [partners] {ROW_RULE}")
+        )
+    (page_project / "pages/partners/overview.yml").write_text(
+        yaml.safe_dump(
+            {
+                "page": "Partners overview",
+                "filters": ["period"],
+                "sections": [
+                    {"blocks": [{"trend": {"metrics": ["number_of_partners"]}}]}
+                    for _ in range(trends)
+                ],
+            },
+            sort_keys=False,
+        )
+    )
+    problems = [
+        p
+        for p in check_pages(semantic, read_repo(semantic))
+        if p.code.startswith("page.")
+    ]
+    assert [(p.severity, p.value) for p in problems] == (
+        [] if severity is None else [(severity, queries)]
+    )
+    if severity == "warning":
+        assert problems[0].code == "page.many_queries"
+        assert "mb pages plan 'partners/overview'" in problems[0].suggestion

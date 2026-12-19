@@ -1132,6 +1132,7 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
+PAGE_MANY_QUERIES: Final = "page.many_queries"
 
 # The columns metric_values.yml chooses for a list of rows: mb check and
 # mb metric columns.

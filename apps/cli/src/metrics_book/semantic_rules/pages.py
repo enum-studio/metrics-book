@@ -25,6 +25,7 @@ from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.page_plan import (
     MAX_PAGE_QUERIES,
     STATEMENT_MAX_LINES,
+    WARN_PAGE_QUERIES,
     MetricRef,
     blocks_to_move,
     plan_page,
@@ -2898,6 +2899,7 @@ class PlannerFacts:
     compare: str
     row_models: frozenset[str]
     keyed_rows: frozenset[str]
+    ruled: frozenset[str]
 
     @classmethod
     def read(
@@ -2945,6 +2947,7 @@ class PlannerFacts:
                 for name in (*block.models, block.name)
             ),
             frozenset(keyed),
+            frozenset(block.name for block in blocks if block.row_rules),
         )
 
     def ref(self, value: object) -> MetricRef | None:
@@ -2984,7 +2987,8 @@ def plan_problems(
     header: Sequence[object] | None,
 ) -> list[Problem]:
     """page.too_many_queries when the queries the API's read is sure to plan
-    pass its bound (`metrics_book.page_plan`)."""
+    pass its bound (`metrics_book.page_plan`), and page.many_queries, a
+    warning, when they come so near it that what the count leaves out can."""
     sections = document.value.get("sections", [])
     planned = plan_page(
         sections if isinstance(sections, list) else [],
@@ -2994,9 +2998,28 @@ def plan_problems(
         compare=facts.compare,
         entity=entity,
         header=header,
+        ruled=facts.ruled,
     )
-    if len(planned) <= MAX_PAGE_QUERIES:
+    if len(planned) < WARN_PAGE_QUERIES:
         return []
+    if len(planned) <= MAX_PAGE_QUERIES:
+        path = document.path.with_suffix("").as_posix().rpartition("pages/")[2]
+        rule = (
+            f"This page needs at least {len(planned)} queries, and a page read "
+            f"runs at most {MAX_PAGE_QUERIES}. Some are not counted here, such as "
+            "a guide block's figures"
+        )
+        return [
+            replace(
+                document.problem(("sections",), rule),
+                code=codes.PAGE_MANY_QUERIES,
+                value=len(planned),
+                rule=rule,
+                suggestion=f"Run mb pages plan '{path}' against a running stack for "
+                "the exact number, before you deploy",
+                severity="warning",
+            )
+        ]
     names = []
     for block in blocks_to_move(planned):
         i, j = (int(part) for part in block.split("."))

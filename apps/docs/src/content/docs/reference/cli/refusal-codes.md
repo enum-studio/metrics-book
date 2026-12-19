@@ -250,6 +250,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.export_off` | current |
 | `pages.export_not_yet` | current |
 | `page.too_many_queries` | current |
+| `page.many_queries` | current |
 | `policy_tags.column_unknown` | current |
 | `policy_tags.declassified` | current |
 | `policy_tags.declassify_not_inherited` | current |
@@ -1171,6 +1172,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-19: `page.many_queries` added, a warning from `mb check` for a page
+  that needs 32 to 40 queries by its count. `page.too_many_queries` now also
+  counts the comparisons that row rules keep apart, a pivot's queries and a
+  weekly trend's prior period.
 - 2026-12-19: `metric_values.rows_unused` also notes a chosen column that a
   dataset's lists leave out, as what it is worked out from is not certain there:
   a model no one way leads to or the dataset lacks, a metric, another model's
