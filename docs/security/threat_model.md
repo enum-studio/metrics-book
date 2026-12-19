@@ -474,7 +474,12 @@ file and grants no read or write operation.
   values. An address holds row keys where a reader opened rows of a table
   (`open`, `closed`), as the api gave them to that reader: a masked key as
   masked. They travel with a shared link and stay in the browser's history,
-  as a filter's values do, and go in no query. On a later load of that exact address, with the shared filters
+  as a filter's values do, and go in no query. An export is asked with them in
+  its `filters`: a PDF or PowerPoint keeps them in its `page_export` row until
+  that expires, and the render's URL holds them, as both do for a filter's
+  values. The export reads the parts of every row by the same queries as the
+  screen, each decided, masked and audited, and the open keys only choose what
+  is drawn. On a later load of that exact address, with the shared filters
   unchanged and no kept answer, the boot script sends that body to the read
   URL it builds from the address, never one from storage, so it can only send
   the open page's read. The api decides and audits it for the session like
@@ -11651,7 +11656,19 @@ reviewed definition and filters; a malformed window falls back to the page
 range. A reader may ask for a trend by another step (`trend.net_sales.grain` in
 the filters). An export refuses a step `trendSteps` does not offer, and a name
 no trend has. It stores the filters under the names its renderer gives the
-trends, and the render bearer's read must equal them. A step moves a window's
+trends, and the render bearer's read must equal them. The keys of a table's open
+rows (`table.0.1.open`, `openall`, `closed`) are refused for a place without a
+table that folds out, dropped for a table the renderer does not show, and stored
+under the place it gives the table otherwise. They add no dataset, date or
+filter to the grant: the parts are read under the table's own. The renderer
+fails on any refused query with one exception. Where the job's filters open a
+row, a refused part read is left to the page, and the file is finished only if
+the page's settled marker says that it drew the refusal. The page marks its part
+reads with the `x-table-part-read` header, which the host gives no custom block a
+way to send. Only a 403 of `PART_REFUSALS` (a mask, a locked column) or of a row
+rule that the query's SQL could not prove (`forbidden` on `row_rules`) counts.
+Any other query, status or code fails the render, an ended sign-in, a limit and
+an undeclared dataset among them. A step moves a window's
 first day back at most to the start of the week, month, quarter or
 year that holds it. Where the trend compares, its comparison becomes the one
 of its step: a month, quarter or year step, and any step of a month trend,
