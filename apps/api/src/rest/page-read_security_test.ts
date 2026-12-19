@@ -55,6 +55,8 @@ import { createQueryAdmission } from "../semantic/query-admission.js";
 import { verifyRowPlan } from "../semantic/row-plan.js";
 import { clearerThan } from "../services/clear-evidence.js";
 import { maskingKey, tagPolicy } from "../services/masking.js";
+import { createHiddenNumbers } from "../services/hidden-numbers.js";
+import { createPins, createTargetResolver } from "../services/pins.js";
 import type { AlertService } from "../services/alerts.js";
 import {
   type CompiledSql,
@@ -4158,6 +4160,135 @@ describe("a metric no aggregate of may reach the reader", () => {
         [requestId],
       );
       expect(rows.rows).toEqual([]);
+    });
+  });
+
+  it("leaves a withheld number off the home, and says so on a pin of it", async () => {
+    await withCost(async () => {
+      const { queries } = services();
+      const hidden = createHiddenNumbers({
+        authorizer,
+        catalog: fixture.datasets,
+        queries: () => queries,
+      });
+      const shell = (home?: { metrics: (typeof GROSS)[] }) =>
+        createPageService({
+          pool,
+          pages: { ...pages, shell: { ...pages.shell, ...(home && { home }) } },
+          authorizer,
+          catalog: fixture.datasets,
+          catalogService: fixture.catalog,
+          audit: fixture.audit,
+          hidden,
+        });
+      const pins = createPins({
+        pool,
+        audit: fixture.audit,
+        resolve: createTargetResolver({
+          pool,
+          authorizer,
+          catalog: fixture.datasets,
+          reports: new Map(),
+          linkPages: () => Promise.resolve([]),
+          ui: DEFAULT_UI,
+        }),
+        hidden,
+      });
+      const listed = shell({ metrics: [GROSS, SALES] });
+      const app = createApp({
+        pool,
+        auth: fixture.built.auth,
+        apiKeys: apiKeyRuntime(pool),
+        logger,
+        gitSha: "test",
+        pageService: listed,
+        pins,
+      });
+      const signedIn = async (roles: string[]) => {
+        const cookie = await signIn(fixture.built, roles);
+        const session = await fixture.built.auth.api.getSession({
+          headers: new Headers({ cookie }),
+        });
+        if (!session) throw new Error("Missing person");
+        return { cookie, id: session.user.id };
+      };
+      const answer = async (path: string, cookie: string) => {
+        const response = await from(app, `/api/v1${path}`, {
+          headers: { cookie },
+        });
+        expect(response.status).toBe(200);
+        return (await response.json()) as {
+          home?: { metrics: unknown[] };
+          items?: { target: string; state: string }[];
+        };
+      };
+      const without = await signedIn(["viewer"]);
+      const reader = await signedIn(["viewer", "cost_reader"]);
+      expect((await answer("/shell", without.cookie)).home).toEqual({
+        metrics: [SALES],
+      });
+      expect((await answer("/shell", reader.cookie)).home).toEqual({
+        metrics: [GROSS, SALES],
+      });
+      // The demo's visitor holds viewer alone, like the reader without it.
+      const visitor = anonymousPrincipal(
+        { version: 1, roles: ["viewer"] },
+        "browser",
+      );
+      const seen = await listed.getShell(visitor, randomUUID(), { home: true });
+      expect(seen.home).toEqual({ metrics: [SALES] });
+      // A caller that draws no home asks for none of this.
+      expect((await listed.getShell(visitor)).home).toEqual({
+        metrics: [GROSS, SALES],
+      });
+
+      for (const { cookie, id, roles, state } of [
+        { ...without, roles: ["viewer"], state: "hidden" },
+        { ...reader, roles: ["viewer", "cost_reader"], state: "ok" },
+      ]) {
+        const person: Principal = {
+          kind: "person",
+          id,
+          roles,
+          attributes: {},
+          via: "browser",
+          client_id: null,
+        };
+        for (const { dataset, metric } of [GROSS, SALES])
+          await pins.add(person, randomUUID(), {
+            kind: "metric",
+            target: `${dataset}.${metric}`,
+          });
+        expect(
+          (await answer("/me/pins", cookie)).items?.map((pin) => pin.state),
+        ).toEqual([state, "ok"]);
+      }
+
+      // With no list in the project, the north stars lead.
+      const tags = await migrator.query<{ tags: string[] }>(
+        "select attrs->'tags' as tags from catalog_node where id=$1",
+        [METRIC_ID],
+      );
+      const before = tags.rows[0]?.tags ?? [];
+      const retag = (next: string[]) =>
+        migrator.query(
+          "update catalog_node set attrs = jsonb_set(attrs,'{tags}',$2::jsonb) where id=$1",
+          [METRIC_ID, JSON.stringify(next)],
+        );
+      await retag([
+        ...before.filter((tag) => !tag.startsWith("tier:")),
+        "tier:north_star",
+      ]);
+      try {
+        const lead = (roles: string[]) =>
+          shell().getShell(person(roles), randomUUID(), { home: true });
+        expect((await lead(["viewer"])).home_hidden).toEqual([GROSS]);
+        expect(await lead(["viewer", "cost_reader"])).not.toHaveProperty(
+          "home_hidden",
+        );
+      } finally {
+        await retag(before);
+      }
     });
   });
 

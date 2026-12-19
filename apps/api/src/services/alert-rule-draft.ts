@@ -2,6 +2,7 @@ import { stringify } from "yaml";
 import { z } from "zod";
 import {
   alertCondition,
+  alertMaxMessages,
   namedAlertRecipient,
   sharedAlertName,
 } from "../access/page-catalog.js";
@@ -41,6 +42,12 @@ export const alertRuleDraftInput = z.strictObject({
     .optional()
     .describe(
       "Choose owner for the metric business owner, project role names or person:<id> for active people.",
+    ),
+  max_messages: alertMaxMessages
+    .nullable()
+    .optional()
+    .describe(
+      "At most count emails and count Slack messages per day, week or month to each person or channel. The inbox keeps every value. Omit for no limit.",
     ),
 });
 type AlertRuleDraftInput = z.infer<typeof alertRuleDraftInput>;
@@ -89,6 +96,7 @@ export async function draftAlertRule(
     grain: input.grain,
     severity: input.severity,
     notify,
+    ...(input.max_messages && { max_messages: input.max_messages }),
   });
   return {
     status: "draft",

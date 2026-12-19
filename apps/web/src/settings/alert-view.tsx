@@ -11,6 +11,7 @@ import { Refused } from "../admin/ui";
 import { api, ApiError, read } from "../api/client";
 import { followUpQuery } from "../inbox/follow-up";
 import { alertNotificationsQuery } from "../inbox/data";
+import { NotDelivered } from "../inbox/not-delivered";
 import { SideSheet } from "../shell/side-sheet";
 import { ErrorState, RequestFailure } from "../shell/states";
 import { meQuery } from "../shell/theme";
@@ -22,7 +23,15 @@ import {
   useGroupName,
   usePreview,
 } from "./alert-preview-pane";
+import {
+  LastChecked,
+  ResetButton,
+  useReset,
+  useSavedAlert,
+} from "./alert-reset";
 import type { RuleShape } from "./alert-row";
+import { ChannelStates } from "./channel-states";
+import type { ChannelState } from "./notification-data";
 import {
   counted,
   namedPeriod,
@@ -40,7 +49,11 @@ export type OpenRule = {
   input: AlertPreviewInput | null;
   /** What it is limited to, in words. */
   filtersText?: string;
+  /** How many messages it may send, in words; absent means no limit. */
+  messageLimit?: string;
   onEdit?: () => void;
+  /** What became of the message to each Slack channel it names. */
+  channels?: readonly ChannelState[];
   /** Opened from a notification's link on the period it was sent for. */
   period?: string;
 };
@@ -50,7 +63,7 @@ type Notification = Extract<
     ReturnType<
       NonNullable<ReturnType<typeof alertNotificationsQuery>["queryFn"]>
     >
-  >[number],
+  >["notifications"][number],
   { kind: "alert" }
 >;
 
@@ -195,6 +208,8 @@ export function AlertView({
   onClose: () => void;
 }) {
   const preview = usePreview(rule.input);
+  const { alert: saved, slow } = useSavedAlert(rule.name);
+  const reset = useReset();
   const facts = useMetricFacts(rule.shape.metric);
   const format = useNumbers(preview.data?.format ?? facts?.format);
   const groupName = useGroupName();
@@ -203,7 +218,7 @@ export function AlertView({
     ...alertNotificationsQuery(rule.name, latest?.start ?? ""),
     enabled: latest !== undefined,
   });
-  const notifications = (sent.data ?? []).filter(
+  const notifications = (sent.data?.notifications ?? []).filter(
     (each): each is Notification =>
       each.kind === "alert" &&
       !each.withheld &&
@@ -240,6 +255,16 @@ export function AlertView({
       : group.value === null
         ? "No value"
         : format.value(group.value);
+  // Under the numbers, or on their own where there are none to show.
+  const checks = (
+    <>
+      {rule.messageLimit && (
+        <p className="text-meta text-ink-secondary">{rule.messageLimit}</p>
+      )}
+      <LastChecked alert={saved} slow={slow} />
+      <Refused error={reset.error} />
+    </>
+  );
   const period = latest
     ? namedPeriod(rule.shape.grain, latest.start, rule.period !== undefined)
     : "";
@@ -261,6 +286,7 @@ export function AlertView({
               See the numbers
             </Link>
           )}
+          <ResetButton alert={saved} reset={reset} />
           {rule.onEdit && (
             <button
               type="button"
@@ -274,6 +300,7 @@ export function AlertView({
       }
     >
       <div className="grid gap-5">
+        <ChannelStates channels={rule.channels ?? []} />
         {rule.input === null ? (
           <p className="text-ink-secondary">
             This alert watches whether its metric leaves the expected range,
@@ -311,6 +338,7 @@ export function AlertView({
               filtersText={rule.filtersText}
               past={rule.period !== undefined}
             />
+            {checks}
             {sent.isError && (
               // Not the same as none: the follow-ups could not be read.
               <ErrorState
@@ -318,6 +346,7 @@ export function AlertView({
                 retry={() => void sent.refetch()}
               />
             )}
+            <NotDelivered messages={sent.data?.undelivered ?? []} />
             {notifications.length > 0 && handled !== undefined && (
               <p className="text-ink-secondary">
                 {period.charAt(0).toUpperCase() + period.slice(1)}.{" "}
@@ -387,6 +416,7 @@ export function AlertView({
               )}
           </>
         )}
+        {(!data || data.masked) && checks}
       </div>
     </SideSheet>
   );

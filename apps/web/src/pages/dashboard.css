@@ -59,7 +59,7 @@
 .dashboard-section-title::after {
   align-self: center;
   flex: 1;
-  border-block-start: 1px solid var(--mb-border);
+  border-block-start: var(--mb-section-rule, 1px) solid var(--mb-border);
   content: "";
 }
 
@@ -80,7 +80,7 @@
 .section-hinted:has(> .dashboard-section-title)::after {
   flex: 1;
   margin-inline-start: var(--space-2);
-  border-block-start: 1px solid var(--mb-border);
+  border-block-start: var(--mb-section-rule, 1px) solid var(--mb-border);
   content: "";
 }
 
@@ -392,7 +392,9 @@
     padding-inline: 0;
   }
 
-  .filter-actions .resource-meta > :is(.u-chip, [data-questions-chip]) {
+  .filter-actions:not([data-counts="shown"])
+    .resource-meta
+    > :is(.u-chip, [data-questions-chip]) {
     display: none;
   }
 }

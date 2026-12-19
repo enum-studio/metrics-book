@@ -140,6 +140,37 @@ def datasets_holding(blocks: Sequence[AmlBlock], dimension: str) -> set[str]:
     }
 
 
+def narrows(blocks: Sequence[AmlBlock], parent: str, child: str) -> bool:
+    """Whether a filter on parent can narrow child's list: parent is another
+    dimension, and in some dataset that holds child's model its model is child's
+    own, or one reached from it through active many-to-one or one-to-one
+    joins, as the web app reads them."""
+    model, above = child.partition(".")[0], parent.partition(".")[0]
+    for block in blocks:
+        if parent == child or block.kind != "dataset":
+            continue
+        if model not in block.models or above not in block.models:
+            continue
+        reached, queue = {model}, [model]
+        for each in queue:
+            for join in block.relationships:
+                source, _, target, _, active, direction, operator = join
+                if not active or operator == "many_to_many":
+                    continue
+                if source == each:
+                    onward = target
+                elif target == each and operator != ">" and direction == "two_way":
+                    onward = source
+                else:
+                    continue
+                if onward not in reached:
+                    reached.add(onward)
+                    queue.append(onward)
+        if above in reached:
+            return True
+    return False
+
+
 def header_dimensions(
     header: Mapping[str, Any],
 ) -> list[tuple[tuple[str | int, ...], str]]:
@@ -253,9 +284,11 @@ def table_column_periods(
     metric_datasets: Mapping[str, Collection[str]],
     values: dict[str, Any],
 ) -> list[tuple[int, str, bool]]:
-    """Each metric column's index, dataset and whether the metric has a date."""
+    """Each metric column's index, its dataset and whether the period narrows it:
+    its metric has a date, and the table does not say `period: false`."""
+    follows = inputs.get("period") is not False
     return [
-        (at, dataset, metric_date(values, dataset, name) is not None)
+        (at, dataset, follows and metric_date(values, dataset, name) is not None)
         for at, name, dataset in table_metrics(inputs, metric_datasets)
     ]
 
@@ -1358,6 +1391,17 @@ def check_pages(
                     "A block script draws its table's own columns, without changes",
                     "Remove change, or remove draw",
                 )
+            if inputs.get("period") is False:
+                refuse_at(
+                    document,
+                    (*where, "columns", k, "change"),
+                    codes.PAGES_TABLE_CHANGE,
+                    column["change"],
+                    "A change compares two periods, and a table with period: false "
+                    "reads every date",
+                    "Remove change, or remove period: false",
+                )
+                continue
             metric = planner_facts().ref(column.get("metric"))
             # A metric the project does not have is refused where it is named.
             if metric is None or planner_facts().date(metric) is not None:
@@ -1442,7 +1486,15 @@ def check_pages(
                 at,
             )
         )
-        if period_listed and (dated_by := planner_facts().values):
+        if inputs.get("period") is False:
+            # check_splits already refuses another column beside a list of rows.
+            if at["rows"] == (*where, "rows") or not inputs.get("columns"):
+                found.extend(
+                    table_undated_problems(
+                        document, where, inputs, row_datasets, metric_datasets
+                    )
+                )
+        elif period_listed and (dated_by := planner_facts().values):
             found.extend(
                 table_period_problems(
                     document,
@@ -2281,8 +2333,50 @@ def check_pages(
                         metrics,
                         codes.PAGES_UNKNOWN_METRIC,
                     )
+        under = {e["name"]: e["under"] for e in declared_filters if "under" in e}
         for i, entry in enumerate(shell.value.get("filters", [])):
             where = ("filters", i)
+            if "under" in entry:
+                name, parent = entry["name"], entry["under"]
+                reference(
+                    shell,
+                    (*where, "under"),
+                    parent,
+                    filter_dimensions,
+                    codes.PAGES_UNKNOWN_FILTER,
+                    "under names a dimension filter of shell.yml",
+                )
+                above, seen = parent, set()
+                while above is not None and above != name and above not in seen:
+                    seen.add(above)
+                    above = under.get(above)
+                if above == name:
+                    refuse_at(
+                        shell,
+                        (*where, "under"),
+                        codes.PAGES_FILTER_CONFLICT,
+                        parent,
+                        "A filter is never under itself, directly or through others",
+                        f"Remove under from {name} or from a filter above it",
+                    )
+                elif parent in filter_dimensions and name in filter_dimensions:
+                    child, over = filter_dimensions[name], filter_dimensions[parent]
+                    known = qualified | dimension_names
+                    if (
+                        child in known
+                        and over in known
+                        and not narrows(blocks, over, child)
+                    ):
+                        refuse_at(
+                            shell,
+                            (*where, "under"),
+                            codes.PAGES_FILTER_CONFLICT,
+                            parent,
+                            f"{over} cannot narrow {child}: it is no attribute of "
+                            "its rows, on its model or one reached many to one",
+                            f"Remove under from {name}, or join the two models in "
+                            "a dataset",
+                        )
             kind = "dimension" if "dimension" in entry else entry["kind"]
             if kind == "dimension":
                 dimension(shell, (*where, "dimension"), entry["dimension"])
@@ -3128,6 +3222,38 @@ def table_problems(
     return found
 
 
+def table_undated_problems(
+    document: Document,
+    where: tuple[str | int, ...],
+    inputs: dict[str, Any],
+    row_datasets: Collection[str],
+    metric_datasets: Mapping[str, Collection[str]],
+) -> list[Problem]:
+    """A `period: false` table that does not say which dataset it reads. An
+    export leaves the period off by dataset, so it would keep it on this one
+    wherever another block of the page has a date."""
+    if (
+        "dataset" in inputs
+        or len(row_datasets) < 2
+        or table_metrics(inputs, metric_datasets)
+    ):
+        return []
+    rule = (
+        "A table with period: false and no metric names its dataset when several "
+        f"hold {inputs['rows']}, so an export reads every date too"
+    )
+    return [
+        replace(
+            document.problem((*where, "period"), rule),
+            code=codes.PAGES_TABLE_PERIOD,
+            value="false",
+            rule=rule,
+            suggestion="Set dataset to one of " + ", ".join(sorted(row_datasets)),
+            severity="warning",
+        )
+    ]
+
+
 def table_period_problems(
     document: Document,
     where: tuple[str | int, ...],
@@ -3139,60 +3265,47 @@ def table_period_problems(
     *,
     rows_at: tuple[str | int, ...] | None = None,
 ) -> list[Problem]:
-    """A table on a page with a Period filter that its rows do not follow, and
-    a `period: false` that says so of a table whose rows do."""
-    dates = table_dates(main, table_column_periods(inputs, metric_datasets, values))
-    meant = inputs.get("period") is False
-    if meant is (dates is not None):
+    """A table on a page with a Period filter that its rows do not follow,
+    without the `period: false` that says it is meant to."""
+    if table_dates(main, table_column_periods(inputs, metric_datasets, values)) is None:
         return []
-    if meant:
-        at: tuple[str | int, ...] = (*where, "period")
-        value, severity = "false", "error"
-        rule = (
-            "period: false is for a table whose rows the page's period cannot "
-            f"narrow; this one's rows follow it through its first metric of {main}"
+    rule = (
+        "A table's rows follow the page's period through the first metric of "
+        f"its main dataset; this table lists {inputs['rows']} of every date"
+    )
+    dated = next(
+        (
+            field.name
+            for block in blocks
+            if block.kind == "dataset" and block.name == main
+            for field in block.fields
+            if field.kind == "metric"
+            and not field.hidden
+            and metric_date(values, block.name, field.name) is not None
+        ),
+        None,
+    )
+    suggestion = (
+        (
+            f"Add a metric of {main} to columns before its other metrics, "
+            f"such as {dated}"
+            if dated is not None
+            else f"Set datasets.{main}.date in semantic/metric_values.yml and "
+            f"add a metric of {main} to columns"
+            if main is not None
+            else "Add a metric to columns from a dataset that holds the rows"
         )
-        suggestion = "Remove period: false"
-    else:
-        at, severity = rows_at or where, "warning"
-        value = main or str(inputs["rows"])
-        rule = (
-            "A table's rows follow the page's period through the first metric of "
-            f"its main dataset; this table lists {inputs['rows']} of every date"
-        )
-        dated = next(
-            (
-                field.name
-                for block in blocks
-                if block.kind == "dataset" and block.name == main
-                for field in block.fields
-                if field.kind == "metric"
-                and not field.hidden
-                and metric_date(values, block.name, field.name) is not None
-            ),
-            None,
-        )
-        suggestion = (
-            (
-                f"Add a metric of {main} to columns before its other metrics, "
-                f"such as {dated}"
-                if dated is not None
-                else f"Set datasets.{main}.date in semantic/metric_values.yml and "
-                f"add a metric of {main} to columns"
-                if main is not None
-                else "Add a metric to columns from a dataset that holds the rows"
-            )
-            + ", take period out of the page's filters, or write period: false "
-            "on a table meant to list every date"
-        )
+        + ", take period out of the page's filters, or write period: false "
+        "on a table meant to list every date"
+    )
     return [
         replace(
-            document.problem(at, rule),
+            document.problem(rows_at or where, rule),
             code=codes.PAGES_TABLE_PERIOD,
-            value=value,
+            value=main or str(inputs["rows"]),
             rule=rule,
             suggestion=suggestion,
-            severity=severity,
+            severity="warning",
         )
     ]
 

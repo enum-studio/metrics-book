@@ -544,7 +544,7 @@ rules a page's custom block follows.** Written before the code.
 apps:
   follow_ups.html:
     audience: [sales_viewer]
-    owner: data@example.com
+    owner: data@example.com # answered to a browser session and `mb` alone
     actions: [log_customer_note]
     link: stores/[store]
     links: [products/[product]]

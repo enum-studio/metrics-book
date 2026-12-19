@@ -3,7 +3,7 @@
 A budget is a record of a type with `edit: owner` (the template's
 records/budget.yml). The metric's tag `<key>:<team>`, for a key in the type's
 `owners_from`, names the team; the role `<team>_budget_owner` sets it, and
-admin sets every budget. Roles are assigned through People or `mb access`.
+admin sets every budget. Roles are assigned through Access or `mb access`.
 """
 
 import calendar
@@ -38,7 +38,7 @@ app = typer.Typer(
         "and owners_from, the metric tag that names the team. With owners_from "
         "budget, a metric's budget:<team> tag "
         "names the team whose <team>_budget_owner role sets it; admin sets every "
-        "budget. Assign the role through People or mb access, only when a "
+        "budget. Assign the role through Access or mb access, only when a "
         "person asks."
     )
 )

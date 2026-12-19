@@ -432,6 +432,14 @@ it.each(["display", "plan"] as const)(
     expect(drawing.sections[0]?.blocks).toEqual([
       { custom: { period: false, dates: "own" } },
     ]);
+    const whole = { ...rows, columns: [columns[0]], draw: "own" };
+    const drawn = (inputs: object) =>
+      read(true, [{ table: { ...whole, ...inputs } }], {
+        ...table,
+        columns: columns.slice(1),
+      });
+    expect((await drawn({ period: false })).filters).toEqual(["market"]);
+    expect((await drawn({})).filters).toEqual(filters);
     for (const other of [
       { trend: { metrics: [columns[0]] } },
       { areas: {} },

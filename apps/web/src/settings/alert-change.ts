@@ -28,6 +28,10 @@ export function changeSentence(
     );
     // The API records an enabled-only change as pause or resume, named above.
     if (changed.length === 1 && changed[0] === "label") verb = "renamed it";
+    else if (changed.length === 1 && changed[0] === "max_messages")
+      verb = after.max_messages
+        ? `limited it to ${String(after.max_messages.count)} ${after.max_messages.count === 1 ? "message" : "messages"} a ${after.max_messages.per}`
+        : "removed its limit on messages";
     else if (changed.length === 1 && changed[0] === "condition") {
       const oldCondition = before.condition;
       const newCondition = after.condition;

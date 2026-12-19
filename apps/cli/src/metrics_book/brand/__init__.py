@@ -34,6 +34,7 @@ LOOK: dict[str, object] = {
         "display": "text",
         "numbers": "text",
         "labels": {"font": "text", "case": "none", "tracking": 0},
+        "headings": "regular",
     },
     # A button and a field take the control's corners until the look sets their own.
     "radius": {
@@ -55,17 +56,24 @@ LOOK: dict[str, object] = {
             "logo_height": 24,
         },
         "page": {"inset": "normal"},
-        "kpi_tiles": {"layout": "cards", "change": "pill", "label": "plain"},
-        "segmented": {"style": "joined"},
+        "kpi_tiles": {
+            "layout": "cards",
+            "change": "pill",
+            "label": "plain",
+            "text": "regular",
+        },
+        "segmented": {"style": "joined", "selected": "soft"},
         "nav_item": {"style": "soft"},
         "tooltip": {"style": "raised"},
         "section_titles": {
             "numbered": False,
+            "rule": True,
             "number_font": "numbers",
             "number_style": "normal",
             "number_colour": "muted",
         },
         "strip": {"style": "none"},
+        "table": {"style": "lines"},
         "charts": {"line": "regular", "tooltip": "raised"},
         # eyebrow, headline and line have no default: a project that sets none
         # of them keeps the core's picture beside the sign-in column.

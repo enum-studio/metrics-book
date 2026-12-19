@@ -207,7 +207,7 @@ server idempotency keys can prove a mutation's outcome across network failure.
 ## Manage people's access as the signed-in person
 
 `mb access` reads people, assignments, invitations and conditional address
-matches. Writes apply directly through the same service as People and require
+matches. Writes apply directly through the same service as the Access page and require
 `mb login --scopes access:write --url <origin>`. That fixed mb-cli device grant
 lasts at most one hour, has no refresh and is stored separately in the protected
 origin-bound `access-write.json`. It neither replaces nor upgrades the read login.

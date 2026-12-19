@@ -110,6 +110,47 @@ def test_native_table_bound_includes_header() -> None:
         export.powerpoint(page, {}, exported_on=date(2026, 11, 25))
 
 
+def test_a_table_with_open_rows_is_cut_and_says_so() -> None:
+    look = Look("Arial", "Arial", "112233", "FFFFFF", "0000FF")
+    rows = (("Category", "Sales"), *((f"    Part {n}", "1") for n in range(300)))
+    block = Block("table", (0, 0, 400, 500), cells=rows, opened=True)
+    page = RenderedPage("Sales", look, (Section("Sales", (block,)),))
+    deck = Presentation(
+        BytesIO(export.powerpoint(page, {}, exported_on=date(2026, 11, 25)))
+    )
+    table = next(shape.table for shape in deck.slides[1].shapes if shape.has_table)
+    assert len(table.rows) == 201
+    assert table.cell(1, 0).text == "    Part 0"
+    assert table.cell(200, 0).text == "101 more lines do not fit on this slide."
+    assert table.cell(200, 0).is_merge_origin
+
+
+def test_a_full_table_keeps_its_total_and_the_line_about_its_closed_rows() -> None:
+    look = Look("Arial", "Arial", "112233", "FFFFFF", "0000FF")
+    rows = (("Category", "Sales"), *((f"Row {n}", "1") for n in range(200)))
+    total = ("Total", "900")
+    said = ("Parts by city are not shown.",)
+    for cells, opened, closing in (
+        ((*rows, said), False, 1),
+        ((*rows, total), False, 1),
+        ((*rows, *rows[1:], said), True, 1),
+        ((*rows, *rows[1:], total, said), True, 2),
+    ):
+        lines = 201 + closing
+        block = Block("table", (0, 0, 400, 500), cells, opened=opened, closing=closing)
+        page = RenderedPage("Sales", look, (Section("Sales", (block,)),))
+        deck = Presentation(
+            BytesIO(export.powerpoint(page, {}, exported_on=date(2026, 11, 25)))
+        )
+        table = next(shape.table for shape in deck.slides[1].shapes if shape.has_table)
+        assert len(table.rows) == lines
+        kept = [table.cell(line, 0).text for line in range(201, lines)]
+        assert kept == [row[0] for row in cells[-closing:]]
+        assert (
+            table.cell(200, 0).text == "201 more lines do not fit on this slide."
+        ) == (opened)
+
+
 def test_title_uses_resolved_default_filters_from_the_rendered_page() -> None:
     page = RenderedPage(
         "Sales",

@@ -1,3 +1,4 @@
+import { CHANNEL_TARGET } from "./channel-reader.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,6 +83,10 @@ const filter = z
     kind: z.enum(["period", "compare", "currency", "dimension"]),
     dimension: name.optional(),
     default: z.json().optional(),
+    /** False where the filter's list is never narrowed by the other chosen filters. */
+    narrowed: z.boolean().optional(),
+    /** The filter this one is under: it never narrows that one, nor anything above it. */
+    under: name.optional(),
   })
   .refine(
     (entry) => entry.kind !== "dimension" || entry.dimension !== undefined,
@@ -722,6 +727,20 @@ export const alertCondition = z.union(
   ],
   { error: alertConditionError },
 );
+/**
+ * At most so many emails and so many Slack messages of one alert to one person
+ * or channel, a calendar day, week or month. The inbox keeps every value.
+ */
+export const alertMaxMessages = z.strictObject(
+  {
+    count: z.number().int().min(1).max(100),
+    per: z.enum(["day", "week", "month"]),
+  },
+  {
+    error: "Use count from 1 to 100 and per day, week or month, or null.",
+  },
+);
+export type AlertMaxMessages = z.infer<typeof alertMaxMessages>;
 const decimalBound = z
   .string()
   .max(128)
@@ -742,6 +761,7 @@ export const namedAlertRecipient = z
 const alertRecipient = z.union([
   z.string().regex(/^[a-z][a-z0-9_]*$/u),
   namedAlertRecipient,
+  z.string().regex(CHANNEL_TARGET),
 ]);
 const alertRule = z.strictObject({
   name: sharedAlertName,
@@ -754,6 +774,7 @@ const alertRule = z.strictObject({
   grain: z.enum(["day", "week", "month"]),
   severity: z.enum(["info", "warning", "critical"]),
   notify: z.array(alertRecipient).min(1),
+  max_messages: alertMaxMessages.nullable().optional(),
   follow_up: z
     .strictObject({ records: name, assign: z.literal("owner") })
     .optional(),
@@ -768,17 +789,24 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
-/** A text dimension whose values metric_values.yml names, or a primary key, with the datasets that hold it. */
+/** A dimension whose values metric_values.yml names or orders, or a text primary key, with the datasets that hold it. */
 const namedField = z.strictObject({
   field: name,
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
+  order: z.array(z.string()).optional(),
 });
 const catalog = z
   .strictObject({
     shell,
     value_names: z.array(namedField).optional(),
+    /** The columns chosen for a model's rows, by the model (metric_values.yml). */
+    rows: z.record(name, z.array(name).min(1)).optional(),
+    /** The same for one metric's own lists, by the metric as dataset.metric. */
+    metric_rows: z
+      .record(name, z.record(name, z.array(name).min(1)))
+      .optional(),
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),

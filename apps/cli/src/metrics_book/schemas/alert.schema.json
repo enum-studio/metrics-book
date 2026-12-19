@@ -66,6 +66,25 @@
       "description": "With by: leave out a group whose by values are all empty, so a rating with no partner names nobody. Default false.",
       "type": "boolean"
     },
+    "max_messages": {
+      "description": "At most this many emails and this many Slack messages of the alert, for each person and for each Slack channel, in a calendar day, week or month. The last one says so. The inbox shows each person what was held back; for a channel, the alert and its metric show the numbers. Null or left out: no limit.",
+      "suggestion": "Use max_messages: {count: 3, per: week}, with count from 1 to 100 and per day, week or month, or leave it out for no limit.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "suggestion": "Use a whole number from 1 to 100, such as max_messages: {count: 3, per: week}, or leave max_messages out for no limit."
+        },
+        "per": {
+          "enum": ["day", "week", "month"],
+          "suggestion": "Use day, week or month, such as max_messages: {count: 3, per: week}."
+        }
+      },
+      "required": ["count", "per"]
+    },
     "grain": { "enum": ["day", "week", "month"] },
     "severity": { "enum": ["info", "warning", "critical"] },
     "notify": {
@@ -74,7 +93,7 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^(?:[a-z][a-z0-9_]*|person:[A-Za-z0-9_-]{1,200})$"
+        "pattern": "^(?:[a-z][a-z0-9_]*|person:[A-Za-z0-9_-]{1,200}|channel:[a-z][a-z0-9_]{0,39})$"
       }
     },
     "follow_up": {

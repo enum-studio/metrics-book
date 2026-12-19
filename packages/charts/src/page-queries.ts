@@ -120,17 +120,20 @@ export const KEY_NUMBERS_MAX = 8;
 /**
  * The home's key numbers: the metrics the project names for it, in its order,
  * else its north stars in catalog order, and only metrics the reader's
- * catalog lists. A named metric it does not list is skipped.
+ * catalog lists. A named metric it does not list is skipped, and so is one the
+ * API says the reader may not see (`hidden`), before the first eight are taken.
  */
 export function keyNumbers<
   T extends { dataset: string; name: string; tier: string | null },
 >(
   visible: readonly T[],
   named: readonly { dataset: string; metric: string }[] | undefined,
+  hidden: readonly { dataset: string; metric: string }[] = [],
 ): T[] {
   const listed = new Map(
     visible.map((metric) => [`${metric.dataset}.${metric.name}`, metric]),
   );
+  for (const each of hidden) listed.delete(`${each.dataset}.${each.metric}`);
   const leads =
     named === undefined
       ? [...listed.values()].filter((metric) => metric.tier === "north_star")
@@ -633,19 +636,16 @@ export function breakdownCategories(
   size: (category: string) => number,
 ): string[] {
   const missing = pivotLabel(null);
-  const declared = order.filter(
-    (each) => each !== missing && found.includes(each),
-  );
-  const rest = found.filter(
-    (each) => !declared.includes(each) && each !== missing,
-  );
   return [
-    ...declared,
-    ...rest.sort((a, b) =>
-      found.length > BREAKDOWN_SHOWN
-        ? size(b) - size(a) || a.localeCompare(b)
-        : a.localeCompare(b),
-    ),
+    ...found
+      .filter((each) => each !== missing)
+      .sort(
+        byValueOrder(order, (a, b) =>
+          found.length > BREAKDOWN_SHOWN
+            ? size(b) - size(a) || a.localeCompare(b)
+            : a.localeCompare(b),
+        ),
+      ),
     ...(found.includes(missing) ? [missing] : []),
   ];
 }
@@ -1004,7 +1004,16 @@ export function tableDataset(
 }
 
 /** The figures one dataset answers for a table (`figureAql`), each once, in column order. */
-export type TablePart = { dataset: string; metrics: string[] };
+export type TablePart = {
+  dataset: string;
+  metrics: string[];
+  /**
+   * The figure whose date the page's period narrows this dataset by, its
+   * first. None when it answers no figure, and none on a table with
+   * `period: false`, which every path reads without a period.
+   */
+  dated: string | undefined;
+};
 
 /**
  * The datasets a table reads: its main one first, which decides the rows and
@@ -1014,16 +1023,19 @@ export function tableParts(
   inputs: Readonly<Record<string, unknown>>,
   main: string,
 ): [TablePart, ...TablePart[]] {
-  const parts: [TablePart, ...TablePart[]] = [{ dataset: main, metrics: [] }];
+  const parts: [TablePart, ...TablePart[]] = [
+    { dataset: main, metrics: [], dated: undefined },
+  ];
   for (const column of columnsOf(inputs)) {
     if (column.kind !== "metric") continue;
     const dataset = column.dataset ?? main;
     let part = parts.find((each) => each.dataset === dataset);
     if (part === undefined) {
-      part = { dataset, metrics: [] };
+      part = { dataset, metrics: [], dated: undefined };
       parts.push(part);
     }
     if (!part.metrics.includes(column.name)) part.metrics.push(column.name);
+    if (inputs.period !== false) part.dated ??= column.name;
   }
   return parts;
 }
@@ -1114,14 +1126,15 @@ export async function tableDatasetOrder(
 }
 
 /**
- * What a table says of the dates it covers, where the page lists a period the
- * rows do not follow: `mb build` writes `dates` on it. The screen, the Markdown
- * and the PDF print the same words, since a reader there cannot tell otherwise.
+ * What a table says of the dates it covers: always with `period: false`, and
+ * where the page lists a period the rows do not follow, which `mb build` marks
+ * with `dates`. The screen, the Markdown and the PDF print the same words, since
+ * a reader there cannot tell otherwise.
  */
 export const tableDatesText = (
   inputs: Readonly<Record<string, unknown>>,
 ): string | undefined =>
-  inputs.dates === "all"
+  inputs.period === false || inputs.dates === "all"
     ? "All dates"
     : inputs.dates === "rows"
       ? "Rows from all dates"
@@ -1141,6 +1154,7 @@ function blockDates(block: Readonly<Record<string, unknown>>) {
       (inputs.period === false || inputs.dates === "own")
     )
       return "drawing";
+    if (kind === "table" && inputs.period === false) return "all";
     if (drawnByScript(inputs)) return "period";
     if (kind === "table" && inputs.dates === "all") return "all";
   }
@@ -1625,7 +1639,7 @@ export function tableComparison(
     change === undefined ? [] : [change.of],
   );
   if (changing.length === 0) return [];
-  return tableParts(inputs, main).flatMap(({ dataset, metrics }) => {
+  return tableParts(inputs, main).flatMap(({ dataset, metrics, dated: by }) => {
     const own = changing.filter((each) => (each.dataset ?? main) === dataset);
     const shown = metrics.filter((name) =>
       own.some((each) => each.name === name),
@@ -1637,6 +1651,7 @@ export function tableComparison(
       {
         dataset,
         metrics: read,
+        dated: by,
         changing: shown,
         beside: dataset === main ? rowNames(inputs, key) : [],
       },
@@ -1869,9 +1884,25 @@ export const compareTableKeys = (a: TableSortKey, b: TableSortKey) =>
     : a.text.localeCompare(b.text);
 
 /**
+ * How two stored values stand by the project's `value_order`: the declared ones
+ * first, in that order, then the rest by `otherwise`. One rule for a tile's
+ * breakdown, a pivot's rows and columns and a table sorted by the field.
+ */
+export const byValueOrder = (
+  order: readonly string[] | undefined,
+  otherwise: (left: string, right: string) => number,
+) => {
+  const places = new Map((order ?? []).map((value, place) => [value, place]));
+  return (left: string, right: string) =>
+    (places.get(left) ?? places.size) - (places.get(right) ?? places.size) ||
+    otherwise(left, right);
+};
+
+/**
  * A table's rows in order: by a value, then by their key. `emptyLast` keeps the
  * rows without that value under the others whichever way they run, so a group
- * with no percent to show never tops a list of changes.
+ * with no percent to show never tops a list of changes. `order` is the project's
+ * `value_order` of the field the rows are sorted by.
  */
 export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
   rows: readonly T[],
@@ -1880,9 +1911,16 @@ export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
     key,
     descending,
     emptyLast = false,
-  }: { key: string; descending: boolean; emptyLast?: boolean },
-): T[] =>
-  rows
+    order,
+  }: {
+    key: string;
+    descending: boolean;
+    emptyLast?: boolean;
+    order?: readonly string[] | undefined;
+  },
+): T[] => {
+  const declared = byValueOrder(order, () => 0);
+  return rows
     .map((row) => ({
       row,
       by: tableSortKey(value(row)),
@@ -1893,10 +1931,13 @@ export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
         (emptyLast
           ? Number(left.by.text === "") - Number(right.by.text === "")
           : 0) ||
-        (descending ? -1 : 1) * compareTableKeys(left.by, right.by) ||
+        (descending ? -1 : 1) *
+          (declared(left.by.text, right.by.text) ||
+            compareTableKeys(left.by, right.by)) ||
         compareTableKeys(left.tie, right.tie),
     )
     .map(({ row }) => row);
+};
 
 /**
  * The record key a table's rows carry for a reader: the key of the page's
@@ -2178,14 +2219,26 @@ export type PivotPart = "cells" | "rows" | "columns" | "grand";
 export const PIVOT_MAX_COLUMNS = 30;
 export const PIVOT_MAX_ROWS = 200;
 
-/** The row and column values a pivot's grid shows, cut to its caps. */
-export const pivotShown = <R, C>(
-  rows: readonly R[],
-  columns: readonly C[],
-) => ({
-  rows: rows.slice(0, PIVOT_MAX_ROWS),
-  columns: columns.slice(0, PIVOT_MAX_COLUMNS),
-});
+/** The row and column values a pivot's grid shows, declared ones first, cut to its caps. */
+export const pivotShown = (
+  rows: readonly string[],
+  columns: readonly string[],
+  order: {
+    rows?: readonly string[] | undefined;
+    columns?: readonly string[] | undefined;
+  } = {},
+) => {
+  // The project's `value_order` goes first and the rest stay as they came.
+  const shown = (
+    values: readonly string[],
+    declared: readonly string[] | undefined,
+    cap: number,
+  ) => [...values].sort(byValueOrder(declared, () => 0)).slice(0, cap);
+  return {
+    rows: shown(rows, order.rows, PIVOT_MAX_ROWS),
+    columns: shown(columns, order.columns, PIVOT_MAX_COLUMNS),
+  };
+};
 
 /** A pivot as the page catalog resolves it: two `model.field` dimensions and its metrics. */
 export type Pivot = {

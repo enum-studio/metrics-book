@@ -1,3 +1,4 @@
+import { createRowsChoice } from "./services/metric-rows-choice.js";
 import { createTeamAlerts } from "./services/team-alerts.js";
 import { createAlertEditors } from "./services/alert-editors.js";
 import {
@@ -136,6 +137,8 @@ import { openReservedRead } from "./services/query.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
 import { createPins, createTargetResolver } from "./services/pins.js";
 import { createHome } from "./services/home.js";
+import { createHiddenNumbers } from "./services/hidden-numbers.js";
+import { createTeamNumbers } from "./services/team-numbers.js";
 import { createRecents } from "./services/recents.js";
 import { createSaved } from "./services/saved.js";
 import { createSavedViews } from "./services/saved-views.js";
@@ -485,11 +488,19 @@ const search = createSearchService({
     },
   },
 });
+// Which home numbers a reader may not see. The query service decides it, and
+// is built below.
+const hiddenNumbers = createHiddenNumbers({
+  authorizer,
+  catalog,
+  queries: () => queries,
+});
 const pageService = createPageService({
   ...services,
   pages,
   catalogService,
   logger,
+  hidden: hiddenNumbers,
 });
 const usageVisibility = createUsageVisibility({
   pool: limiterPool,
@@ -609,6 +620,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({
@@ -795,8 +807,14 @@ const railQueries = createRailQueries({
   catalog: catalogService,
   weekStarts: queries.weekStarts,
 });
+const teamNumbers = createTeamNumbers({
+  pool: limiterPool,
+  teams,
+  hidden: hiddenNumbers,
+});
 const homeReads = createHomeReads({
   shell: pages.shell,
+  teamNumbers: teamNumbers.ofRoles,
   pages: pageService,
   catalog: catalogService,
   queries,
@@ -824,6 +842,7 @@ const answerWarmUp = createAnswerWarmUp({
 warmUpRef.current = answerWarmUp;
 const teamAlerts = createTeamAlerts({
   teams,
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
@@ -832,6 +851,7 @@ const teamAlerts = createTeamAlerts({
   authorizer,
 });
 const personalAlerts = createPersonalAlerts({
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
@@ -842,6 +862,7 @@ const personalAlerts = createPersonalAlerts({
 });
 const app = createApp({
   queryLimiter: limiter,
+  rowsChoice: createRowsChoice({ pages, authorizer, datasets: catalog }),
   pageRead,
   openedPages,
   goals: createGoalsService({
@@ -910,7 +931,12 @@ const app = createApp({
     visibility: usageVisibility,
   }),
   questions,
-  pins: createPins({ pool: limiterPool, audit, resolve: targetResolver }),
+  pins: createPins({
+    pool: limiterPool,
+    audit,
+    resolve: targetResolver,
+    hidden: hiddenNumbers,
+  }),
   recents,
   home: createHome({
     pool: limiterPool,
@@ -919,6 +945,7 @@ const app = createApp({
     resolve: targetResolver,
     catalog: catalogService,
     quality,
+    numbers: teamNumbers,
   }),
   saved: createSaved({
     pool: limiterPool,

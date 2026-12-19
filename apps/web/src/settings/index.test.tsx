@@ -58,7 +58,7 @@ it("shows a read-only demo profile, appearance and every settings destination", 
     "/settings/alerts",
     "/settings/connections",
     "/settings/following",
-    "/admin/people",
+    "/admin/access",
     "/admin/curation",
     "/admin/service-accounts",
     "/admin/connections",
@@ -121,7 +121,7 @@ it.each([
   ["/settings/notifications", "Notifications", "Time zone"],
   ["/settings/alerts", "Alert rules", "Net sales down"],
   ["/settings/following", "Following", "Gross margin rate"],
-  ["/admin/people", "People", "Domains and groups"],
+  ["/admin/access", "Access", "Sign-in rules"],
   ["/admin/curation?team=finance", "Teams", "Gross margin rate"],
   ["/admin/service-accounts", "Service accounts", "Warehouse checks"],
   ["/admin/connections", "Workspace apps", "Metrics Book CLI"],
@@ -214,7 +214,12 @@ it("says what is true on each settings page, in amber when it needs action", asy
       severity: "warning" as const,
       filters: [],
       by: null,
+      max_messages: null,
       when: { above: 1 },
+      last_checked_at: null,
+      checking: false,
+      check_failed: false,
+      check_retries: false,
     });
     client.setQueryData(personalAlertsQuery.queryKey, {
       alerts: [
@@ -387,7 +392,7 @@ it("says what is true on each settings page, in amber when it needs action", asy
     true,
   );
   // A page whose fact has not loaded shows its name alone.
-  expect(rows.People).toBeNull();
+  expect(rows.Access).toBeNull();
   expect(
     document.querySelector("main .settings-destination-icon")?.tagName,
   ).toBe("svg");

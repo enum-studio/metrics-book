@@ -55,11 +55,18 @@ export const DEMO_PERSONAL_ALERT: PersonalAlert = {
   severity: "warning",
   filters: [],
   by: null,
+  max_messages: null,
   enabled: true,
   channels: ["inbox"],
+  last_checked_at: null,
+  checking: false,
+  check_failed: false,
+  check_retries: false,
 };
 
 type SettingsRule = NotificationSettings["rules"][number];
+/** A Slack channel an alert names, with what became of its newest message. */
+export type ChannelState = NonNullable<SettingsRule["slack_channels"]>[number];
 // Project rules carry no source; personal and team rules name theirs.
 export const isProjectRule = (rule: SettingsRule) =>
   rule.source !== "personal" && rule.source !== "team";

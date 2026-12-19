@@ -101,6 +101,7 @@ const NOTHING: Role = {
   datasets: 0,
   restricted_datasets: 0,
   restricted_domains: [],
+  restricted_domain_datasets: {},
   pages: [],
   reports: [],
   actions: [],
@@ -119,6 +120,7 @@ const meaning = (over: Partial<Role>) => {
   return meaningOf(role, {
     datasets: 6,
     restricted_datasets: 2,
+    restricted_domain_datasets: { finance: 1, people: 3 },
     truncated: false,
     roles: [role, NOTHING],
   });
@@ -129,8 +131,23 @@ it.each<[Partial<Role>, string | undefined]>([
   [{ datasets: 2 }, "Reads 2 open datasets."],
   [{ datasets: 6, restricted_datasets: 2 }, "Reads all data."],
   [
-    { datasets: 5, restricted_datasets: 1, restricted_domains: ["finance"] },
+    {
+      datasets: 5,
+      restricted_datasets: 1,
+      restricted_domains: ["finance"],
+      restricted_domain_datasets: { finance: 1 },
+    },
     "Reads all open data and Finance data.",
+  ],
+  // A domain open in part is counted, and so is a dataset of no domain.
+  [
+    {
+      datasets: 7,
+      restricted_datasets: 3,
+      restricted_domains: ["finance", "people"],
+      restricted_domain_datasets: { finance: 1, people: 1 },
+    },
+    "Reads all open data, Finance data, 1 of 3 datasets in People and 1 restricted dataset.",
   ],
   // A restricted dataset with no domain has no name, and is still said.
   [

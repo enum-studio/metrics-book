@@ -820,6 +820,7 @@ it.each(["viewer", "finance_viewer"])(
     reports.set(path, {
       ...report,
       description,
+      owner: "sam@example.com",
       audience: ["viewer", "finance_viewer"],
       datasets: [fixture.sales, fixture.finance],
       metrics: [fixture.ask.netSales, fixture.ask.margin],
@@ -834,6 +835,7 @@ it.each(["viewer", "finance_viewer"])(
       description: z.string(),
       answers: z.string(),
       metrics: z.array(z.string()),
+      owner: z.string().optional(),
     });
     const detail = await send(
       `/api/v1/reports/${path}`,
@@ -861,6 +863,13 @@ it.each(["viewer", "finance_viewer"])(
         .parse((await call(role, "list_reports")).structuredContent.reports)
         .find((item) => item.path === path),
     ];
+    // The reader's own session is told the owner's address, a connector not.
+    expect(answers.map((answer) => answer?.owner)).toEqual([
+      "sam@example.com",
+      "sam@example.com",
+      undefined,
+      undefined,
+    ]);
     for (const answer of answers) {
       expect(answer).toBeDefined();
       expect(answer?.description).toBe(
@@ -1056,6 +1065,25 @@ it("get_metric masks a note's tagged narrow for a caller without the tag, shows 
   expect(denied.note?.masked_fields).toEqual(listed("deny"));
   expect(denied.audit).toEqual([{ unmasked: [], masked: ["pii"] }]);
   expect((await read("admin")).note?.narrow).toEqual({ [dimension]: real });
+  // A real connector token is told who wrote the note by name, never by address.
+  const writer = identity("admin").claims.sub;
+  const before = await migrator.query<{ name: string; email: string }>(
+    'select name,email from "user" where id=$1',
+    [writer],
+  );
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author) values($1,2,'{"text":"One customer"}',$2)`,
+    [id, writer],
+  );
+  const rename = (name: string | undefined) =>
+    migrator.query('update "user" set name=$2 where id=$1', [writer, name]);
+  onTestFinished(async () => {
+    await rename(before.rows[0]?.name);
+  });
+  await rename("Sam Reyes");
+  expect((await read("sales_viewer")).note?.author_name).toBe("Sam Reyes");
+  await rename(before.rows[0]?.email);
+  expect((await read("sales_viewer")).note?.author_name).toBe(null);
 });
 
 it.each(["sales_viewer", "finance_viewer"])(

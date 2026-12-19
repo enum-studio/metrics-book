@@ -25,6 +25,8 @@ export async function auditedRead<T>(
     answer: T;
     rows: number;
     status?: string;
+    /** The answer is that nothing is given, and why: recorded as a denial. */
+    refused?: string | null;
     masking?: MaskingAudit;
     /** Names the read once its input is validated, for example `2026/company`. */
     resourceId?: string;
@@ -37,6 +39,7 @@ export async function auditedRead<T>(
         answer: T;
         rows: number;
         status?: string;
+        refused?: string | null;
         masking?: MaskingAudit;
         resourceId?: string;
         metrics?: string[];
@@ -51,6 +54,7 @@ export async function auditedRead<T>(
   } catch (cause) {
     failure = cause instanceof ServiceError ? cause : unavailable(cause);
   }
+  const refused = failure?.code ?? result?.refused ?? null;
   try {
     await audit.record({
       principal,
@@ -58,11 +62,9 @@ export async function auditedRead<T>(
       action: "view",
       resource: { kind, id: result?.resourceId ?? id },
       ...(result?.metrics && { metrics: result.metrics }),
-      decision: failure === undefined ? "allow" : "deny",
-      status: failure?.code ?? result?.status ?? "ok",
-      ...(failure === undefined
-        ? { rows: result?.rows }
-        : { reason: failure.code }),
+      decision: refused === null ? "allow" : "deny",
+      status: refused ?? result?.status ?? "ok",
+      ...(refused === null ? { rows: result?.rows } : { reason: refused }),
       ...((result?.masking ?? recorded) && {
         masking: result?.masking ?? recorded,
       }),

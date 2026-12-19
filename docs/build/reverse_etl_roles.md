@@ -4,7 +4,7 @@
 It also provisions NOLOGIN `sync_owner`, with only migrator allowed to assume
 it explicitly, without inheritance or membership administration. App migration
 0039 grants its required DML and transfers the sync security-definer functions.
-NOLOGIN `chain_owner` is provisioned under the same rules. App migration 0147
+NOLOGIN `chain_owner` is provisioned under the same rules. App migration 0151
 gives it the few column rights `request_chain` needs and makes it that
 function's owner. Provision it before that migration, on every project.
 The worker identities receive CONNECT only. The script creates no tables,

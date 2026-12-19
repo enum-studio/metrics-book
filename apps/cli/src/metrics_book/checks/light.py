@@ -59,6 +59,8 @@ FAST_SUITE = (
 # One test each of two long files, part of every light run. They hold each
 # variable the api, the runner, an image or compose names to the lists of names a
 # project may not declare, so a change in any of those folders can fail them.
+# reserved_name_guards_security_test.py, in the fast suite, fails when either is
+# no longer here, or no longer at the path named here.
 FAST_NODES = (
     (
         Path("apps/cli/tests/secrets/host_launch_security_test.py"),
@@ -106,6 +108,18 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
     # Its selectors follow the page the web app draws.
     Path("stack/runner/src/metrics_book_runner/page_powerpoint_capture.py"): (
         Path("apps/web/src/pages/content.test.tsx"),
+    ),
+    # One example holds the api's count and the renderer's address to one spelling.
+    Path("apps/api/src/services/page-export-address.ts"): (
+        Path("stack/runner/tests/jobs/test_page_address.py"),
+    ),
+    Path("apps/api/src/services/page-export-address.example.json"): (
+        Path("apps/api/src/services/page-export-address.test.ts"),
+        Path("stack/runner/tests/jobs/test_page_address.py"),
+    ),
+    Path("stack/runner/src/metrics_book_runner/jobs/report_previews.py"): (
+        Path("apps/api/src/services/page-export-address.test.ts"),
+        Path("stack/runner/tests/jobs/test_page_address.py"),
     ),
 }
 # A change to a step of the chain can pass every test beside it and still lock or
@@ -426,11 +440,11 @@ def _beside(path: Path) -> Iterator[Path]:
                     if is_test(test)
                     and (path.parent == COMMANDS or importing.search(test.read_text()))
                 )
-        yield from TESTS_ELSEWHERE.get(path, ())
     elif path.suffix in SCRIPT_SOURCE:
         for suffix in SCRIPT_SOURCE:
             yield path.parent / f"{name}.test{suffix}"
             yield path.parent / f"{name}_security_test{suffix}"
+    yield from TESTS_ELSEWHERE.get(path, ())
 
 
 def _collected_files(tests: Sequence[Path], marker: str) -> list[str]:

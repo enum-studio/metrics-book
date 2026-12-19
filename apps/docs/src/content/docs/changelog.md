@@ -13,7 +13,107 @@ To upgrade:
 
 - Run `mb access policies sync` to get the new rule. Until then nobody may start a run.
 - Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
-- Migration 0147 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` first.
+- Migration 0151 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` first.
+
+## 0.5.24 (2026-12-19)
+
+Project format 4. To upgrade: `mb upgrade 0.5.24`.
+
+Three migrations, `0144` to `0146`, apply themselves when the api starts. Email and
+Slack messages for alerts stay off until a project turns a channel on.
+
+**Choose the columns behind a number.** A project can now say which columns the
+rows behind a number show, in order, in `semantic/metric_values.yml`:
+
+```yaml
+rows:
+  fct_order_lines:
+    - fct_orders.order_number
+    - dim_products.product_title
+    - fct_order_lines.quantity
+```
+
+The key is the model one row stands for. A column may come from another model
+that each row finds one of. `mb metric columns` lists the columns a model can
+take, and `mb check` refuses one that would repeat rows, or whose model more than
+one way leads to. Ids that were not
+chosen leave the panel and stay in the CSV. The panel, `get_metric_rows`,
+`mb metric rows` and the CSV share the choice. A name links to its entity page.
+
+One metric can have its own columns, which go before the model's:
+
+```yaml
+metrics:
+  sales.total_refunds:
+    rows:
+      fct_order_lines:
+        - fct_orders.order_number
+        - fct_order_lines.refunded_quantity
+```
+
+**Rows that add nothing leave the list.** This changes every project's lists and
+their CSV files. The rows behind a sum or a count no longer hold those whose value
+is 0 or empty, and the panel says how many of how many it shows. Behind an
+average, a median, a lowest and a highest value a 0 counts and stays, and only
+rows without a value go. The check against the number is unchanged. In the API,
+`rows.listed` counts the rows in the list, the new `rows.left_out` those left out,
+and `rows.total` both. Rows the number itself skips, such as those without the
+field it averages, are in none of the three.
+
+**What changes without a choice.** Where a foreign key leads to an entity page's
+model over a `one_way` relationship, the list now shows that page's label in the
+place of the id, and links it. The id stays in the CSV. A label with a policy tag
+is never filled in, nor one whose id has a tag: choose it to show it. `mb metric rows` as text
+now prints the columns a person sees; `--json` prints all of them. No project has
+to change anything.
+
+A list no longer shows another model's columns where more than one join may lead to
+it. That holds for a distinct count whose dataset has two ways to the thing it
+counts, for a metric that joins the model itself with `with_relationships`, and where
+an interval join (`many_to_many`) joins the same two models as the join to the
+column. The list shows the id. In a dataset with an interval join anywhere, columns
+of other models may be missing until the catalog job has run once on this version:
+an older catalog does not say which joins are interval joins.
+
+**Upgrade the deployment before you use this version's `mb metric rows`.** Against an
+older API it stops with `remote.protocol` and asks you to check the versions.
+
+- Keep a search's match in sight and call the pinned numbers standard ([#832](https://github.com/enum-studio/metrics-book/pull/832))
+- Ask about mb commands, not about text that mentions them ([#831](https://github.com/enum-studio/metrics-book/pull/831))
+- Share the team choice and show the arrow on the budget owner group ([#830](https://github.com/enum-studio/metrics-book/pull/830))
+- Hold the layout only for what a resize would lose ([#820](https://github.com/enum-studio/metrics-book/pull/820))
+- Show the rows a reader has open in every export ([#819](https://github.com/enum-studio/metrics-book/pull/819))
+- Read a table with period: false without a period on every path ([#817](https://github.com/enum-studio/metrics-book/pull/817))
+- Put teams first in the role window and fold the budget owner roles ([#816](https://github.com/enum-studio/metrics-book/pull/816))
+- Lead a team member's home with the team's numbers ([#815](https://github.com/enum-studio/metrics-book/pull/815))
+- Send a Slack reply only to the account the thread is with ([#814](https://github.com/enum-studio/metrics-book/pull/814))
+- Keep what is typed through a resize, and say where a header differs ([#813](https://github.com/enum-studio/metrics-book/pull/813))
+- Reserve every core setting and keep its two guards running ([#812](https://github.com/enum-studio/metrics-book/pull/812))
+- Read the metric tree from semantic/metric_tree.yml too ([#811](https://github.com/enum-studio/metrics-book/pull/811))
+- Put tabs and filters no layout row holds after the title ([#810](https://github.com/enum-studio/metrics-book/pull/810))
+- Reserve the two newest core settings and guard them in every light run ([#809](https://github.com/enum-studio/metrics-book/pull/809))
+- Let a project choose the columns behind a number ([#808](https://github.com/enum-studio/metrics-book/pull/808))
+- Open a table's row into its parts on the screen ([#807](https://github.com/enum-studio/metrics-book/pull/807))
+- Index runs by their start, and finish three points on Data sources ([#806](https://github.com/enum-studio/metrics-book/pull/806))
+- Correct the CLI tests that fail on main ([#805](https://github.com/enum-studio/metrics-book/pull/805))
+- Keep tabs under the title on paper and narrow windows ([#804](https://github.com/enum-studio/metrics-book/pull/804))
+- Draw each width's header from the page's layout ([#802](https://github.com/enum-studio/metrics-book/pull/802))
+- Prove a table's finer dimension and name what an opened row reads ([#801](https://github.com/enum-studio/metrics-book/pull/801))
+- Draw a note's actions as quiet text ([#800](https://github.com/enum-studio/metrics-book/pull/800))
+- Update the documentation in the same change as the logic ([#799](https://github.com/enum-studio/metrics-book/pull/799))
+- Specify table rows that fold out into a finer dimension ([#798](https://github.com/enum-studio/metrics-book/pull/798))
+- Mark an unfinished step on tiles and in Markdown ([#797](https://github.com/enum-studio/metrics-book/pull/797))
+- Build each page part from a renderer of its own ([#795](https://github.com/enum-studio/metrics-book/pull/795))
+- Redesign Data sources around whether the data is fresh ([#794](https://github.com/enum-studio/metrics-book/pull/794))
+- Set the freshness part to icon and say which layout keys do nothing yet ([#793](https://github.com/enum-studio/metrics-book/pull/793))
+- Write the core's two page layouts as data and draw pages from them ([#792](https://github.com/enum-studio/metrics-book/pull/792))
+- Give the alert charts a value axis ([#791](https://github.com/enum-studio/metrics-book/pull/791))
+- Draw whole steps over a finished period and keep dashes for comparisons ([#790](https://github.com/enum-studio/metrics-book/pull/790))
+- Send one message per alert and period by email and Slack ([#789](https://github.com/enum-studio/metrics-book/pull/789))
+- Show one inbox entry per alert and period ([#788](https://github.com/enum-studio/metrics-book/pull/788))
+- Count a run only for the pipelines it reached, and start check:ui under plain node ([#787](https://github.com/enum-studio/metrics-book/pull/787))
+- Open one alert from its link, on the period its notification was sent for ([#785](https://github.com/enum-studio/metrics-book/pull/785))
+- Design starting a run from Data sources ([#780](https://github.com/enum-studio/metrics-book/pull/780))
 
 ## 0.5.23 (2026-12-18)
 

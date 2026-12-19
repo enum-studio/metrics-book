@@ -20,12 +20,15 @@ import {
   type Entity,
   entityHead,
   entityQuery,
+  keyList,
   openable,
   type EntityParameter,
   useEntityName,
   withEntity,
   shownField,
 } from "./entity";
+import { NarrowedLine } from "./narrowed-line";
+import { asHeld, narrowedBy, outsideOf, type Chosen } from "./narrowing";
 import { useNameOf, useValueNames } from "./value-names";
 import type { FilterSearch } from "./filters";
 import { whenIdle } from "./last-view";
@@ -53,6 +56,8 @@ function usePaused(text: string) {
   return paused;
 }
 
+const NO_NARROWERS: readonly Chosen[] = [];
+
 /**
  * A dimension's values by name, searched by name or key, however many there
  * are: past the first 1,000 a search asks the warehouse. `row` draws each one,
@@ -64,6 +69,7 @@ export function ChoiceList({
   hidden,
   accepts = () => true,
   chosen = [],
+  within = NO_NARROWERS,
   row,
 }: {
   parameter: EntityParameter;
@@ -74,24 +80,39 @@ export function ChoiceList({
   accepts?: (key: string) => boolean;
   /** Values already chosen: listed too when the data no longer holds them. */
   chosen?: readonly string[];
+  /** The other chosen filters that narrow this list. */
+  within?: readonly Chosen[];
   /** `shown` is the name as a person reads it; `name` is as stored. */
-  row: (entity: Entity & { shown: string }, shared: boolean) => ReactNode;
+  row: (
+    entity: Entity & { shown: string },
+    shared: boolean,
+    /** A chosen value the narrowing leaves out. */
+    missing: boolean,
+  ) => ReactNode;
 }) {
   const rows = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [showsAll, setShowsAll] = useState(false);
+  const by = showsAll ? NO_NARROWERS : within;
   const [text, setText] = useState("");
   const nameOf = useNameOf();
   const search = text.trim();
   const paused = usePaused(search);
-  const all = useQuery(entitiesQuery(parameter));
+  const all = useQuery(entitiesQuery(parameter, "", by));
+  // What the narrowing left out stays marked while every value shows.
+  const narrow = useQuery(entitiesQuery(parameter, "", within));
+  const narrowing = narrowedBy(narrow, within);
+  const { outside, marked } = outsideOf(chosen, keyList(narrow.data));
+  const narrows = !showsAll && narrowing.length > 0;
   // The whole list is searched here; a cut one asks for the rest.
   const asks = all.data?.cut === true && paused !== "";
   const rest = useQuery({
-    ...entitiesQuery(parameter, paused),
+    ...entitiesQuery(parameter, paused, by),
     ...(!asks && { enabled: false }),
   });
   // That search reads names; this one finds an exact key.
   const exact = useQuery({
-    ...entityQuery(parameter, paused),
+    ...entityQuery(parameter, paused, by),
     ...(!asks && { enabled: false }),
   });
   const searching =
@@ -109,7 +130,12 @@ export function ChoiceList({
         ...(asks
           ? [...(rest.data?.entities ?? []), ...(exact.data?.entities ?? [])]
           : []),
-      ].map((each) => [each.key, each]),
+      ]
+        .map((each) => ({
+          ...each,
+          key: asHeld(each.key, chosen, all.data?.numeric),
+        }))
+        .map((each) => [each.key, each]),
     ).values(),
   ]
     .filter(
@@ -122,7 +148,14 @@ export function ChoiceList({
         ) ||
           key.toLowerCase().includes(sought)),
     )
-    .sort((a, b) => a.name.localeCompare(b.name))
+    // Those the narrowing leaves out come first, to be unticked. During a
+    // search they come last: Enter takes the first row, and would untick one.
+    .sort(
+      (a, b) =>
+        (search === "" ? 1 : -1) *
+          (Number(outside.includes(b.key)) - Number(outside.includes(a.key))) ||
+        a.name.localeCompare(b.name),
+    )
     .map((each) => ({
       ...each,
       shown: nameOf(each.name, shownField(parameter, each)),
@@ -139,6 +172,7 @@ export function ChoiceList({
   return (
     <>
       <input
+        ref={searchBox}
         type="search"
         className="field pop-search"
         aria-label={`Search ${what}`}
@@ -154,24 +188,43 @@ export function ChoiceList({
           rows.current?.querySelector<HTMLElement>("a, button, input")?.click();
         }}
       />
+      <NarrowedLine
+        by={narrowing}
+        all={showsAll}
+        showAll={() => {
+          setShowsAll(true);
+          // Its button leaves with the press.
+          searchBox.current?.focus();
+        }}
+      />
       <RequestFailure error={error} />
       {error === null && (all.isPending || searching) && (
         <p role="status" className="pop-note">
           {searching ? "Searching" : "Loading the list"}
         </p>
       )}
-      {error === null && !all.isPending && !searching && found.length === 0 && (
-        <p role="status" className="pop-note">
-          {all.data?.masked === true
-            ? hidden
-            : search === ""
-              ? "Nothing to choose from."
-              : "Nothing matches."}
-        </p>
-      )}
+      {error === null &&
+        !all.isPending &&
+        !searching &&
+        (found.length === 0 ||
+          (narrows && all.data?.entities.length === 0)) && (
+          <p role="status" className="pop-note">
+            {all.data?.masked === true
+              ? hidden
+              : narrows
+                ? "No value matches."
+                : search === ""
+                  ? "Nothing to choose from."
+                  : "Nothing matches."}
+          </p>
+        )}
       <div ref={rows} className="contents">
         {found.map((each) =>
-          row(each, (names.get(each.shown)?.length ?? 0) > 1),
+          row(
+            each,
+            (names.get(each.shown)?.length ?? 0) > 1,
+            marked.includes(each.key),
+          ),
         )}
       </div>
       {all.data?.cut === true && search === "" && (
@@ -218,6 +271,7 @@ function EntityList({
               entities: [{ key: each.key, name: each.name }],
               cut: false,
               masked: false,
+              by: [],
             });
             picked?.();
           }}

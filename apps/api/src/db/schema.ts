@@ -456,7 +456,7 @@ export const auditEvent = pgTable(
   (table) => [
     check(
       "audit_event_principal_kind_check",
-      sql`${table.principalKind} in ('person', 'service_account', 'anonymous', 'system')`,
+      sql`${table.principalKind} in ('person', 'service_account', 'anonymous', 'system', 'channel')`,
     ),
     check(
       "audit_event_via_check",
@@ -2486,6 +2486,9 @@ const alertFiltersCheck = (filters: AnyPgColumn) =>
 /** A personal or team alert's one breakdown, a `model.field`, or none. */
 const alertBreakdownCheck = (breakdown: AnyPgColumn) =>
   sql`${breakdown} is null or public.alert_field_valid(${breakdown})`;
+/** At most `count` emails and Slack messages per day, week or month, or no limit. */
+const alertMaxMessagesCheck = (limit: AnyPgColumn) =>
+  sql`${limit} is null or public.alert_max_messages_valid(${limit})`;
 
 export const personalAlertRule = pgTable(
   "personal_alert_rule",
@@ -2501,8 +2504,11 @@ export const personalAlertRule = pgTable(
     severity: text("severity").notNull(),
     filters: jsonb("filters").notNull().default([]),
     breakdown: text("breakdown"),
+    maxMessages: jsonb("max_messages"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
+    // When it last started over. Only alert_rule_reset of 0149 sets it.
+    resetAt: timestamp("reset_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2533,6 +2539,10 @@ export const personalAlertRule = pgTable(
     check(
       "personal_alert_rule_breakdown",
       alertBreakdownCheck(table.breakdown),
+    ),
+    check(
+      "personal_alert_rule_max_messages",
+      alertMaxMessagesCheck(table.maxMessages),
     ),
   ],
 );
@@ -2593,8 +2603,11 @@ export const teamAlertRule = pgTable(
     severity: text("severity").notNull(),
     filters: jsonb("filters").notNull().default([]),
     breakdown: text("breakdown"),
+    maxMessages: jsonb("max_messages"),
     enabled: boolean("enabled").notNull().default(true),
     revision: uuid("revision").notNull().defaultRandom(),
+    // When it last started over. Only alert_rule_reset of 0149 sets it.
+    resetAt: timestamp("reset_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2621,6 +2634,10 @@ export const teamAlertRule = pgTable(
     check("team_alert_rule_condition", alertConditionCheck(table.condition)),
     check("team_alert_rule_filters", alertFiltersCheck(table.filters)),
     check("team_alert_rule_breakdown", alertBreakdownCheck(table.breakdown)),
+    check(
+      "team_alert_rule_max_messages",
+      alertMaxMessagesCheck(table.maxMessages),
+    ),
   ],
 );
 
@@ -3213,6 +3230,9 @@ export const alertCheck = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     evaluated: integer("evaluated").notNull().default(0),
     failures: integer("failures").notNull().default(0),
+    /** Tries that met a failure that can pass; another waits until `not_before`. */
+    attempts: integer("attempts").notNull().default(0),
+    notBefore: timestamp("not_before", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -3231,6 +3251,9 @@ export const alertCheck = pgTable(
       "alert_check_counts",
       sql`${table.evaluated}>=0 and ${table.failures}>=0`,
     ),
+    // Not that only a pending check waits: an api from before the wait ends a
+    // check without clearing it, and must be able to after a rollback.
+    check("alert_check_attempts", sql`${table.attempts} between 0 and 3`),
     check(
       "alert_check_datasets",
       sql`cardinality(${table.datasets}) <= 1000 and array_position(${table.datasets},null) is null`,
@@ -3257,7 +3280,12 @@ export const notification = pgTable(
     recipientUserId: text("recipient_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** `alert`, or `question` for an event on a question (docs/decisions/saved_usage_questions.md). */
+    /**
+     * `alert`, `question` for an event on a question
+     * (docs/decisions/saved_usage_questions.md), or `delivery` for an admin:
+     * an alert did not reach its Slack channel. Its group says which and why,
+     * never a value (docs/decisions/notification_delivery.md).
+     */
     kind: text("kind").notNull().default("alert"),
     rule: text("rule").notNull(),
     severity: text("severity"),
@@ -3308,7 +3336,13 @@ export const notification = pgTable(
       and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null
       and cardinality(${table.unmaskedTags})=0
       and char_length(${table.questionLabel}) >= 1 and char_length(${table.questionLabel}) <= 200 and ${table.questionLabel} !~ '[[:cntrl:]]'
-      and char_length(${table.questionRoutedTo}) >= 1 and char_length(${table.questionRoutedTo}) <= 200 and ${table.questionRoutedTo} !~ '[[:cntrl:]]')`,
+      and char_length(${table.questionRoutedTo}) >= 1 and char_length(${table.questionRoutedTo}) <= 200 and ${table.questionRoutedTo} !~ '[[:cntrl:]]')
+      or (${table.kind}='delivery' and ${table.group} ?& array['alert','channel','reason'] and ${table.group} - array['alert','channel','reason']='{}'::jsonb
+      and ${table.rule}='delivery:'||(${table.group}->>'alert') and ${table.metric} is not null and ${table.period} is not null and ${table.severity} is null
+      and ${table.value} is null and ${table.change} is null and not ${table.withheld} and ${table.followUp} is null
+      and ${table.catalogSyncId} is null and ${table.semanticSourceDigest} is null and ${table.personalRuleId} is null and ${table.teamRuleId} is null
+      and ${table.questionId} is null and ${table.questionEvent} is null and ${table.questionLabel} is null and ${table.questionRoutedTo} is null
+      and cardinality(${table.unmaskedTags})=0)`,
     ),
     index("notification_question_idx").on(table.questionId),
     unique("notification_once").on(
@@ -3346,7 +3380,7 @@ export const notification = pgTable(
     ),
     check(
       "notification_link",
-      sql`(${table.kind}='alert' and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)`,
+      sql`(${table.kind} in ('alert','delivery') and ${table.link} ~ '^/catalog/metrics/[A-Za-z0-9_]+/[A-Za-z0-9_]+$') or (${table.kind}='question' and ${table.link}='/questions/'||${table.questionId}::text)`,
     ),
   ],
 );
@@ -3727,6 +3761,8 @@ export const alertMessageEvent = pgTable(
     state: jsonb("state").notNull(),
     payload: jsonb("payload"),
     emailDay: date("email_day"),
+    /** The message said it is the last its limit allows: `within` the limit, or the one `extra` over it. */
+    lastLine: text("last_line"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3762,7 +3798,11 @@ export const alertMessageEvent = pgTable(
     ),
     check(
       "alert_message_event_reason",
-      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed')`,
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','slack_user_not_found','provider_refused','channel_disabled','recipient_unavailable','sender_failed','no_longer_allowed','slack_user_changed','message_limit')`,
+    ),
+    check(
+      "alert_message_event_last_line",
+      sql`${table.lastLine} is null or ${table.lastLine} in ('within','extra')`,
     ),
     check(
       "alert_message_event_lifecycle",
@@ -3806,6 +3846,136 @@ export const alertMessageEvent = pgTable(
       .where(
         sql`${table.channel}='email' and ${table.kind}='changed' and (${table.status} in ('pending','sending') or ${table.releasedAt} is not null)`,
       ),
+  ],
+);
+
+/**
+ * One send of a project alert to a Slack channel of stack.yml, by the name the
+ * project gives it: its first message of a period, or a later value in its
+ * thread. The sender alone knows the channel's Slack id from stack.yml, and
+ * stores where the message went. The functions of 0148 are the only writers.
+ */
+export const alertChannelEvent = pgTable(
+  "alert_channel_event",
+  {
+    channel: text("channel").notNull(),
+    rule: text("rule").notNull(),
+    period: date("period").notNull(),
+    sequence: integer("sequence").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("pending"),
+    reason: text("reason"),
+    /** Sends that surely never left; the next waits until `not_before`. */
+    tries: integer("tries").notNull().default(0),
+    notBefore: timestamp("not_before", { withTimezone: true }),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+    handle: uuid("handle"),
+    reviewPending: boolean("review_pending").notNull().default(false),
+    accessRevision: bigint("access_revision", { mode: "bigint" }),
+    approved: boolean("approved").notNull().default(false),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    state: jsonb("state").notNull(),
+    payload: jsonb("payload"),
+    slackChannel: text("slack_channel"),
+    slackTs: text("slack_ts"),
+    /** The message said it is the last its limit allows: `within` the limit, or the one `extra` over it. */
+    lastLine: text("last_line"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "alert_channel_event_pk",
+      columns: [table.channel, table.rule, table.period, table.sequence],
+    }),
+    check(
+      "alert_channel_event_channel",
+      sql`${table.channel} ~ '^[a-z][a-z0-9_]{0,39}$'`,
+    ),
+    check(
+      "alert_channel_event_rule",
+      sql`${table.rule} ~ '^[a-z][a-z0-9_]{0,249}$'`,
+    ),
+    check("alert_channel_event_sequence", sql`${table.sequence} >= 1`),
+    check(
+      "alert_channel_event_kind",
+      sql`${table.kind} in ('fired','changed')`,
+    ),
+    check(
+      "alert_channel_event_reason",
+      sql`${table.reason} is null or ${table.reason} in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy','message_limit')`,
+    ),
+    check(
+      "alert_channel_event_last_line",
+      sql`${table.lastLine} is null or ${table.lastLine} in ('within','extra')`,
+    ),
+    check(
+      "alert_channel_event_lifecycle",
+      sql`(${table.status}='pending' and ${table.reason} is null and ${table.attemptedAt} is null and ${table.handle} is null) or (${table.status}='sending' and ${table.reason} is null and ${table.attemptedAt} is not null and ${table.handle} is not null) or (${table.status}='done' and ${table.reason}='ok' and ${table.attemptedAt} is not null) or (${table.status}='failed' and ${table.reason} is not null and ${table.reason}<>'ok')`,
+    ),
+    check(
+      "alert_channel_event_tries",
+      // Not `between`: its dump has brackets that a restored database drops, and the
+      // restore test compares the two.
+      sql`${table.tries} >= 0 and ${table.tries} <= 3 and (${table.notBefore} is null or ${table.status}='pending')`,
+    ),
+    check(
+      "alert_channel_event_state",
+      sql`jsonb_typeof(${table.state})='object' and octet_length(${table.state}::text) <= 262144`,
+    ),
+    check(
+      "alert_channel_event_payload",
+      sql`(${table.payload} is null and not ${table.approved}) or (${table.payload} is null and ${table.status} in ('done','failed')) or (${table.status}='sending' and ${table.approved} and jsonb_typeof(${table.payload})='object' and octet_length(${table.payload}::text) <= 24000 and ${table.payload} ?& array['message','reply'] and ${table.payload} - array['message','reply'] = '{}'::jsonb and jsonb_typeof(${table.payload}->'message') in ('array','null') and jsonb_typeof(${table.payload}->'reply') in ('array','null'))`,
+    ),
+    check(
+      "alert_channel_event_thread",
+      sql`(${table.slackChannel} is null) = (${table.slackTs} is null) and (${table.slackChannel} is null or (${table.kind}='fired' and ${table.status}='done' and ${table.slackChannel} ~ '^[CG][A-Z0-9]{2,20}$' and ${table.slackTs} ~ '^[0-9]{10}\\.[0-9]{6}$'))`,
+    ),
+    index("alert_channel_event_due")
+      .on(table.createdAt)
+      .where(sql`${table.status}='pending'`),
+    uniqueIndex("alert_channel_event_handle")
+      .on(table.handle)
+      .where(sql`${table.handle} is not null`),
+    uniqueIndex("alert_channel_event_open")
+      .on(table.channel, table.rule, table.period)
+      .where(sql`${table.status} in ('pending','sending')`),
+  ],
+);
+
+/**
+ * Why the last check of a project alert sent nothing to a channel it names:
+ * one row per channel and alert, gone once a check could read it again. It
+ * holds no period, value or group. The functions of 0148 are the only writers.
+ */
+export const alertChannelRefusal = pgTable(
+  "alert_channel_refusal",
+  {
+    channel: text("channel").notNull(),
+    rule: text("rule").notNull(),
+    reason: text("reason").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "alert_channel_refusal_pk",
+      columns: [table.channel, table.rule],
+    }),
+    check(
+      "alert_channel_refusal_channel",
+      sql`${table.channel} ~ '^[a-z][a-z0-9_]{0,39}$'`,
+    ),
+    check(
+      "alert_channel_refusal_rule",
+      sql`${table.rule} ~ '^[a-z][a-z0-9_]{0,249}$'`,
+    ),
+    check(
+      "alert_channel_refusal_reason",
+      sql`${table.reason} in ('dataset_closed','row_rule','policy_tag','unavailable','too_many_groups')`,
+    ),
   ],
 );
 

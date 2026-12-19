@@ -14,7 +14,7 @@ anywhere: Claude Code, Codex and Cursor all read these files.
 Three designs shape the access model; read them before touching access:
 - People's access: `docs/specs/2026-11-07-people-access.md` and
   `docs/decisions/people_access.md`. Role assignments are database state,
-  changed through People or `mb` with a person's own sign-in, decided by
+  changed through Access or `mb` with a person's own sign-in, decided by
   Cerbos and written to a transactional audit. CLI writes need an explicit
   one-hour `access:write` grant with no refresh; a read login cannot change
   access. Impersonation is browser only, read only, and ends at 15 minutes.
@@ -39,7 +39,7 @@ first and a person second. Build what you would want in a project you had
 just taken over:
 - Files in the project are the interface. A command is a faster way to edit
   them, and `mb check` guards both routes.
-- People's role assignments are database state managed through People or
+- People's role assignments are database state managed through Access or
   `mb access`; policies and service-account declarations stay in git.
 - Team curation is database state managed through the screen or `mb curation`.
 - Nothing prompts except `mb secrets set` with a terminal attached, which
@@ -133,7 +133,7 @@ Break one and it is a security or correctness bug, not a style issue.
 14. No agent holds a production credential that can write. Definitions and
     deployments reach production through a reviewed pull request; agents
     check them read-only with `mb verify`. The access and curation exception is
-    changes made by a person through People, the curation screen or `mb`, with
+    changes made by a person through Access, the curation screen or `mb`, with
     their own sign-in and transactional audit. CLI changes need explicit
     `access:write`, at most one hour with no refresh; a read login cannot change
     access or curation. Agents run access-changing or curation-changing commands
@@ -299,8 +299,10 @@ uv run pytest apps/cli/tests/agent_first apps/cli/tests/dev/test_shipped_files.p
 ```
 
 The last two fail when a variable the api, the runner, an image or compose
-names is neither declared nor reserved: add it to `PROJECT_RESERVED_NAMES` in
-`secrets/manifest.py`, and to `NOT_SECRETS` in the test when it holds no secret.
+names is neither declared nor reserved. Declare a secret in `secrets/core.yml`.
+Add any other variable to `PROJECT_RESERVED_NAMES` in `secrets/manifest.py` and
+to `NOT_SECRETS` in the test. A string that only looks like one goes in
+`NOT_SETTINGS`. The two must run: a run that skips or leaves out either fails.
 
 | Tier | Target, not a measurement | Runs |
 |---|---|---|

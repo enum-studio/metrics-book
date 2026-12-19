@@ -4,6 +4,7 @@ import { treeQuery, type Tree } from "../../api/catalog";
 import { HintsDrawn } from "../../pages/hint";
 import { PreviewIdentity } from "../../pages/preview-context";
 import { Explained } from "../../shell/explained";
+import { shortText } from "../short-text";
 
 type Named = {
   dataset: string;
@@ -46,7 +47,13 @@ export function MetricName({
         .flatMap((domain) => domain.metrics)
         .find((each) => each.dataset === dataset && each.name === metric)
     : undefined;
-  const text = firstSentence(found?.summary ?? "");
+  const text = shortText(
+    firstSentence(found?.summary ?? ""),
+    (key) =>
+      tree?.domains
+        .flatMap((domain) => domain.metrics)
+        .find((each) => each.name === key)?.label,
+  );
   // Without a sentence there is no box, and a short name still says the full one.
   if (text === "" && found?.label != null && found.label !== children)
     return <span title={found.label}>{children}</span>;

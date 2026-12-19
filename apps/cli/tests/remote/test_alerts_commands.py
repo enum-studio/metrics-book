@@ -9,6 +9,7 @@ from transport_security_test import listener, send
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.remote import JsonObject, JsonValue
 from metrics_book.remote.store import LoginToken, write_login
 
 Serve = Callable[
@@ -77,7 +78,10 @@ def test_alert_preview_reports_failures_from_the_remote_harness(serve: Serve) ->
                 ),
             )
         )
-        send(request, json.dumps({"notifications": [], "failures": 2}).encode())
+        send(
+            request,
+            json.dumps({"notifications": [], "channels": [], "failures": 2}).encode(),
+        )
 
     with serve(respond) as origin:
         for output in (["--json"], []):
@@ -219,14 +223,25 @@ TEAM_ALERT = {
     "last_fired_at": None,
     "recipient_count": 12,
     "withheld": False,
+    "last_checked_at": "2026-12-19T08:12:00.000Z",
+    "checking": False,
+    "check_failed": False,
+    "check_retries": False,
     "filters": [],
     "by": None,
+    "max_messages": None,
 }
 
 
 UPDATE_OPTIONS = ["--team", "finance", "--id", ALERT_ID, "--expect-revision", REVISION]
 TEAM_PATH = f"/api/v1/teams/finance/alerts/{ALERT_ID}"
 TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
+RESET_RESULT: dict[str, object] = {
+    "applied": True,
+    "reset": True,
+    "id": ALERT_ID,
+    "period": "2026-12-18",
+}
 
 
 @pytest.mark.parametrize(
@@ -276,11 +291,54 @@ TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
             TEAM_RESULT,
         ),
         (
+            ["set", "--id", ALERT_ID, "--max-messages", "3/week"],
+            "PATCH",
+            f"/api/v1/me/alerts/{ALERT_ID}",
+            {"max_messages": {"count": 3, "per": "week"}},
+            {"id": ALERT_ID, "max_messages": {"count": 3, "per": "week"}},
+        ),
+        (
+            ["set", "--id", ALERT_ID, "--max-messages", "none"],
+            "PATCH",
+            f"/api/v1/me/alerts/{ALERT_ID}",
+            {"max_messages": None},
+            {"id": ALERT_ID, "max_messages": None},
+        ),
+        (
             ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
             "DELETE",
             f"{TEAM_PATH}?revision={REVISION}",
             None,
             {"applied": True, "removed": True, "id": ALERT_ID},
+        ),
+        (
+            ["reset", ALERT_ID],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset",
+            None,
+            RESET_RESULT,
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance"],
+            "POST",
+            TEAM_PATH + "/reset",
+            None,
+            RESET_RESULT,
+        ),
+        # The API decides a dry run too, so it says what a reset would say.
+        (
+            ["reset", ALERT_ID, "--dry-run"],
+            "POST",
+            f"/api/v1/me/alerts/{ALERT_ID}/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
+        ),
+        (
+            ["reset", ALERT_ID, "--team", "finance", "--dry-run"],
+            "POST",
+            TEAM_PATH + "/reset?dry_run=true",
+            None,
+            {**RESET_RESULT, "applied": False, "reset": False},
         ),
         (
             ["mute", ALERT_ID],
@@ -317,6 +375,7 @@ TEAM_RESULT = {"applied": True, "alert": TEAM_ALERT}
                             "condition": {"below": 38},
                             "filters": [],
                             "by": None,
+                            "max_messages": None,
                             "enabled": True,
                         },
                     }
@@ -360,6 +419,7 @@ def test_team_alert_requests(
     [
         ["set", "shop.sales", "--team", "finance", "--label", "Sales", "--above", "10"],
         ["set", *UPDATE_OPTIONS, "--pause"],
+        ["set", "--id", ALERT_ID, "--max-messages", "3/week"],
         ["remove", ALERT_ID, "--team", "finance", "--expect-revision", REVISION],
         ["mute", ALERT_ID],
         ["unmute", ALERT_ID],
@@ -378,6 +438,17 @@ def test_team_alert_preview_is_offline(arguments: list[str]) -> None:
     "arguments,field",
     [
         (["set", "shop.sales", "--label", "Sales", "--above", "1"], "team"),
+        (["set", "--id", ALERT_ID], "team"),
+        (["set", "--max-messages", "3/week"], "team"),
+        # A limit alone changes your own alert: nothing else is dropped in silence.
+        (
+            ["set", "--id", ALERT_ID, "--max-messages", "3/week", "--pause"],
+            "team",
+        ),
+        (
+            ["set", "--id", ALERT_ID, "--max-messages", "3/week", "--below", "0"],
+            "team",
+        ),
         (["set", "--team", "finance", "--id", ALERT_ID, "--pause"], "expect_revision"),
         (
             ["set", *UPDATE_OPTIONS, "--pause", "--resume"],
@@ -408,6 +479,11 @@ def test_alert_list_combines_scopes_and_groups_text(serve: Serve) -> None:
             "enabled",
             "filters",
             "by",
+            "max_messages",
+            "last_checked_at",
+            "checking",
+            "check_failed",
+            "check_retries",
         )
     }
     personal["channels"] = None
@@ -555,6 +631,20 @@ def test_team_alert_codes_are_declared_where_they_can_be_returned() -> None:
 
     for words in (["alerts", "set"], ["alerts", "list"], ["alerts", "mute"]):
         assert "alerts.not_team_editor" in codes_of(*words)
+    reset_only = {
+        f"alerts.{code}"
+        for code in (
+            "project_alert",
+            "paused",
+            "being_checked",
+            "being_sent",
+            "reset_recently",
+        )
+    }
+    assert reset_only <= set(codes_of("alerts", "reset"))
+    for command, refusals in listed.items():
+        if command != "alerts reset":
+            assert not reset_only & set(refusals), command
     editors = codes_of("curation", "alert-editors", "set")
     assert "alert_editors.not_member" in editors
     assert "alert_editors.unknown_team" in editors
@@ -755,6 +845,65 @@ def test_filter_usage_is_refused_with_its_fix(options: list[str], field: str) ->
     assert refusal["field"] == field and refusal["suggestion"]
 
 
+CREATE_OPTIONS = ["create", "shop.sales", "--label", "Sales", "--below", "100"]
+
+
+@pytest.mark.parametrize("command", [CREATE_OPTIONS, ["set", *UPDATE_OPTIONS]])
+@pytest.mark.parametrize(
+    ("text", "limit"),
+    [
+        ("3/week", {"count": 3, "per": "week"}),
+        ("1/day", {"count": 1, "per": "day"}),
+        (" 100/Month ", {"count": 100, "per": "month"}),
+        ("none", None),
+    ],
+)
+def test_max_messages_is_a_count_per_day_week_or_month(
+    command: list[str], text: str, limit: dict[str, object] | None
+) -> None:
+    reply = CliRunner().invoke(
+        app, ["alerts", *command, "--max-messages", text, "--dry-run", "--json"]
+    )
+    assert reply.exit_code == 0, reply.stdout
+    assert proposed_body(reply.stdout)["max_messages"] == limit
+
+
+@pytest.mark.parametrize("command", [CREATE_OPTIONS, ["set", *UPDATE_OPTIONS]])
+@pytest.mark.parametrize(
+    "text", ["0/week", "101/week", "3", "3/hour", "1.5/day", "-1/day", "03/day", ""]
+)
+def test_max_messages_is_refused_with_its_rule_and_fix(
+    command: list[str], text: str
+) -> None:
+    reply = CliRunner().invoke(
+        app, ["alerts", *command, "--max-messages", text, "--dry-run", "--json"]
+    )
+    assert reply.exit_code == 2, reply.stdout
+    refusal = json.loads(reply.stdout)["refusals"][0]
+    assert refusal["code"] == "usage"
+    assert refusal["field"] == "max_messages"
+    assert refusal["value"] == text
+    assert "1 to 100" in refusal["rule"]
+    assert "--max-messages 3/week" in refusal["suggestion"]
+
+
+@pytest.mark.parametrize(
+    ("limit", "shown"),
+    [
+        ({"count": 3, "per": "week"}, "at most 3 messages a week"),
+        ({"count": 1, "per": "day"}, "at most 1 message a day"),
+    ],
+)
+def test_a_limit_on_messages_reads_plainly_in_a_list(
+    limit: dict[str, JsonValue], shown: str
+) -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    row: dict[str, JsonValue] = {"id": "a1", "label": "Sales", "metric": "shop.sales"}
+    assert shown in alert_line({**row, "max_messages": limit})
+    assert "at most" not in alert_line({**row, "max_messages": None})
+
+
 def test_filters_read_plainly_in_a_list() -> None:
     from metrics_book.commands.alerts import alert_line
 
@@ -770,6 +919,32 @@ def test_filters_read_plainly_in_a_list() -> None:
         }
     )
     assert "orders.country in DK | SE; by orders.channel" in line
+
+
+def test_a_list_says_which_slack_channel_may_have_got_nothing() -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    def state(channel: str, state: str) -> JsonObject:
+        return {"channel": channel, "state": state, "message": None, "at": None}
+
+    line = alert_line(
+        {
+            "name": "sales_down",
+            "metric": "shop.sales",
+            "when": {"below": 100},
+            "severity": "warning",
+            "slack_channels": [
+                state("leadership", "not_sent"),
+                state("sales", "not_confirmed"),
+                state("support", "limited"),
+                state("board", "sent"),
+            ],
+        }
+    )
+    assert "Slack channel leadership not delivered" in line
+    assert "Slack channel sales not confirmed" in line
+    assert "Slack channel support held back by the message limit" in line
+    assert "board" not in line
 
 
 PREVIEW_ID = "5b4f2c1e-8d3a-4f6b-9c2e-1a7d0e9b3f42"

@@ -7,6 +7,7 @@ import { listSearch } from "../../url-state";
 import { DefinitionRow } from "../definition-rows";
 import { FolderList } from "../folder-list";
 import { otherNames, termFolders, title } from "./data";
+import { ShortText } from "../short-text";
 
 /** Every term by folder, as the metrics are: what it means and what else people call it. */
 export default function TermList() {
@@ -48,7 +49,7 @@ export default function TermList() {
               others.length > 0 ? `Also called ${others.join(", ")}` : undefined
             }
           >
-            {term.summary}
+            {term.summary && <ShortText text={term.summary} />}
           </DefinitionRow>
         );
       }}

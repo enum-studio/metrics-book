@@ -40,10 +40,15 @@ An ambiguous name lists only visible candidates.
 | `actions.field_unknown` | 400 | Send only the fields the action declares. When a nearest field exists: `Send "<field>", the nearest field.` |
 | `alert_editors.not_member` | 400 | Name only existing members of the team as editors. |
 | `alert_editors.unknown_team` | 400 | Use a team `shell.yml` declares that has active members; `suggestion` lists them. |
+| `alerts.being_checked` | 409 | Wait a few seconds for the alert's own check to end, then reset it. |
+| `alerts.being_sent` | 409 | Wait a minute for the message on its way to end, then reset the alert. |
 | `alerts.invalid_period` | 400 | Name the first day of a complete period on the alert's grain, as `suggestion` shows. |
 | `alerts.no_change` | 400 | Send at least one changed field. |
 | `alerts.not_team_editor` | 403 | Ask one of the team's alert editors, which `suggestion` names when there are any. |
-| `alerts.stale_revision` | 409 | Read the alert and send its current revision. |
+| `alerts.paused` | 409 | Resume the alert; it is checked at once. A paused alert has nothing to reset. |
+| `alerts.project_alert` | 409 | Send the id of a personal or team alert. A project alert changes in git. |
+| `alerts.reset_recently` | 409 | Wait until the time `suggestion` names; an alert is reset at most once in 10 minutes. |
+| `alerts.stale_revision` | 409 | Read the alert and send its current revision. A reset sends none: try it again. |
 | `alerts.team_limit` | 409 | Delete a team alert before creating another; a team keeps at most 32. |
 | `ambiguous_name` | 409 | Retry with one of the visible ids in the suggestion. |
 | `answer_budget_full` | 503 | Wait for `Retry-After`, or lower `limit`. |
@@ -134,7 +139,9 @@ An ambiguous name lists only visible candidates.
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
+| `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |
+| `pages.open_not_offered` | 400 | Use one of the keys `suggestion` lists, which name the tables of the page whose rows open, or leave the key out to read every row closed. |
 | `pages.split_not_offered` | 400 | Send one of the dimensions `suggestion` lists for the table in `field`, or leave the key out to read the split the page opens on. |
 | `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
 | `pins.limit` | 409 | Remove a pin with `DELETE /api/v1/me/pins` before adding another; you keep at most 50. |

@@ -28,7 +28,8 @@ def report_text(data: JsonValue) -> str:
             ("og_image", "Image"),
             ("folder", "Folder"),
         )
-        if key != "order" or key in data
+        # An order is often unset, and an owner is withheld from some callers.
+        if key not in ("owner", "order") or key in data
     )
 
 

@@ -46,6 +46,7 @@ import {
   routePaths,
   routeTableProblems,
   shotName,
+  REDIRECTS,
   SPEC_ROUTES,
 } from "./spec-routes.ts";
 
@@ -487,7 +488,8 @@ async function shoot(
       });
       if (!stacked) failures.push(`${name}: term rows do not stack on a phone`);
     }
-    const requested = new URL(address, stack.baseURL).pathname;
+    const requested =
+      REDIRECTS[route] ?? new URL(address, stack.baseURL).pathname;
     const ended = new URL(page.url()).pathname;
     if (ended !== requested)
       failures.push(

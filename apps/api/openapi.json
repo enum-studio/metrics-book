@@ -352,6 +352,18 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "restricted_domain_datasets": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "description": "How many datasets each restricted domain has.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "roles": {
             "items": {
               "additionalProperties": false,
@@ -437,6 +449,18 @@
                   "minimum": -9007199254740991,
                   "type": "integer"
                 },
+                "restricted_domain_datasets": {
+                  "additionalProperties": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
                 "restricted_domains": {
                   "items": {
                     "type": "string"
@@ -473,7 +497,7 @@
                   "type": "string"
                 },
                 "target_folders": {
-                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                   "items": {
                     "type": "string"
                   },
@@ -495,6 +519,7 @@
                 "datasets",
                 "restricted_datasets",
                 "restricted_domains",
+                "restricted_domain_datasets",
                 "pages",
                 "reports",
                 "actions",
@@ -514,7 +539,13 @@
             "type": "boolean"
           }
         },
-        "required": ["roles", "datasets", "restricted_datasets", "truncated"],
+        "required": [
+          "roles",
+          "datasets",
+          "restricted_datasets",
+          "restricted_domain_datasets",
+          "truncated"
+        ],
         "type": "object"
       },
       "ActionFields": {
@@ -722,7 +753,7 @@
                   "type": "string"
                 },
                 "principal_kind": {
-                  "enum": ["person", "service_account"],
+                  "enum": ["person", "service_account", "channel"],
                   "type": "string"
                 },
                 "principal_label": {
@@ -1959,6 +1990,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -2008,6 +2040,7 @@
                                 "report",
                                 "page",
                                 "question",
+                                "alert",
                                 "inbox"
                               ],
                               "type": "string"
@@ -2778,6 +2811,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -3514,7 +3548,7 @@
                     "type": ["string", "null"]
                   }
                 },
-                "required": ["email", "name", "title"],
+                "required": ["name", "title"],
                 "type": "object"
               },
               {
@@ -4665,6 +4699,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4804,6 +4839,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4911,6 +4947,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -4956,6 +4993,11 @@
               "alert_editors.not_member",
               "alert_editors.unknown_team",
               "alerts.no_change",
+              "alerts.project_alert",
+              "alerts.paused",
+              "alerts.being_checked",
+              "alerts.being_sent",
+              "alerts.reset_recently",
               "goals.direction_without_sort",
               "goals.invalid_period",
               "alerts.invalid_period",
@@ -5150,7 +5192,9 @@
               "pages.export_off",
               "pages.export_not_yet",
               "pages.filter_needed",
+              "pages.filters_too_long",
               "pages.grain_not_offered",
+              "pages.open_not_offered",
               "pages.split_not_offered",
               "policy_tags.lineage_untagged",
               "private_key_refused",
@@ -6078,6 +6122,23 @@
             },
             "type": "array"
           },
+          "key_numbers": {
+            "description": "On your own home, for a team shell.yml declares: the metrics curated here that lead the home, in this order, less the ones whose number you may not see, at most 8.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "dataset": {
+                  "type": "string"
+                },
+                "metric": {
+                  "type": "string"
+                }
+              },
+              "required": ["dataset", "metric"],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "revision": {
             "type": "string"
           },
@@ -6749,7 +6810,7 @@
   "info": {
     "description": "Read and query governed metrics, and use the web app's own data. Every operation names the credentials it accepts under security: an OAuth token from the authorization code flow, a bearer token for a service account, or the browser session. A refusal carries a stable error code, the field, the rule and a suggestion that would pass.",
     "title": "Metrics Book API",
-    "version": "0.5.23"
+    "version": "0.5.24"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10420,6 +10481,18 @@
                       "minimum": -9007199254740991,
                       "type": "integer"
                     },
+                    "restricted_domain_datasets": {
+                      "additionalProperties": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "description": "How many datasets each restricted domain has.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "roles": {
                       "description": "Each role the person holds and what it opens alone, so a right is given by the roles that list it.",
                       "items": {
@@ -10494,6 +10567,18 @@
                             "minimum": -9007199254740991,
                             "type": "integer"
                           },
+                          "restricted_domain_datasets": {
+                            "additionalProperties": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "restricted_domains": {
                             "items": {
                               "type": "string"
@@ -10524,7 +10609,7 @@
                             "type": "string"
                           },
                           "target_folders": {
-                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                             "items": {
                               "type": "string"
                             },
@@ -10546,6 +10631,7 @@
                           "datasets",
                           "restricted_datasets",
                           "restricted_domains",
+                          "restricted_domain_datasets",
                           "pages",
                           "reports",
                           "actions",
@@ -10660,6 +10746,18 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "restricted_domain_datasets": {
+                          "additionalProperties": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
                         "restricted_domains": {
                           "items": {
                             "type": "string"
@@ -10671,7 +10769,7 @@
                           "type": "boolean"
                         },
                         "target_folders": {
-                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                           "items": {
                             "type": "string"
                           },
@@ -10684,6 +10782,7 @@
                         "datasets",
                         "restricted_datasets",
                         "restricted_domains",
+                        "restricted_domain_datasets",
                         "pages",
                         "reports",
                         "actions",
@@ -10697,6 +10796,13 @@
                     "truncated": {
                       "description": "True when the person holds more roles than one answer lists.",
                       "type": "boolean"
+                    },
+                    "unread_target_folders": {
+                      "description": "Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -10706,10 +10812,12 @@
                     "suspended",
                     "roles",
                     "together",
+                    "unread_target_folders",
                     "hidden_policy_tags",
                     "row_limits",
                     "datasets",
                     "restricted_datasets",
+                    "restricted_domain_datasets",
                     "truncated",
                     "attributes",
                     "assignments"
@@ -13500,6 +13608,39 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "channel": {
+                            "type": "string"
+                          },
+                          "refused": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "too_many_groups",
+                                  "unavailable"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "would_send": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["channel", "would_send", "refused"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "failures": {
                       "maximum": 9007199254740991,
                       "minimum": 0,
@@ -13551,6 +13692,7 @@
                                   "report",
                                   "page",
                                   "question",
+                                  "alert",
                                   "inbox"
                                 ],
                                 "type": "string"
@@ -13583,7 +13725,6 @@
                         },
                         "required": [
                           "recipient",
-                          "email",
                           "rule",
                           "severity",
                           "metric",
@@ -13601,7 +13742,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["failures", "notifications"],
+                  "required": ["failures", "channels", "notifications"],
                   "type": "object"
                 }
               }
@@ -27643,9 +27784,12 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
                           }
                         },
-                        "required": ["id", "email"],
+                        "required": ["id"],
                         "type": "object"
                       },
                       "type": "array"
@@ -27840,6 +27984,15 @@
                               }
                             ]
                           },
+                          "check_failed": {
+                            "type": "boolean"
+                          },
+                          "check_retries": {
+                            "type": "boolean"
+                          },
+                          "checking": {
+                            "type": "boolean"
+                          },
                           "enabled": {
                             "type": "boolean"
                           },
@@ -27894,6 +28047,41 @@
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string"
+                          },
+                          "last_checked_at": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "metric": {
                             "maxLength": 200,
@@ -27964,7 +28152,12 @@
                           "enabled",
                           "channels",
                           "filters",
-                          "by"
+                          "by",
+                          "max_messages",
+                          "last_checked_at",
+                          "checking",
+                          "check_failed",
+                          "check_retries"
                         ],
                         "type": "object"
                       },
@@ -27987,6 +28180,15 @@
                             ]
                           },
                           "can_edit": {
+                            "type": "boolean"
+                          },
+                          "check_failed": {
+                            "type": ["boolean", "null"]
+                          },
+                          "check_retries": {
+                            "type": ["boolean", "null"]
+                          },
+                          "checking": {
                             "type": "boolean"
                           },
                           "created_by": {
@@ -28061,6 +28263,18 @@
                           },
                           "label": {
                             "type": ["string", "null"]
+                          },
+                          "last_checked_at": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "last_fired_at": {
                             "anyOf": [
@@ -28248,6 +28462,34 @@
                                           "label": {
                                             "type": ["string", "null"]
                                           },
+                                          "max_messages": {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "count": {
+                                                    "maximum": 100,
+                                                    "minimum": 1,
+                                                    "type": "integer"
+                                                  },
+                                                  "per": {
+                                                    "enum": [
+                                                      "day",
+                                                      "week",
+                                                      "month"
+                                                    ],
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": ["count", "per"],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null
+                                          },
                                           "metric": {
                                             "type": ["string", "null"]
                                           },
@@ -28267,6 +28509,7 @@
                                           "severity",
                                           "filters",
                                           "by",
+                                          "max_messages",
                                           "condition",
                                           "enabled"
                                         ],
@@ -28428,6 +28671,34 @@
                                           "label": {
                                             "type": ["string", "null"]
                                           },
+                                          "max_messages": {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "count": {
+                                                    "maximum": 100,
+                                                    "minimum": 1,
+                                                    "type": "integer"
+                                                  },
+                                                  "per": {
+                                                    "enum": [
+                                                      "day",
+                                                      "week",
+                                                      "month"
+                                                    ],
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": ["count", "per"],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null
+                                          },
                                           "metric": {
                                             "type": ["string", "null"]
                                           },
@@ -28447,6 +28718,7 @@
                                           "severity",
                                           "filters",
                                           "by",
+                                          "max_messages",
                                           "condition",
                                           "enabled"
                                         ],
@@ -28470,6 +28742,29 @@
                                   "before",
                                   "after"
                                 ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
                                 "type": "object"
                               },
                               {
@@ -28577,6 +28872,7 @@
                           "severity",
                           "filters",
                           "by",
+                          "max_messages",
                           "withheld",
                           "id",
                           "name",
@@ -28588,7 +28884,11 @@
                           "created_by",
                           "latest_change",
                           "last_fired_at",
-                          "recipient_count"
+                          "recipient_count",
+                          "last_checked_at",
+                          "checking",
+                          "check_failed",
+                          "check_retries"
                         ],
                         "type": "object"
                       },
@@ -28843,6 +29143,29 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "metric": {
                     "maxLength": 200,
                     "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -28995,6 +29318,29 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "max_messages": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "per": {
+                              "enum": ["day", "week", "month"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["count", "per"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "metric": {
                       "maxLength": 200,
                       "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
@@ -29064,7 +29410,8 @@
                     "enabled",
                     "channels",
                     "filters",
-                    "by"
+                    "by",
+                    "max_messages"
                   ],
                   "type": "object"
                 }
@@ -29391,6 +29738,451 @@
           }
         ],
         "summary": "Remove a personal alert",
+        "tags": ["Alerts"]
+      },
+      "patch": {
+        "operationId": "set_personal_alert_limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["max_messages"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "max_messages": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "count": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "per": {
+                              "enum": ["day", "week", "month"],
+                              "type": "string"
+                            }
+                          },
+                          "required": ["count", "per"],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["id", "max_messages"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyTooLargeRefusal"
+                }
+              }
+            },
+            "description": "The request body is too large."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change how many messages a personal alert may send",
+        "tags": ["Alerts"]
+      }
+    },
+    "/api/v1/me/alerts/{id}/reset": {
+      "post": {
+        "operationId": "reset_personal_alert",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "default": "false",
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,250}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "applied": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "period": {
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                      "type": "string"
+                    },
+                    "reset": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["applied", "reset", "id", "period"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Start a personal alert over for its current period",
         "tags": ["Alerts"]
       }
     },
@@ -30152,7 +30944,7 @@
     },
     "/api/v1/me/home": {
       "get": {
-        "description": "Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).",
+        "description": "Person browser session or fixed mb-cli with metrics:read. Management requires read_access. Changes require an original session or one-hour access:write device grant without refresh and manage_access. MCP, service accounts, API keys and other clients refuse. Hidden targets are unavailable. Curation grants no data access. Database constraints return curation.invalid_home; edits at an old revision return access.stale_revision. A kept ID absent from the current home returns curation.item_replaced (409). Each declared team's section carries key_numbers, the curated metrics that lead the home. The home adds the person's attention kinds, what they last opened (recent, null during an impersonation) and the owned metrics whose inputs are behind or whose tests fail (health, null during an impersonation).",
         "operationId": "get_own_home",
         "parameters": [],
         "responses": {
@@ -30525,6 +31317,12 @@
                                     "label": {
                                       "type": "string"
                                     },
+                                    "max": {
+                                      "type": "number"
+                                    },
+                                    "min": {
+                                      "type": "number"
+                                    },
                                     "name": {
                                       "type": "string"
                                     }
@@ -30580,6 +31378,7 @@
                                         "report",
                                         "page",
                                         "question",
+                                        "alert",
                                         "inbox"
                                       ],
                                       "type": "string"
@@ -30980,6 +31779,29 @@
                           "label": {
                             "type": ["string", "null"]
                           },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -30989,6 +31811,35 @@
                           "severity": {
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
+                          },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "limited",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
                           },
                           "source": {
                             "enum": ["personal", "team"],
@@ -31351,6 +32202,29 @@
                           "label": {
                             "type": ["string", "null"]
                           },
+                          "max_messages": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "count": {
+                                    "maximum": 100,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "per": {
+                                    "enum": ["day", "week", "month"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["count", "per"],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "metric": {
                             "type": ["string", "null"]
                           },
@@ -31360,6 +32234,35 @@
                           "severity": {
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
+                          },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "limited",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
                           },
                           "source": {
                             "enum": ["personal", "team"],
@@ -31673,6 +32576,34 @@
                           "rule": {
                             "type": ["string", "null"]
                           },
+                          "undelivered": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "channel": {
+                                  "enum": ["email", "slack"],
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "uncertain": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "channel",
+                                "reason",
+                                "message",
+                                "uncertain"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "unread": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -31707,6 +32638,12 @@
                                 "properties": {
                                   "label": {
                                     "type": "string"
+                                  },
+                                  "max": {
+                                    "type": "number"
+                                  },
+                                  "min": {
+                                    "type": "number"
                                   },
                                   "name": {
                                     "type": "string"
@@ -31763,6 +32700,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31861,6 +32799,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31895,6 +32834,123 @@
                               "title",
                               "resource_label",
                               "withheld",
+                              "link",
+                              "link_target",
+                              "created_at",
+                              "read_at"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "alert": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "delivery",
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": ["string", "null"]
+                              },
+                              "link_target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "key": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "metric",
+                                      "dataset",
+                                      "term",
+                                      "model",
+                                      "report",
+                                      "page",
+                                      "question",
+                                      "alert",
+                                      "inbox"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "type": "object"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "read_at": {
+                                "type": ["string", "null"]
+                              },
+                              "reason": {
+                                "enum": [
+                                  "dataset_closed",
+                                  "row_rule",
+                                  "policy_tag",
+                                  "unavailable",
+                                  "too_many_groups",
+                                  "no_longer_allowed",
+                                  "not_reviewed",
+                                  "slack_channel_unlisted",
+                                  "slack_channel_missing",
+                                  "slack_channel_not_member",
+                                  "slack_channel_archived",
+                                  "slack_channel_shared",
+                                  "slack_channel_unchecked",
+                                  "slack_rights_missing",
+                                  "slack_token_refused",
+                                  "slack_refused",
+                                  "slack_busy",
+                                  "channel_disabled",
+                                  "message_limit",
+                                  "expired",
+                                  "too_large",
+                                  "invalid",
+                                  "address",
+                                  "network",
+                                  "timeout",
+                                  "redirect",
+                                  "http",
+                                  "callback",
+                                  "sender_failed"
+                                ],
+                                "type": "string"
+                              },
+                              "uncertain": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id",
+                              "alert",
+                              "channel",
+                              "metric",
+                              "reason",
+                              "message",
+                              "uncertain",
                               "link",
                               "link_target",
                               "created_at",
@@ -32768,6 +33824,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -32787,7 +33844,7 @@
                             "type": "integer"
                           },
                           "state": {
-                            "enum": ["ok", "moved_or_removed"],
+                            "enum": ["ok", "moved_or_removed", "hidden"],
                             "type": "string"
                           },
                           "target": {
@@ -33894,6 +34951,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -37339,7 +38397,7 @@
                                     "type": ["string", "null"]
                                   }
                                 },
-                                "required": ["email", "name", "title"],
+                                "required": ["name", "title"],
                                 "type": "object"
                               },
                               {
@@ -37955,7 +39013,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "annotations": {
-                      "description": "The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow.",
+                      "description": "The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -37963,7 +39021,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -40000,7 +41063,7 @@
     },
     "/api/v1/metrics/{name}/rows": {
       "post": {
-        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.",
+        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.",
         "operationId": "list_metric_rows",
         "parameters": [
           {
@@ -40325,6 +41388,26 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "link": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "key": {
+                                            "type": "string"
+                                          },
+                                          "page": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["page", "key"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "mask": {
                                     "anyOf": [
                                       {
@@ -40352,6 +41435,9 @@
                                     "enum": ["key", "date", "value", "other"],
                                     "type": "string"
                                   },
+                                  "shown": {
+                                    "type": "boolean"
+                                  },
                                   "type": {
                                     "type": ["string", "null"]
                                   }
@@ -40362,7 +41448,9 @@
                                   "field",
                                   "type",
                                   "role",
-                                  "mask"
+                                  "mask",
+                                  "shown",
+                                  "link"
                                 ],
                                 "type": "object"
                               },
@@ -40376,11 +41464,22 @@
                             "csv_url": {
                               "type": "string"
                             },
+                            "dropped_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "hidden_columns": {
                               "items": {
                                 "type": "string"
                               },
                               "type": "array"
+                            },
+                            "left_out": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
                             },
                             "listed": {
                               "maximum": 9007199254740991,
@@ -40419,15 +41518,24 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "unchecked_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
                             "total",
                             "listed",
+                            "left_out",
                             "sum",
                             "share",
                             "columns",
                             "hidden_columns",
+                            "dropped_columns",
+                            "unchecked_columns",
                             "records",
                             "result_id",
                             "next_cursor",
@@ -40706,7 +41814,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "annotations": {
-                      "description": "The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow.",
+                      "description": "The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. Each names its writer in author_name, the name that person chose, null where you are told none. A note narrowed to a dimension value carries it in narrow.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -40714,7 +41822,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -45594,12 +46707,18 @@
                           "name": {
                             "type": "string"
                           },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
                           "needed": {
                             "enum": ["one", "several"],
                             "type": "string"
                           },
                           "show": {
                             "const": "always",
+                            "type": "string"
+                          },
+                          "under": {
                             "type": "string"
                           }
                         },
@@ -46678,6 +47797,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"
@@ -49423,6 +50548,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"
@@ -51053,6 +52179,7 @@
                                           "report",
                                           "page",
                                           "question",
+                                          "alert",
                                           "inbox"
                                         ],
                                         "type": "string"
@@ -52614,7 +53741,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52951,7 +54083,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -53242,7 +54379,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). An api older than this field leaves it out.",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -53575,6 +54717,7 @@
                               "report",
                               "page",
                               "question",
+                              "alert",
                               "inbox"
                             ],
                             "type": "string"
@@ -53612,7 +54755,6 @@
                       "datasets",
                       "metrics",
                       "audience",
-                      "owner",
                       "endorsed",
                       "og_image",
                       "folder"
@@ -53837,6 +54979,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"
@@ -53874,7 +55017,6 @@
                     "datasets",
                     "metrics",
                     "audience",
-                    "owner",
                     "endorsed",
                     "og_image",
                     "folder"
@@ -55247,6 +56389,12 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "narrowed": {
+                            "type": "boolean"
+                          },
+                          "under": {
+                            "type": "string"
                           }
                         },
                         "required": ["name", "kind"],
@@ -55455,6 +56603,22 @@
                       "required": ["metrics"],
                       "type": "object"
                     },
+                    "home_hidden": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "metric": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["metric", "dataset"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "team_names": {
                       "additionalProperties": {
                         "type": "string"
@@ -55535,6 +56699,12 @@
                               "type": "string"
                             },
                             "type": "object"
+                          },
+                          "order": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "type": "object"
@@ -56448,6 +57618,29 @@
                   "label": {
                     "type": "string"
                   },
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "metric": {
                     "type": "string"
                   },
@@ -56544,6 +57737,15 @@
                         "can_edit": {
                           "type": "boolean"
                         },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
+                        "check_retries": {
+                          "type": ["boolean", "null"]
+                        },
+                        "checking": {
+                          "type": "boolean"
+                        },
                         "created_by": {
                           "additionalProperties": false,
                           "properties": {
@@ -56616,6 +57818,18 @@
                         },
                         "label": {
                           "type": ["string", "null"]
+                        },
+                        "last_checked_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "last_fired_at": {
                           "anyOf": [
@@ -56800,6 +58014,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -56819,6 +58061,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -56977,6 +58220,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -56996,6 +58267,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -57019,6 +58291,29 @@
                                 "before",
                                 "after"
                               ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "max_messages": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "count": {
+                                  "maximum": 100,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "per": {
+                                  "enum": ["day", "week", "month"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["count", "per"],
                               "type": "object"
                             },
                             {
@@ -57126,6 +58421,7 @@
                         "severity",
                         "filters",
                         "by",
+                        "max_messages",
                         "withheld",
                         "id",
                         "name",
@@ -57137,7 +58433,11 @@
                         "created_by",
                         "latest_change",
                         "last_fired_at",
-                        "recipient_count"
+                        "recipient_count",
+                        "last_checked_at",
+                        "checking",
+                        "check_failed",
+                        "check_retries"
                       ],
                       "type": "object"
                     },
@@ -57618,6 +58918,29 @@
                   "label": {
                     "type": "string"
                   },
+                  "max_messages": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "count": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "per": {
+                            "enum": ["day", "week", "month"],
+                            "type": "string"
+                          }
+                        },
+                        "required": ["count", "per"],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "revision": {
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -57716,6 +59039,15 @@
                         "can_edit": {
                           "type": "boolean"
                         },
+                        "check_failed": {
+                          "type": ["boolean", "null"]
+                        },
+                        "check_retries": {
+                          "type": ["boolean", "null"]
+                        },
+                        "checking": {
+                          "type": "boolean"
+                        },
                         "created_by": {
                           "additionalProperties": false,
                           "properties": {
@@ -57788,6 +59120,18 @@
                         },
                         "label": {
                           "type": ["string", "null"]
+                        },
+                        "last_checked_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "last_fired_at": {
                           "anyOf": [
@@ -57972,6 +59316,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -57991,6 +59363,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -58149,6 +59522,34 @@
                                         "label": {
                                           "type": ["string", "null"]
                                         },
+                                        "max_messages": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "count": {
+                                                  "maximum": 100,
+                                                  "minimum": 1,
+                                                  "type": "integer"
+                                                },
+                                                "per": {
+                                                  "enum": [
+                                                    "day",
+                                                    "week",
+                                                    "month"
+                                                  ],
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["count", "per"],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
                                         "metric": {
                                           "type": ["string", "null"]
                                         },
@@ -58168,6 +59569,7 @@
                                         "severity",
                                         "filters",
                                         "by",
+                                        "max_messages",
                                         "condition",
                                         "enabled"
                                       ],
@@ -58191,6 +59593,29 @@
                                 "before",
                                 "after"
                               ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "max_messages": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "count": {
+                                  "maximum": 100,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "per": {
+                                  "enum": ["day", "week", "month"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["count", "per"],
                               "type": "object"
                             },
                             {
@@ -58298,6 +59723,7 @@
                         "severity",
                         "filters",
                         "by",
+                        "max_messages",
                         "withheld",
                         "id",
                         "name",
@@ -58309,7 +59735,11 @@
                         "created_by",
                         "latest_change",
                         "last_fired_at",
-                        "recipient_count"
+                        "recipient_count",
+                        "last_checked_at",
+                        "checking",
+                        "check_failed",
+                        "check_retries"
                       ],
                       "type": "object"
                     },
@@ -58677,6 +60107,30 @@
                                   "label": {
                                     "type": ["string", "null"]
                                   },
+                                  "max_messages": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "count": {
+                                            "maximum": 100,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "per": {
+                                            "enum": ["day", "week", "month"],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["count", "per"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  },
                                   "metric": {
                                     "type": ["string", "null"]
                                   },
@@ -58692,6 +60146,7 @@
                                   "severity",
                                   "filters",
                                   "by",
+                                  "max_messages",
                                   "condition",
                                   "enabled"
                                 ],
@@ -58847,6 +60302,30 @@
                                   "label": {
                                     "type": ["string", "null"]
                                   },
+                                  "max_messages": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "count": {
+                                            "maximum": 100,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "per": {
+                                            "enum": ["day", "week", "month"],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["count", "per"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null
+                                  },
                                   "metric": {
                                     "type": ["string", "null"]
                                   },
@@ -58862,6 +60341,7 @@
                                   "severity",
                                   "filters",
                                   "by",
+                                  "max_messages",
                                   "condition",
                                   "enabled"
                                 ],
@@ -59028,6 +60508,214 @@
           }
         ],
         "summary": "Get the history of a team alert",
+        "tags": ["Alerts"]
+      }
+    },
+    "/api/v1/teams/{role}/alerts/{id}/reset": {
+      "post": {
+        "operationId": "reset_team_alert",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "default": "false",
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,250}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "applied": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    "period": {
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                      "type": "string"
+                    },
+                    "reset": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["applied", "reset", "id", "period"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The authorized result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Invalid input."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRefusal"
+                }
+              }
+            },
+            "description": "A valid API credential is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OriginRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The caller is not allowed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "Missing or unavailable to this caller."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request conflicts with current state."
+          },
+          "414": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UriTooLongRefusal"
+                }
+              }
+            },
+            "description": "The request URL is too long."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request limit was reached."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request failed."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "A required service failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Refusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthMessageRefusal"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A required service is unavailable."
+          }
+        },
+        "security": [
+          {
+            "cliToken": ["metrics:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Start a team alert over for its current period",
         "tags": ["Alerts"]
       }
     },

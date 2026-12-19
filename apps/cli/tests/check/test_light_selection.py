@@ -241,6 +241,15 @@ def test_every_module_tested_in_a_folder_named_for_it_selects_those_tests(
     assert missing == []
 
 
+def test_a_module_tested_elsewhere_selects_those_tests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(CORE)
+    for module, tests in TESTS_ELSEWHERE.items():
+        chosen = {each.path for each in select_tests([module])}
+        assert set(tests) <= chosen, module
+
+
 def test_the_chain_its_macros_and_fixtures_select_the_short_incremental_test(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -284,6 +293,7 @@ def test_a_new_variable_anywhere_runs_the_guards_of_reserved_names(
 ) -> None:
     monkeypatch.chdir(CORE)
     # A renamed test would otherwise leave the light set without a word.
+    assert len(FAST_NODES) == 2
     assert [n for path, n in FAST_NODES if f"def {n}(" not in path.read_text()] == []
     planned, _ = light_invocations(select_tests([Path(changed)]))
     tokens = [token for invocation in planned for token in invocation.argv]

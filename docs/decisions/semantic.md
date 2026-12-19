@@ -490,7 +490,7 @@ account removed from `service_accounts.yml` stops on the first request after
 the deploy (spec, Sign-in and tokens).
 
 The API reads service-account declarations at startup. People's assignments
-use Postgres, administered through People or `mb access` with transactional
+use Postgres, administered through Access or `mb access` with transactional
 audit, as approved in people_access.md. Cerbos's side is in place.
 
 Stops being right when an organisation needs an access change in seconds and a
@@ -1235,6 +1235,32 @@ Parsing first, tried alone, took that read to 433 ms and the start from 9.5 to
 When this stops being right: a project's kept plans take longer than the 2
 seconds to parse. The rest is then parsed beside the first readers again, so
 parse in a worker thread instead.
+
+## An interval join beside a plain one, 19 December 2026
+
+A list of rows takes a column of another model only where one way leads there. An
+interval join (`many_to_many`) makes a way unsure only where it joins the same two
+models as a step of that way. Elsewhere it is ignored.
+
+anfra 0.26.0 ranks a way over an interval join below every way without one, however
+short and wherever it is written. The one exception is an interval join between the
+two models of a plain join: anfra takes the one written first in `relationships:`.
+`apps/cli/tests/semantic_rules/test_rows_ways_against_anfra.py` compiles each shape
+on the pinned anfra.
+
+- Counting every interval join was refused. Memberships in force on a day lead from
+  the dates to the customers, so every order would lose its customer's name.
+- The written order is not used. The catalog does not hold it, and moving a line
+  would change a name without a sign.
+- An inactive interval join does not count. A metric can switch one on only by its
+  name, and then its list takes no column of another model at all.
+
+The catalog job writes `interval_joins` beside `uncatalogued_joins`: the pairs only
+interval joins join, each with whether one is active. A catalog from an older runner
+has none, so there every such pair counts as one more way until the job runs.
+
+When this stops being right: the test fails on a new anfra pin, or the catalog holds
+the order in which a dataset writes its joins.
 
 ## Answers warmed before readers ask, 11 December 2026
 

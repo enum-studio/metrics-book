@@ -496,6 +496,41 @@ def query_failure_code(status: int, error: str | None = None) -> str:
     return "preview_query_failed"
 
 
+# The filters that open rows of a table, and the refusals a part read of them may
+# get and still leave the file whole: the page writes why under the row
+# (partsRefused in apps/web/src/pages/blocks/table/data.ts, which a test keeps
+# equal). Each says what this reader may not see. A limit, an outage, an ended
+# sign-in or a query that did not run is none of them and fails the render. The
+# page marks its part reads with the header, which no custom block can send, so
+# every other query of the page fails the render as before.
+PART_READ_HEADER = "x-table-part-read"
+OPEN_ROWS_FILTER = re.compile(r"table\.[0-9]+\.[0-9]+\.open(?:all)?")
+PART_REFUSALS = frozenset(
+    {
+        "masked_field_denied",
+        "masked_field_use",
+        "policy_tags.lineage_untagged",
+        "row_scoped_expression",
+        "row_scoped_passthrough",
+    }
+)
+
+
+def part_refused(status: int, body: bytes) -> bool:
+    """Whether a part read was refused for what this reader may see."""
+    error = api_error(body)
+    if status != 403 or error is None:
+        return False
+    # A row rule the query's SQL could not prove, and no other `forbidden`.
+    return error in PART_REFUSALS or (
+        error == "forbidden" and json.loads(body).get("field") == "row_rules"
+    )
+
+
+def opens_rows(filters: dict[str, object] | None) -> bool:
+    return any(OPEN_ROWS_FILTER.fullmatch(name) for name in filters or {})
+
+
 def api_error(body: bytes) -> str | None:
     # A proxy in front of the API can answer with a body that is not JSON, and
     # a hostile one with JSON nested past the parser's recursion limit.
@@ -1057,8 +1092,12 @@ class BrowserRequests:
         alert_rules: tuple[str, ...] | None = None,
         page: str = "",
         public: str = "",
+        opens_rows: bool = False,
     ) -> None:
         self.kind = kind
+        # The export was asked with rows of a table open, so the page sends
+        # their part reads. Said by the job's filters, never by the page.
+        self.opens_rows = kind == "page" and opens_rows
         # The sign-in page, and a report or page preview, is opened at
         # PUBLIC_BASE_URL, the origin its content policy names, and every
         # request to exactly that origin is read from the api at the same
@@ -1361,14 +1400,20 @@ class BrowserRequests:
                 return
             if path == "/api/v1/query" and response.status >= 400:
                 error = api_error(response.body())
-                self.fail(
-                    query_failure_code(response.status, error),
-                    request.method,
-                    path,
-                    "answer",
-                    response.status,
-                    error,
-                )
+                # The page's own marker must still say that it drew the refusal.
+                if not (
+                    self.opens_rows
+                    and PART_READ_HEADER in request.headers
+                    and part_refused(response.status, response.body())
+                ):
+                    self.fail(
+                        query_failure_code(response.status, error),
+                        request.method,
+                        path,
+                        "answer",
+                        response.status,
+                        error,
+                    )
             elif path == "/api/v1/query" and response.status == 200:
                 self.result_ids.add(response.json()["result_id"])
             if path == "/api/v1/alerts" and 200 <= response.status < 300:
@@ -1545,6 +1590,34 @@ class BrowserRequests:
                     self.result_ids.add(result)
         route.fulfill(response=response)
         response.dispose()
+
+
+def page_address(
+    kind: str,
+    path: str,
+    theme: str,
+    output_format: str,
+    filters: dict[str, object] | None,
+) -> str:
+    """The path and query a page or report is drawn at.
+
+    The api counts an export's with `renderAddress` before it queues the file:
+    `page-export-address.example.json` beside it holds both to one spelling.
+    """
+    query = {"path": path, "theme": theme}
+    if output_format in {"pdf", "pptx"}:
+        # Open rows are named one by one, and the api refuses an address past
+        # 2,048 characters.
+        query |= {
+            "export": output_format,
+            "filters": json.dumps(
+                filters or {}, ensure_ascii=False, separators=(",", ":")
+            ),
+        }
+    elif filters:
+        query["filters"] = json.dumps(filters, ensure_ascii=False)
+    document = "/page-preview?" if kind == "page" else "/report-preview?"
+    return document + urlencode(query)
 
 
 def render(
@@ -1752,7 +1825,15 @@ def render_page(
     pending: list[tuple[str, object]] = []
     try:
         policy = BrowserRequests(
-            api, token, assets, datasets, kind, alert_rules, page=path, public=public
+            api,
+            token,
+            assets,
+            datasets,
+            kind,
+            alert_rules,
+            page=path,
+            public=public,
+            opens_rows=opens_rows(filters),
         )
 
         def guard(route: Route) -> None:
@@ -1829,23 +1910,7 @@ def render_page(
                 else policy.public + "/sign-in"
                 if kind == "sign_in"
                 else (policy.public or api)
-                + ("/page-preview?" if kind == "page" else "/report-preview?")
-                + urlencode(
-                    {
-                        "path": path,
-                        "theme": theme,
-                        **(
-                            {
-                                "export": output_format,
-                                "filters": json.dumps(filters or {}),
-                            }
-                            if output_format in {"pdf", "pptx"}
-                            else {"filters": json.dumps(filters, ensure_ascii=False)}
-                            if filters
-                            else {}
-                        ),
-                    }
-                ),
+                + page_address(kind, path, theme, output_format, filters),
                 timeout=remaining(60000),
             )
             if response is None or response.status != 200:

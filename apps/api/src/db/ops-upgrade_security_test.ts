@@ -594,7 +594,11 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0144_alert_message",
     "0145_run_started_index",
     "0146_alert_message_slack_user",
-    "0147_run_now",
+    "0147_alert_channel_reader",
+    "0148_alert_channel_messages",
+    "0149_alert_reset",
+    "0150_alert_message_limit",
+    "0151_run_now",
   ]);
   await upgrade(
     async (db) => {

@@ -313,6 +313,73 @@ def test_an_email_is_the_api_text_with_only_the_core_link_added(providers) -> No
         }
 
 
+WHEN = {"day": "today", "week": "this week", "month": "this month"}
+
+
+def last_line(per: str, to: str) -> str:
+    """The words for each place a message goes, which has a count of its own."""
+    if to == "channel":
+        return (
+            f"This is the last message from this alert in this channel {WHEN[per]} "
+            "(UTC). If it fires again, Metrics Book shows it."
+        )
+    return (
+        f"This is the last {to} from this alert {WHEN[per]}. "
+        "If it fires again, you will see it in Metrics Book."
+    )
+
+
+def last_block(per: str, to: str = "Slack message") -> dict[str, object]:
+    return {"type": "context", "elements": [text(last_line(per, to))]}
+
+
+@pytest.mark.parametrize("per", WHEN)
+@pytest.mark.parametrize("outcome", ["send", "withheld"])
+def test_the_last_message_a_limit_allows_ends_with_one_line_that_says_so(
+    providers, per: str, outcome: str
+) -> None:
+    requests, _ = providers
+    withheld = {} if outcome == "send" else {"outcome": "withheld", "payload": None}
+    plain = [release(**withheld), email_release(**withheld)]
+    if outcome == "send":
+        plain.append(reply_release())
+    for one in plain:
+        sent(copy.deepcopy(one))
+        without = json.loads(requests[-1][1])
+        database = Database({"handle": HANDLE, "last": per}, [None, one])
+        assert deliver(database) is True
+        assert database.finished()[0][1] == "ok"
+        body = json.loads(requests[-1][1])
+        if "blocks" in body:
+            assert body.pop("blocks") == [*without.pop("blocks"), last_block(per)]
+        else:
+            assert body.pop("text") == without.pop("text") + "\n\n" + last_line(
+                per, "email"
+            )
+            assert body.pop("html") == without.pop("html") + (
+                f"<p>{last_line(per, 'email')}</p>"
+            )
+        assert body == without
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        {"handle": HANDLE, "last": "year"},
+        {"handle": HANDLE, "last": "<b>day</b>"},
+        {"handle": HANDLE, "last": "day", "text": "x"},
+        {"last": "day"},
+    ],
+)
+def test_a_claim_names_a_known_window_or_sends_nothing(
+    providers, claim: dict[str, object]
+) -> None:
+    requests, _ = providers
+    with pytest.raises(ValueError, match="alert_message_take"):
+        deliver(Database(claim, [None, release()]))
+    assert requests == []
+
+
 def mutate(change: Callable[[Any], object]) -> dict[str, object]:
     payload: Any = {"message": copy.deepcopy(MESSAGE), "reply": None}
     change(payload)

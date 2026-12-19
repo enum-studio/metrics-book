@@ -16,9 +16,9 @@ All REST paths below are relative to `/api/v1`. The connector is `/api/mcp`.
 | `get_metric_rows` | `name`, optional `from`, `to`, `filters`, `part`, `page_size` | `POST /metrics/{name}/rows` |
 | `list_alert_recipients` | Optional `cursor` | `GET /me/alert-recipients` |
 | `list_personal_alerts` | none | `GET /me/alerts` |
-| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity` and `channels` | `POST /me/alerts` |
+| `create_personal_alert` | `label`, `metric`, `when`, `grain`, optional `severity`, `channels` and `max_messages` | `POST /me/alerts` |
 | `remove_personal_alert` | `id` | `DELETE /me/alerts/{id}` |
-| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity` and `notify` | None |
+| `draft_alert_rule` | `name`, `metric`, `when`, `grain`, optional `severity`, `notify` and `max_messages` | None |
 | `get_dataset`   | `name`, optional `fields` to read in full, each `model.field` | `GET /datasets/{name}`, which gives every field in full |
 | `get_term`      | `name` or alias                                         | `GET /terms/{name}`                  |
 | `trace_lineage` | `node`, `direction`, `level`, optional `depth`          | `GET /lineage/{node}`                |
@@ -67,6 +67,10 @@ assigned on the metric. Reassigning the metric updates who receives future alert
 | `none` | no list; `reason` says why and what would open it |
 
 Do not present the rows of a `differs` or `none` answer as the number's own. A ratio has one list per part: `parts` names them and `part` chooses one. The rows come to `part.value`, which is not the metric's own `value` where `part.name` is another name, as for `1 - avg(orders.discount)`. Pages default to 100 rows; continue with `get_query_page` and `rows.result_id`, or download `rows.csv_url`.
+
+Rows that add nothing are left out of the list and the CSV: those of 0 or without a value, or for an average, median, lowest or highest only those without one. `rows.listed` is how many the list holds, `rows.left_out` how many were left out and `rows.total` both together. Rows the number itself skips, such as those without the field it averages, are in none of the three. The query in `rows.aql` returns what `rows.total` counts.
+
+In `rows.columns`, `shown` marks the columns a person sees, first and in order: those the project chose for the metric or the model in `semantic/metric_values.yml`, or the first eight. The others are ids and further fields. `link` names the entity Page a value opens and the column that holds its key. `hidden_columns` are the ones you may not see, or whose join was refused; a field marked `hidden` in its model is not named there. `dropped_columns` were left out because joining their model would have removed rows from the list. `unchecked_columns` came over such a join where the rows could not be counted, so rows may be missing.
 
 Search returns small anchors with names, summaries, aliases, scores and template provenance. It defaults to 10 hits, with a maximum of 50. REST takes comma-separated `kinds` and textual booleans; MCP uses arrays and booleans. The kind `page` finds reports by title and by the question, decision and action of their `about:`; only Pages you may open are searched, by words alone.
 
@@ -168,7 +172,7 @@ Cerbos decides dataset access before the engine runs. Hidden and missing resourc
 
 `GET /api/v1/openapi.json` serves the OpenAPI document of the running version, and `GET /api/v1/brand.schema.json` the JSON schema of `/brand/brand.json`. Both need any credential and answer 401 without one. The checked-in [OpenAPI document](https://github.com/enum-studio/metrics-book/blob/main/apps/api/openapi.json) is the same file for a release. It is generated from the REST routes and is the authority for their request and response shapes. It covers `/api/v1`; the connector's OAuth routes are implemented separately. From 0.5.0, each release publishes a client typed from that document to npm at the release's version, `@metrics-book/client`, with the look as `@enum-studio/tokens`. The client ships the document as `@metrics-book/client/openapi.json`, so you can generate types without a credential. [Build your own frontend](/docs/guides/build-your-own-frontend/#use-the-typed-client) shows both credential modes and [what each credential can do](/docs/guides/build-your-own-frontend/#what-each-credential-can-do). The [CLI reference](/docs/reference/cli/commands/) documents the commands that call these services.
 
-For a shared alert, select any combination of the metric business owner, yourself and named people. In MCP, use `list_alert_recipients` to find a person, then pass `person:<id>` in `notify` when drafting the rule. Each person receives the alert once per selected channel.
+For a shared alert, select any combination of the metric business owner, yourself and named people. In MCP, use `list_alert_recipients` to find a person by name, then pass `person:<id>` in `notify` when drafting the rule. It answers addresses only to your own browser session and `mb`. Each person receives the alert once per selected channel.
 
 ## Team alerts
 
@@ -178,13 +182,23 @@ For a shared alert, select any combination of the metric business owner, yoursel
 `label`, `metric`, `when`, `grain`, `severity`, `enabled`, UUID `revision`,
 `muted`, `can_edit`, `created_by`, `latest_change`, `last_fired_at` and
 `recipient_count`. History snapshots contain `label`, `metric`, `condition`,
-`grain`, `severity` and `enabled`.
+`grain`, `severity`, `max_messages` and `enabled`.
+
+`max_messages` limits an alert's emails and Slack messages. It is `null` for no
+limit, or `{count, per}` with `count` from 1 to 100 and `per` one of `day`,
+`week` and `month`. It is optional when a personal or team alert is created, and
+in a PATCH `null` removes it. A personal alert's PATCH takes nothing else: the
+alert keeps its id, what it sent counts, and no check starts. In the inbox's `undelivered`, the reason
+`message_limit` marks a message that the limit held back.
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
-| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity` | `{applied, alert}` |
-| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `enabled` | `{applied, alert}` |
+| POST | `/api/v1/teams/{role}/alerts` | `label`, `metric`, `when`, `grain`, `severity`; optional `max_messages` | `{applied, alert}` |
+| PATCH | `/api/v1/teams/{role}/alerts/{id}` | UUID `revision`; any of `label`, `when`, `grain`, `severity`, `max_messages`, `enabled` | `{applied, alert}` |
 | DELETE | `/api/v1/teams/{role}/alerts/{id}` | Query parameter `revision` (UUID); no body | `{applied, removed, id}` |
+| PATCH | `/api/v1/me/alerts/{id}` | `max_messages` | `{id, max_messages}` |
+| POST | `/api/v1/me/alerts/{id}/reset` | Optional query parameter `dry_run=true`; no body | `{applied, reset, id, period}` |
+| POST | `/api/v1/teams/{role}/alerts/{id}/reset` | Optional query parameter `dry_run=true`; no body | `{applied, reset, id, period}` |
 | GET | `/api/v1/teams/{role}/alerts/{id}/history` | None | `{history: [{actor: {id, name}, action, at, before, after, withheld}]}`; newest 100 |
 | PUT | `/api/v1/me/team-alerts/{id}/mute` | `{muted: boolean}` | `{applied, id, muted}` |
 | GET | `/api/v1/curation/alert-editors` | None | `{teams: [{role, declared, revision, editors: [{id, name, email}], member_count, team_alert_count}]}` |
@@ -199,6 +213,28 @@ returns `alerts.team_limit`. Non-members get `not_found`. Editor assignments
 refuse non-members with `alert_editors.not_member` and stale revisions with
 `access.stale_revision`. CLI editor changes need `access:write` and otherwise
 return `access.scope_required`. MCP's tool set is unchanged.
+
+A reset makes an alert start over for `period`, the first day of its last
+complete period, and asks for a check now. Its people are told again if it
+still fires for that period. Inbox entries of the current period are
+removed, and messages not sent yet are dropped. Slack messages and emails
+already sent stay, and a new message is sent. Members who muted a team's alert
+keep their entries and are not told.
+
+A personal alert takes its owner, a team's alert an editor. It is refused
+with `alerts.paused`, `alerts.being_checked` while the alert's own check is due or runs,
+`alerts.being_sent` while a message is on its way, `alerts.reset_recently`
+within 10 minutes of its last reset, and `alerts.project_alert` for anything but
+the id of a personal or team alert. A check that failed and waits for another
+try does not stand in the way: the reset replaces it. With `dry_run=true` the same refusals apply, nothing changes, and
+`applied` and `reset` are false.
+
+In both lists of alerts, `last_checked_at` is when a check last passed, the
+alert's own or a data refresh's. `checking` says that its own check is due or
+runs. `check_failed` says that its own last check failed and no data refresh has
+checked it since, or that it is tried again. `check_retries` says that it is
+tried again by itself, within about 15 minutes. `last_checked_at`,
+`check_failed` and `check_retries` are null for a withheld alert.
 
 Team roles in route paths match `^[a-z][a-z0-9_]*$` and contain at most 63
 characters. Invalid roles return `invalid_input`. Times in team alert responses,

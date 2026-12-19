@@ -10,39 +10,42 @@ fill`. The CLI ships a copy of each in `metrics_book/assets/layouts/`, which
 `layout_definition`, and the api serves it with the page. The web app holds no
 copy of these files, but it does not yet draw all that answer says (below).
 
+## What the web app draws
+
+It draws the arrangement of the window's width (`phone` below 640, `tablet`
+below 1024, else `desktop`; an export, Present and a preview take the
+desktop's, and of it only where the parts stand).
+
+- The row of `title`, `tabs` and `filters` decides where each stands. `actions`
+  stand with the filters or else with the title, and `views` and `freshness`
+  stay with the filters. A title's row of class `mb-bar`, or one that holds the
+  filters, is one slim bar, and the `mb-bar` rows after it are its lines. Tabs
+  in a row of their own right under the title's are the header's second line.
+  Tabs in the title's row stand beside it: in the fill layout's bar from 640 of
+  the bar's own width, under the standard page's title from a 1024 window.
+  Below that, and on paper, they take a line of their own.
+- A row's name is `data-mb-row` on what it draws, and its classes are on it
+  too. `sticky` and `scroll` are read of the row `filters` stands in: it stays
+  in view as the page scrolls, and `sideways` keeps it on one line. A slim
+  bar's page does not scroll, so `sticky` changes nothing there.
+- `top_bar` with `actions.save` puts Save in the shell's top bar below 1024.
+  Without it, Save stays in its row.
+- `body.scroll`, `below` and every option of every part.
+
 ## What does nothing yet
 
-The web app draws the arrangement of the window's width (`phone` below 640,
-`tablet` below 1024, else `desktop`; an export, Present and a preview take the
-desktop's), but reads only parts of it. The row of `title`, `tabs` and `filters`
-decides where each stands. `actions` stand with the filters or else with the
-title, and `views` and `freshness` stay with the filters. A title's row of class
-`mb-bar`, or one that holds the filters, is one slim bar, and the `mb-bar` rows
-after it are its lines. Tabs in a row of their own right under the title's are
-the header's second line. Tabs in the title's row stand beside it: in the fill
-layout's bar from 640 of the bar's own width, under the standard page's title
-from a 1024 window. Below that, and on paper, they take a line of their own. It
-also reads `body.scroll`, `below`, `parts.filters` and `parts.title.facts`.
 These do nothing yet:
 
-- `top_bar`: what the shell's top bar carries.
-- `top.row`: a row's name.
-- `top.sticky`: a row's `sticky`.
-- `top.scroll`: a row's `scroll`.
-- `top.class`: a row's `class`, but for `mb-bar`.
 - `top.groups`: whether a part is in `start`, `middle` or `end`, and the order
   inside them.
 - `top.views`: the row `views` stands in.
 - `top.freshness`: the row `freshness` stands in.
-- `parts.title.size`
-- `parts.title.subtitle`
-- `parts.title.crumb`
-- `parts.freshness.size`
-- `parts.actions.labels`
-- `parts.actions.counts`
 
-While a field is in use or holds typed text, the web app keeps the arrangement it
-has, so no resize loses what was typed.
+While someone is in a text box (text, number, email or URL) of the filters, the
+page's buttons or the questions, or it still holds what they typed there, the web
+app keeps the arrangement it has. A popover, sheet or open menu of theirs holds
+it too while it has the focus. Search, date and select fields and tick boxes do not, and the
+currency only while it is in use, since the address keeps it.
 
 ## A file
 
@@ -126,8 +129,10 @@ uv run python apps/cli/scripts/sync_assets.py && pnpm exec prettier --write pack
 
 ## Where a page differs from its file
 
-- An `mb-bar` row is one slim bar only where the body is the one block
-  (`body.scroll: block`). On a page that scrolls, the tabs and the filters each
-  take a line under the title, and the filters do not stick.
+- The one slim bar above is drawn as one only where the body is the one block
+  (`body.scroll: block`). On a page that scrolls, the tabs take a line of their
+  own and the filters do not stick. They stand under the tabs; without tabs, from
+  640 they share the title's line where they fit beside it and the buttons, and
+  else take the next one.
 - On an entity page with `title.facts: line`, the default, the tabs take a line
   of their own, whatever row the layout gives them.

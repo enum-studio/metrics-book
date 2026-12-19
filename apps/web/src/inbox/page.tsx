@@ -15,13 +15,15 @@ import { EmptyState, Loading } from "../shell/states";
 import { BlockFailure } from "../pages/blocks/state";
 import { choiceWords, readable, sentence } from "../shell/text";
 import { AnswerLink } from "../shell/ui";
-import { inboxQuery } from "./data";
+import { inboxQuery, type Undelivered } from "./data";
+import { NotDelivered } from "./not-delivered";
 import { useNameOf } from "../pages/value-names";
 
 type Notification =
   operations["list_notifications"]["responses"][200]["content"]["application/json"]["notifications"][number];
 type Alert = Extract<Notification, { kind: "alert" }>;
 type QuestionEvent = Extract<Notification, { kind: "question" }>;
+type DeliveryNotice = Extract<Notification, { kind: "delivery" }>;
 
 /** What happened to a question, as the inbox says it. */
 export function questionHeadline(item: QuestionEvent): string {
@@ -49,6 +51,29 @@ function QuestionCells({ item }: { item: QuestionEvent }) {
           ? ""
           : ` · ${item.resource_label}`}
       </p>
+    </>
+  );
+}
+
+/** An admin's notice: an alert did not reach its Slack channel, and why. */
+function UndeliveredCells({ item }: { item: DeliveryNotice }) {
+  return (
+    <>
+      <AnswerLink
+        href={item.link}
+        title={item.metric}
+        data-inbox-undelivered={item.reason}
+        className={`col-start-1 row-start-1 min-w-0 ${item.link === null ? "" : "underline "}${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
+      >
+        {readable(item.alert)}
+      </AnswerLink>
+      <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
+        <p className="text-meta text-ink-secondary">
+          Slack channel {item.channel}: not{" "}
+          {item.uncertain ? "confirmed" : "delivered"}
+        </p>
+        <p>{item.message}</p>
+      </div>
     </>
   );
 }
@@ -197,21 +222,25 @@ function FollowUpOf({ item }: { item: Alert }) {
 /** One row that stands alone: a single alert or a question event. */
 function Row({
   item,
+  undelivered,
   pending,
   onRead,
 }: {
   item: Notification;
+  undelivered: readonly Undelivered[];
   pending: boolean;
   onRead: (id: string) => void;
 }) {
   return (
     <li
       data-notification={item.id}
-      data-withheld={item.withheld || undefined}
+      data-withheld={(item.kind !== "delivery" && item.withheld) || undefined}
       className={`${ROW_GRID} border-b border-border py-4 ${item.read_at === null ? "text-ink" : "text-ink-secondary"}`}
     >
       {item.kind === "question" ? (
         <QuestionCells item={item} />
+      ) : item.kind === "delivery" ? (
+        <UndeliveredCells item={item} />
       ) : (
         <>
           <AnswerLink
@@ -224,6 +253,7 @@ function Row({
           <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
             <AlertMeta item={item} />
             <AlertNumber item={item} />
+            <NotDelivered messages={undelivered} />
             <FollowUpOf item={item} />
           </div>
         </>
@@ -265,11 +295,13 @@ export function valuesHeadline(
  */
 function GroupedEntry({
   rows,
+  undelivered,
   partial,
   pending,
   onRead,
 }: {
   rows: Alert[];
+  undelivered: readonly Undelivered[];
   /** The breakdown may continue on another page, so the count is not a total. */
   partial: boolean;
   pending: boolean;
@@ -295,6 +327,7 @@ function GroupedEntry({
         <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
           <AlertMeta item={first} />
           <p data-inbox-count-values>{valuesHeadline(rows, partial)}</p>
+          <NotDelivered messages={undelivered} />
         </div>
       </div>
       <ul className="mt-2 divide-y divide-border">
@@ -387,6 +420,7 @@ export default function Alerts() {
   const place = new Map(all.map((item, index) => [item.id, index]));
   const claimed = new Set<string>();
   const entries: Notification[][] = [];
+  const undelivered = new Map<Notification[], readonly Undelivered[]>();
   for (const message of data?.messages ?? []) {
     const rows = message.ids.flatMap((id) => {
       const row = byId.get(id);
@@ -395,6 +429,7 @@ export default function Alerts() {
       return [row];
     });
     if (rows.length > 0) entries.push(rows);
+    undelivered.set(rows, message.undelivered ?? []);
   }
   for (const item of all) if (!claimed.has(item.id)) entries.push([item]);
   const at = (rows: Notification[]) => place.get(rows[0]?.id ?? "") ?? 0;
@@ -447,6 +482,7 @@ export default function Alerts() {
                     <Row
                       key={only.id}
                       item={only}
+                      undelivered={undelivered.get(rows) ?? []}
                       pending={mark.isPending}
                       onRead={mark.mutate}
                     />
@@ -458,6 +494,7 @@ export default function Alerts() {
                   <GroupedEntry
                     key={only.id}
                     rows={alerts}
+                    undelivered={undelivered.get(rows) ?? []}
                     partial={partial}
                     pending={mark.isPending}
                     onRead={mark.mutate}

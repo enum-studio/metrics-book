@@ -269,11 +269,21 @@
 @layer components {
   .page-title {
     @apply font-display text-heading font-semibold tracking-tight text-ink sm:text-title;
+    font-weight: var(--mb-weight-heading, 600);
     line-height: 1.2;
+  }
+
+  @media (width >= 640px) {
+    .page-title {
+      font-size: var(--mb-type-page, var(--type-title));
+    }
   }
 
   .section-title {
     @apply font-display text-body font-semibold tracking-tight text-ink;
+    font-size: var(--mb-type-section, var(--type-body));
+    font-weight: var(--mb-weight-heading, 600);
+    line-height: var(--mb-leading-section, inherit);
   }
 
   /* On or off, drawn as a switch where a checkbox would read as a choice. */
@@ -697,7 +707,7 @@
      a wide screen, its divided list below 1024. */
   @variant cards {
     .data-table .table-frame {
-      @apply overflow-visible rounded-none border-0 bg-transparent;
+      @apply overflow-visible rounded-none border-0 bg-transparent shadow-none;
     }
 
     .data-table .table,
@@ -773,6 +783,7 @@
     .data-table tr.data-row > .data-cell[data-label]::before {
       content: attr(data-label);
       content: attr(data-label) / "";
+      font-weight: var(--mb-table-label, inherit);
       @apply text-start text-meta text-ink-muted;
     }
 
@@ -784,6 +795,7 @@
     .data-table tr.data-row > .data-carded > .data-card-label {
       display: block;
       @apply min-w-0 text-start text-meta whitespace-normal text-ink-muted wrap-anywhere;
+      font-weight: var(--mb-table-label, inherit);
     }
 
     /*
@@ -969,6 +981,7 @@
   :root[data-segmented="pills"] .mb-segmented {
     gap: var(--mb-space-2);
     padding: 0;
+    border-radius: var(--radius-none);
     background: none;
   }
 
@@ -984,7 +997,7 @@
       [aria-current="page"]
     ) {
     border-color: var(--mb-accent);
-    background: var(--mb-accent-soft);
+    background: var(--mb-selected-ground, var(--mb-accent-soft));
     box-shadow: var(--shadow-none);
   }
 
@@ -1092,6 +1105,19 @@
     );
   }
 
+  /* A chosen value the other filters leave out, said on its chip. */
+  .dim-stale:not(:empty) {
+    @apply shrink-0 px-1 text-meta text-ink-secondary;
+  }
+
+  .dim-remove {
+    @apply shrink-0 cursor-pointer border-0 bg-transparent px-1.5 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap);
+  }
+
+  .dim-whole:has(> .dim-stale:not(:empty)) {
+    padding-inline-end: var(--space-2);
+  }
+
   .chip-add {
     @apply border-dashed text-ink-secondary hover:border-solid;
     background: transparent;
@@ -1141,6 +1167,18 @@
 
   .pop-note {
     @apply px-2.5 py-2 text-meta text-ink-muted;
+  }
+
+  .pop-narrowed {
+    @apply flex flex-none flex-wrap items-center justify-between gap-x-2 px-2.5 py-1 text-meta text-ink-muted;
+  }
+
+  .pop-show-all {
+    @apply min-h-8 cursor-pointer border-0 bg-transparent p-0 text-meta text-ink-secondary underline decoration-border underline-offset-3 hover:text-ink pointer-coarse:min-h-(--tap);
+  }
+
+  .opt-stale {
+    @apply ms-auto shrink-0 ps-2 text-meta text-ink-muted;
   }
 
   .opt-row {

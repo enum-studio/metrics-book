@@ -9,6 +9,7 @@ import type {
 } from "../access/authorize.js";
 import { actionResource, type CatalogAction } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { technicalOwnerFor } from "./metric-facts.js";
 import {
   type Report,
   type ReportCatalog,
@@ -84,12 +85,16 @@ export type ReportAnswer = Pick<
   | "label"
   | "description"
   | "audience"
-  | "owner"
   | "order"
   | "endorsed"
   | "og_image"
 > & {
   folder: { path: string; label: string; order: number };
+  /**
+   * Who keeps the report. A team name reaches every reader; an address only
+   * the channels that may carry one, so it can be left out.
+   */
+  owner?: string;
   /** Its folders' labels, then its own: they organize, never decide access. */
   labels: string[];
   link: string | null;
@@ -260,6 +265,7 @@ export function createReportService({
   }
 
   function describe(
+    principal: Principal,
     report: Report,
     visible: string[],
     text: Awaited<ReturnType<typeof metricText>>,
@@ -275,7 +281,7 @@ export function createReportService({
       label: report.label,
       description,
       audience: report.audience,
-      owner: report.owner,
+      owner: technicalOwnerFor(principal, report.owner) ?? undefined,
       endorsed: report.endorsed,
       labels: [...(report.labels ?? [])],
       order: report.order,
@@ -305,7 +311,7 @@ export function createReportService({
         const text = await textFor(visible, allowed);
         const answer = entries
           .filter((report) => allowed.includes(reportResource(report.path).id))
-          .map((report) => describe(report, visible, text));
+          .map((report) => describe(principal, report, visible, text));
         return { answer, rows: answer.length };
       }),
     getReport: (principal: Principal, path: string) =>
@@ -313,7 +319,7 @@ export function createReportService({
         const report = await find(principal, path);
         const visible = await visibleDatasets(authorizer, catalog, principal);
         const text = await textFor(visible, [reportResource(report.path).id]);
-        return { answer: describe(report, visible, text), rows: 1 };
+        return { answer: describe(principal, report, visible, text), rows: 1 };
       }),
     getDefinition: (principal: Principal, path: string, requestId?: string) =>
       serve(

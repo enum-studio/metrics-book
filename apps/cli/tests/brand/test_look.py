@@ -10,6 +10,7 @@ from brand_support import STACK, make_project, run, svg
 
 from metrics_book.brand.edit import load
 from metrics_book.brand.look import FAMILY_NAME, drawn_modes
+from metrics_book.brand.tokens import CHOSEN, tokens
 from metrics_book.checks.brand import is_brand_input
 from metrics_book.palettes import rules
 from metrics_book.palettes.colour import contrast
@@ -133,6 +134,7 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
         "layout": "cards",
         "change": "pill",
         "label": "plain",
+        "text": "regular",
     }
     assert settings["components"]["value"]["sign_in"] == {}
     # Unset, the selected rail item and the tooltips draw as they always have.
@@ -146,6 +148,7 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
         "layout": "joined",
         "change": "pill",
         "label": "plain",
+        "text": "regular",
     }
 
 
@@ -190,6 +193,27 @@ def test_show_gives_every_look_key_with_its_default_and_its_source(
             "brand.fonts.labels.tracking",
         ),
         ("fonts: {head: inter}", "brand.look_key", "brand.fonts.head"),
+        ("fonts: {headings: huge}", "brand.component", "brand.fonts.headings"),
+        (
+            "components: {kpi_tiles: {text: heavy}}",
+            "brand.component",
+            "brand.components.kpi_tiles.text",
+        ),
+        (
+            "components: {segmented: {selected: solid}}",
+            "brand.component",
+            "brand.components.segmented.selected",
+        ),
+        (
+            "components: {table: {style: grid}}",
+            "brand.component",
+            "brand.components.table.style",
+        ),
+        (
+            "components: {section_titles: {rule: 1}}",
+            "brand.component",
+            "brand.components.section_titles.rule",
+        ),
         ("radius: {card: 40}", "brand.radius", "brand.radius.card"),
         ("radius: {control: pill}", "brand.radius", "brand.radius.control"),
         ("radius: {card: -1}", "brand.radius", "brand.radius.card"),
@@ -301,6 +325,9 @@ def test_each_new_rule_refuses_with_its_field_value_rule_and_a_suggestion(
         ("components: {rail: {logo_height: 8}}", "8"),
         ("components: {strip: {style: gradiant}}", "gradiant"),
         ("radius: {field: 99}", "99"),
+        ("fonts: {headings: larg}", "larg"),
+        ("components: {table: {style: cards}}", "cards"),
+        ("components: {segmented: {selected: fill}}", "fill"),
     ],
 )
 def test_a_suggestion_for_a_value_is_one_that_passes(
@@ -766,3 +793,87 @@ def test_drawn_modes_are_the_offered_ones_when_dark_is_offered() -> None:
     panel = {"sign_in": {"headline": "Numbers you trust."}, "rail": {"style": "dark"}}
     assert drawn_modes({"modes": ["dark"], "components": panel}) == ("dark",)
     assert drawn_modes({"components": panel}) == ("light", "dark")
+
+
+# The tokens a choice may add: the kit and the app read each with today's drawing
+# as its fallback, so a look that makes no choice must add none of them.
+CHOICE_TOKENS = {name for found in CHOSEN.values() for name in found}
+DEFAULT_CHOICES: dict[str, object] = {
+    "fonts": {"headings": "regular"},
+    "components": {
+        "kpi_tiles": {"text": "regular"},
+        "segmented": {"selected": "soft"},
+        "section_titles": {"rule": True},
+        "table": {"style": "lines"},
+    },
+}
+
+
+@pytest.mark.parametrize("settings", [{}, DEFAULT_CHOICES])
+def test_a_look_that_keeps_the_defaults_adds_no_choice_token(
+    settings: dict[str, object],
+) -> None:
+    by_mode = tokens(settings)
+
+    for names in by_mode.values():
+        assert not (CHOICE_TOKENS | {"label-tracking-kpi"}) & set(names)
+
+
+@pytest.mark.parametrize(
+    ("settings", "added"),
+    [
+        (
+            {"fonts": {"headings": "large"}},
+            {
+                "type-page": "34px",
+                "type-section": "19px",
+                "leading-section": "26px",
+                "weight-heading": "500",
+            },
+        ),
+        ({"components": {"kpi_tiles": {"text": "bold"}}}, {"weight-kpi": "600"}),
+        (
+            {"components": {"segmented": {"selected": "filled"}}},
+            {
+                "selected-ground": "var(--mb-accent)",
+                "selected-ink": "var(--mb-accent-ink)",
+            },
+        ),
+        ({"components": {"section_titles": {"rule": False}}}, {"section-rule": "0px"}),
+        (
+            {"components": {"table": {"style": "card"}}},
+            {
+                "radius-table": "var(--mb-radius-card)",
+                "shadow-table": "var(--mb-shadow-card)",
+                "table-head": "var(--mb-sunken)",
+                "table-row": "44px",
+                "table-ink": "var(--mb-ink)",
+                "table-weight": "600",
+                "table-label": "400",
+            },
+        ),
+    ],
+)
+def test_each_choice_adds_its_own_tokens_and_no_other(
+    settings: dict[str, object], added: dict[str, str]
+) -> None:
+    look = tokens(settings)["light"]
+
+    assert {name: look[name] for name in CHOICE_TOKENS & set(look)} == added
+
+
+@pytest.mark.parametrize(
+    ("case", "kpi_case", "tracking"),
+    [("upper", "none", "0em"), ("upper", None, None), ("none", "none", None)],
+)
+def test_a_sentence_case_kpi_label_beside_capitals_is_not_spaced(
+    case: str, kpi_case: str | None, tracking: str | None
+) -> None:
+    labels: dict[str, object] = {"case": case, "tracking": 0.06}
+    if kpi_case is not None:
+        labels["kpi_case"] = kpi_case
+
+    look = tokens({"fonts": {"labels": labels}})["light"]
+
+    assert look.get("label-tracking-kpi") == tracking
+    assert look["label-tracking"] == "0.06em"

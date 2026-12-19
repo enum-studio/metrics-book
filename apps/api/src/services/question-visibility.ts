@@ -1,4 +1,5 @@
 import type { QueryResult, QueryResultRow } from "pg";
+import { nameFor, type Principal } from "../access/principal.js";
 import { verifiedAnswer, type VerifiedAnswer } from "./question-shapes.js";
 
 /**
@@ -48,9 +49,11 @@ const SELECT = `select q.id as question_id,q.resource_kind,q.resource_key,q.titl
   (select u.name from "user" u where u.id=a.verified_by) as verified_by,
   a.verified_at,a.edited_at
   from question q join answer a on a.question_id=q.id and a.verified_at is not null`;
-const present = (row: Row) =>
+const present = (principal: Principal) => (row: Row) =>
   verifiedAnswer.parse({
     ...row,
+    answered_by: nameFor(principal, row.answered_by),
+    verified_by: nameFor(principal, row.verified_by),
     source: "people",
     verified_at: row.verified_at.toISOString(),
     edited_at: row.edited_at === null ? null : row.edited_at.toISOString(),
@@ -64,6 +67,7 @@ const present = (row: Row) =>
  */
 export async function verifiedAnswersMatching(
   db: Queryable,
+  principal: Principal,
   query: string,
   seen: Omit<Seen, "pages">,
   limit = 3,
@@ -79,7 +83,7 @@ export async function verifiedAnswersMatching(
      limit $5`,
     [query, seen.datasets, seen.reports, [], limit],
   );
-  return rows.map(present);
+  return rows.map(present(principal));
 }
 
 /**
@@ -88,6 +92,7 @@ export async function verifiedAnswersMatching(
  */
 export async function verifiedAnswersOn(
   db: Queryable,
+  principal: Principal,
   kind: VerifiedAnswer["resource_kind"],
   key: string,
   limit = 5,
@@ -96,5 +101,5 @@ export async function verifiedAnswersOn(
     `${SELECT} where q.resource_kind=$1 and q.resource_key=$2 order by a.verified_at desc,q.id limit $3`,
     [kind, key, limit],
   );
-  return rows.map(present);
+  return rows.map(present(principal));
 }
