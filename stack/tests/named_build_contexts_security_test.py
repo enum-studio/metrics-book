@@ -4,6 +4,7 @@ import ast
 import re
 import shlex
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -30,24 +31,35 @@ COMPUTED = "apps/cli/src/metrics_book/dev/images.py"
 
 # A build whose --file does not spell out its Dockerfile cannot be matched to a
 # recipe, so its contexts go unchecked. Each such build is reviewed here, by
-# file and expression; none of these builds a recipe with named contexts.
-REVIEWED_COMPUTED_FILES = {
-    # stack/agent_evals/Dockerfile.
-    ("apps/cli/src/metrics_book/agent_evals/docker.py", "str(file)"),
-    # The test images' own recipes (DOCKERFILES in that module).
-    ("apps/cli/src/metrics_book/checks/test_images.py", "dockerfile"),
-    # One-line recipes written into tmp_path to read what a context holds.
-    ("apps/cli/tests/checks/anonymous_image_security_test.py", "str(dockerfile)"),
-    ("apps/cli/tests/checks/test_test_images.py", "str(audit)"),
-    ("stack/tests/jobs_packages_security_test.py", "str(extra)"),
-    # A command for a fake docker, which never builds it.
-    ("apps/cli/tests/dev/test_images.py", "recipe"),
-    # The dbt_packages stage of jobs.Dockerfile, altered in tmp_path.
-    (
-        "stack/runner/tests/jobs/sync_packaging_security_test.py",
-        "'--file=' + str(dockerfile)",
-    ),
-}
+# file and expression, once per build; none of these builds a recipe with named
+# contexts. A build with no --file takes its folder's Dockerfile and is not
+# listed, and neither is a --file that arrives through a name (`[*base, ...]`).
+REVIEWED_COMPUTED_FILES = Counter(
+    [
+        # stack/agent_evals/Dockerfile.
+        ("apps/cli/src/metrics_book/agent_evals/docker.py", "str(file)"),
+        # The test images' own recipes (DOCKERFILES in that module).
+        ("apps/cli/src/metrics_book/checks/test_images.py", "dockerfile"),
+        # One-line recipes written into tmp_path to read what a context holds.
+        ("apps/cli/tests/checks/anonymous_image_security_test.py", "str(dockerfile)"),
+        ("apps/cli/tests/checks/test_test_images.py", "str(audit)"),
+        ("apps/cli/tests/anfra_check/test_anfra_contract.py", "str(dockerfile)"),
+        ("stack/tests/jobs_packages_security_test.py", "str(extra)"),
+        # The release's own two images: apps/api and stack/runner (IMAGES).
+        ("apps/cli/scripts/release_dry_run.py", "IMAGES[name]"),
+        # A command for a fake docker, which never builds it.
+        ("apps/cli/tests/dev/test_images.py", "recipe"),
+        # jobs.Dockerfile or a copy altered in tmp_path: its dbt_packages stage,
+        # then the whole image.
+        *2
+        * [
+            (
+                "stack/runner/tests/jobs/sync_packaging_security_test.py",
+                "'--file=' + str(dockerfile)",
+            )
+        ],
+    ]
+)
 # A Dockerfile's name written out: no variable or f-string stands for any of it.
 NAMED_DOCKERFILE = re.compile(r"(?:(?<![$\w{-])[\w-]+\.|[/'\"])Dockerfile\b")
 
@@ -85,15 +97,35 @@ def contexts(argv: list[str], required: set[str]) -> None:
         assert Path(value).is_absolute() and Path(value).is_dir(), (name, value)
 
 
+def command_parts(node: ast.expr, used: set[ast.AST]) -> list[ast.expr]:
+    """The arguments `node` spells out: a list or tuple, its starred literals
+    and the lists added to it. A part held in a name is left out."""
+    used.add(node)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return command_parts(node.left, used) + command_parts(node.right, used)
+    parts = []
+    if isinstance(node, (ast.List, ast.Tuple)):
+        for element in node.elts:
+            if isinstance(element, ast.Starred):
+                parts += command_parts(element.value, used)
+            else:
+                parts.append(element)
+    return parts
+
+
 def python_builders(text: str, recipes: set[str]) -> list[list[ast.expr]]:
     found = []
+    used: set[ast.AST] = set()
+    # ast.walk yields a command before its parts, so each command counts once.
     for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.List) and len(node.elts) >= 2:
-            if [ast.unparse(e) for e in node.elts[:2]] in (
+        if isinstance(node, (ast.List, ast.BinOp)) and node not in used:
+            parts = command_parts(node, set())
+            if [ast.unparse(e) for e in parts[:2]] in (
                 ["'docker'", "'build'"],
                 ["'docker'", "'buildx'"],
             ):
-                found.append(node.elts)
+                command_parts(node, used)
+                found.append(parts)
         elif (
             isinstance(node, ast.Call)
             and node.args
@@ -185,7 +217,7 @@ def test_every_tracked_builder_supplies_local_named_contexts(tmp_path: Path) -> 
     required = required_contexts()
     recipes = {Path(path).name for path in required}
     seen = set()
-    computed = set()
+    computed: Counter[tuple[str, str]] = Counter()
     tracked = subprocess.check_output(
         ["git", "ls-files", "-z"], cwd=ROOT, text=True
     ).split("\0")
@@ -254,7 +286,7 @@ def test_every_tracked_builder_supplies_local_named_contexts(tmp_path: Path) -> 
                     continue
                 recipe = build.get("dockerfile", "Dockerfile")
                 if "$" in recipe:
-                    computed.add((path, recipe))
+                    computed[path, recipe] += 1
                 if Path(recipe).name in recipes:
                     seen.add(path)
                     supplied = build.get("additional_contexts", {})
@@ -364,3 +396,16 @@ def test_a_shell_dockerfile_from_a_variable_is_reported(
     line: str, computed: bool
 ) -> None:
     assert bool(computed_shell_files(shlex.split(line))) is computed
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        'argv = [*("docker", "build", "-f", str(file)), "."]',
+        'argv = ["docker", "buildx", "build"] + ["--file", IMAGES[name]] + rest',
+        'argv = ["docker", "build"] + ["-f", file, "."]',
+    ],
+)
+def test_a_command_built_from_parts_is_read_once(build: str) -> None:
+    (argv,) = python_builders(build, set())
+    assert len(computed_files(argv)) == 1

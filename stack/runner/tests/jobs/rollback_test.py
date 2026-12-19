@@ -767,6 +767,8 @@ def test_a_declared_policy_tag_alone_refuses_an_unrecorded_target(
     checks = report["checks"]
     assert isinstance(checks, list) and len(checks) == 1
     assert checks[0]["value"] == target
+    # The lineage refusal, not the run ledger's: both carry the same code.
+    assert "policy_tag_lineage" in checks[0]["rule"]
     assert runs.warehouse.current_run() == current
     assert intents_of(database, target) == 0
     assert pending(database) == []
