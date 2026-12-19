@@ -8095,14 +8095,13 @@ Daily digests and question events stay on the queue above.
   event over it ends as `message_limit` before the api renders it, so it has no
   payload and no release, and its values stay untold. It counts for one person
   and channel, or one Slack channel, so nobody can use up another's. The
-  constraints on both tables keep the count from 1 to 100. The queue gives a
-  personal or team event the limit of its rule, read under the rule's lock,
-  whatever the api says. A
+  constraints on both tables keep the count from 1 to 100. The queue refuses a
+  personal or team event whose state names another limit than its rule. A
   message over the limit goes out only to say that it is reached, when the newest
   one did not say so or was not confirmed, and never two in a row. Within a
   window only a changed limit can cause another. A person changes the limit of their own alert through
-  `alert_personal_limit`, which finds it by its owner and writes that field,
-  their waiting messages and the audit row with the new limit only. The claim gives the lane the word `day`, `week` or `month` beside the handle, and
+  `alert_personal_limit`, which finds it by its owner and writes that field and
+  their waiting messages only. The claim gives the lane the word `day`, `week` or `month` beside the handle, and
   the lane adds its own fixed line, so no text from the database reaches a
   message this way.
 - A project alert may name a Slack channel listed in `stack.yml`. It gets what

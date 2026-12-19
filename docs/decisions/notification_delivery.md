@@ -273,14 +273,9 @@ and it lists the values. Spec:
   periods. A personal alert has one edit of its own, its limit.
   `alert_personal_limit` changes it in place and moves the messages that wait to
   the new one. It makes no new revision and asks for no check, so limiting a
-  noisy alert does not send it once more. A check at work may have read the old
-  limit, so the queue takes the rule's own, under the rule's lock, and not what
-  the check says. The change is in the audit with the new limit. For any other change the screen makes
+  noisy alert does not send it once more. A check at work that read the old limit
+  is refused by the queue and tried again. For any other change the screen makes
   a new alert in its place, and that one starts at zero.
-- **Only a message that may have arrived counts.** `invalid` means that nothing
-  was posted, such as without a token, so a week in which the sender was set up
-  wrong uses up nobody's limit. Once a message has left, an answer that does not
-  fit reads `callback`, and that one counts.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
@@ -313,13 +308,6 @@ Run `down/0148` when the api goes back to a version without Slack channels. That
 api reads an admin's notice about a channel as a question, and the inbox of every
 admin who has one fails. The down migration deletes those notices. An alert check
 that waits for another try holds nothing up: the older api takes it at once.
-
-Run `down/0151` and then `down/0150` before it when the api goes back to a
-version without a limit on messages, for two reasons. That api reads a team's
-history strictly, and the list of a team's alerts fails on a change that holds
-`max_messages`. And it has no words for an admin's notice that a limit held a
-message back. The down migrations take both out. Every alert then sends all its
-messages again.
 
 ## Stops being right when
 

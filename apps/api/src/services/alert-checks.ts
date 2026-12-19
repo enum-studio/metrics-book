@@ -1299,9 +1299,7 @@ export function createAlertChecks(deps: {
                       rule.name,
                       period,
                       queued.map(({ id }) => id),
-                      // A personal or team alert's limit is read there, with
-                      // this day for its weeks.
-                      JSON.stringify({ ...state, week_starts: weekStarts }),
+                      JSON.stringify(state),
                       deps.notificationChannels ?? ["inbox"],
                     ],
                   );

@@ -6,12 +6,7 @@ import {
   alertMaxMessages,
   personalAlertConditionError,
 } from "../access/page-catalog.js";
-import {
-  mayCarryEmail,
-  nameFor,
-  session,
-  type Principal,
-} from "../access/principal.js";
+import { mayCarryEmail, nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { PERSONAL_ALERTS_WRITE_SCOPE } from "../auth/requested-scope.js";
 import { authorizedAlertSource } from "./alert-source.js";
@@ -579,23 +574,19 @@ export function createPersonalAlerts(deps: {
       { id }: { id: string },
       { max_messages }: z.infer<typeof personalAlertLimitInput>,
     ): Promise<z.infer<typeof personalAlertLimitShape>> {
-      // The database writes the allow decision with the change.
-      return decide(principal, requestId, "update", id, () =>
+      return decide(principal, requestId, "update", id, (allow) =>
         transaction(async (client) => {
           const { rows } = await client.query<{ changed: boolean }>(
-            "select alert_personal_limit($1,$2,$3,$4,$5,$6,$7::jsonb,$8) as changed",
+            "select alert_personal_limit($1,$2,$3::jsonb,$4) as changed",
             [
               principal.id,
-              session(principal),
-              principal.via,
-              principal.client_id,
-              requestId,
               id,
               max_messages && JSON.stringify(max_messages),
               weekStarts,
             ],
           );
           if (rows[0]?.changed !== true) throw notFound("not_found");
+          await allow();
           return { id, max_messages };
         }),
       );
