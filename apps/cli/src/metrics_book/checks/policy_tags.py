@@ -494,9 +494,12 @@ def _unplaced_dimensions(
             tags = {tag for tag in aml_tags(field.tags) if tag in names}
             if not tags:
                 continue
+            # A read whose column cannot be told names its mart as `<mart>.*`.
+            columns: set[str] = set()
             for read in fields.reads(field, block):
                 if read.column and not read.column.endswith(".*"):
                     tags -= read.tags
+                    columns.add(read.column)
             if not tags:
                 continue
             file = field.path.relative_to(root).as_posix()
@@ -516,8 +519,13 @@ def _unplaced_dimensions(
                 "it: a reader the tag is masked for can still read and filter "
                 "those columns by their own names. "
                 "A warning: it does not fail the check.",
-                f"Declare meta: {{ policy_tags: [{listed}] }} on the column "
-                f"behind {dimension}.",
+                f"Declare meta: {{ policy_tags: [{listed}] }} on "
+                + (
+                    ", ".join(sorted(columns))
+                    if columns
+                    else f"each column whose value {dimension} shows"
+                )
+                + ".",
             )
             finding["severity"] = "warning"
             yield finding

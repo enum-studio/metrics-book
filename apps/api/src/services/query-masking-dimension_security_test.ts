@@ -16,6 +16,7 @@ import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
 import { maskingKey, tagPolicy } from "./masking.js";
+import { namesDimension } from "./query-masking.js";
 import { createQueryResultStore } from "./query-results-store.js";
 import { createQueryService } from "./query.js";
 import { createRateLimiter } from "./rate-limit.js";
@@ -33,6 +34,12 @@ const FIELD = `${orders}.zz_channel_key`;
 const PLAIN = `${orders}.zz_channel_plain`;
 // Declares no tag: the catalog sync gives it the tag of the one it names.
 const THROUGH = `${orders}.zz_channel_through`;
+// Reads no column, so no plan can be checked for its tag.
+const CONSTANT = `${orders}.zz_channel_constant`;
+// Its tag's mask does not fit it, so the tag denies it.
+const UNFIT = `${orders}.zz_channel_unfit`;
+// The catalog still lists it, and anfra no longer serves it.
+const GONE = `${orders}.zz_channel_gone`;
 // It has the model, and its file declares no such dimension.
 const OTHER = "ecommerce_profit";
 const DEFINITIONS = `
@@ -56,6 +63,20 @@ const DEFINITIONS = `
     type: 'text'
     definition: @aql ${orders}.zz_channel_key ;;
   }
+  @tag('policy:pii')
+  dimension zz_channel_constant {
+    model: ${orders}
+    label: 'ZZ channel constant'
+    type: 'text'
+    definition: @aql 'shop' ;;
+  }
+  @tag('policy:pii')
+  dimension zz_channel_unfit {
+    model: ${orders}
+    label: 'ZZ channel unfit'
+    type: 'text'
+    definition: @aql ${orders}.channel ;;
+  }
 `;
 const policy = tagPolicy("pii", "Identifies a single person.", {
   mask: "sha256",
@@ -65,7 +86,9 @@ const LISTED = ["channel", "order_id", "shipping_country_code"].map(
   (name) => `dimension:${orders}.${name}`,
 );
 const COUNTRY = `${orders}.shipping_country_code`;
-const TAGGED = [FIELD, PLAIN, THROUGH].map((field) => `dimension:${field}`);
+const TAGGED = [FIELD, PLAIN, THROUGH, CONSTANT, UNFIT, GONE].map(
+  (field) => `dimension:${field}`,
+);
 
 let fixture: Awaited<ReturnType<typeof alertFixture>>;
 let serving: AnfraFixture;
@@ -90,6 +113,12 @@ beforeAll(async () => {
        array[$2, $3]
        from unnest($1::text[]) as id`,
     [TAGGED, dataset, OTHER],
+  );
+  await migrator.query(
+    `update catalog_node
+        set attrs = attrs || '{"policy_tags":[],"policy_tags_unfit":["pii"]}'::jsonb
+      where id = $1`,
+    [`dimension:${UNFIT}`],
   );
   const [value] = (
     await ask(reader(), `explore { dimensions { c: ${FIELD} } }`)
@@ -119,11 +148,19 @@ const caller = (roles: string[]): Principal => ({
 const viewer = () => caller(["viewer"]);
 const reader = () => caller(["viewer", "pii_reader"]);
 
-/** A query service over this test's anfra, counting the plans anfra runs. */
+/** A query service over this test's anfra, counting what it compiles and runs. */
 function service() {
-  const asked = { rows: 0 };
+  const asked = { rows: 0, probes: 0 };
+  const counted: SemanticEngine = {
+    ...serving.engine,
+    compile: (request) => {
+      if (/^explore \{ dimensions \{ value: \S+ \} \}$/.test(request.aql))
+        asked.probes += 1;
+      return serving.engine.compile(request);
+    },
+  };
   const engine: SemanticEngine = eachRun(
-    serving.engine,
+    counted,
     (run, principal, request, onBatch) => {
       asked.rows += 1;
       return run(principal, request, onBatch);
@@ -133,7 +170,12 @@ function service() {
     ui: DEFAULT_UI,
     pool,
     results: createQueryResultStore(pool),
-    catalog: { ...fixture.datasets, rowRules: () => [], rowJoins: () => [] },
+    catalog: {
+      ...fixture.datasets,
+      semanticSourceDigest: "d".repeat(64),
+      rowRules: () => [],
+      rowJoins: () => [],
+    },
     authorizer,
     audit: fixture.audit,
     engine,
@@ -291,11 +333,145 @@ describe("a tagged dimension whose tag sits on no column", () => {
     expect(answer.masked_fields).toBeUndefined();
   });
 
+  it("refuses a sort on it", async () => {
+    expect(
+      await outcome(`explore { dimensions { c: ${FIELD} } }`, {
+        filters: [],
+        conditions: [],
+        sorts: [{ field: "c", direction: "asc" }],
+        dateDrills: [],
+      }),
+    ).toEqual({ refused: "masked_field_use", ran: 0 });
+  });
+
+  it("refuses one that reads no column the api can tell", async () => {
+    expect(
+      await outcome(
+        `explore { measures { ${count} } filters { ${CONSTANT} == 'shop' } }`,
+      ),
+    ).toEqual({ refused: "masked_field_filter", ran: 0 });
+  });
+
+  it("denies one whose tag's mask does not fit, however it is named", async () => {
+    for (const aql of [
+      `explore { dimensions { c: ${UNFIT} } }`,
+      `dimension ${orders}.q = ${UNFIT};\nexplore { dimensions { c: ${orders}.q } }`,
+      `explore { measures { n: count(${UNFIT}) } }`,
+    ])
+      expect(await outcome(aql)).toEqual({
+        refused: "masked_field_denied",
+        ran: 0,
+      });
+  });
+
+  // The caller's own AQL is what anfra refuses; a query it accepts is refused
+  // all the same, as the api could not look up what the name stands for.
+  it("answers a name anfra no longer serves with the query's own error", async () => {
+    expect(await outcome(`explore { dimensions { c: ${GONE} } }`)).toEqual({
+      refused: "invalid_query",
+      ran: 0,
+    });
+    expect(
+      await outcome(
+        `explore { measures { ${count} } filters { ${COUNTRY} == 'zz_channel_gone' } }`,
+      ),
+    ).toEqual({ refused: "masked_field_filter", ran: 0 });
+  });
+
+  it("is no field of a dataset that does not declare it", async () => {
+    const { queries, asked } = service();
+    await expect(
+      queries.queryDataset(caller(["viewer", "finance_viewer"]), {
+        dataset: OTHER,
+        aql: `explore { dimensions { c: ${FIELD} } }`,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_query" });
+    expect(asked.rows).toBe(0);
+  });
+
+  // A relation the catalog cannot name takes tags by column name. Placing the
+  // dimension's tags on it must not make its other columns clear.
+  it("keeps the tags by name of the relation it reads", async () => {
+    const id = "dbt_column:zz_other_mart.shipping_country_code";
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dbt_column', 'marts', 'shipping_country_code', '{"policy_tags":["pii"]}'::jsonb, '{}')`,
+      [id],
+    );
+    try {
+      expect(
+        await outcome(
+          `explore { dimensions { c: ${PLAIN} } filters { ${COUNTRY} == 'DK' } }`,
+        ),
+      ).toEqual({ refused: "masked_field_filter", ran: 0 });
+    } finally {
+      await migrator.query("delete from catalog_node where id = $1", [id]);
+    }
+  });
+
+  it("compiles it once for every query that names it, and for no other", async () => {
+    const { queries, asked } = service();
+    const run = (principal: Principal, aql: string) =>
+      queries.queryDataset(principal, { dataset, aql });
+    const plain = `explore { dimensions { c: ${PLAIN} } measures { ${count} } }`;
+    await run(reader(), plain);
+    await run(viewer(), `explore { measures { ${count} } }`);
+    // The same word as an output's label is not the dimension.
+    await run(
+      viewer(),
+      `explore { dimensions { zz_channel_key: ${orders}.channel } filters { ${orders}.channel == '${real}' } }`,
+    );
+    expect(asked.probes).toBe(0);
+    await run(viewer(), plain);
+    await run(viewer(), plain);
+    await run(viewer(), `explore { measures { n: count_distinct(${PLAIN}) } }`);
+    expect(asked.probes).toBe(1);
+  });
+
   it("leaves a filter on another field alone", async () => {
     const { answer } = await ask(
       viewer(),
       `explore { measures { ${count} } filters { ${orders}.channel == '${real}' } }`,
     );
     expect(answer.masked_fields).toBeUndefined();
+  });
+});
+
+describe("whether a query's text names a dimension", () => {
+  const models = new Set(["orders", "other", "x_orders"]);
+  const said = (text: string) =>
+    namesDimension(text, "orders.key", new Set(["key"]), models);
+
+  it.each([
+    "explore { dimensions { c: orders.key } }",
+    "explore { dimensions { orders.key } }",
+    "orders . key",
+    "other . key",
+    "other./* c */key",
+    "unknown.key",
+    "db.other.key",
+    "\u00e9other.key",
+    "'other.key'",
+    'orders."key"',
+    "{ key: orders.channel } filters { key == 'x' }",
+    "explore { dimensions { orders.key: 1 } }",
+    "f(key: 1)",
+    "{ key::text }",
+    "where(key is 'x')",
+    "notkey_key",
+    "notkey",
+    "key",
+  ])("counts %s", (text) => {
+    expect(said(text)).toBe(true);
+  });
+
+  it.each([
+    "explore { dimensions { c: other.key } }",
+    "count(x_orders.key)",
+    "explore { dimensions { key: orders.channel } }",
+    "explore { dimensions { a: orders.a, key : orders.channel } }",
+    "orders.keys",
+  ])("leaves %s", (text) => {
+    expect(said(text)).toBe(false);
   });
 });

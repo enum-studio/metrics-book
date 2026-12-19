@@ -806,6 +806,7 @@ def test_a_dimensions_own_tag_that_sits_on_no_column_warns(
     assert warning["severity"] == "warning"
     assert warning["value"] == "fct_notes.channel_key"
     assert "pii" in str(warning["what"])
+    assert "on fct_notes.channel." in str(warning["suggestion"])
 
 
 def test_a_dimensions_tag_on_its_column_does_not_warn(tmp_path: Path) -> None:

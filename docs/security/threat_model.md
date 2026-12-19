@@ -5545,16 +5545,27 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   <model>.<field> } }`, reads from that plan which columns reach the output,
   and proves every plan of the query with the dimension's tags on them,
   before anfra runs it. A filter on it is refused with `masked_field_filter`,
-  selecting it shows the mask and counting it follows `aggregates`. A plan
-  that reads no column, or that the api cannot prove, refuses the query.
+  selecting it shows the mask and counting it follows `aggregates`. A tag whose
+  mask does not fit the dimension denies it. A plan that reads no column, or
+  that the api cannot prove, refuses the query, and so does a probe anfra
+  refuses, once the query's own compile has answered. The probe's SQL is kept
+  in memory under the dataset's compile digest and the runs in force. The same
+  holds for a tag the sync gave the dimension as a fallback for a definition it
+  could not read. An output label, and a field of another model of the catalog,
+  with the dimension's name are not the dimension; every other occurrence of
+  the name counts as it.
   A row rule on such a dimension refuses every query of a caller masked for
   its tag, as a row rule on a masked column does.
   A dimension defined through another takes its tags in the catalog sync, so it
   is held the same way. Residual: the columns are those whose values reach the
   output, so one a dimension only filters on inside its own aggregate is not
-  tagged; and a column stays clear to a query that does not name the dimension.
-  `mb check` warns with `policy_tags.unplaced_dimension`; the fix for both is to
-  declare the tag on the column. Tests:
+  tagged; a metric or measure whose definition filters on the dimension carries
+  its tag as its own and is held as its `aggregates` say, with the value it
+  filters on fixed in git; a tag a dimension or a dataset takes on holds from
+  the next catalog sync; and a column stays clear to a query that does not name
+  the dimension.
+  `mb check` warns with `policy_tags.unplaced_dimension`; the fix is to declare
+  the tag on the column. Tests:
   `services/query-masking-dimension_security_test.ts` and
   `stack/runner/tests/catalog/policy_tags_inheritance_security_test.py`.
 - **Semantic tags.** At the stream header the api places each masked tag of
