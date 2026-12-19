@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi, onTestFinished } from "vitest";
 import type * as apiClient from "../../api/client";
 import { ApiError } from "../../api/client";
 import { treeQuery, type Tree } from "../../api/catalog";
@@ -339,6 +339,19 @@ it("opens a hidden metric's page without the parts the api keeps to listed metri
     "metric_not_found",
     "No metric by that name",
   );
+  // What the api answers the owners read, which is asked again as each part
+  // that needs it is drawn.
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json(
+        { error: "metric_not_found", message: "No metric by that name" },
+        { status: 404 },
+      ),
+    ),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   await show(metric, undefined, (client) => {
     client.setQueryData(meQuery.queryKey, {
       kind: "person",
@@ -359,6 +372,11 @@ it("opens a hidden metric's page without the parts the api keeps to listed metri
           queryKey,
         })
         .setState({ status: "error", error: refused });
+  });
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+    });
   });
   expect(document.querySelector("h1")?.textContent).toBe("Net sales");
   expect(document.body.textContent).toContain("Each day");
