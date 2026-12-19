@@ -3,11 +3,11 @@ title: Access policies
 description: Manage people's database assignments and test Cerbos policies in git before deployment.
 ---
 
-Access has two parts: assignments establish the caller's roles, and Cerbos policies decide what those roles may do. People's assignments are database state managed through People or `mb access`. Policies and service-account declarations stay in the project's git repository.
+Access has two parts: assignments establish the caller's roles, and Cerbos policies decide what those roles may do. People's assignments are database state managed through Access or `mb access`. Policies and service-account declarations stay in the project's git repository.
 
 ## Assign a person
 
-An admin uses People or `mb access` to match a verified email address, an organisation domain or a provider's group to roles and policy attributes. Each assignment names its provider and exactly one of `email`, `domain` or `idp_group`. Domain rules require the provider to prove membership of that organisation; an email suffix alone is not proof. Use an email assignment for an address at a public mail provider.
+An admin uses Access or `mb access` to match a verified email address, an organisation domain or a provider's group to roles and policy attributes. Each assignment names its provider and exactly one of `email`, `domain` or `idp_group`. Domain rules require the provider to prove membership of that organisation; an email suffix alone is not proof. Use an email assignment for an address at a public mail provider.
 
 For a new deployment, the operator first [stages the first admin locally](/docs/deploy/#bootstrap-first-admin). Once that person has signed in, they can manage other people's access. An admin can inspect assignments with a normal read login:
 
@@ -26,13 +26,13 @@ The grant lasts at most one hour and has no refresh. A read login, service accou
 
 For an address without an existing person, creating an assignment stages an invitation that expires after seven days. No email is sent; the admin shares the normal sign-in URL. The address holder must prove ownership through the selected provider before the assignment becomes active. An unassigned person cannot sign in. When several active rules match, the person gets their combined roles and attributes, resolved on every request rather than saved in the token. [Service accounts](/docs/guides/service-accounts/) get their roles from `access/service_accounts.yml` instead.
 
-`access/assignments.yml` is retired. A leftover file is refused with `project.assignments_retired`; remove it and manage people's access through People or `mb access`.
+`access/assignments.yml` is retired. A leftover file is refused with `project.assignments_retired`; remove it and manage people's access through Access or `mb access`.
 
-To see whether a domain or group rule would let an address in before you add it, open **Domains and groups** in People and select **Test an address**. It shows each rule that could match, its roles and what the sign-in must prove.
+To see whether a domain or group rule would let an address in before you add it, open **Sign-in rules** in Access and select **Test an address**. It shows each rule that could match, its roles and what the sign-in must prove.
 
 ## Impersonate a person
 
-Select **Impersonate** beside a person in People to open the app as they see it. Use it to check what a role, a team or a row rule gives someone. A bar at the top of every screen names the person, says how many minutes are left and has **Exit**, which returns you to your own account.
+Select **Impersonate** beside a person in Access to open the app as they see it. Use it to check what a role, a team or a row rule gives someone. A bar at the top of every screen names the person, says how many minutes are left and has **Exit**, which returns you to your own account.
 
 Impersonation reads only, works only in the browser and ends after 15 minutes at the latest. The [audit log](/docs/features/audit-log/) names both people for everything read meanwhile. It needs the `impersonate` action, which the shipped policy gives to admins.
 
@@ -100,7 +100,7 @@ Deploy the tested policies and service-account declarations together. The API as
 
 ## Restrict rows with an assigned attribute
 
-Suppose a sales rep covers two business units. Give the rep dataset query access, assign those two values to their `business_units` attribute in People, and add this permission to the dataset's AML.
+Suppose a sales rep covers two business units. Give the rep dataset query access, assign those two values to their `business_units` attribute in Access, and add this permission to the dataset's AML.
 
 ```aml
 permission partner_units {

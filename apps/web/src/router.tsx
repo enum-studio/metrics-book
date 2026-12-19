@@ -6,6 +6,7 @@ import {
   lazyRouteComponent,
   Link,
   Outlet,
+  redirect,
   useRouterState,
 } from "@tanstack/react-router";
 import { PageLayout, Shell, Sheet, WidePageLayout } from "./shell/shell";
@@ -18,6 +19,7 @@ import {
   startMorph,
 } from "./charts/morph";
 import {
+  accessSearch,
   auditSearch,
   peoplePageSearch,
   peopleSearch,
@@ -359,9 +361,34 @@ const adminScreens = [
   }),
   createRoute({
     getParentRoute: () => adminRoute,
+    path: "admin/access",
+    validateSearch: accessSearch,
+    beforeLoad: ({ location }) => {
+      if ("q" in location.search) {
+        // Replace the current history entry when opening an older shared search.
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the router's own way to redirect
+        throw redirect({
+          to: "/admin/access",
+          search: accessSearch(location.search),
+          hash: location.hash,
+          replace: true,
+        });
+      }
+    },
+    component: lazyRouteComponent(() => import("./admin/access-page")),
+  }),
+  createRoute({
+    getParentRoute: () => adminRoute,
+    // Where Access was before it had tabs; kept for the links people saved.
     path: "admin/people",
-    validateSearch: peoplePageSearch,
-    component: lazyRouteComponent(() => import("./admin/people")),
+    beforeLoad: ({ location }) => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- the router's own way to redirect
+      throw redirect({
+        to: "/admin/access",
+        search: peoplePageSearch(location.search),
+        replace: true,
+      });
+    },
   }),
   createRoute({
     getParentRoute: () => adminRoute,

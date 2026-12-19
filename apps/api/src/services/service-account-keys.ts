@@ -160,7 +160,7 @@ export async function parsePublicJwk(
 }
 
 const FORBIDDEN =
-  "Managing service account keys needs a person with the admin role (manage_credentials). Ask an admin to change your roles through People or mb access.";
+  "Managing service account keys needs a person with the admin role (manage_credentials). Ask an admin to change your roles through Access or mb access.";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");

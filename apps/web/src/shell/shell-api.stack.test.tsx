@@ -144,7 +144,7 @@ it("uses the API's admin decision and links the person's address to their settin
     [["admin"], true],
   ] as const) {
     const me = await open([...roles]);
-    expect(document.querySelector('a[href="/admin/people"]') !== null).toBe(
+    expect(document.querySelector('a[href="/admin/access"]') !== null).toBe(
       allowed,
     );
     expect(
