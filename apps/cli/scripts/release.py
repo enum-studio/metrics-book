@@ -2,6 +2,9 @@
 
 verify checks the version sources; --heavy adds the full suites, on request.
 
+security-runs reads the result folders of those proofs and refuses while a
+security test file the release needs has not run whole and green.
+
 Add docs-entry in a later pull request after the release exists.
 """
 
@@ -33,6 +36,32 @@ FORMAT_NEEDS_MAJOR = "release.format_needs_major"
 FORMAT_NEEDS_MIGRATION = "release.format_needs_migration"
 DOCS_BUILD_MISSING = "release.docs_build_missing"
 DUPLICATE_DOCS_ENTRY = "release.duplicate_docs_entry"
+SECURITY_RUNS_MISSING = "release.security_runs_missing"
+NO_PREVIOUS_TAG = "release.no_previous_tag"
+# Run before every release, whatever changed (docs/decisions/release.md).
+ALWAYS_RUN = "stack/runner/tests/jobs/incremental_chain_security_test.py"
+# These prove the whole stack, so a change to any part of it needs them.
+WHOLE_STACK = {"stack/e2e", "stack/tests"}
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+OUTCOME = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
+PYTEST_FILE = r"(\S+_security_test\.py)"
+PYTEST_LINES = (
+    re.compile(rf"{OUTCOME} {PYTEST_FILE}(?:::|$)"),
+    re.compile(rf"^{PYTEST_FILE}::.*? {OUTCOME}\b"),
+    re.compile(rf"{OUTCOME} \[\d+\] {PYTEST_FILE}:"),
+)
+VITEST_FILE = r"(\S+_security_test\.[cm]?[jt]sx?)"
+# Vitest's marks: passed, failed, skipped and a failed test.
+VITEST_PASSED = "\u2713"
+VITEST_LINE = re.compile(
+    rf"^\s*([\u2713\u276f\u2193\u00d7])\s.*?{VITEST_FILE} \((\d+) tests?([^)]*)\)"
+)
+VITEST_FAIL = re.compile(rf"^\s*FAIL\s.*?{VITEST_FILE}")
+# Words that run part of a file, or stop before its end.
+PARTIAL_RUN = re.compile(
+    r"""(?:^|\s)(?:-k|-x|--exitfirst|--maxfail|--deselect|--testNamePattern)(?:[\s=]|$)"""
+    r"""|(?:^|\s)-m\s+(?:["']|not\s)"""
+)
 CHANGELOG = "apps/docs/src/content/docs/changelog.md"
 FORMAT_FILE = "apps/cli/src/metrics_book/project/__init__.py"
 MIGRATIONS = "apps/cli/src/metrics_book/upgrade/migrations.py"
@@ -100,6 +129,13 @@ RULES = {
     FORMAT_NEEDS_MIGRATION: ("A format change needs a migration.", "Add from_format."),
     DOCS_BUILD_MISSING: ("Docs build or manifest is missing.", "Build or restore it."),
     DUPLICATE_DOCS_ENTRY: ("Each docs version is listed once.", "Use a new version."),
+    SECURITY_RUNS_MISSING: (
+        "Every security test file of a changed area runs whole and green on the "
+        "release commit.",
+        "Run the files in value.required with pytest -v or Vitest on this commit, "
+        "with no -k, -m, -x or --maxfail, and pass each result folder as --results.",
+    ),
+    NO_PREVIOUS_TAG: ("A release has a previous tag.", "Fetch the tags."),
 }
 
 
@@ -292,6 +328,133 @@ def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
     return success("check-tag", version, [])
 
 
+def area_of(path: str) -> set[str] | None:
+    """The areas a changed file needs security runs of; None is every area."""
+    if path.endswith((".md", ".mdx")) or path.startswith(("docs/", ".github/")):
+        return set()
+    top, _, rest = path.partition("/")
+    if top in ("apps", "stack"):
+        name, separator, _ = rest.partition("/")
+        return {f"{top}/{name}"} if separator else set(WHOLE_STACK)
+    if top == "packages":
+        return {"apps/web"}
+    if top in ("templates", "examples", "secrets"):
+        return {"apps/cli"}
+    return None
+
+
+def changed_areas(root: Path, version: str, run: Runner) -> set[str] | None:
+    """The areas changed since the previous tag. A file whose changed lines all
+    name the old or the new version is the release's own bookkeeping."""
+    describe = ["git", "describe", "--tags", "--abbrev=0", "--match", "v*"]
+    try:
+        previous = run([*describe, "--exclude", f"v{version}", "HEAD"], root).strip()
+    except subprocess.CalledProcessError as error:
+        raise RefusedError(NO_PREVIOUS_TAG, "tag", None) from error
+    versions = (version, previous.removeprefix("v"))
+    span = f"{previous}..HEAD"
+    areas: set[str] = set()
+    names = run(["git", "diff", "--name-only", "--no-renames", span], root)
+    for path in names.splitlines():
+        diff = run(["git", "diff", "-U0", span, "--", path], root).splitlines()
+        lines = [
+            line
+            for line in diff
+            if line[:1] in ("+", "-") and not line.startswith(("+++", "---"))
+        ]
+        if lines and all(any(v in line for v in versions) for line in lines):
+            continue
+        found = area_of(path)
+        if found is None:
+            return None
+        areas |= found
+    stack = ("apps/api", "apps/web", "apps/cli")
+    if any(area in stack or area.startswith("stack/") for area in areas):
+        areas |= WHOLE_STACK
+    return areas
+
+
+def log_outcomes(text: str) -> dict[str, set[str]]:
+    """Each security test file a log names, with what happened to it."""
+    seen: dict[str, set[str]] = {}
+    for line in ANSI.sub("", text).splitlines():
+        for number, pattern in enumerate(PYTEST_LINES):
+            if match := pattern.search(line):
+                groups = match.groups()
+                name, outcome = groups if number == 1 else groups[::-1]
+                seen.setdefault(name, set()).add(outcome)
+        if match := VITEST_LINE.search(line):
+            mark, name, count, extra = match.groups()
+            clean = mark == VITEST_PASSED and int(count) > 0 and "skipped" not in extra
+            seen.setdefault(name, set()).add("PASSED" if clean else "FAILED")
+        elif match := VITEST_FAIL.search(line):
+            seen.setdefault(match[1], set()).add("FAILED")
+    return seen
+
+
+def security_runs(
+    root: Path, version: str, results: list[Path], *, run: Runner
+) -> dict[str, object]:
+    """Name every security test file that did not run, and refuse while one the
+    release needs is among them. A result folder is one of test-vm.sh's. It
+    counts when it ran this commit to its end."""
+    valid(version)
+    commit = run(["git", "rev-parse", "HEAD"], root).strip()
+    files = sorted(run(["git", "ls-files", "*_security_test.*"], root).splitlines())
+    areas = changed_areas(root, version, run)
+    required = {
+        path
+        for path in files
+        if areas is None or "/".join(path.split("/")[:2]) in areas
+    } | {ALWAYS_RUN}
+    passed: set[str] = set()
+    partly: set[str] = set()
+    failed: set[str] = set()
+    ignored: list[dict[str, str]] = []
+    for folder in results:
+        summary = json.loads((folder / "summary.json").read_text())
+        reason = None
+        if summary["sha"] != commit:
+            reason = "another commit"
+        elif summary["timed_out"] or summary["exit_code"] not in (0, 1):
+            reason = "the run did not end"
+        if reason:
+            ignored.append(dict(results=str(folder), reason=reason))
+            continue
+        command = summary["command"]
+        log = (folder / "log.txt").read_text(errors="replace")
+        for name, outcomes in log_outcomes(log).items():
+            # Vitest names a file from its package's folder.
+            matches = [p for p in files if p == name or p.endswith(f"/{name}")]
+            if len(matches) != 1:
+                continue
+            (path,) = matches
+            if outcomes != {"PASSED"}:
+                failed.add(path)
+            elif PARTIAL_RUN.search(command) or f"{path}::" in command:
+                partly.add(path)
+            else:
+                passed.add(path)
+    passed -= failed
+    partly -= passed | failed
+    not_run = [path for path in files if path not in passed | partly | failed]
+    missing = dict(
+        not_run=[path for path in not_run if path in required],
+        partly_run=sorted(partly & required),
+        failed=sorted(failed & required),
+    )
+    rest = dict(
+        not_required_not_run=[path for path in not_run if path not in required],
+        ignored_results=ignored,
+    )
+    if any(missing.values()) or ALWAYS_RUN not in passed:
+        value = dict(commit=commit, required=sorted(required), **missing, **rest)
+        raise RefusedError(SECURITY_RUNS_MISSING, "results", value)
+    return success(
+        "security-runs", version, [], commit=commit, required=len(required), **rest
+    )
+
+
 def notes(root: Path, version: str) -> str:
     """The GitHub release body: the changelog entry, unwrapped, with pull
     requests as GitHub references, then how to install or upgrade and the
@@ -454,6 +617,7 @@ def main(
         "prepare",
         "verify",
         "check-tag",
+        "security-runs",
         "notes",
         "docs-archive",
         "docs-entry",
@@ -473,6 +637,14 @@ def main(
                 "--heavy",
                 action="store_true",
                 help="Run mb check --all and the end-to-end suite, on request.",
+            )
+        elif name == "security-runs":
+            command.add_argument(
+                "--results",
+                type=Path,
+                action="append",
+                default=[],
+                help="A result folder of test-vm.sh; give one for each run.",
             )
         elif name in ("notes", "docs-archive"):
             command.add_argument("--out", type=Path, required=True)
@@ -501,6 +673,8 @@ def main(
             result = verify(root, args.version, run=run, heavy=args.heavy)
         elif args.command == "check-tag":
             result = check_tag(root, args.version, run=run)
+        elif args.command == "security-runs":
+            result = security_runs(root, args.version, args.results, run=run)
         elif args.command == "notes":
             args.out.write_text(notes(root, args.version))
             result = success("notes", args.version, [str(args.out)])

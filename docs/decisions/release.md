@@ -33,6 +33,14 @@ Stops being right when a full suite runs before every tag.
 
 Stops being right when a full suite runs before every tag.
 
+## Naming what did not run
+
+**`release.py security-runs <version>` passes on the commit to be tagged before the tag is pushed.** Give it each targeted run's result folder, copied from the server: `--results <folder>`, once per run, holding `summary.json` and `log.txt`. It names every `*_security_test` file that did not run, and exits 1 while one the release needs has not run whole and green: every file of an area changed since the previous tag, `stack/e2e` and `stack/tests` when anything in the stack changed, and the incremental chain test. A version bump alone changes no area, and a changed file that belongs to no area, such as a lockfile, needs every file. On 19 December 2026, 0.5.25 was tagged with three of these sets never run.
+
+A file counts as run when a result folder of this commit, from a run that reached its end, names it as passed (`pytest -v`, or Vitest's default reporter) and no folder names it as failed or skipped. A run with `-k`, `-m`, `-x`, `--maxfail`, `--deselect` or a test id runs part of a file and does not count for it. GitHub Actions cannot see the server's results, so `check-tag` does not ask: the person or agent who tags does.
+
+Stops being right when the release workflow runs the security tests itself.
+
 ## No merge queue
 
 **Pull requests merge after the light gate; the full suite does not run before each merge.** A merge queue that ran `mb check --all --e2e` on the test VM for every pull request was built and then removed on 7 December 2026: the time and upkeep of a VM run per merge cost more than fixing `main` when the full suite finds something. The full suite runs on the VM when a maintainer asks; a release gets the targeted VM runs named at the top of this file.
