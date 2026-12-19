@@ -78,19 +78,21 @@ export function MetricHeader({
         facts={facts}
         actions={
           !isTemplateLibraryId(dataset) && (
-            <>
-              <ResourceMeta {...ref} chips={false} />
-              <Link
-                to="/settings/alerts"
-                hash="draft-alert"
-                search={{ metric: qualifiedMetricName(dataset, metric.name) }}
-                className="mb-button"
-                aria-label={`Set up an alert for ${label}`}
-              >
-                <Bell size={15} strokeWidth={1.75} aria-hidden="true" />
-                Set up alert
-              </Link>
-            </>
+            <ResourceMeta {...ref} chips={false} />
+          )
+        }
+        alert={
+          !isTemplateLibraryId(dataset) && (
+            <Link
+              to="/settings/alerts"
+              hash="draft-alert"
+              search={{ metric: qualifiedMetricName(dataset, metric.name) }}
+              className="mb-button"
+              aria-label={`Set up an alert for ${label}`}
+            >
+              <Bell size={15} strokeWidth={1.75} aria-hidden="true" />
+              Set up alert
+            </Link>
           )
         }
       />

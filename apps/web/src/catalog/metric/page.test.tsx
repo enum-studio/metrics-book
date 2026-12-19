@@ -14,6 +14,7 @@ import { ApiError } from "../../api/client";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
 import { ownersQuery } from "./ownership";
+import { resourceQuestionsQuery } from "../../questions/data";
 import MetricAbout, { formatName } from "./page";
 import { metricQuery, operands, type Metric } from "./queries";
 
@@ -332,6 +333,42 @@ it.each([403, 503])("shows the API's %i refusal", async (status) => {
     "Metric unavailable",
   );
 });
+it("opens a hidden metric's page without the parts the api keeps to listed metrics", async () => {
+  const refused = new ApiError(
+    404,
+    "metric_not_found",
+    "No metric by that name",
+  );
+  await show(metric, undefined, (client) => {
+    client.setQueryData(meQuery.queryKey, {
+      kind: "person",
+      id: "reader",
+      email: "reader@example.com",
+      name: "Reader",
+      theme: "system",
+      may_admin: false,
+      access_version: "v1",
+    });
+    for (const queryKey of [
+      ownersQuery("shop.net_sales").queryKey,
+      resourceQuestionsQuery("metric", "shop.net_sales").queryKey,
+    ])
+      client
+        .getQueryCache()
+        .build(client, {
+          queryKey,
+        })
+        .setState({ status: "error", error: refused });
+  });
+  expect(document.querySelector("h1")?.textContent).toBe("Net sales");
+  expect(document.body.textContent).toContain("Each day");
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.textContent).not.toContain("No metric by that name");
+  expect(document.querySelector("[data-questions-section]")).toBeNull();
+  expect(document.body.textContent).not.toContain("Set up alert");
+  expect(document.body.textContent).not.toContain("Business owner");
+});
+
 it("makes hidden and missing metrics indistinguishable", async () => {
   await show(undefined, new ApiError(404, "not_found", "No such metric"));
   expect(document.querySelector("h1")?.textContent).toBe("Metric not found");

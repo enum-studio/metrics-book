@@ -36,7 +36,7 @@ import { QualityTab } from "../quality";
 import { QuestionsSection } from "../../questions/questions-section";
 import { MetricHeader } from "./header";
 import { LineageBoundary } from "./lineage-boundary";
-import { OwnerFact, useHasBusinessOwner } from "./owner-fact";
+import { OwnerFact, useHasBusinessOwner, useUnlisted } from "./owner-fact";
 import { Completeness, MetricSection, MovesWith, ReadItBy } from "./sections";
 import { linked, metricQuery, operands, type Metric } from "./queries";
 import { utcDateTime } from "../../shell/dates";
@@ -100,10 +100,13 @@ function BuiltFromFold({
   metric,
   dataset,
   datasetLabel,
+  graph,
 }: {
   metric: Metric;
   dataset: string;
   datasetLabel: string;
+  /** A hidden metric has no lineage of its own to draw. */
+  graph: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -167,7 +170,7 @@ function BuiltFromFold({
           </p>
         )}
       </section>
-      {open && (
+      {open && graph && (
         <div className="mt-4 space-y-2">
           <LineageBoundary
             key={metric.id}
@@ -431,6 +434,7 @@ function MetricContent({
     qualifiedMetricName(dataset, metric.name),
     metric.demo_business_owner,
   );
+  const unlisted = useUnlisted(qualifiedMetricName(dataset, metric.name));
   const tag = (name: string) =>
     metric.tags
       .find((tag) => tag.startsWith(`${name}:`))
@@ -626,6 +630,7 @@ function MetricContent({
                 metric={metric}
                 dataset={dataset}
                 datasetLabel={datasetLabel}
+                graph={!unlisted}
               />
               <RelatedFold metric={metric} />
               {metric.changes && <ChangesFold changes={metric.changes} />}
@@ -642,7 +647,8 @@ function MetricContent({
             <Completeness
               metric={metric}
               facts={{
-                businessOwner: hasBusinessOwner,
+                // No owner is asked for where none can be assigned.
+                businessOwner: unlisted || hasBusinessOwner,
                 importance: importance !== undefined,
                 tier: tier !== undefined,
                 betterWhen: direction !== undefined,
@@ -714,12 +720,14 @@ function MetricContent({
               )}
             </SideGroup>
             <SideGroup title="Owners">
-              <Fact name="Business owner" source="app">
-                <OwnerFact
-                  name={qualifiedMetricName(dataset, metric.name)}
-                  sampleOwner={metric.demo_business_owner}
-                />
-              </Fact>
+              {!unlisted && (
+                <Fact name="Business owner" source="app">
+                  <OwnerFact
+                    name={qualifiedMetricName(dataset, metric.name)}
+                    sampleOwner={metric.demo_business_owner}
+                  />
+                </Fact>
+              )}
               {metric.technical_owner?.trim() && (
                 <Fact name="Technical owner" source="git">
                   {metric.technical_owner}
