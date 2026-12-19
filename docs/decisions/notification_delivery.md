@@ -65,6 +65,16 @@ and it lists the values. Spec:
   the person's own choice can have another cause, which is then not shown either:
   `recipient_unavailable` a newer catalog or an access change, and
   `channel_disabled` a channel the project turned off.
+- **A channel's state is shown on the alert.** An admin's notice comes once a week
+  and only to admins, so everyone else would take a quiet channel for a good number.
+  `GET /api/v1/me/notification-settings` lists the project alerts a person may read.
+  Each carries `slack_channels`: the last check's refusal while it stands, otherwise
+  the newest message, in words without a value, a group or a setting. It is left out
+  like the alert itself for who may not read it. A message exists only where a limit
+  was passed. That tells a reader nothing new, because a channel never gets a number
+  behind a policy tag, but on rows of their own only a refusal is shown. The admins'
+  notice links to the alert. Every reason has its words in one table,
+  `channel-failures.ts`, and "not confirmed" is never called "not delivered".
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
   person who adds a channel, leaves the digest or is upgraded to this queue is
   not sent the alerts they had. A value the older queue carries on the same
@@ -88,9 +98,10 @@ and it lists the values. Spec:
 - **The two queues take turns.** Each child of the lane sends one thing and
   picks at random which queue it asks first, so a long line of alerts holds up
   no question or digest.
-- **A channel gets what every viewer may see, or nothing.** A project alert can
-  name a Slack channel of `stack.yml`. Who reads it is Slack's to decide, so the
-  alert is read for a principal of its own kind, `channel`, with the role
+- **A channel gets what the role `viewer` sees, or nothing.** A project alert can
+  name a Slack channel of `stack.yml`. Anyone in the channel can read it, with or
+  without an account, and posted numbers stay in Slack after access closes or more
+  people join. So the alert is read for a principal of its own kind, `channel`, with the role
   `viewer` and no attribute. Cerbos must let it describe and query every dataset
   of the metric and none may have a row rule. It unmasks no policy tag, also
   when the project lets `viewer` do so, and an answer with a masked field is
@@ -104,7 +115,19 @@ and it lists the values. Spec:
 - **The channel is chosen in git.** Project alerts alone name one, and
   `notifications.slack_channels` lists which are allowed, by Slack id. A person
   reviews both. There is no screen, so nobody can point numbers at a channel
-  without a pull request. The reviewer answers for guests.
+  without a pull request. The reviewer answers for guests of the workspace, who can
+  come from other companies. So `/alerts/` has an owner in a new project's
+  `CODEOWNERS`, and `mb check` warns when an alert names a channel and the folder
+  has none.
+- **A check that met a failure that can pass is tried again.** A short outage
+  would otherwise lose a day's message without a word. `alert_check` keeps the
+  tries and the time of the next one, so a restart does too: at most three more,
+  after about 1, 5 and 15 minutes. It repeats the whole check, for people and
+  channels alike. The period stays that of `requested_at`, and the inbox and the
+  queues know what they told, so nothing is said twice. A check that waits takes no
+  place among the twenty of a pass. Saving an alert, or a new data run, starts with
+  all tries. An alert with more than 1,000 groups is not tried again, because no
+  later read can hold them. A follow-up that could not be opened is not either.
 - **A channel has a queue of its own.** `alert_channel_event` is keyed by
   channel name, rule and period, and has no person in it. Nothing in it is
   withheld: an event goes out whole or not at all. Its state says what was told,
@@ -122,10 +145,13 @@ and it lists the values. Spec:
   send that failed puts a notice in the inbox of every admin: the alert, the
   channel and a closed reason, never a value, a group or Slack's own words. It
   can tell an admin that the alert fired. It is shown only while its reader is
-  an admin, and the same reason comes at most once a calendar week. A message
-  that the api did not decide in time is told too, because a daily alert's next
-  check looks at another day. So is one that another catalog overtook, because
-  a catalog job alone or a deploy asks for no check.
+  an admin, and the same reason comes at most once a calendar week. An alert that
+  no try could read is told too, and so is one with too many groups: nobody knows
+  whether it would have fired. A message that the api did not decide in time is
+  told when no try is left, because a daily alert's next check looks at another
+  day. One that another catalog overtook is told at once, because a catalog job
+  alone or a deploy asks for no check. `alert_channel_refusal` keeps the last
+  check's reason until a check can read the alert again.
   `docs/security/threat_model.md` lists the cases that have no notice.
 - **An alert is checked when it is saved, and then after each data refresh.**
   Saving a personal or team alert asks for a check at once, also while a data
@@ -134,9 +160,9 @@ and it lists the values. Spec:
   named a generation that the same run replaced moments later, and a channel
   never got it. A run that ended without a catalog, or whose runner is gone,
   holds up no check. The runner's lock on its run tells which one is gone, so
-  there is no time limit to choose. When a deploy stopped the run, the check
-  waits for the catalog of the new version: before it, the api finds no metric
-  and nobody would hear anything.
+  there is no time limit to choose. After a deploy, every check waits for the
+  catalog of the new version, that of a saved or resumed alert too: before it, the
+  api finds no metric, and the check would pass without having looked at anything.
 - **A reset makes an alert start over for its current period.** The owner of a
   personal alert, or an editor of a team's, asks for it. `alert_rule_reset`
   asks for its check as saving does, and the values told for the current period
@@ -171,7 +197,12 @@ and it lists the values. Spec:
   function and rolls it back, so it is refused for the same reasons.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
-  check of the same period queues them again. A timeout counts as told, and so does one of Slack's
+  check of the same period queues them again. Some causes pass by themselves: Slack
+  limits the rate, cannot be reached or does not answer about the channel, or the
+  api restarts before it decided. Such a message waits and goes again without
+  another check, at most three times, after about 1, 5 and 15 minutes. Each try is a
+  new claim that the api decides afresh, so the sender of an old one can send
+  nothing. A changed catalog is final, because the stored numbers are of the old one. A timeout counts as told, and so does one of Slack's
   own server errors, which can follow a message that was posted.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.

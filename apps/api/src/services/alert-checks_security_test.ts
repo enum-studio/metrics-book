@@ -92,6 +92,33 @@ async function enqueue() {
   ]);
   return id;
 }
+/**
+ * Drains a check until it ends, each time as if its wait were over, and
+ * answers how many tries it took.
+ */
+async function settle(
+  checking: Pick<ReturnType<typeof createAlertChecks>, "drain">,
+  check: string,
+): Promise<number> {
+  for (let tries = 1; tries <= 5; tries++) {
+    await checking.drain();
+    const { rows } = await pool.query<{
+      status: string;
+      attempts: number;
+      waits: boolean;
+    }>(
+      "select status,attempts,not_before>now() as waits from alert_check where id=$1",
+      [check],
+    );
+    if (rows[0]?.status !== "pending") return tries;
+    expect(rows[0]).toMatchObject({ attempts: tries, waits: true });
+    await migrator.query(
+      "update alert_check set not_before=now() where id=$1",
+      [check],
+    );
+  }
+  throw new Error("The check never ended");
+}
 beforeAll(async () => {
   fixture = await alertFixture();
   expect(
@@ -159,6 +186,13 @@ it("checks a data run's alerts once its catalog is written, or once the run has 
     if (!rows[0]) throw new Error("Missing check");
     return rows[0];
   };
+  const checkOf = async (rule: string | undefined) =>
+    (
+      await pool.query<{ status: string; evaluated: number }>(
+        "select status,evaluated from alert_check where personal_rule_id=$1",
+        [rule],
+      )
+    ).rows;
   // The runner holds this lock for as long as it works on the run.
   const start = async (check: string) => {
     const { rows } = await migrator.query<{ run_id: string }>(
@@ -229,17 +263,36 @@ it("checks a data run's alerts once its catalog is written, or once the run has 
 
     // A deploy stopped the run: this version's catalog is still to come.
     const stopped = await enqueue();
+    const resumer = await identity(["admin"]);
     const other = randomUUID();
     await migrator.query(
       "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'another','passed',now()+interval '1 hour',now()+interval '1 hour')",
       [other],
     );
+    let resumed: string | undefined;
     try {
+      // An alert saved or resumed then waits too: it would find no metric and
+      // pass without having looked at anything.
+      resumed = (
+        await migrator.query<{ id: string }>(
+          "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values($1,'Resumed after a deploy',$2,'{\"above\":1}','week','info') returning id",
+          [resumer.id, `${RULE.metric.dataset}.${RULE.metric.metric}`],
+        )
+      ).rows[0]?.id;
       expect((await status(stopped)).status).toBe("pending");
+      expect(await checkOf(resumed)).toEqual([
+        { status: "pending", evaluated: 0 },
+      ]);
     } finally {
       await migrator.query("delete from catalog_sync where id=$1", [other]);
     }
     expect((await status(stopped)).status).toBe("passed");
+    expect(await checkOf(resumed)).toEqual([
+      { status: "passed", evaluated: 1 },
+    ]);
+    await migrator.query("delete from personal_alert_rule where user_id=$1", [
+      resumer.id,
+    ]);
   } finally {
     await runner.query("select pg_advisory_unlock_all()");
     runner.release();
@@ -600,7 +653,7 @@ it("delivers other recipients and later rules after quota and follow-up refusals
   });
   try {
     const id = await enqueue();
-    await checking.drain();
+    expect(await settle(checking, id)).toBe(4);
     const result = await pool.query<{ rule: string; follow_up: string | null }>(
       "select rule,follow_up from notification where recipient_user_id=$1 and rule=any($2)",
       [allowed.id, rules.map((rule) => rule.name)],
@@ -1121,7 +1174,7 @@ it("refuses the actual anfra calculation when the published source has different
   );
   try {
     const check = await enqueue();
-    await worker.drain();
+    expect(await settle(worker, check)).toBe(4);
     expect(
       (
         await pool.query(
@@ -1205,7 +1258,7 @@ it("requires the baked row rules to match published AML and stores only a link f
   try {
     const before = fixture.reads.length;
     const unproven = await enqueue();
-    await worker.drain();
+    expect(await settle(worker, unproven)).toBe(4);
     expect(fixture.reads.length).toBe(before);
     expect(
       (
@@ -1391,7 +1444,7 @@ it("never reads or signals a trigger for a primary dataset with a row-protected 
       ],
     );
     expect(refused.rows).toEqual([{ id: null }]);
-    await checks.drain();
+    expect(await settle(checks, check)).toBe(4);
     expect(
       (
         await pool.query(

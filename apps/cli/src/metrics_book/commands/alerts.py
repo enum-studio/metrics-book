@@ -43,8 +43,8 @@ def test_alert(
     omit the number, change and group values. The failures count reports refused
     evaluations, which cannot be treated as quiet rules. Channels says for each
     Slack channel the rule names whether it would get the alert, or why it gets
-    nothing: dataset_closed, row_rule, policy_tag or unavailable. It is empty
-    with --as.
+    nothing: dataset_closed, row_rule, policy_tag, too_many_groups or
+    unavailable. It is empty with --as.
 
     Example: mb alerts test net_sales_down --dry-run --json
     """
@@ -98,6 +98,11 @@ def list_recipients(
 @refusing("alerts list", TEAM_CODES)
 def list_alerts(url: UrlOption = None, json_output: JsonOption = False) -> None:
     """List personal, team and project rules with edit and mute status.
+
+    A project rule that names Slack channels has `slack_channels`: for each the
+    `state` of its newest message (sent, waiting, not_sent or not_confirmed), a
+    `message` in words and `at`. Without the number itself, so a quiet channel is
+    never taken for a quiet metric.
 
     Example: mb alerts list --json
     """
@@ -220,6 +225,9 @@ def describe_filters(row: JsonObject) -> str:
     return "; ".join(parts)
 
 
+SLACK_TROUBLE = {"not_sent": "not delivered", "not_confirmed": "not confirmed"}
+
+
 def alert_line(row: JsonObject) -> str:
     """One readable line per alert; withheld rows name no metric or number."""
     if row.get("withheld") is True:
@@ -241,6 +249,13 @@ def alert_line(row: JsonObject) -> str:
         )
         if on
     ]
+    channels = row.get("slack_channels")
+    for channel in channels if isinstance(channels, list) else []:
+        if isinstance(channel, dict) and channel["state"] in SLACK_TROUBLE:
+            flags.append(
+                f"Slack channel {channel['channel']} "
+                f"{SLACK_TROUBLE[str(channel['state'])]}"
+            )
     return "  " + "  ".join(part for part in (*parts, ", ".join(flags)) if part)
 
 

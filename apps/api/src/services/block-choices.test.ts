@@ -1,7 +1,11 @@
 import { pageFilters } from "@metrics-book/charts/page-filters";
 import { expect, it } from "vitest";
 import type { PageAnswer } from "./pages.js";
-import { refuseBlockChoices, renderedBlockChoices } from "./block-choices.js";
+import {
+  refuseBlockChoices,
+  refuseOpenRows,
+  renderedBlockChoices,
+} from "./block-choices.js";
 
 const metrics = [{ dataset: "sales", metric: "net_sales" }];
 const applied = pageFilters(
@@ -159,4 +163,65 @@ it("names each split as an export's renderer names its table", () => {
       ({ table }) => table?.dataset !== "finance",
     ),
   ).toEqual({ "table.orders.country.by": "orders.customer" });
+});
+
+const folds = (dataset = "sales") => ({
+  table: {
+    rows: "orders.country",
+    dataset,
+    breakdown: { by: "orders.city", kind: "one" },
+  },
+});
+
+it("refuses open rows of a table that does not fold out, and names those that do", () => {
+  const page = [
+    { blocks: [{ prose: { text: "Read it." } }, folds()] },
+    { blocks: [split("orders.country")] },
+  ];
+  const asked = (search: Record<string, string | string[]>): unknown => {
+    try {
+      refuseOpenRows(page, search);
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
+  expect(asked({ "table.0.1.open": ["DK", "No such country"] })).toBeNull();
+  expect(
+    asked({ "table.0.1.openall": ["1"], "table.0.1.closed": "DK" }),
+  ).toBeNull();
+  // A table's own search is no open row.
+  expect(asked({ "table.1.0.search": "ann" })).toBeNull();
+  expect(asked({ "table.1.0.open": "DK" })).toMatchObject({
+    status: 400,
+    code: "pages.open_not_offered",
+    field: "filters.table.1.0.open",
+    suggestion: "Use table.0.1.open.",
+  });
+  expect(asked({ "table.0.1.openall": "yes" })).toMatchObject({
+    code: "pages.open_not_offered",
+    value: "yes",
+    suggestion: "Use table.0.1.openall=1, or leave the key out.",
+  });
+});
+
+it("names open rows by the place their table has on an export's page", () => {
+  const page = [
+    { blocks: [folds("finance")] },
+    { blocks: [folds("finance"), folds()] },
+  ];
+  const shown = ({ table }: { table?: { dataset?: string } }) =>
+    table?.dataset !== "finance";
+  const search = {
+    "table.0.0.open": "SE",
+    "table.1.1.openall": "1",
+    "table.1.1.closed": ["DK"],
+  };
+  // The first section is gone, and so is the block before the table. The open
+  // row of a table the renderer does not show is not sent at all.
+  expect(renderedBlockChoices(page, search, shown)).toEqual({
+    "table.0.0.openall": "1",
+    "table.0.0.closed": ["DK"],
+  });
+  expect(renderedBlockChoices(page, search, () => true)).toEqual(search);
 });

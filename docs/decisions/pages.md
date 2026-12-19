@@ -1237,6 +1237,23 @@ in one query.
   two-way join anfra let the page's filter on a tag drop its period: 4 sales
   shown where 3 were in it.
 - **One level.** A third is a page of its own behind `link`.
+- **A file shows what its reader had open and says what it leaves out.** Nobody
+  can open a row in a PDF, so a closed row without a word would read as a row
+  without parts. A key that names no table that opens is refused rather than
+  ignored, as for a split: the caller would take the closed rows for open ones.
+- **A refused part read stands under its row in a file too.** The rest of the
+  page is right, so the export goes on. Only a refusal of access to the parts
+  counts: a mask, a locked column or a row rule. A limit, an outage or an ended
+  sign-in still fails the export, since the file would then be unfinished.
+- **A PDF or PowerPoint with more open rows than its address holds is refused
+  when it is asked for** (`pages.filters_too_long`). The renderer opens the page
+  at an address of at most 2,048 characters, so the export would otherwise be
+  queued, fail and give no reason. Markdown has no such limit.
+- **The CSV with parts is written by the browser,** from the rows and parts it
+  already holds. `level` says what each line is, since a CSV has no place for a
+  sentence. Only a metric that adds up may be summed over `part` lines: a
+  distinct count or a rate may not, even where each row has one value. With
+  every row closed the server's file is unchanged.
 
 This stops being right when a query's answer names the publish it read. The
 table can then compare the two without reading its rows again.

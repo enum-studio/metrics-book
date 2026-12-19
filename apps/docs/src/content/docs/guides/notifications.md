@@ -3,7 +3,7 @@ title: Alerts and notifications
 description: Watch a metric, publish a shared alert, and choose when and where notifications arrive.
 ---
 
-Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month, after each data refresh. A personal or team alert is also evaluated as soon as it is saved. Weeks follow the project's week start.
+Use a personal alert to watch a metric for yourself. To alert a team or the metric's business owner, add a shared rule to the project repository. Both evaluate the last complete day, week or month, after each data refresh. A personal or team alert is also evaluated as soon as it is saved. Right after an update of Metrics Book, that waits for the first data refresh of the new version. Weeks follow the project's week start.
 
 ## Watch a metric yourself
 
@@ -76,7 +76,11 @@ notifications:
 
 The channel gets one message per alert and period, with the groups over the limit and their numbers. A group that passes the limit later in the same period arrives as a reply in that message's thread. Text from your data cannot mention anyone. The link opens the alert in Metrics Book, where each reader signs in and sees what they have access to. Quiet hours and the daily digest are settings of a person and do not apply to a channel.
 
-Metrics Book cannot know who reads a channel. A channel therefore gets only what every signed-in person may see, which is what the role `viewer` sees, and otherwise nothing at all. Whoever reviews the alert answers for guests in the channel and for people from other companies. `mb check` refuses an alert that names a channel when:
+A channel gets only what the role `viewer` sees, and otherwise nothing at all. Anyone in the Slack channel can read it, with or without a Metrics Book account. That includes guests of your Slack workspace, who can come from outside your company. A channel shared with another organisation through Slack Connect gets nothing.
+
+Posted numbers stay in Slack. They stay when access to the metric closes later, and people who join the channel afterwards can read them. Whoever reviews the alert decides whether that is fine, so `/alerts/` needs an owner in `.github/CODEOWNERS`. New projects have one, and `mb check` warns when an alert names a channel and the folder has none.
+
+`mb check` refuses an alert that names a channel when:
 
 - the metric is in a restricted domain, or the project's policies keep it from `viewer`;
 - the dataset has row rules, so each person sees their own rows;
@@ -89,7 +93,9 @@ The same is decided again when the alert is checked and when the message is sent
 
 ### When a channel gets nothing
 
-Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
+The alert itself says it, in **Settings > Alert rules**: "not delivered" or "not confirmed" per channel, with the day and the reason in words. Everyone who may read the alert sees that, never a number they may not see. `mb alerts list --json` gives the same under `slack_channels`.
+
+Project admins also get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It opens the alert. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
 
 | What happened | What to do |
 |---|---|
@@ -98,9 +104,11 @@ Project admins get a notice in their Metrics Book inbox when a message to a chan
 | The channel is archived | Unarchive it, or list another channel. |
 | The channel is shared with another organisation | Use a channel that only your own organisation can join. Metrics Book sends no numbers to a shared one. |
 | The app lacks a right | Add `chat:write`, `channels:read` and `groups:read`, and install the app again. |
-| Access changed, so not everyone may see the number | Notify people or roles instead. |
+| Access changed, so the role `viewer` no longer sees the number | Notify people or roles instead. |
+| The numbers could not be read | The alert is read again up to three times, after about 1, 5 and 15 minutes. The notice comes when that did not help, and the alert is checked again after the next data refresh. |
+| The alert has more than 1,000 groups | Use a breakdown with fewer groups, or watch the total. |
 
-A message that Slack refused, or that Metrics Book could not check in time, is tried again at the next check if that one looks at the same period. When Slack did not answer, nobody knows whether the message arrived, so it is not sent again and the notice says so.
+A message that surely never left is sent again up to three times, after about 1, 5 and 15 minutes: Slack was too busy, could not be reached or did not say whether the channel can take it, or Metrics Book restarted. Any other message that Slack refused goes out at the next check, if that one looks at the same period. When Slack did not confirm a message, nobody knows whether it arrived, so it is not sent again and the notice says so.
 
 To send an alert's current values again on purpose, reset the alert under **Settings > Alert rules**, or with `mb alerts reset ID`. Inbox entries of the current period are removed, and messages not sent yet are dropped. Slack messages and emails already sent stay, and a new message is sent if the latest period is still past the limit. Members who muted a team's alert keep their entries and are not told. An alert can be reset once in 10 minutes, or sooner when its own check failed. This works for a personal alert and for a team's alert. A project alert changes in git.
 

@@ -16,6 +16,7 @@ import { type Authorizer, createAuthorizer } from "../access/authorize.js";
 import type { CatalogAlertRule } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import { createAlertChecks, createNotifications } from "./alert-checks.js";
+import { TooManyGroups } from "./alerts.js";
 import { createMetricOwners } from "./metric-owners.js";
 import { createNotificationDelivery } from "./notification-delivery.js";
 import { createRecordStore } from "./record-store.js";
@@ -50,6 +51,7 @@ beforeAll(async () => {
 }, 180_000);
 afterEach(async () => {
   await migrator.query("delete from alert_channel_event");
+  await migrator.query("delete from alert_channel_refusal");
   await migrator.query("delete from notification where kind='delivery'");
   await migrator.query("delete from run where id=any($1::uuid[])", [runs]);
 });
@@ -58,10 +60,8 @@ afterAll(async () => {
   await fixture.close();
 });
 
-async function check(
-  rule: CatalogAlertRule,
-  channels: readonly ("email" | "slack")[] = ["slack"],
-) {
+type Alerts = Parameters<typeof createAlertChecks>[0]["alerts"];
+async function enqueue(rule: CatalogAlertRule) {
   const run = randomUUID();
   runs.push(run);
   await migrator.query(
@@ -78,19 +78,29 @@ async function check(
       [run, [rule.metric.dataset]],
     )
   ).rows[0]?.id;
+  if (!id) throw new Error("Missing check");
   await migrator.query("update alert_check set requested_at=$2 where id=$1", [
     id,
     NOW,
   ]);
+  return id;
+}
+/** A worker of its own, as after a restart; `failing` stands in for its reads. */
+function worker(
+  rule: CatalogAlertRule,
+  channels: readonly ("email" | "slack")[] = ["slack"],
+  failing?: Alerts["evaluate"],
+  db: typeof pool = pool,
+) {
   const { service } = fixture.withAuthorizer(authorizer, [rule]);
-  await createAlertChecks({
+  return createAlertChecks({
     ui: DEFAULT_UI,
     gitSha: "test",
-    pool,
+    pool: db,
     listener: () => pool.connect(),
     rules: [rule],
     notificationChannels: channels,
-    alerts: service,
+    alerts: failing ? { evaluate: failing } : service,
     owners: createMetricOwners({
       pool,
       logger,
@@ -107,12 +117,24 @@ async function check(
     }),
     logger,
     now: () => NOW,
-  }).drain();
-  const { rows } = await pool.query(
-    "select status,failures from alert_check where id=$1",
-    [id],
-  );
-  expect(rows).toEqual([{ status: "passed", failures: 0 }]);
+  });
+}
+const state = async (id: string) =>
+  (
+    await pool.query<Record<string, unknown>>(
+      "select status,attempts,failures,round(extract(epoch from not_before-now())/60)::int as minutes from alert_check where id=$1",
+      [id],
+    )
+  ).rows[0];
+const waited = (id: string) =>
+  migrator.query("update alert_check set not_before=now() where id=$1", [id]);
+async function check(
+  rule: CatalogAlertRule,
+  channels?: readonly ("email" | "slack")[],
+) {
+  const id = await enqueue(rule);
+  await worker(rule, channels).drain();
+  expect(await state(id)).toMatchObject({ status: "passed", failures: 0 });
 }
 const claim = async () =>
   (
@@ -306,6 +328,10 @@ it("shows an admin why a channel got nothing, without a number, and only while t
     channel: "leadership",
     metric: `${closed.metric.dataset}.${closed.metric.metric}`,
     reason: "dataset_closed",
+    uncertain: false,
+    // The alert itself, where its channels' states are, not only its metric.
+    link: `/settings/alerts?alert=${closed.name}`,
+    link_target: { kind: "alert", key: { name: closed.name } },
     read_at: null,
   });
   expect(notice?.message).toContain("not open to everyone");
@@ -316,4 +342,126 @@ it("shows an admin why a channel got nothing, without a number, and only while t
   expect(later.notifications).toEqual([]);
   expect(later.unread_count).toBe(0);
   expect(await inbox.count(former, randomUUID())).toEqual({ unread_count: 0 });
+});
+
+const reasons = async (admin: Principal) =>
+  (
+    await migrator.query<{ reason: string }>(
+      `select "group"->>'reason' as reason from notification where kind='delivery' and recipient_user_id=$1`,
+      [admin.id],
+    )
+  ).rows.map(({ reason }) => reason);
+const kept = async () =>
+  (
+    await pool.query<Record<string, unknown>>(
+      "select channel,rule,reason from alert_channel_refusal",
+    )
+  ).rows;
+
+it("reads a channel's alert again after an outage, also after a restart, and then sends it", async () => {
+  const admin = await identity(["admin"]);
+  const id = await enqueue(open);
+  let reads = 0;
+  const down = worker(open, ["slack"], () => {
+    reads++;
+    return Promise.reject(new Error("The query engine is down"));
+  });
+  await down.drain();
+  expect(await state(id)).toEqual({
+    status: "pending",
+    attempts: 1,
+    failures: 0,
+    minutes: 1,
+  });
+  // It waits: nothing is read again before its time, and nobody is told yet.
+  await down.drain();
+  expect(reads).toBe(1);
+  expect(await reasons(admin)).toEqual([]);
+  await waited(id);
+  await worker(open).drain();
+  expect(await state(id)).toMatchObject({
+    status: "passed",
+    failures: 0,
+    minutes: null,
+  });
+  expect(await claim()).toBeDefined();
+  expect(await reasons(admin)).toEqual([]);
+  expect(await kept()).toEqual([]);
+});
+
+it("tells the admins when no try could read a channel's alert, and forgets it once one can", async () => {
+  const admin = await identity(["admin"]);
+  const id = await enqueue(open);
+  const down = worker(open, ["slack"], () =>
+    Promise.reject(new Error("The query engine is down")),
+  );
+  for (const [index, minutes] of [1, 5, 15].entries()) {
+    await down.drain();
+    expect(await state(id)).toMatchObject({
+      status: "pending",
+      attempts: index + 1,
+      minutes,
+    });
+    expect(await reasons(admin)).toEqual([]);
+    await waited(id);
+  }
+  await down.drain();
+  expect(await state(id)).toMatchObject({
+    status: "failed",
+    attempts: 3,
+    failures: 1,
+    minutes: null,
+  });
+  expect(await reasons(admin)).toEqual(["unavailable"]);
+  expect(await kept()).toEqual([
+    { channel: "leadership", rule: open.name, reason: "unavailable" },
+  ]);
+  await check(open);
+  expect(await kept()).toEqual([]);
+});
+
+it("still reads a channel's alert when the people of a check cannot be read", async () => {
+  const id = await enqueue(open);
+  const broken = new Proxy(pool, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]): unknown =>
+        key === "query" && String(args[0]).startsWith("select id,email from")
+          ? Promise.reject(new Error("The people could not be read"))
+          : Reflect.apply(value, target, args);
+    },
+  });
+  await worker(open, ["slack"], undefined, broken).drain();
+  expect(await state(id)).toMatchObject({ status: "pending", attempts: 1 });
+  expect(await claim()).toBeDefined();
+});
+
+it("tells the admins at once when an alert has too many groups", async () => {
+  const admin = await identity(["admin"]);
+  const id = await enqueue(open);
+  await worker(open, ["slack"], () =>
+    Promise.reject(new TooManyGroups()),
+  ).drain();
+  expect(await state(id)).toEqual({
+    status: "failed",
+    attempts: 0,
+    failures: 1,
+    minutes: null,
+  });
+  expect(await reasons(admin)).toEqual(["too_many_groups"]);
+  expect(await kept()).toEqual([
+    { channel: "leadership", rule: open.name, reason: "too_many_groups" },
+  ]);
+});
+
+it("checks an alert that is due past more than twenty that wait for another try", async () => {
+  for (let index = 0; index < 21; index++) {
+    const waiting = await enqueue(open);
+    await migrator.query(
+      "update alert_check set requested_at=$2::timestamptz-interval '1 day',attempts=1,not_before=now()+interval '5 minutes' where id=$1",
+      [waiting, NOW],
+    );
+  }
+  await check(open);
 });

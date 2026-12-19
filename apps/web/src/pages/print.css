@@ -134,6 +134,21 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   .print-table .print-num {
     text-align: right;
   }
+  /* An open row's parts, set in under it, and what to know of them. */
+  .print-table .data-part > td:first-child,
+  .print-table .data-note > td {
+    padding-left: 16pt;
+  }
+  .print-table :is(.data-part, .data-note) > td {
+    color: var(--mb-ink-secondary);
+  }
+  .print-table .data-note > [data-parts-note="gap"] {
+    color: var(--mb-ink);
+    font-weight: 600;
+  }
+  .print-table .data-note > [data-parts-left] {
+    padding-left: 6pt;
+  }
   .print-table .print-nowrap {
     white-space: nowrap;
   }

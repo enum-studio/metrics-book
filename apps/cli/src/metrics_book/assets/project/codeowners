@@ -5,6 +5,7 @@
 /secrets.yml {{owner}}
 /secrets/ {{owner}}
 /stack.yml {{owner}}
+/alerts/ {{owner}}
 /conventions.yml {{owner}}
 /standards/ {{owner}}
 /compose.yml {{owner}}

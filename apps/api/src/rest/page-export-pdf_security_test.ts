@@ -234,6 +234,37 @@ afterAll(async () => {
 });
 
 it.each(["pdf", "pptx"])(
+  "refuses a %s whose filters do not fit its address, and queues nothing",
+  async (format) => {
+    const count = async () =>
+      (await migrator.query("select id from page_export")).rows.length;
+    const before = await count();
+    const response = await from(
+      application(),
+      "/api/v1/pages/sales/overview/export",
+      {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: BASE,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          format,
+          filters: { channel: ["web", "x".repeat(2048)] },
+        }),
+      },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "pages.filters_too_long",
+      field: "filters",
+    });
+    expect(await count()).toBe(before);
+  },
+);
+
+it.each(["pdf", "pptx"])(
   "consumes a %s grant once and refuses an expired grant",
   async (format) => {
     const render = createPageExportRender(fixture.built.auth);

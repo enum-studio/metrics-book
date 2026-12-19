@@ -1099,3 +1099,56 @@ it("offers templates when the reader has no alert yet", async () => {
   expect(main()?.textContent).toContain("Alert templates");
   expect(main()?.textContent).not.toContain("over the limit");
 });
+
+it("shows on the alert what became of each Slack channel it names, also from an admin's notice", async () => {
+  await openAt("/settings/alerts?alert=sales_down", (client) => {
+    seed(client);
+    client.setQueryData(notificationSettingsQuery.queryKey, {
+      ...SETTINGS,
+      rules: SETTINGS.rules.map((rule) => ({
+        ...rule,
+        slack_channels: [
+          {
+            channel: "leadership",
+            state: "not_sent" as const,
+            message: "The message could not be posted.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "sales",
+            state: "not_confirmed" as const,
+            message: "Slack did not confirm the message.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "board",
+            state: "sent" as const,
+            message: null,
+            at: "2026-11-16T12:00:00Z",
+          },
+        ],
+      })),
+    });
+  });
+  const sheet = document.querySelector("dialog[open]");
+  expect(
+    Array.from(
+      sheet?.querySelectorAll("[data-channel-state]") ?? [],
+      (each) => each.textContent,
+    ),
+  ).toEqual([
+    "Slack channel leadership: not delivered, 16 Nov 2026. The message could not be posted.",
+    "Slack channel sales: not confirmed, 16 Nov 2026. Slack did not confirm the message.",
+    "Slack channel board: sent, 16 Nov 2026.",
+  ]);
+  // The list says it too, so nobody has to open each alert to find out.
+  expect(
+    Array.from(
+      document.querySelectorAll("[data-channel-trouble]"),
+      (each) => each.textContent,
+    ),
+  ).toEqual([
+    "Slack channel leadership: not delivered",
+    "Slack channel sales: not confirmed",
+  ]);
+});

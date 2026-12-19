@@ -99,15 +99,20 @@ follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
 `notify` may also name a Slack channel, `channel:<name>`, listed as
 `slack_channels: {<name>: <Slack channel id>}` under `notifications` in
-`stack.yml`. Nobody knows who reads a channel, so it gets only what role
-`viewer` may see, otherwise nothing at all. `mb check` refuses a channel on a
+`stack.yml`. It gets only what role `viewer` sees, otherwise nothing at all.
+Anyone in the Slack channel can read it, guests of the workspace included, with
+or without an account, and posted numbers stay in Slack after access closes or
+more people join. Give `/alerts/` a review owner in `.github/CODEOWNERS`:
+`mb check` warns when it has none. `mb check` refuses a channel on a
 restricted domain (`alerts.channel_closed`), a dataset with row rules
 (`alerts.channel_row_rule`) or a number or breakdown that a policy tag hides
 (`alerts.channel_policy_tag`), and
 one that is not listed (`alerts.channel_unlisted`). The Slack app must be in
 the channel and have `chat:write`, `channels:read` and `groups:read`.
 `mb alerts test RULE --dry-run` says what a channel would get, and admins read
-in their inbox why one got nothing.
+in their inbox why one got nothing. A check that could not read the numbers, and
+a message that surely never left, are tried again up to three times, after about
+1, 5 and 15 minutes. An alert with more than 1,000 groups cannot be checked.
 Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
 
@@ -1283,8 +1288,12 @@ moves in points. A group with nothing left this period keeps its row.
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric
 narrowed to the row and that value. The parts are read when a reader opens
-the first row, outside the page's limit of 40, and an export or `get_page` shows
-the rows closed. An open row shows 50 parts and how many more there are.
+the first row, outside the page's limit of 40. An open row shows 50 parts and how
+many more there are. An export and `get_page` show the rows the reader has open
+and say how many are closed. Open one by its key with
+`--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
+section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
+one again. A place with no such table gets `pages.open_not_offered`.
 `mb check` works out whether each row has one value of it, so the parts of a
 `rollup:sum` metric add up, or several through one many-to-one join, so parts
 overlap. The table says where parts overlap, where they do not add up, and which
@@ -2051,7 +2060,10 @@ Agents run actions against a production project only when a person tells them to
 
 ### Alert checks and the inbox
 
-Read your inbox with `mb inbox --unread --json`.
+Read your inbox with `mb inbox --unread --json`. For an admin it also holds
+`delivery` notices: an alert did not reach its Slack channel, and why. An entry
+of `messages` has `undelivered` when your own email or Slack message did not
+arrive. `uncertain` means that nobody knows, so never say it was not delivered.
 Use `next_cursor` with `mb inbox --cursor <cursor> --json` for another page.
 Narrow to one alert with `--rule <name>`, `--period <YYYY-MM-DD>` or both.
 Mark one of your notifications read with `mb inbox read <id> --json`.
@@ -2099,6 +2111,9 @@ action declared with `target.explanation` and run
 The action saves the explanation on the follow-up's metric and date and
 closes the follow-up in one write.
 
+`mb alerts list --json` has `slack_channels` on a project alert that names one: what
+became of its newest message there, for everyone who may read the alert. Read it
+before you call a quiet channel good news.
 `mb alerts list --json` lists personal, team and project alerts with scope,
 edit permission and mute status. Personal alerts belong to you; project alerts
 change in git. Only appointed alert editors who are team members can create,

@@ -22,7 +22,7 @@ import type { Principal } from "../access/principal.js";
 import type { SemanticEngine } from "../semantic/engine.js";
 import { readForChannel } from "./alert-channel-read.js";
 import { createAlertChecks } from "./alert-checks.js";
-import { createAlertService } from "./alerts.js";
+import { createAlertService, TooManyGroups } from "./alerts.js";
 import { maskingKey, tagPolicy } from "./masking.js";
 import { createMetricOwners } from "./metric-owners.js";
 import { createQueryResultStore } from "./query-results-store.js";
@@ -100,6 +100,10 @@ afterEach(async () => {
   await migrator.query(
     "update catalog_node set attrs = jsonb_set(attrs,'{row_scoped}','false'::jsonb) where id = $1",
     [`dataset:${dataset}`],
+  );
+  await migrator.query(
+    "update catalog_node set datasets = array[$2] where id = $1",
+    [METRIC, dataset],
   );
   await migrator.query("delete from catalog_node where id = any($1::text[])", [
     [CHANNEL_DIMENSION, CHANNEL_COLUMN, SALES_COLUMN],
@@ -190,6 +194,35 @@ it("reads what every viewer may see, audited as the channel's own", async () => 
 it("gives nothing of a restricted domain, and runs no query for it", async () => {
   expect(await read(closed)).toEqual({ refused: "dataset_closed" });
   expect(runs).toBe(0);
+});
+
+it("gives nothing when only a second dataset of the metric is closed, and runs no query for it", async () => {
+  expect((await read(total)).refused).toBeNull();
+  await migrator.query(
+    "update catalog_node set datasets = array[$2,$3] where id = $1",
+    [METRIC, dataset, closed.metric.dataset],
+  );
+  runs = 0;
+  expect(await read(total)).toEqual({ refused: "dataset_closed" });
+  expect(runs).toBe(0);
+});
+
+it("says that an alert has too many groups, apart from a read that failed", async () => {
+  const failing = (error: Error) =>
+    readForChannel(
+      {
+        ...parts(),
+        alerts: { evaluate: () => Promise.reject(error) },
+      },
+      rule,
+      "leadership",
+      randomUUID(),
+      NOW,
+    );
+  expect(await failing(new TooManyGroups())).toEqual({
+    refused: "too_many_groups",
+  });
+  await expect(failing(new Error("no answer"))).rejects.toThrow();
 });
 
 it("gives nothing of a dataset with a row rule, and runs no query for it", async () => {

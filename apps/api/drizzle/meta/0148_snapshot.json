@@ -722,6 +722,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "tries": {
+          "name": "tries",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "not_before": {
+          "name": "not_before",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attempted_at": {
           "name": "attempted_at",
           "type": "timestamp with time zone",
@@ -887,11 +900,15 @@
         },
         "alert_channel_event_reason": {
           "name": "alert_channel_event_reason",
-          "value": "\"alert_channel_event\".\"reason\" is null or \"alert_channel_event\".\"reason\" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused')"
+          "value": "\"alert_channel_event\".\"reason\" is null or \"alert_channel_event\".\"reason\" in ('ok','invalid','address','network','timeout','too_large','redirect','http','callback','channel_disabled','expired','sender_failed','superseded','not_reviewed','no_longer_allowed','slack_channel_unlisted','slack_channel_missing','slack_channel_not_member','slack_channel_archived','slack_channel_shared','slack_channel_unchecked','slack_rights_missing','slack_token_refused','slack_refused','slack_busy')"
         },
         "alert_channel_event_lifecycle": {
           "name": "alert_channel_event_lifecycle",
           "value": "(\"alert_channel_event\".\"status\"='pending' and \"alert_channel_event\".\"reason\" is null and \"alert_channel_event\".\"attempted_at\" is null and \"alert_channel_event\".\"handle\" is null) or (\"alert_channel_event\".\"status\"='sending' and \"alert_channel_event\".\"reason\" is null and \"alert_channel_event\".\"attempted_at\" is not null and \"alert_channel_event\".\"handle\" is not null) or (\"alert_channel_event\".\"status\"='done' and \"alert_channel_event\".\"reason\"='ok' and \"alert_channel_event\".\"attempted_at\" is not null) or (\"alert_channel_event\".\"status\"='failed' and \"alert_channel_event\".\"reason\" is not null and \"alert_channel_event\".\"reason\"<>'ok')"
+        },
+        "alert_channel_event_tries": {
+          "name": "alert_channel_event_tries",
+          "value": "\"alert_channel_event\".\"tries\" between 0 and 3 and (\"alert_channel_event\".\"not_before\" is null or \"alert_channel_event\".\"status\"='pending')"
         },
         "alert_channel_event_state": {
           "name": "alert_channel_event_state",
@@ -904,6 +921,65 @@
         "alert_channel_event_thread": {
           "name": "alert_channel_event_thread",
           "value": "(\"alert_channel_event\".\"slack_channel\" is null) = (\"alert_channel_event\".\"slack_ts\" is null) and (\"alert_channel_event\".\"slack_channel\" is null or (\"alert_channel_event\".\"kind\"='fired' and \"alert_channel_event\".\"status\"='done' and \"alert_channel_event\".\"slack_channel\" ~ '^[CG][A-Z0-9]{2,20}$' and \"alert_channel_event\".\"slack_ts\" ~ '^[0-9]{10}\\.[0-9]{6}$'))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.alert_channel_refusal": {
+      "name": "alert_channel_refusal",
+      "schema": "",
+      "columns": {
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rule": {
+          "name": "rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "alert_channel_refusal_pk": {
+          "name": "alert_channel_refusal_pk",
+          "columns": [
+            "channel",
+            "rule"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "alert_channel_refusal_channel": {
+          "name": "alert_channel_refusal_channel",
+          "value": "\"alert_channel_refusal\".\"channel\" ~ '^[a-z][a-z0-9_]{0,39}$'"
+        },
+        "alert_channel_refusal_rule": {
+          "name": "alert_channel_refusal_rule",
+          "value": "\"alert_channel_refusal\".\"rule\" ~ '^[a-z][a-z0-9_]{0,249}$'"
+        },
+        "alert_channel_refusal_reason": {
+          "name": "alert_channel_refusal_reason",
+          "value": "\"alert_channel_refusal\".\"reason\" in ('dataset_closed','row_rule','policy_tag','unavailable','too_many_groups')"
         }
       },
       "isRLSEnabled": false
@@ -976,6 +1052,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "not_before": {
+          "name": "not_before",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1061,6 +1150,10 @@
         "alert_check_counts": {
           "name": "alert_check_counts",
           "value": "\"alert_check\".\"evaluated\">=0 and \"alert_check\".\"failures\">=0"
+        },
+        "alert_check_attempts": {
+          "name": "alert_check_attempts",
+          "value": "\"alert_check\".\"attempts\" between 0 and 3 and (\"alert_check\".\"not_before\" is null or \"alert_check\".\"status\"='pending')"
         },
         "alert_check_datasets": {
           "name": "alert_check_datasets",

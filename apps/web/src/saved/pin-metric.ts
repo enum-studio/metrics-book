@@ -8,7 +8,7 @@ import { treeQuery } from "../api/catalog";
 import { api, ApiError, read } from "../api/client";
 import { ownHomeQuery } from "../api/curation";
 import { standardLead } from "../home/lead";
-import { railPreference } from "../pages/rail";
+import { railPreference, teamChoice } from "../pages/rail";
 import { shellQuery } from "../pages/data";
 import { meQuery } from "../shell/theme";
 import { personViewer } from "../pages/viewer";
@@ -79,19 +79,17 @@ async function standardNumbers(client: QueryClient): Promise<string[]> {
     client.query(meQuery),
     client.query(ownHomeQuery),
   ]);
-  const sections = home.fallback ? [] : home.sections;
-  // The team the Team switcher shows; one that is gone counts as none picked.
-  const saved = railPreference(`team:${personViewer(me.id)}`);
-  const picked =
-    sections.some((team) => team.role === saved) ||
-    shell.groups.some((group) => group.teams?.includes(saved))
-      ? saved
-      : "";
+  const { curated, selected } = teamChoice(
+    shell,
+    me.kind === "person",
+    home,
+    railPreference(`team:${personViewer(me.id)}`),
+  );
   return standardLead(
     tree.domains.flatMap((domain) => domain.metrics),
     shell,
-    sections,
-    picked,
+    curated,
+    selected,
   ).leads.map((metric) => `${metric.dataset}.${metric.name}`);
 }
 
