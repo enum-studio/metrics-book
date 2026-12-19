@@ -193,7 +193,7 @@ it("replays the server-planned weekly series across midnight when the page omits
   const page = await openPage({
     blocks: [{ kpi_tiles: { metrics: [SALES], sparkline: true } }],
     page: { filters: [] },
-    query: () => series([["2025-10-01", 40]]),
+    query: () => series([["2026-10-05", 40]]),
   });
   await vi.waitFor(() => {
     expect(page.requests).toHaveLength(1);
@@ -236,7 +236,7 @@ it("keeps early pointer intent, retries failed weekly detail on re-entry and kee
     query: () =>
       ++attempts === 1
         ? Response.json({ code: "busy", message: "Busy" }, { status: 503 })
-        : series([["2025-10-01", 40]]),
+        : series([["2026-10-05", 40]]),
   });
   await vi.waitFor(() => {
     expect(page.requests).toHaveLength(1);

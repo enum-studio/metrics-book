@@ -30,7 +30,12 @@ import {
   type PartSource,
   type QueryAnswer,
 } from "../page-read";
-import { sparkRanges, type PageFilters, type Range } from "../filters";
+import {
+  pairSteps,
+  sparkRanges,
+  type PageFilters,
+  type Range,
+} from "../filters";
 import type { PageMetricRead, PageViewer } from "../viewer";
 import type { Direction } from "../../charts/change";
 import { scopedInput, type Parameter } from "./types";
@@ -204,8 +209,7 @@ export const tileQuery = (
         ...display,
         value: value.value,
         comparison: comparison?.value ?? null,
-        spark: spark?.points ?? [],
-        previousSpark: previousSpark?.points ?? [],
+        ...pairSpark(spark?.points, previousSpark?.points, filters),
       };
       return { ...summary, data: { current: value, comparison, spark } };
     },
@@ -242,9 +246,20 @@ export type TileSummary = TileDisplay & {
   value: number | null;
   comparison: number | null;
   spark: Point[];
-  /** The comparison period's weekly points, by position against the spark; none when the page does not compare. */
+  /** The comparison of each of the spark's weeks (`pairSpark`); none when the page does not compare. */
   previousSpark?: Point[];
 };
+
+/** A tile's weekly line and the comparison of each of its weeks (`pairSteps`). */
+export function pairSpark(
+  spark: readonly Point[] = [],
+  previousSpark: readonly Point[] = [],
+  filters: PageFilters,
+) {
+  const weeks = { grain: "week" as const, ...sparkRanges(filters) };
+  const paired = pairSteps(spark, previousSpark, weeks, filters.weekStarts);
+  return { spark: paired.current, previousSpark: paired.previous };
+}
 
 type TileRead =
   { data: TileSummary; error: null } | { data: undefined; error: unknown };
@@ -407,11 +422,13 @@ export const tileGroupQuery = (
                 value: value.status === "fulfilled" ? value.value : null,
                 comparison:
                   before?.status === "fulfilled" ? before.value : null,
-                spark: spark?.status === "fulfilled" ? spark.value.points : [],
-                previousSpark:
+                ...pairSpark(
+                  spark?.status === "fulfilled" ? spark.value.points : [],
                   previousSpark?.status === "fulfilled"
                     ? previousSpark.value.points
                     : [],
+                  filters,
+                ),
               },
               error: null,
             };
@@ -482,13 +499,18 @@ export const trendQuery = (
           ? series(filters.comparison, "comparison")
           : null,
       ]);
+      const lines = pairSteps(
+        current.points,
+        previous?.points ?? [],
+        { grain, range: filters.range, comparison: filters.comparison },
+        filters.weekStarts,
+      );
       return {
         label,
         ...(governed !== undefined && { governed }),
         format,
         direction,
-        current: current.points,
-        previous: previous?.points ?? [],
+        ...lines,
         data: { current, previous },
       };
     },

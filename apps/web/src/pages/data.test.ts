@@ -111,12 +111,19 @@ function answer(date: string | null, countries = true) {
     if (new URL(request.url).pathname === "/api/v1/query") {
       const body: unknown = await request.json();
       bodies.push(body);
+      // The comparison's points are dated in its own period.
+      const sent = JSON.stringify(body);
+      const date = sent.includes(`>= @${FILTERS.comparison?.start ?? "none"}`)
+        ? sent.includes("month()")
+          ? "2025-11-03"
+          : "2026-10-06"
+        : "2026-11-03";
       return Response.json({
         columns: [
           { adhoc: true, name: "value", db_type: "DECIMAL", type: "number" },
         ],
         result: JSON.stringify(body).includes("bucket:")
-          ? { fields: ["bucket", "value"], records: [["2026-11-03", "42"]] }
+          ? { fields: ["bucket", "value"], records: [[date, "42"]] }
           : { fields: ["value"], records: [["42"]] },
       });
     }
@@ -212,6 +219,8 @@ it.each(["tile", "trend", "notice"])(
   async (kind) => {
     const bodies = answer("orders.created_on");
     const client = new QueryClient();
+    // A week stands against the week 28 days back, a month against last year's.
+    const before = kind === "tile" ? "2026-10-06" : "2025-11-03";
     if (kind === "tile") {
       expect(
         await client.query(tileQuery(BADGE, FILTERS, ENTITY, true)),
@@ -232,7 +241,7 @@ it.each(["tile", "trend", "notice"])(
         value: 42,
         comparison: 42,
         spark: [{ date: "2026-11-03", value: 42 }],
-        previousSpark: [{ date: "2026-11-03", value: 42 }],
+        previousSpark: [{ date: before, value: 42 }],
         hero: false,
       });
     } else if (kind === "trend") {
@@ -249,13 +258,13 @@ it.each(["tile", "trend", "notice"])(
             rows: [["2026-11-03", "42"]],
           },
           previous: {
-            points: POINTS,
+            points: [{ date: before, value: 42 }],
             columns: COLUMNS,
-            rows: [["2026-11-03", "42"]],
+            rows: [[before, "42"]],
           },
         },
         current: [{ date: "2026-11-03", value: 42 }],
-        previous: [{ date: "2026-11-03", value: 42 }],
+        previous: [{ date: before, value: 42 }],
       });
       expect(
         bodies.every((body) => JSON.stringify(body).includes("month()")),
