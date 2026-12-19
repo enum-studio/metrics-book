@@ -754,8 +754,10 @@ describe("the columns a project chooses", () => {
 
     it("is taken only where its own model leads there too", () => {
       // An order has a city of its own, beside its customer's.
+      const customers = reading("customers", ["cities.name"]);
       const homes = {
-        ...reading("customers", ["cities.name"]),
+        ...customers,
+        orders: [...(customers.orders ?? []), field("city_id")],
         cities: [key("city_id"), field("name")],
       };
       const at = "customers.worked_out";
@@ -773,7 +775,10 @@ describe("the columns a project chooses", () => {
         true,
         true,
       ]);
-      expect(over(["orders.email", "cities.city_id"])).toEqual([false, false]);
+      expect(over(["orders.city_id", "cities.city_id"])).toEqual([
+        false,
+        false,
+      ]);
     });
 
     it("is left out where it names a metric, another's measure or nothing known", () => {
