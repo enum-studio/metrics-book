@@ -45,7 +45,11 @@ export const metricOwnersAnswer = z
     owner_team: z.string().nullable(),
     owner: z
       .object({
-        email: z.string(),
+        /**
+         * Left out where the channel may carry no address, unless it is the
+         * reader's own.
+         */
+        email: z.string().optional(),
         name: z.string().nullable(),
         title: z.string().nullable(),
       })
@@ -327,10 +331,12 @@ export function createMetricOwners(deps: {
       email: string | null;
       name: string | null;
       title: string | null;
+      own: boolean | null;
       follower_count: number;
       following: boolean;
     }>(
       `select substr(n.id,8) as metric,n.attrs,${OWNER_COLUMNS},
+      o.email=(select public.access_fold(u.email) from "user" u where u.id=$2) as own,
       (select count(*)::int from metric_follower where metric_key=substr(n.id,8)) as follower_count,
       exists(select from metric_follower where metric_key=substr(n.id,8) and user_id=$2) as following
       from catalog_node n ${OWNER_JOINS}
@@ -354,7 +360,13 @@ export function createMetricOwners(deps: {
       owner:
         row.email === null
           ? null
-          : { email: row.email, name: row.name, title: row.title },
+          : {
+              ...((row.own === true || mayCarryEmail(person)) && {
+                email: row.email,
+              }),
+              name: row.own === true ? row.name : nameFor(person, row.name),
+              title: row.title,
+            },
       follower_count: row.follower_count,
       following: row.following,
     }));

@@ -3365,7 +3365,7 @@
                     "type": ["string", "null"]
                   }
                 },
-                "required": ["email", "name", "title"],
+                "required": ["name", "title"],
                 "type": "object"
               },
               {
@@ -37213,7 +37213,7 @@
                                     "type": ["string", "null"]
                                   }
                                 },
-                                "required": ["email", "name", "title"],
+                                "required": ["name", "title"],
                                 "type": "object"
                               },
                               {

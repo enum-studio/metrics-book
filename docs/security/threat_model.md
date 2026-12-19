@@ -11299,9 +11299,9 @@ projects may delegate to their team's lead in git. Titles require `admin/manage_
 Only the narrow `access_owner` definer writes these tables and reserved audit events.
 An audit failure rolls back the change. Runtime roles have no direct table writes.
 Following is a personal setting bound to the authenticated person, without a target person override.
-Owner reads carry the owner's address, so they answer only a person's own browser
-session and `mb`: an impersonated session, another OAuth client and a service
-account are refused.
+An owner read carries the owner's address for a person's own browser session, for
+`mb` and for the owner themself. Everyone else, an impersonating admin included,
+gets the title and the name the naming rule tells.
 Dataset query permission filters owner reads, follower counts and follow lists;
 hidden metrics answer exactly like missing ones. Impersonation cannot write.
 Recipients resolve signed-in person IDs by folded email; invited owners have no ID yet.

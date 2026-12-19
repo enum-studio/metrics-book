@@ -3642,7 +3642,7 @@ export interface components {
       follower_count: number;
       following: boolean;
       owner: {
-        email: string;
+        email?: string;
         name: string | null;
         title: string | null;
       } | null;
@@ -20064,7 +20064,7 @@ export interface operations {
               following: boolean;
               metric: string;
               owner: {
-                email: string;
+                email?: string;
                 name: string | null;
                 title: string | null;
               } | null;
