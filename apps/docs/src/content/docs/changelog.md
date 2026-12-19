@@ -15,6 +15,62 @@ To upgrade:
 - Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
 - Migration 0147 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` first.
 
+**Choose the columns behind a number.** A project can now say which columns the
+rows behind a number show, in order, in `semantic/metric_values.yml`:
+
+```yaml
+rows:
+  fct_order_lines:
+    - fct_orders.order_number
+    - dim_products.product_title
+    - fct_order_lines.quantity
+```
+
+The key is the model one row stands for. A column may come from another model
+that each row finds one of. `mb metric columns` lists the columns a model can
+take, and `mb check` refuses one that would repeat rows, or whose model more than
+one way leads to. Ids that were not
+chosen leave the panel and stay in the CSV. The panel, `get_metric_rows`,
+`mb metric rows` and the CSV share the choice. A name links to its entity page.
+
+One metric can have its own columns, which go before the model's:
+
+```yaml
+metrics:
+  sales.total_refunds:
+    rows:
+      fct_order_lines:
+        - fct_orders.order_number
+        - fct_order_lines.refunded_quantity
+```
+
+**Rows that add nothing leave the list.** This changes every project's lists and
+their CSV files. The rows behind a sum or a count no longer hold those whose value
+is 0 or empty, and the panel says how many of how many it shows. Behind an
+average, a median, a lowest and a highest value a 0 counts and stays, and only
+rows without a value go. The check against the number is unchanged. In the API,
+`rows.listed` counts the rows in the list, the new `rows.left_out` those left out,
+and `rows.total` both. Rows the number itself skips, such as those without the
+field it averages, are in none of the three.
+
+**What changes without a choice.** Where a foreign key leads to an entity page's
+model over a `one_way` relationship, the list now shows that page's label in the
+place of the id, and links it. The id stays in the CSV. A label with a policy tag
+is never filled in, nor one whose id has a tag: choose it to show it. `mb metric rows` as text
+now prints the columns a person sees; `--json` prints all of them. No project has
+to change anything.
+
+A list no longer shows another model's columns where more than one join may lead to
+it. That holds for a distinct count whose dataset has two ways to the thing it
+counts, for a metric that joins the model itself with `with_relationships`, and where
+an interval join (`many_to_many`) joins the same two models as the join to the
+column. The list shows the id. In a dataset with an interval join anywhere, columns
+of other models may be missing until the catalog job has run once on this version:
+an older catalog does not say which joins are interval joins.
+
+**Upgrade the deployment before you use this version's `mb metric rows`.** Against an
+older API it stops with `remote.protocol` and asks you to check the versions.
+
 ## 0.5.23 (2026-12-18)
 
 Project format 4. To upgrade: `mb upgrade 0.5.23`.

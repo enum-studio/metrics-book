@@ -7,6 +7,14 @@ const refused = () =>
     403,
     "forbidden",
     "The semantic query could not prove every row restriction.",
+    undefined,
+    {
+      // Tells this refusal from any other `forbidden`.
+      field: "row_rules",
+      rule: "While a row rule applies to you on a dataset, a query answers only where its SQL proves the rule on every row it reads, which holds over many-to-one joins.",
+      suggestion:
+        "Group and filter by fields that each row has one value of, such as a field of the metric's own model.",
+    },
   );
 export type Obj = Record<string, unknown>;
 export const object = (value: unknown): Obj => {

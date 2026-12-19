@@ -336,13 +336,13 @@ def findings(root: Path) -> Iterator[Finding]:
         yield from lineage_findings(root, lineage, columns)
         yield from _later_run_unread(root, lineage, columns)
     yield from _declassifications(root, names, declassifying, lineage)
-    fields = _tagged_fields(names, columns, blocks, lineage)
+    fields = tagged_fields(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
     yield from _values_tagged(root, fields.dimension_tags)
     yield from _targets_untagged(root, declared, fields)
 
 
-def _tagged_fields(
+def tagged_fields(
     names: Collection[str],
     columns: list[DbtColumn],
     blocks: Iterable[AmlBlock],

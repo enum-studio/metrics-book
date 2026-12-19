@@ -1775,7 +1775,7 @@ export interface paths {
     put?: never;
     /**
      * List the rows behind a number
-     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.
+     * @description Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.
      */
     post: operations["list_metric_rows"];
     delete?: never;
@@ -4268,7 +4268,9 @@ export interface components {
         | "pages.export_off"
         | "pages.export_not_yet"
         | "pages.filter_needed"
+        | "pages.filters_too_long"
         | "pages.grain_not_offered"
+        | "pages.open_not_offered"
         | "pages.split_not_offered"
         | "policy_tags.lineage_untagged"
         | "private_key_refused"
@@ -21479,6 +21481,10 @@ export interface operations {
               columns: {
                 field: string | null;
                 label: string;
+                link: {
+                  key: string;
+                  page: string;
+                } | null;
                 mask:
                   | (
                       | "sha256"
@@ -21494,12 +21500,15 @@ export interface operations {
                 name: string;
                 /** @enum {string} */
                 role: "key" | "date" | "value" | "other";
+                shown: boolean;
                 type: string | null;
               }[];
               /** Format: date-time */
               csv_expires_at: string;
               csv_url: string;
+              dropped_columns: string[];
               hidden_columns: string[];
+              left_out: number;
               listed: number;
               next_cursor: string | null;
               records: (string | boolean | null)[][];
@@ -21507,6 +21516,7 @@ export interface operations {
               share: number | null;
               sum: string | null;
               total: number | null;
+              unchecked_columns: string[];
             } | null;
             /** @enum {string} */
             status: "adds_up" | "summary" | "capped" | "differs" | "none";

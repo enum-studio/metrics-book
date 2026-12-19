@@ -5150,7 +5150,9 @@
               "pages.export_off",
               "pages.export_not_yet",
               "pages.filter_needed",
+              "pages.filters_too_long",
               "pages.grain_not_offered",
+              "pages.open_not_offered",
               "pages.split_not_offered",
               "policy_tags.lineage_untagged",
               "private_key_refused",
@@ -40017,7 +40019,7 @@
     },
     "/api/v1/metrics/{name}/rows": {
       "post": {
-        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows and a link to them as CSV; later pages come from read_query_result.",
+        "description": "Takes a metric and the filters of one of its numbers, the period included. Answers the number, whether the rows add up to it and why not, the first page of rows with the columns the project chose first, how many rows were left out as they add nothing, and a link to them as CSV; later pages come from read_query_result.",
         "operationId": "list_metric_rows",
         "parameters": [
           {
@@ -40342,6 +40344,26 @@
                                   "label": {
                                     "type": "string"
                                   },
+                                  "link": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "key": {
+                                            "type": "string"
+                                          },
+                                          "page": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["page", "key"],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "mask": {
                                     "anyOf": [
                                       {
@@ -40369,6 +40391,9 @@
                                     "enum": ["key", "date", "value", "other"],
                                     "type": "string"
                                   },
+                                  "shown": {
+                                    "type": "boolean"
+                                  },
                                   "type": {
                                     "type": ["string", "null"]
                                   }
@@ -40379,7 +40404,9 @@
                                   "field",
                                   "type",
                                   "role",
-                                  "mask"
+                                  "mask",
+                                  "shown",
+                                  "link"
                                 ],
                                 "type": "object"
                               },
@@ -40393,11 +40420,22 @@
                             "csv_url": {
                               "type": "string"
                             },
+                            "dropped_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "hidden_columns": {
                               "items": {
                                 "type": "string"
                               },
                               "type": "array"
+                            },
+                            "left_out": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
                             },
                             "listed": {
                               "maximum": 9007199254740991,
@@ -40436,15 +40474,24 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "unchecked_columns": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
                             "total",
                             "listed",
+                            "left_out",
                             "sum",
                             "share",
                             "columns",
                             "hidden_columns",
+                            "dropped_columns",
+                            "unchecked_columns",
                             "records",
                             "result_id",
                             "next_cursor",
