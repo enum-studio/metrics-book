@@ -16,8 +16,8 @@ MEGABYTE = 1_000_000
         ("net sales per day", 12, "net sales…"),
         ("net sales per day", 11, "net sales…"),
         ("net sales per day", 10, "net sales…"),
-        ("net sales per day", 9, "net…"),
         # A word over half of what is kept is cut inside, not dropped.
+        ("net sales per day", 9, "net sale…"),
         ("see " + "x" * 20, 12, "see xxxxxxx…"),
     ],
 )

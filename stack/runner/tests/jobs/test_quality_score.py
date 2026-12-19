@@ -419,7 +419,7 @@ def test_a_long_label_is_cut_and_refuses_no_row(
 
     assert rows(
         scored_context.connection,
-        "select label from quality_score where resource_key = 'dbt_model:fct_long'",
+        "select label from quality_score where resource_key = 'fct_long'",
     ) == [("x" * length if length <= 300 else "x" * 299 + "…",)]
 
 

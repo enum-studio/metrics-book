@@ -254,6 +254,7 @@ def test_a_megabyte_of_any_text_is_cut_and_the_run_finishes(
     # Distinct words: their tsvector would pass Postgres' 1 MiB if stored whole.
     huge = " ".join(f"w{number}" for number in range(150_000))
     (package / "catalog.json").write_text(json.dumps({"description": huge}))
+    # The role that syncs may not read catalog_label; test_store.py reads the cut.
     entry = {"description": huge, "applies_when": huge}
     (root / "labels.yml").write_text(json.dumps({"labels": {"shopify": entry}}))
     term = root / "terms/concept_0.md"
@@ -266,10 +267,6 @@ def test_a_megabyte_of_any_text_is_cut_and_the_run_finishes(
         "select char_length(description) <= 4000, description like '%%…' "
         "from catalog_node where id = 'source:shop'"
     ).fetchone() == (True, True)
-    assert built.connection.execute(
-        "select char_length(description) <= 500, char_length(applies_when) <= 500 "
-        "from catalog_label"
-    ).fetchall() == [(True, True)]
     # The node keeps the whole definition; only what search holds is bounded.
     assert built.connection.execute(
         "select octet_length(description) > 1000000, "

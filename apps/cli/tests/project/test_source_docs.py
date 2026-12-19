@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from project_support import STACK, write
 
 from metrics_book.checks.project_files import main, project_of, source_doc_findings
 from metrics_book.output import codes
@@ -142,19 +143,35 @@ def test_mb_check_reports_the_file_the_field_the_length_and_the_limit(
     assert finding["severity"] == "warning"
 
 
+@pytest.mark.parametrize(
+    ("document", "status", "severity"),
+    [
+        ({"description": "word " * 200_000}, 0, "warning"),
+        ({"description": 1}, 1, None),
+    ],
+)
 def test_mb_check_only_warns_of_a_long_text(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    document: object,
+    status: int,
+    severity: str | None,
 ) -> None:
-    root = package(tmp_path, {"description": "word " * 200_000})
-    (root / "stack.yml").write_text("")
+    root = package(tmp_path, document)
+    write(root, "stack.yml", STACK)
+    write(root, "secrets.yml", "[]")
 
-    main([str(root / "pipelines/shop/catalog.json")])
-    (warning,) = [
-        finding
-        for line in capsys.readouterr().out.splitlines()
-        if (finding := json.loads(line))["code"] == codes.PIPELINES_CATALOG_INVALID
+    found = main([str(root / "pipelines/shop/catalog.json")])
+
+    out = capsys.readouterr().out
+    assert found == status, out
+    (finding,) = [
+        each
+        for line in out.splitlines()
+        if line.startswith("{")
+        and (each := json.loads(line))["code"] == codes.PIPELINES_CATALOG_INVALID
     ]
-    assert warning["severity"] == "warning"
+    assert finding.get("severity") == severity
 
 
 def test_mb_check_reports_json_that_does_not_parse(tmp_path: Path) -> None:
