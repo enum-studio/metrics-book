@@ -702,6 +702,63 @@ it("shows a failed session read instead of an empty home", async () => {
   );
 });
 
+it("leads with the team's numbers, without their name cards, until the person pins", async () => {
+  const team: TeamHome = {
+    ...TEAM,
+    items: [
+      ...TEAM.items,
+      {
+        id: "00000000-0000-4000-8000-000000000004",
+        position: 3,
+        kind: "metric",
+        label: "Metric m5",
+        target_name: "shop.m5",
+        link: "/catalog/metrics/shop/m5",
+        link_target: {
+          kind: "metric",
+          key: { dataset: "shop", name: "m5" },
+        },
+      },
+    ],
+    key_numbers: [{ dataset: "shop", metric: "m5" }],
+  };
+  await open(asPerson({ team: [team] }));
+  const numbers = () =>
+    document.querySelector("[data-home-section=key-numbers]");
+  expect(numbers()?.querySelector("h2")?.textContent).toBe(
+    "Key numbers · Finance",
+  );
+  expect(
+    [...document.querySelectorAll("[data-key-number]")].map((tile) =>
+      tile.getAttribute("data-key-number"),
+    ),
+  ).toEqual(["shop.m5"]);
+  expect(document.querySelector("[data-team-item=metric]")).toBeNull();
+
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  await open(
+    asPerson({
+      team: [team],
+      pins: [
+        {
+          kind: "metric",
+          target: "shop.m1",
+          position: 0,
+          label: "Metric m1",
+          href: "/catalog/metrics/shop/m1",
+          link_target: null,
+          state: "ok",
+        },
+      ],
+    }),
+  );
+  expect(numbers()?.querySelector("h2")?.textContent).toBe("Key numbers");
+  expect(
+    document.querySelector("[data-team-item=metric]")?.getAttribute("href"),
+  ).toBe("/catalog/metrics/shop/m5");
+});
+
 it("reads only the team's pages while an admin views as someone", async () => {
   const client = await open((cache) => {
     asPerson({ team: [TEAM] })(cache);
@@ -1178,6 +1235,22 @@ describe("the pin menu", () => {
         (each) => each.textContent === "Undo",
       ),
     ).toBe(false);
+  });
+
+  it("says a pinned metric whose number is withheld is hidden, and draws no number for it", async () => {
+    const hidden = {
+      kind: "metric" as const,
+      target: "shop.cost",
+      position: 3,
+      label: "Cost",
+      href: "/catalog/metrics/shop/cost",
+      link_target: null,
+      state: "hidden" as const,
+    };
+    await open(asPerson({ pins: [...pins, hidden] }));
+    const card = document.querySelector("[data-pin-gone]");
+    expect(card?.textContent).toContain("Hidden for youCost");
+    expect(card?.querySelector("button")?.textContent).toBe("Remove");
   });
 
   it("unpins, and Undo pins it again", async () => {

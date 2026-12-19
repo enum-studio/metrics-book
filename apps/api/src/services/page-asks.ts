@@ -939,9 +939,9 @@ export async function pageAsks(
       // A dataset's period is its first metric's date, withheld or not, so
       // every reader's rows and columns cover the same days.
       const dated = new Map(
-        tableParts(inputs, dataset).map(({ dataset, metrics: [metric] }) => [
+        tableParts(inputs, dataset).map(({ dataset, dated }) => [
           dataset,
-          metric,
+          dated,
         ]),
       );
       const dates = await Promise.all(
