@@ -1810,6 +1810,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -1859,6 +1860,7 @@
                                 "report",
                                 "page",
                                 "question",
+                                "alert",
                                 "inbox"
                               ],
                               "type": "string"
@@ -2629,6 +2631,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -4516,6 +4519,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4655,6 +4659,7 @@
                           "report",
                           "page",
                           "question",
+                          "alert",
                           "inbox"
                         ],
                         "type": "string"
@@ -4762,6 +4767,7 @@
                       "report",
                       "page",
                       "question",
+                      "alert",
                       "inbox"
                     ],
                     "type": "string"
@@ -13450,6 +13456,7 @@
                                   "report",
                                   "page",
                                   "question",
+                                  "alert",
                                   "inbox"
                                 ],
                                 "type": "string"
@@ -30473,6 +30480,7 @@
                                         "report",
                                         "page",
                                         "question",
+                                        "alert",
                                         "inbox"
                                       ],
                                       "type": "string"
@@ -30883,6 +30891,34 @@
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
                           },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "source": {
                             "enum": ["personal", "team"],
                             "type": "string"
@@ -31253,6 +31289,34 @@
                           "severity": {
                             "enum": ["info", "warning", "critical"],
                             "type": "string"
+                          },
+                          "slack_channels": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "type": ["string", "null"]
+                                },
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "message": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "sent",
+                                    "waiting",
+                                    "not_sent",
+                                    "not_confirmed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["channel", "state", "message", "at"],
+                              "type": "object"
+                            },
+                            "type": "array"
                           },
                           "source": {
                             "enum": ["personal", "team"],
@@ -31684,6 +31748,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31782,6 +31847,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31868,6 +31934,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -31917,6 +31984,9 @@
                                   "sender_failed"
                                 ],
                                 "type": "string"
+                              },
+                              "uncertain": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -31927,6 +31997,7 @@
                               "metric",
                               "reason",
                               "message",
+                              "uncertain",
                               "link",
                               "link_target",
                               "created_at",
@@ -32800,6 +32871,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -33926,6 +33998,7 @@
                                       "report",
                                       "page",
                                       "question",
+                                      "alert",
                                       "inbox"
                                     ],
                                     "type": "string"
@@ -49125,6 +49198,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"
@@ -50755,6 +50829,7 @@
                                           "report",
                                           "page",
                                           "question",
+                                          "alert",
                                           "inbox"
                                         ],
                                         "type": "string"
@@ -53277,6 +53352,7 @@
                               "report",
                               "page",
                               "question",
+                              "alert",
                               "inbox"
                             ],
                             "type": "string"
@@ -53539,6 +53615,7 @@
                             "report",
                             "page",
                             "question",
+                            "alert",
                             "inbox"
                           ],
                           "type": "string"

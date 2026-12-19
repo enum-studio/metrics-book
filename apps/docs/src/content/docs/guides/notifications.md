@@ -93,7 +93,9 @@ The same is decided again when the alert is checked and when the message is sent
 
 ### When a channel gets nothing
 
-Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
+The alert itself says it, in **Settings > Alert rules**: "not delivered" or "not confirmed" per channel, with the day and the reason in words. Everyone who may read the alert sees that, never a number they may not see. `mb alerts list --json` gives the same under `slack_channels`.
+
+Project admins also get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It opens the alert. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
 
 | What happened | What to do |
 |---|---|

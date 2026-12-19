@@ -26,6 +26,7 @@ import {
   type RuleShape,
 } from "./alert-row";
 import { AlertStarterList } from "./alert-starter-list";
+import { channelTrouble } from "./channel-states";
 import { AlertView, type OpenRule } from "./alert-view";
 import { useFilterWords } from "./alert-filters";
 import {
@@ -197,6 +198,7 @@ function ProjectAlerts({
             title={sentence(rule.name)}
             titleName={rule.name}
             detail={shape ? <RuleSentence rule={shape} /> : undefined}
+            meta={channelTrouble(rule.slack_channels)}
             numbers={
               shape && !demo ? (
                 <RuleNumbers
@@ -413,6 +415,7 @@ export default function AlertRules() {
         name: rule.name,
         shape,
         input: projectPreviewInput(rule),
+        channels: rule.slack_channels,
       }
     );
   };

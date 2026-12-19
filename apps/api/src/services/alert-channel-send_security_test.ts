@@ -327,6 +327,10 @@ it("shows an admin why a channel got nothing, without a number, and only while t
     channel: "leadership",
     metric: `${closed.metric.dataset}.${closed.metric.metric}`,
     reason: "dataset_closed",
+    uncertain: false,
+    // The alert itself, where its channels' states are, not only its metric.
+    link: `/settings/alerts?alert=${closed.name}`,
+    link_target: { kind: "alert", key: { name: closed.name } },
     read_at: null,
   });
   expect(notice?.message).toContain("not open to everyone");

@@ -28,10 +28,11 @@ const linkKinds = Object.keys(LINK_KINDS) as [LinkKind, ...LinkKind[]];
 
 /**
  * The kind and key a link was built from, beside every link in an answer.
- * `inbox` is the inbox screen itself, with an empty key.
+ * `inbox` is the inbox screen itself, with an empty key. `alert` is a shared
+ * alert by its `name`, on the settings screen.
  */
 export const linkTarget = z.object({
-  kind: z.enum([...linkKinds, "inbox"]),
+  kind: z.enum([...linkKinds, "alert", "inbox"]),
   key: z.record(z.string(), z.string()),
 });
 export type LinkTarget = z.infer<typeof linkTarget>;
@@ -81,6 +82,23 @@ export function linked<K extends LinkKind>(
 /** The inbox screen, which has no template: ours while it is served, else none. */
 export function inboxLink(ui: Ui): string | null {
   return served(ui, "inbox") ? "/inbox" : null;
+}
+
+/**
+ * The link to a project alert. It has no template, so without our settings
+ * screen it is the link stored beside it, to the alert's metric.
+ */
+export function alertLink(
+  ui: Ui,
+  name: string,
+  metric: string,
+): { link: string | null; link_target: LinkTarget } {
+  return served(ui, "settings")
+    ? {
+        link: `/settings/alerts?alert=${segment(name)}`,
+        link_target: { kind: "alert", key: { name } },
+      }
+    : resolveStored(ui, metric);
 }
 
 /** A stored link's target, with how to resolve it for a project. */

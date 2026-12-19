@@ -65,6 +65,16 @@ and it lists the values. Spec:
   the person's own choice can have another cause, which is then not shown either:
   `recipient_unavailable` a newer catalog or an access change, and
   `channel_disabled` a channel the project turned off.
+- **A channel's state is shown on the alert.** An admin's notice comes once a week
+  and only to admins, so everyone else would take a quiet channel for a good number.
+  `GET /api/v1/me/notification-settings` lists the project alerts a person may read.
+  Each carries `slack_channels`: the last check's refusal while it stands, otherwise
+  the newest message, in words without a value, a group or a setting. It is left out
+  like the alert itself for who may not read it. A message exists only where a limit
+  was passed. That tells a reader nothing new, because a channel never gets a number
+  behind a policy tag, but on rows of their own only a refusal is shown. The admins'
+  notice links to the alert. Every reason has its words in one table,
+  `channel-failures.ts`, and "not confirmed" is never called "not delivered".
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
   person who adds a channel, leaves the digest or is upgraded to this queue is
   not sent the alerts they had. A value the older queue carries on the same

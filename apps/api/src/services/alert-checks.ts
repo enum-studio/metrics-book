@@ -38,7 +38,7 @@ import {
   PERSON_FAILURES,
 } from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
-import { linkTarget, resolveStored } from "./links.js";
+import { alertLink, linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
 import { authorizeInChunks } from "./visibility.js";
 
@@ -166,6 +166,8 @@ export const deliveryNotificationShape = z.object({
   reason: channelFailure,
   /** The reason in words, with what to do about it. */
   message: z.string(),
+  /** Nobody knows whether it arrived. */
+  uncertain: z.boolean(),
   link: z.string().nullable(),
   link_target: linkTarget,
   created_at: z.string(),
@@ -499,7 +501,8 @@ export function createNotifications(
                 ...told,
                 metric: row.metric,
                 message: CHANNEL_FAILURES[told.reason].message,
-                ...resolveStored(ui, row.link as string),
+                uncertain: CHANNEL_FAILURES[told.reason].uncertain ?? false,
+                ...alertLink(ui, told.alert, row.link as string),
                 created_at: (row.created_at as Date).toISOString(),
                 read_at: (row.read_at as Date | null)?.toISOString() ?? null,
               });

@@ -41,7 +41,11 @@ def inbox(
     are unread. An alert whose metric or severity changed within the period has
     one message for each. A row of kind `delivery` tells an admin that an alert
     did not reach its Slack channel: the alert, the channel, a `reason` and a
-    `message` in words, never a number.
+    `message` in words, never a number. `uncertain` says that it may have arrived.
+
+    An entry of `messages` has `undelivered` when your own newest email or Slack
+    message of that alert did not arrive: per channel the `reason`, a `message` in
+    words and `uncertain`, for one that nobody knows arrived or not.
 
     Examples: mb inbox --unread --json
     mb inbox --rule net_sales_down --period 2026-11-01 --json
