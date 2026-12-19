@@ -112,7 +112,7 @@ Newest set that works together on 25 October 2026:
 | API | `hono@4.13.14`, `@hono/node-server@2.1.5`, `hono-openapi@1.5.0` | |
 | Auth | `better-auth@1.7.12` | Pinned exact; advisories watched (Risks). |
 | Policies | `ghcr.io/cerbos/cerbos:0.58.0`, `@cerbos/http@0.30.1` | |
-| UI | `react@19.3.1`, `vite@8.3.5`, `@tanstack/react-router@1.170.46`, `@tanstack/react-query@5.104.5`, `tailwindcss@4.3.3`, `@xyflow/react@12.12.0`, Radix primitives | |
+| UI | `react@19.3.1`, `vite@8.3.7`, `@tanstack/react-router@1.170.46`, `@tanstack/react-query@5.104.5`, `tailwindcss@4.3.3`, `@xyflow/react@12.12.0`, Radix primitives | |
 | Docs | Astro 7, `@astrojs/starlight@0.42.7` | Starlight's peer range is `astro ^7.2.10`. |
 | CLI | `typer==0.27.3`, `httpx==0.28.1` | |
 | Brand rasteriser | `resvg-py==0.5.0` | A wheel with the renderer inside for macOS arm64 and Linux x86_64 and arm64: no system library. Draws the brand icons and the preview. |
