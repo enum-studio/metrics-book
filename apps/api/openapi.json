@@ -497,7 +497,7 @@
                   "type": "string"
                 },
                 "target_folders": {
-                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target.",
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                   "items": {
                     "type": "string"
                   },
@@ -10445,7 +10445,7 @@
                             "type": "string"
                           },
                           "target_folders": {
-                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target.",
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                             "items": {
                               "type": "string"
                             },
@@ -10605,7 +10605,7 @@
                           "type": "boolean"
                         },
                         "target_folders": {
-                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target.",
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                           "items": {
                             "type": "string"
                           },
@@ -10632,6 +10632,13 @@
                     "truncated": {
                       "description": "True when the person holds more roles than one answer lists.",
                       "type": "boolean"
+                    },
+                    "unread_target_folders": {
+                      "description": "Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -10641,6 +10648,7 @@
                     "suspended",
                     "roles",
                     "together",
+                    "unread_target_folders",
                     "hidden_policy_tags",
                     "row_limits",
                     "datasets",

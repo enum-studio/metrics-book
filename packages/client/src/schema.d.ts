@@ -2935,7 +2935,7 @@ export interface components {
           | "hidden_values"
           | "target_folder"
           | "assignment";
-        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target. */
+        /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
         target_folders: string[];
         /** @description True for a role shell.yml declares as a team. */
         team: boolean;
@@ -6749,7 +6749,7 @@ export interface operations {
                 | "hidden_values"
                 | "target_folder"
                 | "assignment";
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
               target_folders: string[];
               /** @description True for a role shell.yml declares as a team. */
               team: boolean;
@@ -6792,11 +6792,13 @@ export interface operations {
               restricted_domains: string[];
               /** @description Opens the Secrets section, which shows no value. The policies decide again which names it lists there. */
               secrets: boolean;
-              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target. */
+              /** @description The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target. */
               target_folders: string[];
             };
             /** @description True when the person holds more roles than one answer lists. */
             truncated: boolean;
+            /** @description Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet. */
+            unread_target_folders: string[];
           };
         };
       };

@@ -28,6 +28,7 @@ export const noAccessRoles: AccessRolesReader = {
         secrets: false,
         policy_tags: [],
       },
+      unread_target_folders: [],
       hidden_policy_tags: [],
       row_limits: [],
       datasets: 0,

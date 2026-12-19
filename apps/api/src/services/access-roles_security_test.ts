@@ -1,8 +1,6 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { cerbosUrl, createCliDatabase } from "../../test/database.js";
-import { logger } from "../../test/log-sink.js";
-import { provenValues } from "../../test/metric-values-proof.js";
 import {
   type AccessResource,
   type Authorizer,
@@ -61,7 +59,6 @@ let owner: pg.Pool;
 let pool: pg.Pool;
 const rolesOf = (authorizer: Authorizer) =>
   createAccessRoles({
-    logger,
     pool,
     authorizer,
     datasets: {
@@ -226,7 +223,6 @@ it("asks as a person who holds that role alone, and refuses when Cerbos does not
 it("shares one run between calls that overlap, and asks again after it", async () => {
   let calls = 0;
   const roles = createAccessRoles({
-    logger,
     pool,
     authorizer: {
       ...createAuthorizer(cerbosUrl()),
@@ -334,7 +330,6 @@ it("gives a folder's targets to its role alone, and only where the policies do",
     ],
   } as unknown as typeof pages;
   const reader = createAccessRoles({
-    logger,
     pool,
     authorizer: createAuthorizer(cerbosUrl()),
     datasets: {
@@ -409,7 +404,6 @@ it("gives a folder's targets to its role alone, and only where the policies do",
     (
       await heldBy(
         createAccessRoles({
-          logger,
           pool,
           authorizer: cerbos,
           datasets: {
@@ -447,7 +441,6 @@ it("asks about a person with their own id and attributes, and says which data a 
   const cerbos = createAuthorizer(cerbosUrl());
   const asked = new Set<string>();
   const reader = createAccessRoles({
-    logger,
     pool,
     authorizer: {
       ...cerbos,
@@ -491,7 +484,6 @@ it("reads one person's rights at a time and turns a full line away", async () =>
   let open = 0;
   let most = 0;
   const reader = createAccessRoles({
-    logger,
     pool: {
       query: (async (text: string, values?: unknown[]) => {
         open += 1;
@@ -502,7 +494,6 @@ it("reads one person's rights at a time and turns a full line away", async () =>
           open -= 1;
         }
       }) as unknown as typeof pool.query,
-      connect: () => pool.connect(),
     },
     authorizer: cerbos,
     datasets: { names: () => [], attributes: () => Promise.resolve(null) },
@@ -563,7 +554,6 @@ it("counts the datasets of a restricted domain that open in part", async () => {
     margin: { domain: "finance", declared: true, restricted: true, tags: [] },
   };
   const reader = createAccessRoles({
-    logger,
     pool,
     // As a project's own policy may: one dataset of the domain alone.
     authorizer: {
@@ -592,22 +582,18 @@ it("counts the datasets of a restricted domain that open in part", async () => {
   expect(answer.together.restricted_domain_datasets).toEqual({ finance: 1 });
 });
 
-it("names no folder whose metric's value is withheld, as the write refuses it", async () => {
+it("lists a folder role's targets and marks those whose data the roles together cannot read", async () => {
   await owner.query(
     `insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values
-      ('policy_tag:cost', 'policy_tag', 'semantic', 'cost', null, '{}',
-       '{"name":"cost","description":"What the company pays.","applies_when":"At the source.","examples":["fee"],"mask":"deny","aggregates":"deny"}'),
-      ('metric:sales.visits', 'metric', 'semantic', 'visits', 'sales', '{sales}',
-       '{"tags":["domain:sales.visits"]}'),
-      ('metric:sales.fees', 'metric', 'semantic', 'fees', 'sales', '{sales}',
-       '{"tags":["domain:sales"],"policy_tags":["cost"]}')`,
+      ('metric:profit.fees', 'metric', 'semantic', 'fees', 'profit', '{profit}',
+       '{"tags":["domain:finance","budget:partners"]}')`,
   );
   const owned = {
     ...pages,
     actions: [
       {
         name: "set_budget",
-        roles: ["sales_budget_owner", "sales__visits_budget_owner"],
+        roles: ["partners_budget_owner"],
         target: { records: "budget" },
       },
     ],
@@ -615,55 +601,38 @@ it("names no folder whose metric's value is withheld, as the write refuses it", 
       {
         name: "budget",
         edit: "owner",
-        owners_from: ["domain"],
+        owners_from: ["budget"],
         attach: {
           date: "period",
-          metrics: [
-            { dataset: "sales", metric: "visits" },
-            { dataset: "sales", metric: "fees" },
-          ],
+          metrics: [{ dataset: "profit", metric: "fees" }],
         },
       },
     ],
   } as unknown as typeof pages;
-  const cerbos = createAuthorizer(cerbosUrl());
-  const reading = (
-    queries: NonNullable<Parameters<typeof createAccessRoles>[0]["queries"]>,
-  ) =>
-    createAccessRoles({
-      logger,
-      pool,
-      authorizer: cerbos,
-      queries,
-      datasets: {
-        names: () => Object.keys(DATASETS),
-        attributes: (id) => Promise.resolve(DATASETS[id] ?? null),
-      },
-      pages: owned,
-      reports,
-      access,
-    });
-  const reader = reading(provenValues({ pool, authorizer: cerbos }));
-  const roles = ["sales__visits_budget_owner", "sales_budget_owner", "viewer"];
-  const person = { id: "lead", roles, attributes: {} };
+  const reader = createAccessRoles({
+    pool,
+    authorizer: createAuthorizer(cerbosUrl()),
+    datasets: {
+      names: () => Object.keys(DATASETS),
+      attributes: (id) => Promise.resolve(DATASETS[id] ?? null),
+    },
+    pages: owned,
+    reports,
+    access,
+  });
+  const held = (...roles: string[]) =>
+    heldBy(reader, { id: "lead", roles, attributes: {} });
 
-  // The sales folder holds the fees too, so it is not theirs to set in full.
-  const hidden = await heldBy(reader, person);
-  expect(hidden.together.target_folders).toEqual(["sales.visits"]);
-  expect(hidden.roles.map((each) => [each.role, each.target_folders])).toEqual([
-    ["sales__visits_budget_owner", ["sales.visits"]],
-    ["sales_budget_owner", []],
-    ["viewer", []],
+  // Finance's reader may query the data, so the folder is theirs to set now.
+  const reads = await held("finance_viewer", "partners_budget_owner");
+  expect(reads.together.target_folders).toEqual(["partners"]);
+  expect(reads.unread_target_folders).toEqual([]);
+  expect(reads.roles.map((each) => [each.role, each.target_folders])).toEqual([
+    ["finance_viewer", []],
+    ["partners_budget_owner", ["partners"]],
   ]);
-  const seen = await heldBy(reader, {
-    ...person,
-    roles: [...roles, "cost_reader"],
-  });
-  expect(seen.together.target_folders).toEqual(["sales", "sales.visits"]);
-
-  // Nobody can decide the value: the write would fail, so nothing is claimed.
-  const down = reading({
-    metricReading: () => Promise.reject(new Error("anfra is down")),
-  });
-  expect((await heldBy(down, person)).together.target_folders).toEqual([]);
+  // Without it the role is still the one that would set them.
+  const waits = await held("partners_budget_owner", "viewer");
+  expect(waits.together.target_folders).toEqual(["partners"]);
+  expect(waits.unread_target_folders).toEqual(["partners"]);
 });

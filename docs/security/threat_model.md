@@ -1866,12 +1866,12 @@ file and grants no read or write operation.
   person and `read_access`, and each allowed read of a well-formed id names it
   in the audit. It takes the roles and attributes `access_person` gives the
   person's next request, asks Cerbos what they open together and what each role
-  opens alone, and shows the rules that give them. A folder's targets are
-  decided as the write itself is: the folder is left out where the value of a
-  metric in it is withheld from them, or nobody can decide it now. Whether they
-  may query that metric's dataset, which the write also asks, is not part of
-  it, since a folder role alone reads nothing. A row limit shows only where a
-  row rule reads the person's attribute. It decides nothing and grants nothing; a
+  opens alone, and shows the rules that give them. A folder's targets are what
+  the policies let their roles write. The write also refuses a metric whose
+  value is withheld from them: the answer does not check that, and every screen
+  says so beside the folder. It also asks to query the metric's dataset: the
+  answer names the folders whose datasets their roles together query none of. A
+  row limit shows only where a row rule reads the person's attribute. It decides nothing and grants nothing; a
   suspended person holds no role and opens nothing. An id that is nobody's
   answers 404 before Cerbos is asked about that person, and a Cerbos failure
   refuses the answer. One admin asks at most 60 times a minute, and each api

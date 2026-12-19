@@ -228,7 +228,8 @@ def test_person_text_names_the_roles_that_give_each_right() -> None:
         "Reads datasets: 7 of 9 (viewer)",
         "Sees hidden values: email (email_reader)",
         "Sees hidden values: pay (several roles together)",
-        "Sets targets for: sales (sales_budget_owner)",
+        "Sets targets for: sales, except for metrics whose values they cannot see "
+        "(sales_budget_owner)",
         "Hidden from them: salary",
         # An attribute no row rule reads limits nothing, so it is not claimed.
         "Only these rows: brand has no value, so no row (in stock)",
@@ -246,6 +247,7 @@ def test_person_text_counts_a_restricted_domain_open_in_part() -> None:
             **RIGHTS,
             "role": role,
             "datasets": count,
+            "restricted_datasets": count,
             "restricted_domains": [domain],
             "restricted_domain_datasets": {domain: count},
         }
@@ -263,6 +265,7 @@ def test_person_text_counts_a_restricted_domain_open_in_part() -> None:
         "together": {
             **RIGHTS,
             "datasets": 3,
+            "restricted_datasets": 3,
             "restricted_domains": ["finance", "people"],
             "restricted_domain_datasets": {"finance": 2, "people": 1},
         },
@@ -315,3 +318,64 @@ def test_person_id_finds_an_address_on_a_later_page_and_sends_it_nowhere() -> No
         with pytest.raises(RefusalError) as refused:
             person_id(client, missing)
         assert refused.value.refusals[0].code == "access.target_unavailable"
+
+
+def test_person_text_names_restricted_datasets_without_a_domain() -> None:
+    def opens(role: str, restricted: int) -> JsonObject:
+        return {
+            **RIGHTS,
+            "role": role,
+            "datasets": restricted,
+            "restricted_datasets": restricted,
+        }
+
+    data: JsonObject = {
+        "email": "dina@example.com",
+        "suspended": False,
+        "datasets": 4,
+        "restricted_datasets": 2,
+        "roles": [opens("admin_of_the_rest", 1), opens("viewer", 0)],
+        "together": {**RIGHTS, "datasets": 1, "restricted_datasets": 1},
+        "hidden_policy_tags": [],
+        "attributes": {},
+        "row_limits": [],
+        "assignments": [],
+        "truncated": False,
+        "restricted_domain_datasets": {},
+    }
+    assert person_text(data).splitlines()[-1] == (
+        "Reads restricted data: 1 of 2 datasets without a domain (admin_of_the_rest)"
+    )
+
+
+def test_person_text_keeps_a_folder_role_s_targets_and_says_what_they_wait_for() -> (
+    None
+):
+    finance: JsonObject = {**RIGHTS, "role": "finance_viewer", "datasets": 2}
+    partners: JsonObject = {
+        **RIGHTS,
+        "role": "partners_budget_owner",
+        "target_folders": ["partners"],
+    }
+    data: JsonObject = {
+        "email": "dina@example.com",
+        "suspended": False,
+        "datasets": 2,
+        "roles": [finance, partners],
+        "together": {**RIGHTS, "datasets": 2, "target_folders": ["partners"]},
+        "unread_target_folders": [],
+        "hidden_policy_tags": [],
+        "attributes": {},
+        "row_limits": [],
+        "assignments": [],
+        "truncated": False,
+    }
+    limit = "except for metrics whose values they cannot see"
+    assert f"Sets targets for: partners, {limit} (partners_budget_owner)" in (
+        person_text(data).splitlines()
+    )
+    waits: JsonObject = {**data, "unread_target_folders": ["partners"]}
+    assert (
+        f"Sets targets for: partners, once they can read its data, {limit} "
+        "(partners_budget_owner)"
+    ) in person_text(waits).splitlines()

@@ -30,7 +30,7 @@ const PEOPLE_ROWS = [
   [
     "maya.chen@example.com",
     "Viewer",
-    "Reads Finance. Sets targets for Sales",
+    "Reads Finance. Sets targets for Sales, except for metrics whose values they cannot see",
     "Finance",
     "26 Nov",
   ],

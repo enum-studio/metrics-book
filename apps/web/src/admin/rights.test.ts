@@ -68,6 +68,7 @@ const access = (over: Partial<PersonAccess>) =>
       pages: ["Home"],
       target_folders: ["sales.orders"],
     },
+    unread_target_folders: [],
     hidden_policy_tags: ["salary"],
     row_limits: [],
     attributes: {},
@@ -84,12 +85,19 @@ const lines = (
 ) =>
   rightsOf(access(over), { roles: project } as AccessRoles, (name) =>
     name === "viewer" ? "Viewer" : name,
-  ).map(({ label, value, through }) => [label, value, through]);
+  ).map(({ label, value, note, through }) => [
+    label,
+    note === undefined ? value : `${value}, ${note}`,
+    through,
+  ]);
+const LIMIT = "except for metrics whose values they cannot see";
 
 it("says the single rights beside a role in words, and leaves the role out", () => {
   expect(
     extrasOf([viewer, finance, orders], [{ market: ["DK"] }], { finance: 2 }),
-  ).toBe("Reads Finance. Sets targets for Sales › Orders. Market: DK");
+  ).toBe(
+    `Reads Finance. Sets targets for Sales › Orders, ${LIMIT}. Market: DK`,
+  );
   expect(extrasOf([viewer], [], {})).toBe("");
 });
 
@@ -128,7 +136,7 @@ it("names what gives each right, and leaves out what every viewer opens", () => 
     ["Reads", "All open data", "Viewer, Everyone at example.test"],
     ["Reads", "2 of 4 datasets in Finance", "Given to this person"],
     ["Hidden from them", "Salary", ""],
-    ["Sets targets for", "Sales › Orders", "Given to this person"],
+    ["Sets targets for", `Sales › Orders, ${LIMIT}`, "Given to this person"],
   ]);
 });
 
@@ -311,4 +319,33 @@ it("says a row limit only where the api names one, and when no value means no ro
     ["Only these rows", "Market: DK", "Given to this person"],
     ["Only these rows", "Brand: no value given, so no rows", ""],
   ]);
+});
+
+it("keeps a folder role's targets when another role reads the data, and says when none does", () => {
+  const partners = role("partners_budget_owner", {
+    source: "target_folder",
+    scope: "partners",
+    target_folders: ["partners"],
+  });
+  const both = {
+    roles: [finance, partners],
+    assignments: [rule({ roles: ["finance_viewer", "partners_budget_owner"] })],
+    together: { ...access({}).together, target_folders: ["partners"] },
+  };
+  expect(extrasOf([finance, partners], [], { finance: 2 })).toBe(
+    `Reads Finance. Sets targets for Partners, ${LIMIT}`,
+  );
+  expect(lines(both)).toContainEqual([
+    "Sets targets for",
+    `Partners, ${LIMIT}`,
+    "Given to this person",
+  ]);
+  expect(lines(both).map(([label]) => label)).not.toContain("Also holds");
+  const waits = lines({ ...both, unread_target_folders: ["partners"] });
+  expect(waits).toContainEqual([
+    "Sets targets for",
+    `Partners, once they can read its data, ${LIMIT}`,
+    "Given to this person",
+  ]);
+  expect(waits.map(([label]) => label)).not.toContain("Also holds");
 });

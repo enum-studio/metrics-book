@@ -1,6 +1,5 @@
 import type { Pool } from "pg";
 import { z } from "zod";
-import type { Logger } from "../log.js";
 import type { ProjectAccess } from "../access/project-access.js";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
 import {
@@ -12,12 +11,10 @@ import {
 import { decideTags } from "../access/policy-tags.js";
 import type { Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
-import type { ReadPool } from "./catalog.js";
-import type { DatasetCatalog, QueryService } from "./query.js";
+import type { DatasetCatalog } from "./query.js";
 import { matchedOwnerRoles, writeRecordTypeResource } from "./record-store.js";
 import { SECRET_SECTION } from "./secrets.js";
 import { withoutLabelTags } from "../access/labels.js";
-import { createTargetAccess } from "./target-access.js";
 import { authorizeInChunks } from "./visibility.js";
 
 /** Most roles one answer describes, and how many are asked about at a time. */
@@ -81,7 +78,7 @@ const rightsShape = z.object({
   target_folders: z
     .array(z.string())
     .describe(
-      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. A folder is listed only where no metric with targets in it has a value withheld from them. Empty for admin, who sets every target.",
+      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
     ),
   secrets: z
     .boolean()
@@ -154,6 +151,11 @@ export const heldRightsShape = z.object({
   together: rightsShape.describe(
     "What the person can do now. A right no single role lists comes from several together.",
   ),
+  unread_target_folders: z
+    .array(z.string())
+    .describe(
+      "Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet.",
+    ),
   hidden_policy_tags: z
     .array(z.string())
     .describe("The policy tags whose real values stay hidden from them."),
@@ -217,22 +219,14 @@ export function folderRoles(tagged: string): [role: string, folder: string][] {
  * what they open together, and what each role opens by itself.
  */
 export function createAccessRoles(deps: {
-  pool: Pick<Pool, "query"> & ReadPool;
+  pool: Pick<Pool, "query">;
   authorizer: Authorizer;
-  logger: Logger;
-  /** Decides whether a metric's value, and so its targets, reach the person. */
-  queries?: Pick<QueryService, "metricReading">;
   datasets: Pick<DatasetCatalog, "names" | "attributes" | "rowRules">;
   pages: Pick<PageCatalog, "pages" | "shell" | "actions" | "record_types">;
   reports: ReportCatalog;
   access: Pick<ProjectAccess, "serviceAccounts">;
 }) {
-  const { pool, authorizer, pages, reports, logger } = deps;
-  const targetAccess = createTargetAccess({
-    pool,
-    authorizer,
-    ...(deps.queries && { queries: deps.queries }),
-  });
+  const { pool, authorizer, pages, reports } = deps;
   const pageResource = pageResourceOf(pages);
   const teams = declaredTeams(pages);
   const actionResources = pages.actions.map(actionResource);
@@ -275,6 +269,7 @@ export function createAccessRoles(deps: {
       .map(({ dataset, metric }) => ({
         type: type.name,
         owners_from,
+        dataset,
         metric,
         id: `metric:${dataset}.${metric}`,
       }));
@@ -285,8 +280,8 @@ export function createAccessRoles(deps: {
     /** The write of one metric in it, which stands for the policies. */
     write: AccessResource;
     run: AccessResource;
-    /** Every metric with targets in it: each value may be withheld. */
-    metrics: Set<string>;
+    /** The datasets of its metrics with targets. */
+    datasets: Set<string>;
   };
   /** The folders a role can own. */
   const readFolders = async () => {
@@ -302,7 +297,7 @@ export function createAccessRoles(deps: {
         return [id, parsed.success ? withoutLabelTags(parsed.data) : []];
       }),
     );
-    for (const { type, owners_from, metric, id } of targets) {
+    for (const { type, owners_from, dataset, metric, id } of targets) {
       const run = setting.get(type);
       if (run === undefined) continue;
       const metric_tags = [...(tagsOf.get(id) ?? [])].sort();
@@ -313,7 +308,7 @@ export function createAccessRoles(deps: {
               tag.slice(key.length + 1),
             )) {
               const found = folders.get(role);
-              if (found) found.metrics.add(metric);
+              if (found) found.datasets.add(dataset);
               else
                 folders.set(role, {
                   folder,
@@ -323,7 +318,7 @@ export function createAccessRoles(deps: {
                     metric,
                     metric_tags,
                   }),
-                  metrics: new Set([metric]),
+                  datasets: new Set([dataset]),
                 });
             }
     }
@@ -410,33 +405,11 @@ export function createAccessRoles(deps: {
         });
 
   /**
-   * Whether a metric's value reaches this person, as the write asks before it
-   * sets a target (refuseBlindTarget in actions.ts). A value nobody can decide
-   * right now counts as withheld: the write would fail too.
-   */
-  const reads = (principal: Principal, metric: string) =>
-    targetAccess(principal, metric).then(
-      ({ refusal }) => refusal === null,
-      (error: unknown) => {
-        logger.warn(
-          "Whether a metric's target may be set could not be decided",
-          { error: error instanceof Error ? error.name : typeof error },
-        );
-        return false;
-      },
-    );
-
-  /**
    * Whether this person sets the targets of a folder, decided as the write
    * itself is (decideWrite in record-store.ts): the allow must rest on a role
-   * that owns it, the action must be theirs to run, and no metric's value in
-   * it may be withheld from them.
+   * that owns it, and the action must be theirs to run.
    */
-  const setsTargets = async (
-    principal: Principal,
-    { write, run, metrics }: Folder,
-    open: (metric: string) => Promise<boolean>,
-  ) => {
+  const setsTargets = async (principal: Principal, { write, run }: Folder) => {
     const decision = (await authorizer.decide?.(principal, "write", write)) ?? {
       allowed: false,
       outputs: [],
@@ -447,10 +420,7 @@ export function createAccessRoles(deps: {
     )
       return false;
     const [runs = false] = await authorizer.authorize(principal, "run", [run]);
-    if (!runs) return false;
-    // One after another, and no further than the first withheld value.
-    for (const metric of metrics) if (!(await open(metric))) return false;
-    return true;
+    return runs;
   };
 
   /** What these roles and attributes open, as Cerbos decides it. */
@@ -493,18 +463,9 @@ export function createAccessRoles(deps: {
       authorizeInChunks(authorizer, principal, "run", actionResources),
       authorizeInChunks(authorizer, principal, "write", recordResources),
       (async () => {
-        // A folder and the folders below it share their metrics.
-        const asked = new Map<string, Promise<boolean>>();
-        const open = (metric: string) => {
-          const before = asked.get(metric);
-          if (before !== undefined) return before;
-          const reading = reads(principal, metric);
-          asked.set(metric, reading);
-          return reading;
-        };
         const sets: string[] = [];
         for (const each of owned)
-          if (await setsTargets(principal, each, open)) sets.push(each.folder);
+          if (await setsTargets(principal, each)) sets.push(each.folder);
         return sets;
       })(),
       authorizeInChunks(authorizer, principal, "query", datasets),
@@ -653,9 +614,20 @@ export function createAccessRoles(deps: {
         (deps.datasets.rowRules?.(id) ?? []).map((rule) => rule.attribute),
       ))
         limits.set(attribute, [...(limits.get(attribute) ?? []), id]);
+    // The write also asks to query the metric's dataset. Asked of the roles
+    // together alone: a folder role by itself reads nothing.
+    const queried = new Set(open.map(({ id }) => id));
+    const unread = [...project.folders.values()]
+      .filter(
+        ({ folder, datasets }) =>
+          together.target_folders.includes(folder) &&
+          ![...datasets].some((dataset) => queried.has(dataset)),
+      )
+      .map(({ folder }) => folder);
     return {
       roles,
       together,
+      unread_target_folders: [...new Set(unread)].sort(),
       hidden_policy_tags: project.tags.filter(
         (tag) => !together.policy_tags.includes(tag),
       ),

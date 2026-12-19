@@ -10,6 +10,7 @@ import {
   named,
   OPS,
   partOfDomain,
+  TARGETS_LIMIT,
 } from "./roles";
 
 type Held = PersonAccess["roles"][number];
@@ -79,7 +80,11 @@ export function extrasOf(
     for (const [name, held] of Object.entries(each))
       values.set(name, [...new Set([...(values.get(name) ?? []), ...held])]);
   return [
-    ...[...by].map(([verb, scopes]) => `${verb} ${named(scopes)}`),
+    ...[...by].map(([verb, scopes]) =>
+      verb === SCOPED.target_folder.verb
+        ? `${verb} ${named(scopes)}, ${TARGETS_LIMIT}`
+        : `${verb} ${named(scopes)}`,
+    ),
     ...[...values].map(
       ([name, held]) => `${sentence(name)}: ${named(held) || "none"}`,
     ),
@@ -91,6 +96,8 @@ export type Right = {
   value: string;
   /** The same names apart, for a screen that folds a long list. */
   names?: readonly string[];
+  /** Words that always follow the value, such as what the right leaves out. */
+  note?: string;
   /** What gives it: a role's name, "Given to this person", or the sign-in rule. */
   through: string;
   /** Where it counts, for a right that does not count everywhere. */
@@ -286,6 +293,17 @@ export function rightsOf(
           },
         ]
       : [];
+  // A folder whose datasets their roles together cannot query takes no write
+  // yet. Each has its own line, as the words are about its own data.
+  const unread = new Set(access.unread_target_folders);
+  const targets = (folders: readonly string[], note: string) =>
+    lines(
+      "Sets targets for",
+      folders,
+      (role) => role.target_folders,
+      folderWords,
+      "target_folder",
+    ).map((line) => ({ ...line, note }));
   const rights: Right[] = [
     ...(together.admin_actions.length > 0
       ? [
@@ -359,13 +377,15 @@ export function rightsOf(
       : []),
     ...lines("Runs", own("actions"), (role) => role.actions),
     ...lines("Writes", own("record_types"), (role) => role.record_types),
-    ...lines(
-      "Sets targets for",
-      together.target_folders,
-      (role) => role.target_folders,
-      folderWords,
-      "target_folder",
+    ...targets(
+      together.target_folders.filter((folder) => !unread.has(folder)),
+      TARGETS_LIMIT,
     ),
+    ...together.target_folders
+      .filter((folder) => unread.has(folder))
+      .flatMap((folder) =>
+        targets([folder], `once they can read its data, ${TARGETS_LIMIT}`),
+      ),
     ...(together.ops_actions.length > 0
       ? [
           {

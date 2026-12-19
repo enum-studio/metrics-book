@@ -17,6 +17,11 @@ type Role = AccessRoles["roles"][number];
 /** A metric folder as its parents lead to it: sales.orders is Sales › Orders. */
 export const folderWords = (folder: string) =>
   folder.split(".").map(sentence).join(" › ");
+/**
+ * A folder's targets are what the policies let someone set. The write also
+ * refuses a metric whose value they cannot see, which no list here knows.
+ */
+export const TARGETS_LIMIT = "except for metrics whose values they cannot see";
 export const OPS = {
   read: "sees runs and system health",
   queue: "starts runs",
@@ -110,7 +115,7 @@ export function meaningOf(
     runs.length > 0 && `Runs ${named(runs)}.`,
     writes.length > 0 && `Writes ${named(writes)}.`,
     role.target_folders.length > 0 &&
-      `Sets targets for ${named(role.target_folders.map(folderWords))}.`,
+      `Sets targets for ${named(role.target_folders.map(folderWords))}, ${TARGETS_LIMIT}.`,
     role.secrets && "Opens Secrets.",
     role.policy_tags.length > 0 &&
       `Sees hidden values tagged ${named(role.policy_tags.map(sentence))}.`,
