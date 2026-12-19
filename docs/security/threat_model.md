@@ -5604,7 +5604,9 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   output, so one a dimension only filters on inside its own aggregate is not
   tagged; a metric or measure whose definition filters on the dimension carries
   its tag as its own and is held as its `aggregates` say, with the value it
-  filters on fixed in git; a tag a dimension or a dataset takes on holds from
+  filters on fixed in git; a function a dataset's AML declares is not looked
+  into, so declare none that reads such a dimension (no template declares one);
+  a tag a dimension or a dataset takes on holds from
   the next catalog sync; after a deploy that points the dimension at another
   column, its kept columns are the old ones until the health check sees the new
   anfra process; and a column stays clear to a query that does not name
