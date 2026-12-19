@@ -7,6 +7,31 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.26 (2026-12-19)
+
+Project format 4. To upgrade: `mb upgrade 0.5.26`.
+
+Small fixes: an emptied table loads on DuckDB, the sample shop's Reorder planner loads
+on Postgres at volume, and three things on a page now read right.
+
+**After you upgrade**
+
+- A project's copy of the sample shop's Reorder planner block is its own and does not
+  change. For the faster query, take it from `templates/ecommerce/blocks/reorder_planner.js`
+  at `v0.5.26`.
+- `mb check` now warns with `alerts.hidden_metric` when an alert in git watches a metric
+  the catalog does not list. Such an alert is refused when it runs. It does not fail the
+  check.
+
+**What changes without a choice**
+
+- A page table puts rows with no value in the sorted column last in both directions, as
+  the Goals page does. The same holds for its Markdown export.
+- A page that draws a metric the catalog does not list counts that metric's inputs, so
+  its chip reads "Updated" instead of "Known inputs updated".
+
 **Fixed**
 
 - On DuckDB, a replaced table whose source has no rows any more now loads as an empty
@@ -14,6 +39,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
   back. A source that fails still fails the load, and leaves the table as it was. If a
   pipeline of yours works around this with an `insert_values` hint, the hint is no longer
   needed.
+- The page of a hidden metric opens without an error.
+- vite 8.3.7, past a critical advisory in 8.3.5.
+
+- Put rows with no value last in page tables ([#869](https://github.com/enum-studio/metrics-book/pull/869))
+- Open a hidden metric's page without an error ([#868](https://github.com/enum-studio/metrics-book/pull/868))
+- Update vite to 8.3.7 ([#867](https://github.com/enum-studio/metrics-book/pull/867))
+- Load the reorder planner on Postgres at volume ([#866](https://github.com/enum-studio/metrics-book/pull/866))
+- Count a hidden metric's evidence in a page's freshness ([#865](https://github.com/enum-studio/metrics-book/pull/865))
+- Name the security tests a release did not run ([#864](https://github.com/enum-studio/metrics-book/pull/864))
+- Close the gaps the 0.5.25 test runs found ([#863](https://github.com/enum-studio/metrics-book/pull/863))
+- List the 0.5.25 docs on the site ([#862](https://github.com/enum-studio/metrics-book/pull/862))
+- Load an emptied table as empty on DuckDB ([#861](https://github.com/enum-studio/metrics-book/pull/861))
 
 ## 0.5.25 (2026-12-19)
 
