@@ -598,7 +598,7 @@ function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
     area: metric.area,
   }));
   if (pins.length === 0 && choices.length === 0) return null;
-  // A choice starts from the person's pins or the project's numbers, so both
+  // A choice starts from the person's pins or the standard numbers, so both
   // are read before it can.
   const customize =
     answer.data !== undefined && leads !== undefined && choices.length > 0;
