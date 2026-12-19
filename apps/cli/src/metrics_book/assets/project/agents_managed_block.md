@@ -1277,7 +1277,8 @@ many more there are. An export and `get_page` show the rows the reader has open
 and say how many are closed. Open one by its key with
 `--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
 section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
-one again. A place with no such table gets `pages.open_not_offered`.
+one again. A place with no such table gets `pages.open_not_offered`. A PDF or
+PowerPoint with too many filters or open rows gets `pages.filters_too_long`.
 `mb check` works out whether each row has one value of it, so the parts of a
 `rollup:sum` metric add up, or several through one many-to-one join, so parts
 overlap. The table says where parts overlap, where they do not add up, and which

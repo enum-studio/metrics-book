@@ -922,13 +922,16 @@ function SplitTable({
       ? partsText.gap(String(sum), headed(column), text(whole))
       : partsText.gap(made ?? "", headed(column), not ?? "");
   };
+  const refused =
+    folded.error === null
+      ? undefined
+      : partsFailure(folded.error, partWords, viewer === "anonymous");
   // What stands in the place of every open row's parts, announced once.
   const partsState =
     breakdown === undefined || !rows.some(isOpen)
       ? null
       : folded.error !== null
-        ? (partsFailure(folded.error) ??
-          "These parts are not available right now.")
+        ? (refused ?? "These parts are not available right now.")
         : folded.data === undefined
           ? `Loading the parts by ${partWords}`
           : folded.data.cut
@@ -1052,8 +1055,7 @@ function SplitTable({
         <DataNote key={line.note}>
           {line.kind === "state" ? (
             <div className="text-meta text-ink-secondary">
-              {folded.error !== null &&
-              partsFailure(folded.error) === undefined ? (
+              {folded.error !== null && refused === undefined ? (
                 <span className="flex flex-wrap items-center gap-2">
                   {line.note}
                   <button

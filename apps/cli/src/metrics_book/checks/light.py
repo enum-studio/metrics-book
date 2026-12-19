@@ -109,6 +109,10 @@ TESTS_ELSEWHERE: dict[Path, tuple[Path, ...]] = {
     Path("stack/runner/src/metrics_book_runner/page_powerpoint_capture.py"): (
         Path("apps/web/src/pages/content.test.tsx"),
     ),
+    # One example holds the api's count and the renderer's address to one spelling.
+    Path("apps/api/src/services/page-export-address.ts"): (
+        Path("stack/runner/tests/jobs/test_page_address.py"),
+    ),
 }
 # A change to a step of the chain can pass every test beside it and still lock or
 # lose a column on the second run of an incremental model. This one test runs

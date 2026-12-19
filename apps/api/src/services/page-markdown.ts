@@ -1638,8 +1638,9 @@ export function createPageMarkdown(deps: Deps) {
         if (!notShown(error)) throw error;
         // What the service says of a refusal names fields and tags, which the
         // reader of a public demo is not told.
-        if (anonymous) return `Parts by \`${breakdown.by}\` cannot be shown.`;
-        return `Parts by \`${breakdown.by}\` cannot be shown: ${
+        const refused = partsText.refused(`\`${breakdown.by}\``);
+        if (anonymous) return refused;
+        return `${refused.slice(0, -1)}: ${
           locked(error)
             ? `a column they read is locked for everyone (\`${LINEAGE_UNTAGGED}\`) until the project declares who may see it.`
             : (error as Error).message

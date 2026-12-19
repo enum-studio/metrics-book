@@ -56,6 +56,7 @@ import {
   tableRowsStand,
   type PartsGap,
   type TableBreakdown,
+  partsText,
 } from "@metrics-book/charts/table-breakdown";
 import type { PageFilters } from "../../filters";
 import { inputsOf, scopedInput, type Parameter } from "../types";
@@ -992,15 +993,20 @@ export const tableQuery = (
 
 /**
  * Why a row's parts did not come, in one line under the row; undefined for a
- * failure that another try may get past.
+ * failure that another try may get past. What the service says names fields and
+ * tags, which the reader of a public demo is not told, as in an export.
  */
-export const partsFailure = (error: Error) =>
-  error instanceof TableJoinError ||
-  (error instanceof ApiError && error.status < 500 && error.status !== 429)
-    ? isLocked(error)
-      ? LOCKED_TEXT
-      : error.message
-    : undefined;
+export const partsFailure = (error: Error, by: string, anonymous: boolean) => {
+  if (error instanceof TableJoinError) return error.message;
+  if (
+    !(error instanceof ApiError) ||
+    error.status >= 500 ||
+    error.status === 429
+  )
+    return undefined;
+  if (anonymous) return partsText.refused(by);
+  return isLocked(error) ? LOCKED_TEXT : error.message;
+};
 
 /**
  * The refusals a file can hold: each says what this reader may not see. A limit
