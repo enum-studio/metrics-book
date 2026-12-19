@@ -22,6 +22,7 @@ type Notification =
   operations["list_notifications"]["responses"][200]["content"]["application/json"]["notifications"][number];
 type Alert = Extract<Notification, { kind: "alert" }>;
 type QuestionEvent = Extract<Notification, { kind: "question" }>;
+type Undelivered = Extract<Notification, { kind: "delivery" }>;
 
 /** What happened to a question, as the inbox says it. */
 export function questionHeadline(item: QuestionEvent): string {
@@ -49,6 +50,28 @@ function QuestionCells({ item }: { item: QuestionEvent }) {
           ? ""
           : ` · ${item.resource_label}`}
       </p>
+    </>
+  );
+}
+
+/** An admin's notice: an alert did not reach its Slack channel, and why. */
+function UndeliveredCells({ item }: { item: Undelivered }) {
+  return (
+    <>
+      <AnswerLink
+        href={item.link}
+        title={item.metric}
+        data-inbox-undelivered={item.reason}
+        className={`col-start-1 row-start-1 min-w-0 ${item.link === null ? "" : "underline "}${item.read_at === null ? "font-medium text-ink" : "text-ink-secondary"}`}
+      >
+        {readable(item.alert)}
+      </AnswerLink>
+      <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
+        <p className="text-meta text-ink-secondary">
+          Slack channel {item.channel}: not delivered
+        </p>
+        <p>{item.message}</p>
+      </div>
     </>
   );
 }
@@ -207,11 +230,13 @@ function Row({
   return (
     <li
       data-notification={item.id}
-      data-withheld={item.withheld || undefined}
+      data-withheld={(item.kind !== "delivery" && item.withheld) || undefined}
       className={`${ROW_GRID} border-b border-border py-4 ${item.read_at === null ? "text-ink" : "text-ink-secondary"}`}
     >
       {item.kind === "question" ? (
         <QuestionCells item={item} />
+      ) : item.kind === "delivery" ? (
+        <UndeliveredCells item={item} />
       ) : (
         <>
           <AnswerLink

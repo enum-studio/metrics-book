@@ -14,6 +14,7 @@ PATHS = (
     "secrets.yml",
     "secrets/",
     "stack.yml",
+    "alerts/",
     "conventions.yml",
     "standards/",
     "compose.yml",

@@ -27,7 +27,7 @@
           "default": false
         },
         "slack_channels": {
-          "description": "The Slack channels a project alert may name as channel:<name>, each with its Slack channel id. A channel gets only numbers every viewer may see.",
+          "description": "The Slack channels a project alert may name as channel:<name>, each with its Slack channel id. A channel gets only what the role viewer sees, and anyone in it can read it, with or without an account.",
           "type": "object",
           "minProperties": 1,
           "maxProperties": 50,

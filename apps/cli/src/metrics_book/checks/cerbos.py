@@ -359,7 +359,10 @@ def channel_policy_suite(
     project: Path,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Ask the deployed policy whether a channel's reader may read the dataset of
-    each alert that names a channel, with the attributes the api sends."""
+    each alert that names a channel, with the attributes the api sends. A metric
+    reads its own dataset's metrics and models alone, so the catalog the api asks
+    about names no second dataset for one (stack/runner, test_metric_datasets.py).
+    """
     suite: dict[str, Any] = {
         "name": "CoreAlertChannels",
         "principals": {},

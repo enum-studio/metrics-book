@@ -9,6 +9,7 @@ from metrics_book.checks import cerbos
 from metrics_book.checks.project_files import project_of
 from metrics_book.checks.semantic import is_semantic_input
 from metrics_book.project import ProjectError, load_project, parse_yaml
+from metrics_book.project.slack_channels import alert_channels
 from metrics_book.secrets import SecretsError, load_manifest
 from metrics_book.semantic_rules.__main__ import run_rules
 from metrics_book.semantic_rules.aml import read_repo
@@ -768,6 +769,32 @@ def test_a_channel_stack_yml_does_not_list_is_refused(
     assert problem.code == "alerts.channel_unlisted"
     assert (problem.field, problem.value) == ("notify", "channel:leaders")
     assert problem.suggestion.startswith(suggestion)
+
+
+def test_the_sender_reads_which_alert_names_which_channel(declared: Path) -> None:
+    assert alert_channels(declared) == {}
+    to_channel(declared, ["owner", "channel:leadership"], {"leadership": "C0123ABCD"})
+    [name] = alert_channels(declared)
+    assert alert_channels(declared) == {name: ("leadership",)}
+    for unread, text in (
+        ("broken", "notify: [channel:leadership\n"),
+        ("empty", "notify:\n"),
+        ("odd", "notify: [1, {a: b}]\n"),
+        ("number", "notify: 5\n"),
+        ("flag", "notify: true\n"),
+    ):
+        (declared / f"alerts/{unread}.yml").write_text(text)
+    assert alert_channels(declared) == {name: ("leadership",)}
+
+
+def test_an_alert_names_each_slack_channel_once(declared: Path) -> None:
+    listed = {"leadership": "C0123ABCD", "boss": "C0123ABCD", "other": "C0999WXYZ"}
+    to_channel(declared, ["channel:leadership", "channel:other"], listed)
+    assert findings(declared) == []
+    to_channel(declared, ["channel:leadership", "channel:boss"], listed)
+    [problem] = findings(declared)
+    assert problem.code == "alerts.channel_twice"
+    assert problem.value == "channel:leadership, channel:boss"
 
 
 def test_a_channel_gets_no_number_of_a_dataset_with_a_row_rule(declared: Path) -> None:

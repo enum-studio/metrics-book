@@ -72,13 +72,15 @@ and it lists the values. Spec:
   channel the project turned off.
 - **A check during a send waits for the next check.** While a first message is
   being sent, a check that finds another value queues nothing. The value goes
-  out with the check after it, usually the next data run.
+  out with the check after it, usually the next data run. If no later check looks
+  at that period, the channel never gets it.
 - **The two queues take turns.** Each child of the lane sends one thing and
   picks at random which queue it asks first, so a long line of alerts holds up
   no question or digest.
-- **A channel gets what every viewer may see, or nothing.** A project alert can
-  name a Slack channel of `stack.yml`. Who reads it is Slack's to decide, so the
-  alert is read for a principal of its own kind, `channel`, with the role
+- **A channel gets what the role `viewer` sees, or nothing.** A project alert can
+  name a Slack channel of `stack.yml`. Anyone in the channel can read it, with or
+  without an account, and posted numbers stay in Slack after access closes or more
+  people join. So the alert is read for a principal of its own kind, `channel`, with the role
   `viewer` and no attribute. Cerbos must let it describe and query every dataset
   of the metric and none may have a row rule. It unmasks no policy tag, also
   when the project lets `viewer` do so, and an answer with a masked field is
@@ -92,15 +94,59 @@ and it lists the values. Spec:
 - **The channel is chosen in git.** Project alerts alone name one, and
   `notifications.slack_channels` lists which are allowed, by Slack id. A person
   reviews both. There is no screen, so nobody can point numbers at a channel
-  without a pull request. The reviewer answers for guests and shared channels.
+  without a pull request. The reviewer answers for guests of the workspace, who can
+  come from other companies. So `/alerts/` has an owner in a new project's
+  `CODEOWNERS`, and `mb check` warns when an alert names a channel and the folder
+  has none.
+- **A check that met a failure that can pass is tried again.** A short outage
+  would otherwise lose a day's message without a word. `alert_check` keeps the
+  tries and the time of the next one, so a restart does too: at most three more,
+  after about 1, 5 and 15 minutes. It repeats the whole check, for people and
+  channels alike. The period stays that of `requested_at`, and the inbox and the
+  queues know what they told, so nothing is said twice. A check that waits takes no
+  place among the twenty of a pass. Saving an alert, or a new data run, starts with
+  all tries. An alert with more than 1,000 groups is not tried again, because no
+  later read can hold them. A follow-up that could not be opened is not either.
+- **A channel has a queue of its own.** `alert_channel_event` is keyed by
+  channel name, rule and period, and has no person in it. Nothing in it is
+  withheld: an event goes out whole or not at all. Its state says what was told,
+  as in the queue for people, so a later value is one reply in the thread.
+- **The lane asks Slack about the channel before each message.** One request to
+  `conversations.info`, which needs `channels:read` and `groups:read`. The app
+  must be in the channel, it must be open, and no other organisation may share
+  it. No answer means no message. The database holds the channel's name only;
+  its id comes from `stack.yml` in the image, and the alert's own file there
+  must still name the channel. So no stored value can point a number at a channel
+  the project did not choose for that alert. Without `chat:write.public`, Slack
+  itself refuses a channel the app is not in. Slack could still change the channel in the moment
+  between the question and the post.
+- **The admins hear why a channel got nothing.** A refusal of the policy or a
+  send that failed puts a notice in the inbox of every admin: the alert, the
+  channel and a closed reason, never a value, a group or Slack's own words. It
+  can tell an admin that the alert fired. It is shown only while its reader is
+  an admin, and the same reason comes at most once a calendar week. An alert that
+  no try could read is told too, and so is one with too many groups: nobody knows
+  whether it would have fired. A message that the api did not decide in time is
+  told when no try is left, because a daily alert's next check looks at another
+  day. One that a newer catalog overtook is told at once: a run
+  writes its catalog after its alerts are checked, so no other check follows.
+  `alert_channel_refusal` keeps the last check's reason until a check can read the
+  alert again.
+  `docs/security/threat_model.md` lists the cases that have no notice.
+- **A refused message is tried again, an unanswered one is not.** Slack's refusal
+  means that nothing was posted, so those values count as untold and the next
+  check of the same period queues them again. Some causes pass by themselves: Slack
+  limits the rate, cannot be reached or does not answer about the channel, or the
+  api restarts before it decided. Such a message waits and goes again without
+  another check, at most three times, after about 1, 5 and 15 minutes. Each try is a
+  new claim that the api decides afresh, so the sender of an old one can send
+  nothing. A changed catalog is final, because the stored numbers are of the old one. A timeout counts as told, and so does one of Slack's
+  own server errors, which can follow a message that was posted.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
 ## Not built yet
 
-- Nothing is sent to a channel. `mb check` and the dry run of
-  `mb alerts test` use the channel's reader; the queue and the lane do not know
-  channels.
 - The first Slack message is not updated in place and not rewritten when its
   reader loses access. Both need `chat.update`, a new outbound operation with
   its own security review. Until then `withdrawn_at` only closes a message: a
@@ -120,6 +166,11 @@ An api from before this queue does not review it. A lane of this version then
 ends each waiting message as a failed send after eight seconds, and the older
 api does not send it again. Roll back the jobs image with the api, or expect
 the alerts waiting at that moment in the inbox only.
+
+Run `down/0148` when the api goes back to a version without Slack channels. That
+api reads an admin's notice about a channel as a question, and the inbox of every
+admin who has one fails. The down migration deletes those notices. An alert check
+that waits for another try holds nothing up: the older api takes it at once.
 
 ## Stops being right when
 

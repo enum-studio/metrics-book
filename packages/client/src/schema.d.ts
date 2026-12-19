@@ -8364,7 +8364,13 @@ export interface operations {
             channels: {
               channel: string;
               refused:
-                | ("dataset_closed" | "row_rule" | "policy_tag" | "unavailable")
+                | (
+                    | "dataset_closed"
+                    | "row_rule"
+                    | "policy_tag"
+                    | "too_many_groups"
+                    | "unavailable"
+                  )
                 | null;
               would_send: boolean;
             }[];
@@ -16739,6 +16745,64 @@ export interface operations {
                   resource_label: string | null;
                   title: string | null;
                   withheld: boolean;
+                }
+              | {
+                  alert: string;
+                  channel: string;
+                  created_at: string;
+                  /** Format: uuid */
+                  id: string;
+                  /** @constant */
+                  kind: "delivery";
+                  link: string | null;
+                  link_target: {
+                    key: {
+                      [key: string]: string;
+                    };
+                    /** @enum {string} */
+                    kind:
+                      | "metric"
+                      | "dataset"
+                      | "term"
+                      | "model"
+                      | "report"
+                      | "page"
+                      | "question"
+                      | "inbox";
+                  };
+                  message: string;
+                  metric: string;
+                  read_at: string | null;
+                  /** @enum {string} */
+                  reason:
+                    | "dataset_closed"
+                    | "row_rule"
+                    | "policy_tag"
+                    | "unavailable"
+                    | "too_many_groups"
+                    | "no_longer_allowed"
+                    | "not_reviewed"
+                    | "slack_channel_unlisted"
+                    | "slack_channel_missing"
+                    | "slack_channel_not_member"
+                    | "slack_channel_archived"
+                    | "slack_channel_shared"
+                    | "slack_channel_unchecked"
+                    | "slack_rights_missing"
+                    | "slack_token_refused"
+                    | "slack_refused"
+                    | "slack_busy"
+                    | "channel_disabled"
+                    | "expired"
+                    | "too_large"
+                    | "invalid"
+                    | "address"
+                    | "network"
+                    | "timeout"
+                    | "redirect"
+                    | "http"
+                    | "callback"
+                    | "sender_failed";
                 }
             )[];
             unread_count: number;
