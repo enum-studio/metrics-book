@@ -5,12 +5,14 @@ import { deployRecordTypes } from "../db/migrate.js";
 import type { CatalogRecordType } from "../access/page-catalog.js";
 import { createApp } from "../app.js";
 import pg from "pg";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { fixtureSemanticDigest } from "../../test/anfra-fixture.js";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import {
   BASE,
+  enrolled,
   from,
   migrator,
   pool,
@@ -385,10 +387,39 @@ it("requires admin permission for test, previews each recipient and writes only 
   ]);
   const recipient: unknown = expect.objectContaining({
     recipient: session.user.id,
+    email: session.user.email,
     withheld: false,
   });
   const notifications: unknown = expect.arrayContaining([recipient]);
   expect(await result.json()).toMatchObject({ notifications });
+  // A service account may test a rule, and is told who by id, never by address.
+  const account = await enrolled({ roles: ["admin"] });
+  const issued = z
+    .object({ access_token: z.string() })
+    .parse(await (await account.token()).json());
+  const asAccount = await from(
+    createApp({
+      pool,
+      auth: account.built.auth,
+      logger,
+      gitSha: "test",
+      alertService: fixture.service,
+      alertChecks: worker,
+    }),
+    `/api/v1/alerts/${RULE.name}/test`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${issued.access_token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ dry_run: true }),
+    },
+  );
+  expect(asAccount.status).toBe(200);
+  const told = await asAccount.text();
+  expect(told).toContain(session.user.id);
+  expect(told).not.toContain(session.user.email);
   expect(
     (
       await pool.query(

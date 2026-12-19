@@ -8,7 +8,7 @@ import {
   type CatalogAction,
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { mayCarryEmail, type Principal } from "../access/principal.js";
 import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
@@ -1257,15 +1257,19 @@ export function createAlertChecks(deps: {
             ...withoutTags(notice),
             ...resolveStored(deps.ui, notice.link),
           }));
+          const matching =
+            as === undefined
+              ? notifications
+              : notifications.filter(
+                  (item) => item.email.toLowerCase() === as.toLowerCase(),
+                );
           return {
             answer: {
               failures: result.failures + resolved.failures,
-              notifications:
-                as === undefined
-                  ? notifications
-                  : notifications.filter(
-                      (item) => item.email.toLowerCase() === as.toLowerCase(),
-                    ),
+              // Decided on the caller, not on the test's copy of them.
+              notifications: mayCarryEmail(principal)
+                ? matching
+                : matching.map((item) => ({ ...item, email: undefined })),
             },
             rows: 0,
           };

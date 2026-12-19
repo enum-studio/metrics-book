@@ -8364,7 +8364,7 @@ export interface operations {
             failures: number;
             notifications: {
               change: number | null;
-              email: string;
+              email?: string;
               follow_up: string | null;
               group: {
                 [key: string]: string | boolean | null;

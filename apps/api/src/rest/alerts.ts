@@ -106,7 +106,8 @@ export function alertRoutes(
           notifications: z.array(
             z.object({
               recipient: z.string(),
-              email: z.string(),
+              /** Left out unless the caller may be told an address. */
+              email: z.string().optional(),
               rule: z.string(),
               severity: z.string(),
               metric: z.string(),

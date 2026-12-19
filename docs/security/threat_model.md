@@ -11334,7 +11334,9 @@ metric detail and MCP `get_metric`), for a metric the caller may see:
   issued to the fixed `mb-cli` client. MCP, any other OAuth client, an API
   key, a service account, the public demo, an export renderer and an
   impersonating admin get the field left out. A report's `owner`, an email
-  address, follows the same rule in `list_reports` and `get_report`.
+  address, follows the same rule in `list_reports` and `get_report`. A source's
+  `owner` is free text: one that holds an address follows it in
+  `list_catalog_sources`, and a `@team` handle is no address.
   `technicalOwnerFor` in
   `apps/api/src/services/metric-facts.ts` decides it, and
   `catalog-facts_security_test.ts` proves each channel against the real

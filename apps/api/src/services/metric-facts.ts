@@ -68,6 +68,19 @@ export function technicalOwnerFor(
   return mayCarryEmail(principal) ? owner : undefined;
 }
 
+/**
+ * A source's `owner` is free text. One that holds an email address follows the
+ * same rule; a `@team` handle, which starts at its `@`, is no address.
+ * Undefined leaves it out.
+ */
+export function sourceOwnerFor(
+  principal: Principal,
+  owner: string | null | undefined,
+): string | null | undefined {
+  if (!owner || !/[^\s([{<,;:/]@/.test(owner)) return owner;
+  return mayCarryEmail(principal) ? owner : undefined;
+}
+
 export function budgetOwnerOf(tags: readonly string[]): string | null {
   const teams = tags
     .filter((tag) => tag.startsWith("budget:"))

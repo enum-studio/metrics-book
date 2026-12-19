@@ -13449,7 +13449,6 @@
                         },
                         "required": [
                           "recipient",
-                          "email",
                           "rule",
                           "severity",
                           "metric",
