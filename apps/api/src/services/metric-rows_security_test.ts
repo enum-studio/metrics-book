@@ -1295,14 +1295,26 @@ describe("a column of another model", () => {
 
     it("keeps the rows where the proof refuses a column, and says so in the audit", async () => {
       const moment = `${ORDERS}.order_created_timestamp`;
+      const rule = ruleOn(ORDERS, "shipping_country_code");
+      // Where every order of the period ships to, read without the rule.
+      const everywhere = await service().queries.queryDataset(viewer(), {
+        dataset,
+        aql: `explore { dimensions { ${LINES}.order_id, ${rule.field} } measures { m: count(${LINES}.order_line_id) } filters { ${ORDERS}.order_created_date >= @${AUGUST.from}, ${ORDERS}.order_created_date <= @${AUGUST.to} } }`,
+        limit: 50_000,
+        page_size: 1000,
+      });
+      expect(everywhere.next_cursor).toBeNull();
+      const countries = new Map(
+        everywhere.result.records.map(([order, country]) => [order, country]),
+      );
+      expect(new Set(countries.values()).size).toBeGreaterThan(1);
       // A time of day is read with a function the proof does not know. One the
       // catalog does not call a time reaches the proof.
       await patch(`dimension:${moment}`, { type: "text" });
       await scope();
-      const rule = ruleOn(ORDERS, "shipping_country_code");
       const rules = (name: string) => (name === dataset ? [rule] : []);
       const plain = await service(rules).read(limited("DK"), NET_SALES);
-      const { read, asked, queries } = withChoice(
+      const { read, asked } = withChoice(
         { chosen: { [LINES]: [moment, CHANNEL] } },
         rules,
       );
@@ -1326,20 +1338,11 @@ describe("a column of another model", () => {
         "ok",
       ]);
       // Every line listed is of an order the rule lets them read.
-      const danish = await queries.queryDataset(principal, {
-        dataset,
-        aql: `explore { dimensions { ${LINES}.order_id, ${rule.field} } measures { m: count(${LINES}.order_line_id) } }`,
-        limit: 50_000,
-        page_size: 1000,
-      });
-      const countries = new Map(
-        danish.result.records.map(([order, country]) => [order, country]),
-      );
       const orders = valuesOf(answer, `${LINES}.order_id`) ?? [];
       expect(orders.length).toBeGreaterThan(0);
-      for (const order of orders.filter((each) => countries.has(each)))
-        expect(countries.get(order)).toBe("DK");
-      expect(new Set(countries.values())).toEqual(new Set(["DK"]));
+      expect(new Set(orders.map((order) => countries.get(order)))).toEqual(
+        new Set(["DK"]),
+      );
     });
   });
 
@@ -1444,6 +1447,7 @@ describe("a join the dataset's own ways do not tell of", () => {
   const CITIES = "dim_orders_base__shipping_cities";
   const SHIPPED = `${ORDERS}.shipping_city_id`;
   const BILLED = "DK-Aarhus";
+  const SHIP_CITY = `${ORDERS}.ship_city_name`;
   const operations = "ecommerce_operations";
   const page = {
     path: "cities/[city]",
@@ -1498,6 +1502,14 @@ describe("a join the dataset's own ways do not tell of", () => {
         `relationship(${SHIPPED} > ${CITIES}.shipping_city_id, true)`,
         `relationship(${SHIPPED} > ${CITIES}.shipping_city_id, true, 'one_way')`,
       );
+      // A dimension the dataset declares on the orders, of the other model.
+      const named = `  dimension ship_city_name {
+    model: ${ORDERS}
+    label: 'Ships to'
+    type: 'text'
+    definition: @aql ${CITY} ;;
+  }
+`;
       const metric = (name: string, value: string) => `  metric ${name} {
     label: '${name}'
     type: 'number'
@@ -1514,6 +1526,7 @@ describe("a join the dataset's own ways do not tell of", () => {
       writeFileSync(
         file,
         `${readFileSync(file, "utf8").trimEnd().slice(0, -1)}
+${named}
 ${metric("billed_value", `sum(${ORDERS}.order_total_incl_vat_eur)`)}
 ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
 `,
@@ -1582,6 +1595,31 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
         expect(fieldsOf(answer)).not.toContain(CITY);
         expect(answer.rows?.columns.filter(({ link }) => link)).toEqual([]);
       }
+    },
+  );
+
+  it.each(["billed_value", "median_time_to_ship_in_hours"])(
+    "names the city an order ships to in a dimension of the dataset's own: %s",
+    async (name) => {
+      const { read, queries } = reading({ [ORDERS]: [SHIPPED, SHIP_CITY] });
+      const cities = await queries.queryDataset(viewer(), {
+        dataset: operations,
+        aql: `explore { dimensions { ${CITIES}.shipping_city_id, ${CITY} } }`,
+        limit: 1000,
+        page_size: 1000,
+      });
+      const names = new Map(
+        cities.result.records.map(([id, city]) => [id, city]),
+      );
+      const { rows, status } = await read(viewer(), `${operations}.${name}`);
+      expect(status).toBe(name === "billed_value" ? "adds_up" : "summary");
+      const at = (field: string) =>
+        rows?.columns.findIndex((each) => each.field === field) ?? -1;
+      const [id, city] = [at(SHIPPED), at(SHIP_CITY)];
+      expect(id).toBeGreaterThan(-1);
+      if (city === -1) return;
+      for (const record of rows?.records ?? [])
+        expect(record[city]).toBe(names.get(record[id] ?? null));
     },
   );
 

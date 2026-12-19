@@ -100,6 +100,7 @@ function rowsOf(
     open = true,
     direction = "two_way",
     uncounted = false,
+    unlisted = false,
   }: {
     type?: "number" | "date";
     /** Every masked tag on a model the plan touches; none is behind the value. */
@@ -120,6 +121,8 @@ function rowsOf(
     direction?: "one_way" | "two_way";
     /** Whether a count of the rows is refused beside the number. */
     uncounted?: boolean;
+    /** Whether the other model's column is a hidden field. */
+    unlisted?: boolean;
   } = {},
 ) {
   const ran: Ran[] = [];
@@ -205,7 +208,9 @@ function rowsOf(
           models: Object.entries(MODELS).map(([name, fields]) => ({
             name,
             label: null,
-            fields,
+            fields: fields.map((each) =>
+              each.name === "place" ? { ...each, hidden: unlisted } : each,
+            ),
           })),
           relationships: [
             {
@@ -442,6 +447,27 @@ describe("a column of another model", () => {
     expect(ran[0]?.aql).toContain("rows: ");
     expect(ran[1]?.aql).toBe("explore { measures { value: units } }");
     expect(ran).toHaveLength(3);
+  });
+
+  it("is never named as left out or unchecked where it is hidden", async () => {
+    const lists = [
+      { rows: 2, keys: 2 },
+      { rows: 3, keys: 3 },
+    ];
+    const none = {
+      hidden_columns: [],
+      dropped_columns: [],
+      unchecked_columns: [],
+    };
+    const lost = rowsOf({ value: "2", rows: "3" }, { lists, unlisted: true });
+    expect((await lost.read("units")).rows).toMatchObject(none);
+    expect(lost.ran[2]?.aql).not.toContain("stock.");
+    const uncounted = rowsOf(
+      { value: "2" },
+      { uncounted: true, unlisted: true },
+    );
+    expect((await uncounted.read("units")).rows).toMatchObject(none);
+    expect(uncounted.ran[2]?.aql).toContain("stock.place");
   });
 
   it("goes where the rows could not be counted and only the list without it adds up", async () => {

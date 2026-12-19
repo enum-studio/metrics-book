@@ -358,6 +358,14 @@ export function planRows(
         ),
     ),
   ]);
+  const written = new Map([
+    ...texts,
+    ...(definition.models ?? []).flatMap((model) =>
+      model.fields.map(
+        (field) => [`${model.name}.${field.name}`, field.definition] as const,
+      ),
+    ),
+  ]);
   const governed = new Set((definition.metrics ?? []).map(({ name }) => name));
   const opened = new Set<string>();
   /** A definition's text, noted as read when it is a governed metric's. */
@@ -483,7 +491,7 @@ export function planRows(
       of: counts ? field : null,
       reads: counts ? [] : fields,
       pins: [],
-      switches: [],
+      switches: switchesIn([value]),
       steps: [],
     };
   };
@@ -510,6 +518,34 @@ export function planRows(
     }
     return found;
   };
+
+  /**
+   * The joins expressions set for themselves inside what they read, in their own
+   * text or in that of a field they are built on.
+   */
+  const switchesIn = (
+    nodes: readonly Node[],
+    seen = new Set<string>(),
+  ): ModelPair[] | null =>
+    bothOf(
+      nodes.flatMap((node) => [
+        ...callsIn(node)
+          .filter(({ name }) => name === "with_relationships")
+          .map(switchesOf),
+        ...namesIn(node).map((name) => {
+          const text = written.get(name);
+          if (text === undefined || seen.has(name)) return [];
+          seen.add(name);
+          try {
+            return switchesIn([parse(text)], seen);
+          } catch (error) {
+            if (!(error instanceof Unread)) throw error;
+            // A column's SQL joins nothing.
+            return text.includes("with_relationships") ? null : [];
+          }
+        }),
+      ]),
+    );
 
   /** The `field == max(field)` conditions of a `where`. */
   const pinsOf = (call: Call, text: string): Pin[] =>
@@ -590,10 +626,14 @@ export function planRows(
       name: null,
       reads,
       conditions,
-      switches:
-        call.name === "with_relationships"
-          ? bothOf([part.switches, switchesOf(call)])
-          : part.switches,
+      switches: bothOf([
+        part.switches,
+        where
+          ? switchesIn(call.args.map((arg) => arg.node))
+          : call.name === "with_relationships"
+            ? switchesOf(call)
+            : [],
+      ]),
       steps: part.steps && [
         ...part.steps,
         where
@@ -859,15 +899,19 @@ function namesIn(node: Node): string[] {
   }
 }
 
-function hasCall(node: Node, named: (name: string) => boolean): boolean {
+/** Every call an expression makes. */
+function callsIn(node: Node): Call[] {
   switch (node.kind) {
     case "call":
-      return named(node.name) || node.args.some((a) => hasCall(a.node, named));
+      return [node, ...node.args.flatMap((arg) => callsIn(arg.node))];
     case "pipe":
-      return hasCall(node.input, named) || hasCall(node.call, named);
+      return [...callsIn(node.input), ...callsIn(node.call)];
     case "operation":
-      return node.sides.some((side) => hasCall(side, named));
+      return node.sides.flatMap(callsIn);
     default:
-      return false;
+      return [];
   }
 }
+
+const hasCall = (node: Node, named: (name: string) => boolean): boolean =>
+  callsIn(node).some(({ name }) => named(name));

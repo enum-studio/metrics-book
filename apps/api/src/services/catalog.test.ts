@@ -777,6 +777,34 @@ describe("getDataset", () => {
     ]);
   });
 
+  it("tells a list's plan the models of a join the reader is not shown, where it is active", async () => {
+    const { sales, finance, id, prefix } = fixture;
+    const pair = [`${prefix}_sales_m`, `${prefix}_cust_m`];
+    const read = async (...datasets: string[]) => {
+      const { relationships, unsure_joins } = await serviceFor(
+        ...datasets,
+      ).rowSchema(caller(), { name: sales });
+      return [relationships.length, unsure_joins];
+    };
+    const patch = (node: string, attrs: object) =>
+      fixture.db.query(
+        "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+        [node, JSON.stringify(attrs)],
+      );
+    // A catalog that does not say which joins it leaves out.
+    expect(await read(sales)).toEqual([1, null]);
+    await patch(id.salesDataset, { uncatalogued_joins: [] });
+    expect(await read(sales)).toEqual([1, []]);
+    await patch(id.relRestricted, { active: true });
+    expect(await read(sales)).toEqual([1, [pair]]);
+    expect(await read(sales, finance)).toEqual([2, []]);
+    const answer = await serviceFor(sales).getDataset(caller(), {
+      name: sales,
+    });
+    expect(JSON.stringify(answer)).not.toContain("restricted_key");
+    expect(answer).not.toHaveProperty("unsure_joins");
+  });
+
   // Most relationships were counted before a hidden end took one out, so a
   // dataset at the limit read as cut.
   describe("the limit on relationships", () => {

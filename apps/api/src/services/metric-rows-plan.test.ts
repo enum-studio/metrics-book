@@ -59,6 +59,11 @@ const METRICS: Record<string, string> = {
     "net_sales | with_relationships(relationship(orders.buyer > customers.id, false), orders.recipient > customers.id)",
   recipients_and_web: "recipient_sales + web_sales",
   named_join: "net_sales | with_relationships('order_recipient')",
+  joined_inside:
+    "sum(orders, orders.shipping * (customers.rate | with_relationships(orders.recipient > customers.id)))",
+  joined_in_a_field: "avg(orders.recipient_rate)",
+  joined_in_a_condition:
+    "net_sales | where((customers.rate | with_relationships(orders.recipient > customers.id)) > 1)",
   two_joins:
     "web_sales + (sum(lines.refunds) | with_relationships(relationship(lines.day > dates.day, true)))",
 };
@@ -75,6 +80,12 @@ const DEFINITION = {
               role: "measure",
               definition:
                 "count(orders.order_id) | where(orders.channel == 'web')",
+            },
+            {
+              name: "recipient_rate",
+              role: "dimension",
+              definition:
+                "customers.rate | with_relationships(orders.recipient > customers.id)",
             },
           ]
         : [],
@@ -175,6 +186,8 @@ describe("which rows make up a metric", () => {
     expect(switches("recipient_sales")).toEqual([pair, pair]);
     expect(switches("recipients_and_web")).toEqual([pair, pair]);
     expect(switches("named_join")).toBeNull();
+    for (const inside of ["inside", "in_a_field", "in_a_condition"])
+      expect(switches(`joined_${inside}`), inside).toEqual([pair]);
   });
 
   it("names each governed metric it read on the way", () => {
