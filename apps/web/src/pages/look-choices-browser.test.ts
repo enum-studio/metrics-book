@@ -127,6 +127,7 @@ it("draws the app's comparison table as the look chooses", async () => {
          <div id="matrix" class="data-matrix"><div class="table-frame mb-table">
            <table class="table"><tbody><tr id="row">
              <td id="name">Web</td><td id="value" class="mb-table-num">1</td>
+             <td id="bar"><span data-bar-amount>1</span></td>
              <td id="other">x</td></tr></tbody></table></div></div>`,
     );
     return page.evaluate(() => {
@@ -136,7 +137,7 @@ it("draws the app's comparison table as the look chooses", async () => {
         return getComputedStyle(element);
       };
       return {
-        weights: [of("name"), of("value"), of("other")].map(
+        weights: [of("name"), of("value"), of("bar"), of("other")].map(
           (style) => style.fontWeight,
         ),
         row: of("row").height,
@@ -145,12 +146,12 @@ it("draws the app's comparison table as the look chooses", async () => {
     });
   };
   expect(await read("")).toEqual({
-    weights: ["400", "400", "400"],
+    weights: ["400", "400", "400", "400"],
     row: "36px",
     frame: "none",
   });
   expect(await read(CHOSEN)).toEqual({
-    weights: ["600", "600", "400"],
+    weights: ["600", "600", "600", "400"],
     row: "44px",
     frame: "rgb(1, 2, 3) 0px 0px 0px 2px",
   });

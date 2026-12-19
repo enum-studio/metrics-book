@@ -81,8 +81,11 @@
     font-weight: 400;
   }
 
-  /* A card table's bold names and numbers. */
-  .data-matrix tbody tr > :is(th, td):where(.mb-table-num, :first-child) {
+  /* A card table's bold names and numbers, a number with a bar too. */
+  .data-matrix
+    tbody
+    tr
+    > :is(th, td):where(.mb-table-num, :first-child, :has([data-bar-amount])) {
     font-weight: var(--mb-table-weight, 400);
   }
 
