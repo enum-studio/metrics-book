@@ -10,6 +10,21 @@ import type { SignedInPageViewer } from "../../viewer";
 export type Action = NonNullable<Page["actions"]>[number];
 export type RecordEntry =
   operations["list_records"]["responses"][200]["content"]["application/json"]["records"][number];
+/**
+ * Records as a script in a frame is given them. A sign-in with no name of its
+ * own has its email address as the name, which the page's own screens may show
+ * a reader and a script is never handed.
+ */
+export const forScript = <
+  T extends { records: readonly { author_name: string | null }[] },
+>(
+  answer: T,
+): T => ({
+  ...answer,
+  records: answer.records.map((each) =>
+    each.author_name?.includes("@") ? { ...each, author_name: null } : each,
+  ),
+});
 export const recordsQuery = (
   type: string,
   keys: string[],

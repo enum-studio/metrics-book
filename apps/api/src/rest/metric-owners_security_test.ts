@@ -19,8 +19,12 @@ import { cerbosUrl } from "../../test/database.js";
 import { logger } from "../../test/log-sink.js";
 import { budgetType } from "../../test/records.js";
 import { createApp } from "../app.js";
+import type { Principal } from "../access/principal.js";
 import { createAuthorizer } from "../access/authorize.js";
-import { createMetricOwners } from "../services/metric-owners.js";
+import {
+  createMetricOwnerReader,
+  createMetricOwners,
+} from "../services/metric-owners.js";
 
 const metric = "owner_test.total_sales";
 // A metric whose budget the finance team sets, keyed as the runner writes it.
@@ -860,4 +864,47 @@ it("returns titles only through the authorized People list", async () => {
     answer.people.find((entry) => entry.email === person.email)?.title,
   ).toBe("Finance lead");
   expect((await send("/admin/people", "GET", person.cookie)).status).toBe(403);
+});
+
+it("names an owner by the one naming rule, on every channel", async () => {
+  const admin = await identity(["admin"]);
+  const owner = await identity(["finance_viewer"]);
+  expect(
+    (
+      await send(`/metrics/${metric}/owner`, "PUT", admin.cookie, {
+        email: owner.email,
+      })
+    ).status,
+  ).toBe(200);
+  const reader = createMetricOwnerReader({ pool });
+  const browser: Principal = {
+    kind: "person",
+    id: admin.id,
+    roles: ["admin"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: admin.session.id },
+  };
+  const mcp: Principal = {
+    ...browser,
+    via: "mcp",
+    client_id: "test-client",
+    connection: undefined,
+  };
+  const ownerName = async (principal: Principal) =>
+    (await reader.ownerOf(principal, metric, ["owner_test"]))?.name;
+  const rename = (name: string) =>
+    migrator.query('update "user" set name=$2 where id=$1', [owner.id, name]);
+  await rename("Sam Reyes");
+  expect(await ownerName(browser)).toBe("Sam Reyes");
+  expect(await ownerName(mcp)).toBe("Sam Reyes");
+  expect(await ownerName({ ...browser, via: "download_link" })).toBeNull();
+  // A sign-in with no name of its own stores its address as the name.
+  await rename(owner.email);
+  expect(await ownerName(browser)).toBe(owner.email);
+  expect(await ownerName(mcp)).toBeNull();
+  expect(
+    (await send(`/metrics/${metric}/owner`, "DELETE", admin.cookie)).status,
+  ).toBe(200);
 });

@@ -196,6 +196,7 @@ it("does not reuse an annotation cache when drawing the public trend", async () 
   const keptNotes = signedInNotes.map((note) => ({
     ...note,
     author: "person-1",
+    author_name: "Sam Reyes",
     fields: { text: note.text },
   }));
   const chart = {

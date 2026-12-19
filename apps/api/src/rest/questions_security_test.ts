@@ -469,14 +469,14 @@ it("answers a question on a resource the caller cannot see exactly like a missin
     `It is the ${word} cost.`,
   ]);
   expect(
-    await verifiedAnswersMatching(pool, word, {
+    await verifiedAnswersMatching(pool, finance.principal, word, {
       datasets: [open],
       reports: [],
     }),
   ).toEqual([]);
   expect(
     (
-      await verifiedAnswersMatching(pool, word, {
+      await verifiedAnswersMatching(pool, finance.principal, word, {
         datasets: [open, secret],
         reports: [],
       })
@@ -1072,10 +1072,15 @@ it("drops a verification when its answer or question is edited, everywhere it sh
     const onMetric = (
       await questions.verifiedOnMetric(viewer.principal, teamed)
     ).filter(({ question_id }) => question_id === question.id);
-    const searched = await verifiedAnswersMatching(pool, word, {
-      datasets: [open],
-      reports: [],
-    });
+    const searched = await verifiedAnswersMatching(
+      pool,
+      viewer.principal,
+      word,
+      {
+        datasets: [open],
+        reports: [],
+      },
+    );
     const gaps = z
       .object({ gaps: z.array(z.object({ question_id: z.string() })) })
       .parse(await (await send("/questions/docs", "GET", viewer.cookie)).json())
@@ -1457,4 +1462,94 @@ it("shows questions to an admin viewing as someone, and refuses every question w
       z.object({ code: z.string() }).parse(await refused.json()).code,
     ).toBe("access.impersonation_read_only");
   }
+});
+
+it("tells a person's name by the one naming rule, on every answer that names someone", async () => {
+  const [asker, answerer] = await Promise.all([
+    person(["viewer"]),
+    person(["viewer"]),
+  ]);
+  const word = `naming${tag}`;
+  const question = await ask(asker, "metric", teamed, `Who counts ${word}?`);
+  const answered = questionBody.parse(
+    await (
+      await send(`/questions/${question.id}/answers`, "POST", answerer.cookie, {
+        body: `We count ${word}.`,
+      })
+    ).json(),
+  );
+  const answerId = answered.answers[0]?.id ?? "";
+  expect(
+    (await send(`/answers/${answerId}/verify`, "POST", admin.cookie)).status,
+  ).toBe(200);
+  const rename = (who: Person, name: string) =>
+    migrator.query('update "user" set name=$2 where id=$1', [
+      who.principal.id,
+      name,
+    ]);
+  const over = (via: Principal["via"]): Principal => ({
+    ...asker.principal,
+    via,
+    client_id: via === "browser" ? null : "test-client",
+  });
+  const told = async (principal: Principal) => {
+    const one = await questions.get(principal, randomUUID(), {
+      id: question.id,
+    });
+    const verified = (await questions.verifiedOnMetric(principal, teamed)).find(
+      ({ question_id }) => question_id === question.id,
+    );
+    return [
+      one.asked_by,
+      one.answers[0]?.author,
+      one.answers[0]?.verified_by,
+      verified?.answered_by,
+      verified?.verified_by,
+    ];
+  };
+  await rename(asker, "Sam Reyes");
+  await rename(answerer, "Ada Byron");
+  await rename(admin, "Kim Adeyemi");
+  const plain = [
+    "Sam Reyes",
+    "Ada Byron",
+    "Kim Adeyemi",
+    "Ada Byron",
+    "Kim Adeyemi",
+  ];
+  expect(await told(over("browser"))).toEqual(plain);
+  expect(await told(over("mcp"))).toEqual(plain);
+  expect(
+    await questions.verifiedOnMetric(over("download_link"), teamed),
+  ).toContainEqual(
+    expect.objectContaining({
+      question_id: question.id,
+      answered_by: null,
+      verified_by: null,
+    }),
+  );
+  // A sign-in with no name of its own stores its address as the name.
+  await rename(asker, asker.email);
+  await rename(answerer, answerer.email);
+  await rename(admin, admin.email);
+  expect(await told(over("browser"))).toEqual([
+    asker.email,
+    answerer.email,
+    admin.email,
+    answerer.email,
+    admin.email,
+  ]);
+  expect(await told(over("mcp"))).toEqual([null, null, null, null, null]);
+  // A question routed to a person is named by the same rule.
+  const routed = await ask(asker, "metric", owned, `Who owns ${word}?`);
+  await rename(owner, owner.email);
+  const shown = await questions.get(over("mcp"), randomUUID(), {
+    id: routed.id,
+  });
+  expect(shown.routed_to).toEqual({ kind: "person", label: "one person" });
+  expect(shown.routing_reason).not.toContain("@");
+  expect(
+    (await questions.get(over("browser"), randomUUID(), { id: routed.id }))
+      .routed_to.label,
+  ).toBe(owner.email);
 });

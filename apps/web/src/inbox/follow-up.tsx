@@ -8,6 +8,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 import { Refused } from "../admin/ui";
 import { api, read } from "../api/client";
+import { LongText } from "../pages/blocks/records/long-text";
 import { BlockFailure } from "../pages/blocks/state";
 import { readable, valueText } from "../shell/text";
 import { Loading } from "../shell/states";
@@ -96,18 +97,11 @@ export function FollowUp({
                   write.mutate(action.name);
               }}
             >
-              <label className="block">
-                Explanation
-                <textarea
-                  className="field w-full py-1.5"
-                  rows={3}
-                  value={explanation}
-                  onChange={(event) => {
-                    setExplanation(event.currentTarget.value);
-                  }}
-                  required
-                />
-              </label>
+              <LongText
+                field={{ name: "explanation", type: "text", required: true }}
+                defaultValue=""
+                onChange={setExplanation}
+              />
               <p className="text-meta text-ink-secondary">
                 Your explanation will appear on the trend chart.
               </p>

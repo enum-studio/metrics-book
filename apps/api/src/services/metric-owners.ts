@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import type { AccessResource, Authorizer } from "../access/authorize.js";
-import { mayCarryEmail, type Principal } from "../access/principal.js";
+import { mayCarryEmail, nameFor, type Principal } from "../access/principal.js";
 import { createPersonAccess } from "./access-management.js";
 import { catalogTag } from "./catalog-tree.js";
 import { metricRecipients, type MetricNotify } from "./metric-recipients.js";
@@ -713,7 +713,8 @@ export type MetricOwners = ReturnType<typeof createMetricOwners>;
  * live person, as the owners service requires: a user who is not banned and
  * still has an access grant. Anyone else reads no owner. The email reaches
  * only the channels `mayCarryEmail` names. The caller's audit row (goals)
- * records each owner it discloses. No assignment or follow data.
+ * records each owner it discloses. No assignment or follow data. The name
+ * follows the rule every name does (nameFor).
  */
 export function createMetricOwnerReader(deps: { pool: Pick<Pool, "query"> }) {
   return {
@@ -741,9 +742,10 @@ export function createMetricOwnerReader(deps: { pool: Pick<Pool, "query"> }) {
       const row = rows[0];
       if (!row) throw notFound("metric_not_found");
       if (row.email === null || !row.live) return null;
+      const name = nameFor(principal, row.name);
       return mayCarryEmail(principal)
-        ? { email: row.email, name: row.name, title: row.title }
-        : { name: row.name, title: row.title };
+        ? { email: row.email, name, title: row.title }
+        : { name, title: row.title };
     },
   };
 }

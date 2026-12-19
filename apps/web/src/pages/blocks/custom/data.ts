@@ -18,7 +18,12 @@ import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
 import { columnsOf, tableCsv, tableQuery } from "../table/data";
 import { mapQuery } from "../map/data";
-import { historyQuery, recordsQuery, recordText } from "../records/data";
+import {
+  forScript,
+  historyQuery,
+  recordsQuery,
+  recordText,
+} from "../records/data";
 import { treeQuery } from "../../../api/catalog";
 import { metricQuery } from "../../../catalog/metric/queries";
 import {
@@ -246,15 +251,17 @@ export const customDataQuery = (
                       async (record) =>
                         [
                           record.id,
-                          await client.query(
-                            historyQuery(type, record.id, viewer),
+                          forScript(
+                            await client.query(
+                              historyQuery(type, record.id, viewer),
+                            ),
                           ),
                         ] as const,
                     ),
                   ),
                 )
               : {};
-          return { datasets: {}, data: { ...result, history } };
+          return { datasets: {}, data: { ...forScript(result), history } };
         }
         case "table": {
           const privateViewer =

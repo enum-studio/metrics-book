@@ -1056,6 +1056,25 @@ it("get_metric masks a note's tagged narrow for a caller without the tag, shows 
   expect(denied.note?.masked_fields).toEqual(listed("deny"));
   expect(denied.audit).toEqual([{ unmasked: [], masked: ["pii"] }]);
   expect((await read("admin")).note?.narrow).toEqual({ [dimension]: real });
+  // A real connector token is told who wrote the note by name, never by address.
+  const writer = identity("admin").claims.sub;
+  const before = await migrator.query<{ name: string; email: string }>(
+    'select name,email from "user" where id=$1',
+    [writer],
+  );
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author) values($1,2,'{"text":"One customer"}',$2)`,
+    [id, writer],
+  );
+  const rename = (name: string | undefined) =>
+    migrator.query('update "user" set name=$2 where id=$1', [writer, name]);
+  onTestFinished(async () => {
+    await rename(before.rows[0]?.name);
+  });
+  await rename("Sam Reyes");
+  expect((await read("sales_viewer")).note?.author_name).toBe("Sam Reyes");
+  await rename(before.rows[0]?.email);
+  expect((await read("sales_viewer")).note?.author_name).toBe(null);
 });
 
 it.each(["sales_viewer", "finance_viewer"])(

@@ -803,6 +803,7 @@ it("draws both signed-in trend lines and removes the note when the viewer become
       narrow: { "partners.market": "AE" },
       text: "Price change",
       author: "person-1",
+      author_name: null,
       fields: { text: "Price change" },
     },
   ];

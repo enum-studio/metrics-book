@@ -2,7 +2,7 @@ import { datasetAttributes } from "../../test/project-catalog.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import {
   BASE,
   body,
@@ -1091,6 +1091,37 @@ it("says who wrote each record to a signed-in reader alone, and an address only 
       (record) => record.author_name,
     );
   expect(await names(session)).toEqual(["Records test", "Alerts", null]);
+  // A writer who has since lost access stays named on what they wrote.
+  const later = await addRecordWriter(migrator);
+  await migrator.query('update "user" set banned=true where id=$1', [
+    writer.id,
+  ]);
+  expect(
+    await names({
+      ...session,
+      id: later.id,
+      connection: { kind: "session", id: later.session },
+    }),
+  ).toEqual(["Records test", "Alerts", null]);
+  await migrator.query('update "user" set banned=false where id=$1', [
+    writer.id,
+  ]);
+  // Who is told names is a list: a channel that is not on it is told none.
+  for (const via of ["download_link", "alert_check"] as const)
+    expect(await names({ ...session, via, connection: undefined })).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  // One query names every author of a list, however many records it holds.
+  const queries = vi.spyOn(pool, "query");
+  await service.history(session, "partner_note", id);
+  expect(
+    queries.mock.calls.filter(([sql]) =>
+      JSON.stringify(sql).includes("having count(*)=1"),
+    ),
+  ).toHaveLength(1);
+  queries.mockRestore();
   expect(
     await names({ ...session, observePreviewCatalog: () => Promise.resolve() }),
   ).toEqual([null, null, null]);
@@ -1105,6 +1136,21 @@ it("says who wrote each record to a signed-in reader alone, and an address only 
   await migrator.query('update "user" set name=email where id=$1', [writer.id]);
   const address = `${writer.id}@example.com`;
   expect((await names(session))[0]).toBe(address);
+  // `mb` may carry an address; a client that only calls itself mb-cli may not.
+  const mb = (connection: string): Principal => ({
+    ...session,
+    via: "api",
+    client_id: "mb-cli",
+    connection: {
+      kind: "oauth",
+      id: connection,
+      sessionId: writer.session,
+      issuedAt: 0,
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    },
+  });
+  expect((await names(mb("mb-cli")))[0]).toBe(address);
+  expect((await names(mb("app:frontend")))[0]).toBe(null);
   expect(
     await names({
       ...session,

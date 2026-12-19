@@ -74,7 +74,8 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   records of a type declared in `records`, for one key or up to 200, newest
   first. Each has `id`, `key`, `fields`, `author`, `author_name`, `version` and
   `updated_at`. `author` is the account id. Show `author_name`, and "Someone"
-  where it is null.
+  where it is null. It is never an address. A person chose it, so draw it with
+  `textContent`, as any record text.
   A `draw:` script has no `records` of its own to declare.
 - `await mb.recordList("follow_up", {where: {status: "open"}, pageSize: 50})`
   answers `{records, next_cursor}`: one page of a declared type's records by
@@ -139,7 +140,7 @@ are the same and keep working.
 
 A page's `draw:` function reads a trend's notes in
 `Anfra.block.data[i].annotations`: each note's id, date (its first day), to
-(its last, or null for one day), text and narrow.
+(its last, or null for one day), text and narrow, and not who wrote it.
 
 A plain `trend` block needs no script to take a note: a reader who may run an
 action targeting the `annotation` record type gets Add note on it, and Edit and

@@ -1,11 +1,13 @@
 import type * as apiClient from "../../../api/client";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
 import { close, openAt, PAGE } from "../../test-open";
 import { recordsQuery, historyQuery } from "./data";
 import { ACTION, record } from "./fixtures";
+import { LongText } from "./long-text";
 
 vi.mock("../../../api/client", async (original) => {
   const module = await original<typeof apiClient>();
@@ -177,7 +179,8 @@ it("counts Unicode characters near the limit and keeps overlong input until it i
   expect(said()).toBe("20 characters left or fewer");
   await type(full + "📝");
   expect(count()).toBe("1 character over the limit");
-  expect(said()).toBe("No characters left");
+  expect(said()).toBe("Over the character limit");
+  expect(box.getAttribute("aria-invalid")).toBe("true");
   expect(box.value).toBe(full + "📝");
   expect(box.validity.customError).toBe(true);
   await click("Save");
@@ -190,6 +193,38 @@ it("counts Unicode characters near the limit and keeps overlong input until it i
   await click("Save");
   expect(document.body.textContent).toContain("Confirm Edit record");
 });
+it.each([
+  // A mark is spoken only inside the part of the limit where the count shows.
+  { max: 10, typed: 0, spoken: "" },
+  { max: 10, typed: 8, spoken: "" },
+  { max: 10, typed: 10, spoken: "No characters left" },
+  { max: 50, typed: 30, spoken: "" },
+  { max: 50, typed: 40, spoken: "10 characters left or fewer" },
+  { max: 200, typed: 180, spoken: "20 characters left or fewer" },
+])(
+  "speaks no mark a limit of $max has not reached, at $typed typed",
+  async ({ max, typed, spoken }) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <LongText
+          field={{ name: "text", type: "text", max }}
+          defaultValue={"x".repeat(typed)}
+        />,
+      );
+      await Promise.resolve();
+    });
+    expect(host.querySelector("[aria-live='polite']")?.textContent).toBe(
+      spoken,
+    );
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  },
+);
 it("validates a single-line field through 120 Unicode characters", async () => {
   const full = "𐐀".repeat(120);
   await show(

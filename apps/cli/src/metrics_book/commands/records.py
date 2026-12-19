@@ -69,8 +69,14 @@ def orphans(url: UrlOption = None, json_output: JsonOption = False) -> None:
     )
 
 
+def author_text(row: dict[str, JsonValue]) -> str:
+    """Who wrote a record: the name and the account id, or the id alone."""
+    account, name = literal(row["author"]), row.get("author_name")
+    return account if name is None else f"{literal(name)} ({account})"
+
+
 def note_text(row: dict[str, JsonValue]) -> str:
-    """One attach record: its date range, narrowing and text."""
+    """One attach record: its date range, narrowing, text and author."""
     first, last = row.get("from"), row.get("to")
     span = cell(first) if last in (None, first) else f"{cell(first)} to {cell(last)}"
     narrow = row.get("narrow")
@@ -82,7 +88,10 @@ def note_text(row: dict[str, JsonValue]) -> str:
     fields = row.get("fields")
     text = fields.get("text") if isinstance(fields, dict) else None
     shown = cell(text if text is not None else fields)
-    return f"Id: {cell(row.get('id'))}\n{span}{narrowing}: {shown}"
+    return (
+        f"Id: {cell(row.get('id'))}\n{span}{narrowing}: {shown}\n"
+        f"Author: {author_text(row)}"
+    )
 
 
 def records_text(data: JsonValue) -> str:
@@ -99,11 +108,9 @@ def records_text(data: JsonValue) -> str:
             blocks.append(note_text(row))
             continue
         marker = " (hidden)" if row["hidden"] else ""
-        account, name = literal(row["author"]), row.get("author_name")
-        author = account if name is None else f"{literal(name)} ({account})"
         blocks.append(
             f"Id: {cell(row['id'])}\nVersion: {cell(row['version'])}{marker}\n"
-            f"Key: {cell(row['key'])}\nAuthor: {author}\n"
+            f"Key: {cell(row['key'])}\nAuthor: {author_text(row)}\n"
             f"Updated: {cell(row['updated_at'])}\nFields: {cell(row['fields'])}"
         )
     text = "\n\n".join(blocks)
@@ -311,6 +318,8 @@ def list_records(
 
     A record is shown when your role may read the type and may query the
     dataset of its entity. A hidden or missing type answers remote.not_found.
+    Each record says who wrote it: author is the account id and author_name the
+    name, null where the caller is told none.
     An attach type, such as annotation, is read by metric and date range
     instead: --metric (the bare name, no dataset), --from and --to, with
     --narrow dimension=value to narrow and --include-narrower to also see
@@ -374,6 +383,9 @@ def history(
     json_output: JsonOption = False,
 ) -> None:
     """List every version of one record, oldest first, hidden versions marked.
+
+    Each version says who wrote it: author is the account id and author_name
+    the name, null where the caller is told none.
 
     Example: mb records history partner_note 6f1c2d3e-0000-4000-8000-000000000000 --json
 

@@ -66,7 +66,9 @@ export function ShortText({
 
 /** What a screen reader is told: once per mark passed, not on every key. */
 function announced(left: number, near: number) {
-  const mark = [0, 20, near].find((limit) => left <= limit);
+  if (left < 0) return "Over the character limit";
+  // Only marks inside the part of the limit where the count shows.
+  const mark = [0, 20, near].find((limit) => limit <= near && left <= limit);
   if (mark === undefined) return "";
   return mark === 0
     ? "No characters left"
@@ -89,10 +91,12 @@ function grow(box: HTMLTextAreaElement) {
 export function LongText({
   field,
   defaultValue,
+  onChange,
   children,
 }: {
   field: Field;
   defaultValue: string;
+  onChange?: (value: string) => void;
   children?: ReactNode;
 }) {
   const id = useId();
@@ -127,10 +131,11 @@ export function LongText({
         className="field field-sizing-content h-auto max-h-[50vh] min-h-28 w-full resize-y py-2"
         defaultValue={defaultValue}
         required={field.required}
-        aria-invalid={refused || undefined}
+        aria-invalid={refused || left < 0 || undefined}
         aria-describedby={refused ? `${id}-left ${id}-refused` : `${id}-left`}
         onChange={(event) => {
           update(event.currentTarget);
+          onChange?.(event.currentTarget.value);
         }}
       />
       <p className="sr-only" aria-live="polite">
