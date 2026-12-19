@@ -34,7 +34,7 @@ def _character(character: str) -> float:
     if character in ':;|tfr()[]/-"\u202f':
         return 0.5
     if (
-        character in "mwMW%@æÆœŒ…"
+        character in "mwMW%@æÆœŒ…—―‰¼½¾жшщюыфЖШЩЮЫФМ"
         or unicodedata.east_asian_width(character) in "WF"
         or unicodedata.category(character).startswith("S")
     ):
@@ -87,7 +87,7 @@ def _largest(size: float, height: float, tall: Callable[[float], float]) -> floa
     """The largest size up to `size` with which what `tall` measures fits."""
     if tall(size) <= height:
         return size
-    low, high = 0.0, size
+    low, high = 0.001, size
     for _ in range(12):
         middle = (low + high) / 2
         if tall(middle) <= height:

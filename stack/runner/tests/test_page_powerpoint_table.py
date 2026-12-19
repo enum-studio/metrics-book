@@ -14,6 +14,7 @@ from metrics_book_runner.page_powerpoint_capture import (
     Look,
     RenderedPage,
     Section,
+    Tile,
 )
 from metrics_book_runner.page_powerpoint_table import (
     LINE_HEIGHT,
@@ -163,11 +164,42 @@ def test_text_is_estimated_at_least_as_wide_as_inter_draws_it(
 
 
 def test_a_column_as_wide_as_its_text_keeps_it_on_one_line() -> None:
-    rows = tuple((f"2026-01-{day:02}", "Fine", "142,813.18 €") for day in range(1, 29))
-    remark = ("2026-01-31", "A remark of many words. " * 11, "7")
-    fit = fit_table((("Day", "Remark", "Net sales"), *rows, remark), 6, 4, margin=0.08)
+    rows = tuple((f"2026-01-{day:02}", "Fine", "843,752 €") for day in range(1, 25))
+    remark = ("2026-01-31", "A remark of many words. " * 13, "7")
+    fit = fit_table((("Day", "Remark", "Net sales"), *rows, remark), 5, 2, margin=0.08)
     assert max(fit.heights[:-1]) == pytest.approx(min(fit.heights))
-    assert fit.heights[-1] > 1.5 * fit.heights[0]
+    # Counted as two lines by a rounding error, the dates would halve the text.
+    assert fit.size > 4
+
+
+def test_tiles_above_a_tall_table_keep_text_that_can_be_read() -> None:
+    tiles = tuple(Tile(name, "1,234", "+5 %") for name in ("Orders", "Sales", "Rate"))
+    slide = _slide(
+        Block("kpi_tiles", (0, 0, 1150, 120), tiles=tiles, title="Last month"),
+        Block("table", (0, 140, 1150, 800), SALES),
+        Block("table", (0, 960, 1150, 300), ORDERS),
+    )
+    sizes = {
+        shape.text: shape.text_frame.paragraphs[0].runs[0].font.size.pt
+        for shape in slide.shapes
+        if shape.has_text_frame and shape.text
+    }
+    assert sizes["Last month"] > 8
+    assert sizes["Orders\n1,234\n+5 %"] > 8
+
+
+def test_a_row_with_fewer_cells_leaves_none_at_the_default_size() -> None:
+    table = next(
+        shape.table
+        for shape in _slide(
+            Block("table", (0, 0, 1150, 400), (("A", "B", "C"), ("a", "b"), ()))
+        ).shapes
+        if shape.has_table
+    )
+    for row in table.rows:
+        for cell in row.cells:
+            assert cell.margin_top == cell.margin_bottom == 0
+            assert cell.text_frame.paragraphs[0].line_spacing is not None
 
 
 def test_a_place_too_short_for_its_rows_still_gives_a_file() -> None:
@@ -192,7 +224,9 @@ def test_a_long_title_stays_on_its_side_of_the_line() -> None:
         return shape.text_frame.paragraphs[0].runs[0].font.size.pt
 
     assert size("Where sales grow and fall") == 28
-    assert size("Where sales grow and fall, by product and market " * 2) < 18
+    # Two lines of it fit the title's 0.65 inches.
+    two = size("Where sales grow and fall, by product and market " * 2)
+    assert 2 * two * LINE_HEIGHT / 72 <= 0.65
 
 
 def test_a_table_whose_rows_fit_keeps_its_text_size() -> None:

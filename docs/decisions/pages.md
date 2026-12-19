@@ -366,9 +366,9 @@ PowerPoint makes a row taller when its text wraps, and moves nothing below it.
 So the export works out the wrapped lines itself and picks the largest text, up
 to 16 points, with which a table ends where its place ends. A table also takes
 the width that a tall section leaves free on the slide, and its columns share
-it by what they hold. Titles and KPI tiles shrink to their boxes the same way. The text's width is estimated as the widest of the common
-fonts and its line height is set, since the reader's machine may draw another
-font.
+it by what they hold. Titles and KPI tiles shrink to their boxes the same way.
+The text's width is estimated as about the widest of the common fonts and its
+line height is set, since the reader's machine may draw another font.
 
 One section stays one slide, so a table of many rows gets very small text. This
 stops being right when a section may run over several slides.

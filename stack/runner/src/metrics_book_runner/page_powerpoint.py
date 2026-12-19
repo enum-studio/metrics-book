@@ -75,9 +75,10 @@ def _text(
 ) -> None:
     shape = slide.shapes.add_textbox(*(Inches(value) for value in box))
     shape.text = text
-    # A text box keeps 0.1 inch free at each side and 0.05 above and below.
+    # A low box has no height to spare; a text box keeps 0.1 inch at each side.
+    shape.text_frame.margin_top = shape.text_frame.margin_bottom = Inches(0)
     _, _, width, height = box
-    size = fit_text(text, max(0.1, width - 0.2), max(0.01, height - 0.1), size)
+    size = fit_text(text, max(0.1, width - 0.2), height, size)
     _style(shape.text_frame, look, size, title=title)
 
 
@@ -225,9 +226,10 @@ def _block(
             if len(row) == 1 and columns > 1:
                 # A line about the rows above it runs across the table.
                 table.cell(row_index, 0).merge(table.cell(row_index, columns - 1))
-            for column_index, value in enumerate(row):
+            for column_index in range(columns):
                 cell = table.cell(row_index, column_index)
-                cell.text = value
+                # A cell left as it is made would hold its row at 18 points.
+                cell.text = row[column_index] if column_index < len(row) else ""
                 _fill(cell.fill, look.surface)
                 cell.margin_top = cell.margin_bottom = Inches(0)
                 cell.margin_left = cell.margin_right = Inches(CELL_MARGIN)
