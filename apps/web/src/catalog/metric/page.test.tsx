@@ -362,7 +362,9 @@ it("opens a hidden metric's page without the parts the api keeps to listed metri
   });
   expect(document.querySelector("h1")?.textContent).toBe("Net sales");
   expect(document.body.textContent).toContain("Each day");
-  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(
+    [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent),
+  ).toEqual([]);
   expect(document.body.textContent).not.toContain("No metric by that name");
   expect(document.querySelector("[data-questions-section]")).toBeNull();
   expect(document.body.textContent).not.toContain("Set up alert");
