@@ -98,6 +98,11 @@ def list_recipients(
 def list_alerts(url: UrlOption = None, json_output: JsonOption = False) -> None:
     """List personal, team and project rules with edit and mute status.
 
+    A project rule that names Slack channels has `slack_channels`: for each the
+    `state` of its newest message (sent, waiting, not_sent or not_confirmed), a
+    `message` in words and `at`. Without the number itself, so a quiet channel is
+    never taken for a quiet metric.
+
     Example: mb alerts list --json
     """
     client = remote_client(url)
@@ -219,6 +224,9 @@ def describe_filters(row: JsonObject) -> str:
     return "; ".join(parts)
 
 
+SLACK_TROUBLE = {"not_sent": "not delivered", "not_confirmed": "not confirmed"}
+
+
 def alert_line(row: JsonObject) -> str:
     """One readable line per alert; withheld rows name no metric or number."""
     if row.get("withheld") is True:
@@ -240,6 +248,13 @@ def alert_line(row: JsonObject) -> str:
         )
         if on
     ]
+    channels = row.get("slack_channels")
+    for channel in channels if isinstance(channels, list) else []:
+        if isinstance(channel, dict) and channel["state"] in SLACK_TROUBLE:
+            flags.append(
+                f"Slack channel {channel['channel']} "
+                f"{SLACK_TROUBLE[str(channel['state'])]}"
+            )
     return "  " + "  ".join(part for part in (*parts, ", ".join(flags)) if part)
 
 

@@ -99,7 +99,7 @@ Alerts, notifications, the inbox and answers carry links to resources. Each link
 2. Your template for that kind, while the section is off.
 3. No link, when no template exists or the template is `null`.
 
-So `link` can be `null`. Every answer that has a `link` also has `link_target: {kind, key}`, where `key` holds the kind's placeholders, such as `{dataset, name}` for a metric. Build your own link from the target when you need one. Email and Slack messages carry only a link the project declared.
+So `link` can be `null`. Every answer that has a `link` also has `link_target: {kind, key}`, where `key` holds the kind's placeholders, such as `{dataset, name}` for a metric. A notice about a project alert has the kind `alert` with its `name`. It has no template, so without our settings screen the notice links to the alert's metric. Build your own link from the target when you need one. Email and Slack messages carry only a link the project declared.
 
 ## Read the contract
 

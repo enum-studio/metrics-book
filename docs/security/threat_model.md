@@ -8106,6 +8106,12 @@ Daily digests and question events stay on the queue above.
   gives the channel nothing, since a line without the number still tells that a
   limit was crossed. Every decision and query is audited under
   `channel:<name>`.
+- Who may read a project alert also reads what became of its channels, in their
+  notification settings. The same decision as for the alert itself comes first, so
+  an alert they may not read shows neither its channel nor its state. They get the
+  channel's name, a state, a time and a sentence, and never a value, a group, a
+  setting or Slack's text. On a dataset with a row rule they get a check's refusal
+  only, because a message alone tells that a limit was passed.
 - A channel's messages have a queue of their own (`alert_channel_event`). No
   role writes it: `api_rw` queues and approves and `sync_grant_consumer` takes,
   releases and finishes, through security-definer functions. The queue refuses

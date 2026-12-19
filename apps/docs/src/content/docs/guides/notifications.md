@@ -93,7 +93,9 @@ The same is decided again when the alert is checked and when the message is sent
 
 ### When a channel gets nothing
 
-Project admins get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
+The alert itself says it, in **Settings > Alert rules**: "not delivered" or "not confirmed" per channel, with the day and the reason in words. Everyone who may read the alert sees that, never a number they may not see. `mb alerts list --json` gives the same under `slack_channels`.
+
+Project admins also get a notice in their Metrics Book inbox when a message to a channel was refused or failed. It opens the alert. It names the alert, the channel and the reason, with what to do, and never a number. The same reason is told at most once a calendar week. These are the usual ones:
 
 | What happened | What to do |
 |---|---|
@@ -115,6 +117,8 @@ A message that surely never left is sent again up to three times, after about 1,
 Defaults use UTC with quiet hours and daily digest off. Quiet hours defer email and Slack until the window ends. Daily digest groups external delivery at the chosen local hour, which defaults to 08:00. Inbox notices appear as they happen.
 
 Without the digest, you get one message per alert and period on each channel. An alert that checks each group lists the groups over the limit with their numbers, furthest past the limit first. It lists up to 20 and counts the rest. A group that passes the limit later in the same period arrives as a reply in the Slack thread. On email it is one more message with the same subject, at most one a day per alert. A percentage-change alert shows the change next to each number. The link opens the alert on that period, so the numbers read the same there. Each message is checked against your access when it is sent.
+
+If your newest email or Slack message about an alert could not be sent, the alert usually says so in your inbox and beside its numbers, such as "Slack: not delivered", with the reason. "Not confirmed" means that the service gave no clear answer. The message may have arrived, so it is not sent again. You do not see this if you left the inbox out of the alert's channels, or if the message stopped because you or the project turned the channel off.
 
 Use the following preview after deploying the ecommerce rule. It reads your settings and shows the proposed change before saving. Remove `--dry-run` to apply it.
 

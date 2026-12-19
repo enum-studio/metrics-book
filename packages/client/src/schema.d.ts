@@ -3272,6 +3272,7 @@ export interface components {
               | "report"
               | "page"
               | "question"
+              | "alert"
               | "inbox";
           } | null;
           metric_count?: number;
@@ -3291,6 +3292,7 @@ export interface components {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             } | null;
             target_name: string;
@@ -3450,6 +3452,7 @@ export interface components {
           | "report"
           | "page"
           | "question"
+          | "alert"
           | "inbox";
       } | null;
       metric: string;
@@ -3926,6 +3929,7 @@ export interface components {
             | "report"
             | "page"
             | "question"
+            | "alert"
             | "inbox";
         } | null;
       };
@@ -3972,6 +3976,7 @@ export interface components {
             | "report"
             | "page"
             | "question"
+            | "alert"
             | "inbox";
         } | null;
       };
@@ -4006,6 +4011,7 @@ export interface components {
           | "report"
           | "page"
           | "question"
+          | "alert"
           | "inbox";
       } | null;
       target: string;
@@ -8418,6 +8424,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               };
               metric: string;
@@ -16208,6 +16215,7 @@ export interface operations {
                     | "report"
                     | "page"
                     | "question"
+                    | "alert"
                     | "inbox";
                 };
                 metric: string;
@@ -16377,6 +16385,13 @@ export interface operations {
               name: string;
               /** @enum {string} */
               severity: "info" | "warning" | "critical";
+              slack_channels?: {
+                at: string | null;
+                channel: string;
+                message: string | null;
+                /** @enum {string} */
+                state: "sent" | "waiting" | "not_sent" | "not_confirmed";
+              }[];
               /** @enum {string} */
               source?: "personal" | "team";
               team?: string;
@@ -16535,6 +16550,13 @@ export interface operations {
               name: string;
               /** @enum {string} */
               severity: "info" | "warning" | "critical";
+              slack_channels?: {
+                at: string | null;
+                channel: string;
+                message: string | null;
+                /** @enum {string} */
+                state: "sent" | "waiting" | "not_sent" | "not_confirmed";
+              }[];
               /** @enum {string} */
               source?: "personal" | "team";
               team?: string;
@@ -16693,6 +16715,13 @@ export interface operations {
               ids: string[];
               period: string | null;
               rule: string | null;
+              undelivered?: {
+                /** @enum {string} */
+                channel: "email" | "slack";
+                message: string;
+                reason: string;
+                uncertain: boolean;
+              }[];
               unread: number;
             }[];
             next_cursor: string | null;
@@ -16730,6 +16759,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   metric: string;
@@ -16764,6 +16794,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   /** Format: uuid */
@@ -16795,6 +16826,7 @@ export interface operations {
                       | "report"
                       | "page"
                       | "question"
+                      | "alert"
                       | "inbox";
                   };
                   message: string;
@@ -16830,6 +16862,7 @@ export interface operations {
                     | "http"
                     | "callback"
                     | "sender_failed";
+                  uncertain: boolean;
                 }
             )[];
             unread_count: number;
@@ -17290,6 +17323,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               } | null;
               position: number;
@@ -18117,6 +18151,7 @@ export interface operations {
                   | "report"
                   | "page"
                   | "question"
+                  | "alert"
                   | "inbox";
               } | null;
               name: string | null;
@@ -25627,6 +25662,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             /** @description Output columns this caller sees masked, one entry per masked policy tag, with the mask applied. Absent when nothing is masked. */
@@ -26515,6 +26551,7 @@ export interface operations {
                     | "report"
                     | "page"
                     | "question"
+                    | "alert"
                     | "inbox";
                 } | null;
               };
@@ -28011,6 +28048,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             metrics: string[];
@@ -28139,6 +28177,7 @@ export interface operations {
                 | "report"
                 | "page"
                 | "question"
+                | "alert"
                 | "inbox";
             };
             metrics: string[];

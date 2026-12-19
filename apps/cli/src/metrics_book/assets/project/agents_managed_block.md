@@ -2099,7 +2099,9 @@ Agents run actions against a production project only when a person tells them to
 ### Alert checks and the inbox
 
 Read your inbox with `mb inbox --unread --json`. For an admin it also holds
-`delivery` notices: an alert did not reach its Slack channel, and why.
+`delivery` notices: an alert did not reach its Slack channel, and why. An entry
+of `messages` has `undelivered` when your own email or Slack message did not
+arrive. `uncertain` means that nobody knows, so never say it was not delivered.
 Use `next_cursor` with `mb inbox --cursor <cursor> --json` for another page.
 Narrow to one alert with `--rule <name>`, `--period <YYYY-MM-DD>` or both.
 Mark one of your notifications read with `mb inbox read <id> --json`.
@@ -2146,6 +2148,9 @@ action declared with `target.explanation` and run
 The action saves the explanation on the follow-up's metric and date and
 closes the follow-up in one write.
 
+`mb alerts list --json` has `slack_channels` on a project alert that names one: what
+became of its newest message there, for everyone who may read the alert. Read it
+before you call a quiet channel good news.
 `mb alerts list --json` lists personal, team and project alerts with scope,
 edit permission and mute status. Personal alerts belong to you; project alerts
 change in git. Only appointed alert editors who are team members can create,

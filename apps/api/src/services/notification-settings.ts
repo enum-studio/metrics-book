@@ -1,4 +1,5 @@
 import type { CatalogService } from "./catalog.js";
+import { channelState, channelStates } from "./channel-states.js";
 import { alertWithholding } from "./team-alert-visibility.js";
 import { grantShape } from "../access/database-access.js";
 import { storedAlertFields } from "./alert-rule.js";
@@ -48,6 +49,8 @@ export const notificationSettingsShape = storedSettings.extend({
       withheld: z.boolean().optional(),
       label: z.string().nullable().optional(),
       file: z.string().optional(),
+      /** Each Slack channel a project alert names, with what became of its newest message. */
+      slack_channels: z.array(channelState).optional(),
     }),
   ),
   /** Question events, each chosen like a rule under its own name. */
@@ -150,6 +153,7 @@ export function createNotificationSettings(
   async function visibleRules(principal: Principal): Promise<SettingsRule[]> {
     const { rules, gitSha, datasets, authorizer } = visibility;
     const visible: SettingsRule[] = [];
+    const project: { rule: CatalogAlertRule; messages: boolean }[] = [];
     try {
       const personal = await personalAlertRows(pool, { owner: principal.id });
       const candidates = [
@@ -157,16 +161,17 @@ export function createNotificationSettings(
         ...personal,
       ];
       for (const { rule, label } of candidates) {
-        if (
-          await authorizedAlertSource(
-            pool,
-            datasets,
-            gitSha,
-            rule,
-            authorizer,
-            principal,
-          )
-        )
+        const source = await authorizedAlertSource(
+          pool,
+          datasets,
+          gitSha,
+          rule,
+          authorizer,
+          principal,
+        );
+        if (source) {
+          if (label === undefined)
+            project.push({ rule, messages: !source.rowScoped });
           visible.push({
             name: rule.name,
             metric: `${rule.metric.dataset}.${rule.metric.metric}`,
@@ -177,6 +182,17 @@ export function createNotificationSettings(
               ? { file: `alerts/${rule.name}.yml` }
               : { source: "personal", label }),
           });
+        }
+      }
+      const states = await channelStates(
+        pool,
+        project,
+        available.includes("slack"),
+      );
+      for (const entry of visible) {
+        const channels =
+          entry.source === undefined ? states.get(entry.name) : undefined;
+        if (channels) entry.slack_channels = channels;
       }
       const grant = await pool.query<{ grant: unknown }>(
         "select access_person($1) as grant",
