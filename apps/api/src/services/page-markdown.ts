@@ -2343,7 +2343,6 @@ export function createPageMarkdown(deps: Deps) {
                 : orderTableRows(rows, (row) => row[sortedBy], {
                     key,
                     descending,
-                    emptyLast: sortsChange,
                     order,
                   });
             shown = ordered.slice(0, size).map((row) => ({
@@ -2464,7 +2463,6 @@ export function createPageMarkdown(deps: Deps) {
             const ordered = orderTableRows(own, (part) => part[bySort], {
               key: by,
               descending: direction === "desc",
-              emptyLast: sortsChange,
             });
             const { shown: drawn, more } = firstParts(ordered);
             for (const part of drawn)

@@ -1899,10 +1899,10 @@ export const byValueOrder = (
 };
 
 /**
- * A table's rows in order: by a value, then by their key. `emptyLast` keeps the
- * rows without that value under the others whichever way they run, so a group
- * with no percent to show never tops a list of changes. `order` is the project's
- * `value_order` of the field the rows are sorted by.
+ * A table's rows in order: by a value, then by their key. Rows without that
+ * value come last whichever way the others run, so a blank never tops a list of
+ * what runs out first. `order` is the project's `value_order` of the field the
+ * rows are sorted by.
  */
 export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
   rows: readonly T[],
@@ -1910,12 +1910,10 @@ export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
   {
     key,
     descending,
-    emptyLast = false,
     order,
   }: {
     key: string;
     descending: boolean;
-    emptyLast?: boolean;
     order?: readonly string[] | undefined;
   },
 ): T[] => {
@@ -1928,9 +1926,7 @@ export const orderTableRows = <T extends Readonly<Record<string, unknown>>>(
     }))
     .sort(
       (left, right) =>
-        (emptyLast
-          ? Number(left.by.text === "") - Number(right.by.text === "")
-          : 0) ||
+        Number(left.by.text === "") - Number(right.by.text === "") ||
         (descending ? -1 : 1) *
           (declared(left.by.text, right.by.text) ||
             compareTableKeys(left.by, right.by)) ||
