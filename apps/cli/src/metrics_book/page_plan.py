@@ -11,8 +11,8 @@ merges with others of its dataset and date field as the planner merges them (by
 first screen or not), a trend reads its first metric, or every metric when a
 script draws it, each as one query (its comparison window merges into it when
 no bucket holds dates of both, or every bucket that does lies wholly inside
-both; a weekly trend's prior period shares a week with its period, so it is a
-second query), a map is one query for its first metric, one more for
+both; a weekly trend's prior period can share a week with its period, so it is
+a second query), a map is one query for its first metric, one more for
 that metric's comparison when the map and the page compare and the metric has a
 date, and one more for its heat layer, a sparkline is one query and its
 previous sparkline a second unless the page's default comparison is a prior
@@ -248,14 +248,14 @@ def sparkline_queries(compare: str, *, ruled: bool = False) -> int:
 def trend_queries(inputs: Mapping[str, Any], compare: str, *, ruled: bool) -> int:
     """How many queries one of a trend's metrics takes: its line, and its
     comparison line when no query can answer both. Row rules keep them apart.
-    So does a week that holds days of both, where a weekly trend without a
-    window of its own compares with the period before."""
+    So does a weekly line whose comparison ends in the days before it starts,
+    where one week could hold days of both: the period before, or the year
+    before for a window of 52 weeks or more."""
     if compare == "none" or inputs.get("compare") is False:
         return 1
-    shares_a_week = (
-        compare == "prior_period"
-        and inputs.get("grain") == "week"
-        and "window" not in inputs
+    window = inputs.get("window")
+    shares_a_week = inputs.get("grain") == "week" and (
+        compare == "prior_period" or (isinstance(window, int) and window >= 52)
     )
     return 2 if ruled or shares_a_week else 1
 

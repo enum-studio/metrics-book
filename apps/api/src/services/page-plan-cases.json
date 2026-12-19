@@ -2339,7 +2339,7 @@
       "queries": 5
     },
     {
-      "name": "a weekly trend shares a week with the period before",
+      "name": "a weekly trend can share a week with the period before, with a window of its own too",
       "compare": "prior_period",
       "entity": false,
       "sections": [
@@ -2381,7 +2381,7 @@
           ]
         }
       ],
-      "queries": 4
+      "queries": 5
     },
     {
       "name": "a pivot reads its first metric, and each total apart",
@@ -2425,6 +2425,42 @@
         }
       ],
       "queries": 5
+    },
+    {
+      "name": "a weekly trend meets its year before at a window of 52 weeks",
+      "compare": true,
+      "entity": false,
+      "sections": [
+        {
+          "blocks": [
+            {
+              "trend": {
+                "grain": "week",
+                "window": 26,
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ]
+              }
+            },
+            {
+              "trend": {
+                "grain": "week",
+                "window": 52,
+                "metrics": [
+                  {
+                    "metric": "net_sales",
+                    "dataset": "sales"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "queries": 3
     }
   ]
 }
