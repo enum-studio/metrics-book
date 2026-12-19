@@ -5,6 +5,7 @@
 /secrets.yml @mbrummerstedt
 /secrets/ @mbrummerstedt
 /stack.yml @mbrummerstedt
+/alerts/ @mbrummerstedt
 /compose.yml @mbrummerstedt
 /.metrics_book/ @mbrummerstedt
 /.github/ @mbrummerstedt
