@@ -103,6 +103,7 @@ def test_categories_need_a_category_column_without_pii(
     if test:
         found["nodes"]["test.acme.status"] = dict(
             name=f"{test}_status",
+            alias=f"{test}_status",
             original_file_path="models/orders/marts/_marts.yml",
             resource_type="test",
             package_name="acme",
