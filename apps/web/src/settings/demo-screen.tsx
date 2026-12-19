@@ -3,7 +3,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { AuditEvents } from "../admin/audit-events";
 import { AuditFiltersForm } from "../admin/audit";
 import { ServiceAccountDetails } from "../admin/service-accounts";
-import { AccessTabs } from "../admin/access-tabs";
+import { AccessTabs, useAccessFilter } from "../admin/access-tabs";
 import { AdminSearch, Page } from "../admin/ui";
 import type { components } from "../api/schema";
 import { DataRow, DataTable } from "../shell/data-table";
@@ -185,9 +185,9 @@ function Section({
 
 function Access() {
   const route = getRouteApi("/shell/notree/administration/admin/access");
-  const { q, tab } = route.useSearch();
-  const navigate = route.useNavigate();
-  const words = (q ?? "").trim().toLowerCase().split(/\s+/u);
+  const { tab } = route.useSearch();
+  const [q, setQ] = useAccessFilter(tab);
+  const words = q.trim().toLowerCase().split(/\s+/u);
   const onRules = tab === "rules";
   const rows = (onRules ? RULE_ROWS : PEOPLE_ROWS).filter((row) =>
     words.every((word) => row.join(" ").toLowerCase().includes(word)),
@@ -202,13 +202,8 @@ function Access() {
         <AdminSearch
           label={onRules ? "Search sign-in rules" : "Search people"}
           placeholder="Search"
-          value={q ?? ""}
-          onChange={(value) => {
-            void navigate({
-              search: (previous) => ({ ...previous, q: value || undefined }),
-              replace: true,
-            });
-          }}
+          value={q}
+          onChange={setQ}
         />
       </div>
       {rows.length > 0 ? (

@@ -140,7 +140,7 @@ it("reads every page of people into the search and hides expired addresses witho
     ).toHaveCount(0);
     await page
       .getByRole("searchbox", { name: "Search people" })
-      .fill(`${prefix}200`);
+      .fill(`${prefix}200@example.test`);
     await check(
       page.getByRole("rowheader", {
         name: `${prefix}200@example.test`,
@@ -150,8 +150,14 @@ it("reads every page of people into the search and hides expired addresses witho
     await check(
       page.getByText(`${prefix}000@example.test`, { exact: true }),
     ).toHaveCount(0);
-    expect(new URL(page.url()).searchParams.get("q")).toBe(`${prefix}200`);
+    expect(new URL(page.url()).search).toBe("?show=no-access");
     await page.reload();
+    await check(
+      page.getByRole("searchbox", { name: "Search people" }),
+    ).toHaveValue("");
+    await check(
+      page.getByText(`${prefix}000@example.test`, { exact: true }),
+    ).toBeVisible();
     await check(
       page.getByRole("rowheader", {
         name: `${prefix}200@example.test`,

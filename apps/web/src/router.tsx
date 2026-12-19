@@ -363,16 +363,31 @@ const adminScreens = [
     getParentRoute: () => adminRoute,
     path: "admin/access",
     validateSearch: accessSearch,
+    beforeLoad: ({ location }) => {
+      if ("q" in location.search) {
+        // Replace the current history entry when opening an older shared search.
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the router's own way to redirect
+        throw redirect({
+          to: "/admin/access",
+          search: accessSearch(location.search),
+          hash: location.hash,
+          replace: true,
+        });
+      }
+    },
     component: lazyRouteComponent(() => import("./admin/access-page")),
   }),
   createRoute({
     getParentRoute: () => adminRoute,
     // Where Access was before it had tabs; kept for the links people saved.
     path: "admin/people",
-    validateSearch: peoplePageSearch,
-    beforeLoad: ({ search }) => {
+    beforeLoad: ({ location }) => {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- the router's own way to redirect
-      throw redirect({ to: "/admin/access", search, replace: true });
+      throw redirect({
+        to: "/admin/access",
+        search: peoplePageSearch(location.search),
+        replace: true,
+      });
     },
   }),
   createRoute({

@@ -452,8 +452,8 @@ it("keeps people without access apart, and says what holds now rather than what 
   expect(document.querySelectorAll("tr.data-row")).toHaveLength(1);
 });
 
-it("searches people by address, title, role and status, in the address", async () => {
-  const router = await open("/admin/access?q=ADMIN%20ann", ["people"], {
+it("searches people by address, title, role and status without changing the address", async () => {
+  const router = await open("/admin/access", ["people"], {
     people: [
       person("ann@example.test", { roles: ["admin"] }),
       person("ann@other.test"),
@@ -465,24 +465,51 @@ it("searches people by address, title, role and status, in the address", async (
     [...document.querySelectorAll("tr.data-row th button")].map(
       (each) => each.textContent,
     );
+  const search = (q: string) =>
+    type(document.querySelector('input[type="search"]'), q);
+  const historyChange = vi.fn();
+  const unsubscribe = router.history.subscribe(historyChange);
+  search("ann@example.test");
+  expect(shown()).toEqual(["ann@example.test"]);
+  search("ADMIN ann");
   expect(shown()).toEqual(["ann@example.test"]);
   expect(document.body.textContent).toContain(
     "Only the first 2,000 people, by email address, are listed and searched.",
   );
-  const search = async (q: string) => {
-    await act(async () => {
-      await router.navigate({ to: "/admin/access", search: { q } });
-    });
-  };
-  await search("head active");
+  search("head active");
   expect(shown()).toEqual(["bo@example.test"]);
-  await search("nobody");
+  search("nobody");
+  expect(router.history.location.href).toBe("/admin/access");
+  expect(historyChange).not.toHaveBeenCalled();
+  unsubscribe();
   expect(shown()).toEqual([]);
   expect(document.body.textContent).toContain("Nothing matches this search");
   expect(
     document.querySelector<HTMLInputElement>('input[type="search"]')?.value,
   ).toBe("nobody");
 });
+
+it.each([
+  [
+    "/admin/access?show=suspended&q=reader%40example.test",
+    "/admin/access?show=suspended",
+  ],
+  [
+    "/admin/people?view=automatic&q=reader%40example.test",
+    "/admin/access?tab=rules",
+  ],
+])(
+  "replaces a saved search at %s with only its list or tab",
+  async (path, clean) => {
+    const router = await openPeople([], [], path);
+    await until(() => router.history.location.href === clean);
+    expect(router.history.location.href).toBe(clean);
+    expect(router.history.length).toBe(1);
+    expect(
+      document.querySelector<HTMLInputElement>('input[type="search"]')?.value,
+    ).toBe("");
+  },
+);
 
 it("lists an invited person among the people, and lets the invitation be changed", async () => {
   const pending = {
@@ -750,6 +777,42 @@ it("offers a reader who may not see the page no way to add to it", async () => {
   expect(document.body.textContent).toContain("Ask your admin.");
   expect(button("Add person")).toBeUndefined();
 });
+
+it.each([{ key: ["people"] }, { key: assignmentsQuery.queryKey }])(
+  "closes the person panel and its form when a background read of $key is refused",
+  async ({ key }) => {
+    const email = "reader@example.test";
+    const own = rule({ id: ID(1), email });
+    await openPeople([person(email)], [own]);
+    press(email);
+    press("Change access", front());
+    expect(document.querySelectorAll("dialog[open]")).toHaveLength(2);
+
+    const query = client.getQueryCache().find({ queryKey: key, exact: true });
+    if (!query) throw new Error("Missing access query.");
+    const data = query.state.data;
+    act(() => {
+      query.setState({
+        status: "error",
+        error: new ApiError(403, "refused", "Ask your admin."),
+        errorUpdatedAt: Date.now(),
+      });
+    });
+    await until(() => document.body.textContent.includes("Ask your admin."));
+    expect(document.body.textContent).toContain("Ask your admin.");
+    expect(query.state.data).toBe(data);
+    expect(document.body.textContent).not.toContain(email);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(button("Add person")).toBeUndefined();
+
+    act(() => {
+      client.setQueryData(key, data);
+    });
+    await until(() => button(email) !== undefined);
+    expect(button(email)).toBeDefined();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  },
+);
 
 it("checks a person's access from their panel as the typed address does", async () => {
   await openPeople(

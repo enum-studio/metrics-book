@@ -1,5 +1,16 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { AccessSearch } from "./url-state";
+
+/** A free-text search can identify a person. A new tab starts with an empty field. */
+export function useAccessFilter(tab: AccessSearch["tab"]) {
+  const [filter, setFilter] = useState({ tab, text: "" });
+  if (filter.tab !== tab) setFilter({ tab, text: "" });
+  const search = (text: string) => {
+    setFilter({ tab, text });
+  };
+  return [filter.text, search] as const;
+}
 
 /** The Access page's tabs, shared with the demo so both read the same. */
 export function AccessTabs({

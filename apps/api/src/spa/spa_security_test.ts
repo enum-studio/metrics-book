@@ -138,7 +138,8 @@ const SCREENS = [
   "/guides",
   "/settings/connections",
   "/admin/people",
-  "/admin/ops?range=7d",
+  "/admin/access",
+  "/admin/ops?range=7d&q=failed",
   "/admin/usage?range=90d",
 ];
 
@@ -293,6 +294,37 @@ describe("the SPA the api serves", () => {
 
 const BROWSER = { accept: "text/html,application/xhtml+xml,*/*;q=0.8" };
 
+it.each([
+  [
+    "/admin/people?view=automatic&q=reader%40example.test",
+    "/admin/access?tab=rules",
+  ],
+  ["/admin/people?view=no-access&q=reader", "/admin/access?show=no-access"],
+  [
+    "/admin/access/?tab=rules&show=invited&q=reader%40example.test&other=reader",
+    "/admin/access?tab=rules&show=invited",
+  ],
+  ["/admin/access?tab=invalid&show=invalid&q=", "/admin/access"],
+])(
+  "removes a saved Access search before sending HTML or a sign-in return for %s",
+  async (path, clean) => {
+    for (const method of ["GET", "HEAD"]) {
+      for (const [headers, location] of [
+        [{ ...BROWSER, cookie }, clean],
+        [BROWSER, `/sign-in?return=${encodeURIComponent(clean)}`],
+      ] as const) {
+        const response = await app.request(path, { method, headers });
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(location);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(await response.text()).toBe("");
+      }
+    }
+    expect((await signedIn(clean)).status).toBe(200);
+  },
+);
+
 describe("a browser without a session", () => {
   it.each(SCREENS)(
     "is sent from %s to sign-in, carrying the path and query back",
@@ -314,6 +346,8 @@ describe("a browser without a session", () => {
       ["/api/v1/metrics", "GET", BROWSER.accept],
       ["/catalog", "POST", BROWSER.accept],
       ["/catalog", "GET", "application/json"],
+      ["/admin/access?q=reader", "GET", "application/json"],
+      ["/api/v1/admin/people?q=reader", "GET", BROWSER.accept],
       ["/catalog", "GET", "*/*"],
     ];
     for (const [path, method, accept] of requests) {

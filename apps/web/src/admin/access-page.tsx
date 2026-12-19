@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, useLocation } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import { DataRow, DataTable } from "../shell/data-table";
 import { Hint } from "../shell/hint";
@@ -17,7 +17,7 @@ import {
   Suspension,
   TestAddress,
 } from "./access-forms";
-import { AccessTabs } from "./access-tabs";
+import { AccessTabs, useAccessFilter } from "./access-tabs";
 import { PEOPLE_READ, peopleQuery } from "./data";
 import { ImpersonateButton, impersonates, useImpersonate } from "./impersonate";
 import { shortDate } from "./ops/format";
@@ -371,9 +371,7 @@ type Doing = Act | { kind: "add" | "add-rule" | "test-any" };
 
 export default function AccessPage() {
   const { tab, show } = route.useSearch();
-  const q = useLocation({
-    select: ({ search }) => (typeof search.q === "string" ? search.q : ""),
-  });
+  const [q, setQ] = useAccessFilter(tab);
   const navigate = route.useNavigate();
   const people = useQuery(peopleQuery);
   const rules = useQuery(assignmentsQuery);
@@ -416,13 +414,9 @@ export default function AccessPage() {
   const opened = open === null ? undefined : entryOf(open.email);
   // Withdrawn or removed while their panel was open: it must not come back by
   // itself when the address does.
-  if (
-    open !== null &&
-    opened === undefined &&
-    people.isSuccess &&
-    rules.isSuccess
-  )
-    setOpen(null);
+  const canRead = people.isSuccess && rules.isSuccess;
+  if (open !== null && (!canRead || opened === undefined)) setOpen(null);
+  if (doing !== null && !canRead) setDoing(null);
   const onRules = tab === "rules";
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -439,7 +433,7 @@ export default function AccessPage() {
           <button
             type="button"
             className={PRIMARY}
-            disabled={rules.isPending}
+            disabled={!canRead}
             onClick={() => {
               setDoing({ kind: onRules ? "add-rule" : "add" });
             }}
@@ -451,7 +445,7 @@ export default function AccessPage() {
       <AccessTabs
         tab={tab}
         counts={
-          people.isSuccess && rules.isSuccess
+          canRead
             ? {
                 people: entries.filter(hasAccess).length,
                 rules: shared.length,
@@ -474,15 +468,7 @@ export default function AccessPage() {
                           : "Find a person or role"
                       }
                       value={q}
-                      onChange={(value) => {
-                        void navigate({
-                          search: (previous) => ({
-                            ...previous,
-                            q: value || undefined,
-                          }),
-                          replace: true,
-                        });
-                      }}
+                      onChange={setQ}
                     />
                   </div>
                   {onRules ? (
@@ -579,7 +565,7 @@ export default function AccessPage() {
           </Result>
         )}
       </Result>
-      {open !== null && opened !== undefined && (
+      {canRead && open !== null && opened !== undefined && (
         <PersonPanel
           entry={opened}
           shared={sharedOf(opened)}
@@ -591,7 +577,7 @@ export default function AccessPage() {
           }}
         />
       )}
-      {doing !== null && (
+      {canRead && doing !== null && (
         <Doings
           doing={doing}
           entry={"email" in doing ? entryOf(doing.email) : undefined}

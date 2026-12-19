@@ -870,6 +870,18 @@ it("checks the inner authentication and screen lists without the app gate", asyn
     DEFAULT_UI,
   );
   expect((await screens.request("/admin/people")).status).toBe(200);
+  const old = await screens.request(
+    "/admin/people?view=automatic&q=reader%40example.test",
+    {
+      headers: { accept: "text/html" },
+    },
+  );
+  expect(old.status).toBe(302);
+  expect(old.headers.get("location")).toBe("/admin/access?tab=rules");
+  expect(old.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(old.headers.get("cache-control")).toBe("no-store");
+  expect(await old.text()).toBe("");
+  expect((await screens.request("/admin/access?tab=rules")).status).toBe(200);
   expect((await screens.request("/admin/unknown")).status).toBe(401);
   for (const path of ["/catalog", "/assets/x", "/admin/people"])
     expect(
