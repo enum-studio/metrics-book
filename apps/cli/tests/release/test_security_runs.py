@@ -185,6 +185,10 @@ def test_only_test_sources_are_listed_not_their_snapshots():
     [
         ("apps/api/src/a.ts", {"apps/api"}),
         ("stack/compose.yml", None),
+        ("stack/postgres/init/03_sync_roles.sql", None),
+        ("stack/cerbos/config.yaml", None),
+        ("stack/testkit/testkit/__init__.py", None),
+        ("stack/runner/src/load.py", {"stack/runner"}),
         (".github/workflows/release.yml", None),
         ("apps/cli/src/metrics_book/assets/skills/a/SKILL.md", {"apps/cli"}),
         ("README.md", set()),

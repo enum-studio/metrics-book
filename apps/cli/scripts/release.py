@@ -42,6 +42,9 @@ NO_PREVIOUS_TAG = "release.no_previous_tag"
 ALWAYS_RUN = "stack/runner/tests/jobs/incremental_chain_security_test.py"
 # These prove the whole stack, so a change to any part of it needs them.
 WHOLE_STACK = {"stack/e2e", "stack/tests"}
+# The folders of stack/ whose own security tests guard them. Tests of other areas
+# guard the rest (database roles, Cerbos settings, the shared test setup).
+OWN_STACK_AREAS = {"runner", "monitoring", "e2e", "tests"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Test sources only: a Vitest snapshot sits beside them under the same stem.
 SECURITY_PATHSPECS = tuple(f"*_security_test*.{end}" for end in ("py", "ts", "tsx"))
@@ -336,10 +339,12 @@ def area_of(path: str) -> set[str] | None:
     if path.startswith("docs/") or ("/" not in path and path.endswith(".md")):
         return set()
     top, _, rest = path.partition("/")
-    if top in ("apps", "stack"):
-        name, separator, _ = rest.partition("/")
+    name, separator, _ = rest.partition("/")
+    if top == "apps":
+        return {f"apps/{name}"}
+    if top == "stack":
         # A file at the top of stack/, such as compose.yml, is read everywhere.
-        return {f"{top}/{name}"} if separator else None
+        return {f"stack/{name}"} if separator and name in OWN_STACK_AREAS else None
     if top == "packages":
         return {"apps/web"}
     if top in ("templates", "examples", "secrets"):
