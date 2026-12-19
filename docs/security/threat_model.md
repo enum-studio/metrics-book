@@ -5573,6 +5573,49 @@ passthrough_not_allowed` with the field and the function, after Cerbos and
   `measure_policy_tags_own`, as a metric does in `policy_tags_own`. Every
   tag of a metric marked `policy_tags_fallback` counts as its own. Without
   them every tag of the field counts as its own.
+- **A dimension whose tag sits on no column.** The catalog sync writes no
+  `reads` edge for a dimension a dataset declares, or for one a model writes
+  without `#SOURCE.`, so its tags are on no column. When the AQL or input of a
+  query, row rules joined, names such a dimension that the dataset can name
+  (one its file declares, `declared_in` on the node, or one of its models')
+  and one of its tags is masked, the api compiles `explore { dimensions { value:
+  <model>.<field> } }`, reads from that plan which columns reach the output,
+  and proves every plan of the query with the dimension's tags on them,
+  before anfra runs it. A filter on it is refused with `masked_field_filter`,
+  a dimension that is the plain column shows the mask and is counted as the
+  tag's `aggregates` allow, and an expression over the column is refused with
+  `masked_field_use`, as over any tagged column. A tag whose
+  mask does not fit the dimension denies it. A plan that reads no column, or
+  that the api cannot prove, refuses the query, and so does a probe anfra
+  refuses, once the query's own compile has answered. The SQL of a
+  probe that placed its tags is kept in memory under the dataset's compile
+  digest and the runs in force, and dropped when the health check sees another
+  anfra process. The same holds for a tag the sync gave the dimension as a fallback for a definition it
+  could not read. An output label with the dimension's name is not the dimension;
+  every other occurrence of the name counts as it, another model's field of that
+  name included, because a function a query declares can give a model any name.
+  So a dimension that is denied, or whose columns cannot be told, refuses those
+  queries too.
+  Only the end of a longer listed field's name does not count.
+  A row rule on such a dimension refuses every query of a caller masked for
+  its tag, as a row rule on a masked column does.
+  A dimension defined through another takes its tags in the catalog sync, so it
+  is held the same way. Residual: the columns are those whose values reach the
+  output, so one a dimension only filters on inside its own aggregate is not
+  tagged; a metric or measure whose definition filters on the dimension carries
+  its tag as its own and is held as its `aggregates` say, with the value it
+  filters on fixed in git; a function a dataset's AML declares is not looked
+  into, so declare none that reads such a dimension (no template declares one);
+  a tag a dimension or a dataset takes on holds from
+  the next catalog sync; after a deploy that points the dimension at another
+  column, its kept columns are the old ones until the health check sees the new
+  anfra process; and a column stays clear to a query that does not name
+  the dimension.
+  `mb check` warns with `policy_tags.unplaced_dimension` about a dimension's own
+  tag, and not about one it got only as a fallback; the fix is to declare the
+  tag on the column. Tests:
+  `services/query-masking-dimension_security_test.ts` and
+  `stack/runner/tests/catalog/policy_tags_inheritance_security_test.py`.
 - **Semantic tags.** At the stream header the api places each masked tag of
   a dimension, measure or metric on the physical columns whose values reach
   its output and proves the streamed plan again, so a filter on a masked

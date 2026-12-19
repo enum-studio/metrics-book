@@ -576,7 +576,9 @@ private detail in either.
   `lower`, `upper`, `trim`, `cast` or `coalesce` cannot declassify it
   (`policy_tags.declassify_unchanged`). An AML
   dimension or measure adds a tag with `@tag('policy:<tag>')` and never drops
-  one. `mb tags candidates <tag> --json` gives hints to review, never tags to
+  one. Declare the tag on the column a dimension shows too: a tag on the
+  dimension alone leaves the column clear under its own name
+  (`policy_tags.unplaced_dimension`). `mb tags candidates <tag> --json` gives hints to review, never tags to
   apply unread.
 - A tag's `mask` is `sha256`, `sha256_number`, `null`, `constant`, `deny`,
   `last4`, `year` or `{round: {step: 10000}}`. `sha256_number` and `round`
