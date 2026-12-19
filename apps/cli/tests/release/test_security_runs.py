@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import subprocess
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -27,13 +28,21 @@ class Git:
 
     def __init__(self, changed: dict[str, str], previous: str = "v1.2.2"):
         self.changed, self.previous = changed, previous
+        self.listed = FILES
 
     def __call__(self, argv, cwd, *, env=None, stream=False):
+        if argv[0] == "uv":
+            return "".join(
+                f"{path}::test_one[duckdb]\n{path}::test_two\n"
+                for path in argv
+                if path.endswith(".py")
+            )
         command = argv[1]
         if command == "rev-parse":
             return COMMIT + "\n"
         if command == "ls-files":
-            return "\n".join(FILES) + "\n"
+            assert argv[2:] == list(release.SECURITY_PATHSPECS)
+            return "\n".join(self.listed) + "\n"
         if command == "describe":
             if not self.previous:
                 raise subprocess.CalledProcessError(128, argv)
@@ -45,7 +54,10 @@ class Git:
 
 def passed(path: str) -> str:
     if path.endswith(".py"):
-        return f"[gw0] [ 50%] PASSED {path}::test_one[duckdb]@group "
+        return "\n".join(
+            f"[gw0] [ 50%] PASSED {path}::{test}@group "
+            for test in ("test_one[duckdb]", "test_two")
+        )
     relative = path.split("/", 2)[2]
     return f" \x1b[32m\u2713\x1b[39m  parallel  {relative} (3 tests) 12ms"
 
@@ -54,17 +66,10 @@ def proof(
     folder: Path,
     lines: list[str],
     *,
-    command: str = "uv run pytest -v",
     sha: str = COMMIT,
-    exit_code: int = 0,
-    timed_out: bool = False,
 ) -> Path:
     folder.mkdir()
-    (folder / "summary.json").write_text(
-        json.dumps(
-            dict(sha=sha, command=command, exit_code=exit_code, timed_out=timed_out)
-        )
-    )
+    (folder / "summary.json").write_text(json.dumps(dict(sha=sha)))
     (folder / "log.txt").write_text("\n".join(lines) + "\n")
     return folder
 
@@ -111,7 +116,7 @@ def test_one_missing_file_refuses(tmp_path):
 )
 def test_a_failure_or_a_skip_in_any_run_refuses(tmp_path, line):
     good = proof(tmp_path / "good", [passed(path) for path in NEEDED])
-    bad = proof(tmp_path / "bad", [line], exit_code=1)
+    bad = proof(tmp_path / "bad", [line])
     assert refused(Git(RUNNER_CHANGE), [good, bad])["failed"] == [E2E]
 
 
@@ -122,55 +127,70 @@ def test_a_failure_or_a_skip_in_any_run_refuses(tmp_path, line):
         " \u2713  parallel  src/look_security_test.ts (3 tests | 1 skipped) 9ms",
         " \u2713  parallel  src/look_security_test.ts (0 test) 9ms",
         " FAIL  parallel  src/look_security_test.ts [ src/look_security_test.ts ]",
+        'This error originated in "src/look_security_test.ts" test file.',
     ],
 )
 def test_a_vitest_file_that_is_not_clean_refuses(tmp_path, line):
     change = {"apps/web/src/a.ts": "+x\n"}
     lines = [passed(CHAIN), passed(E2E), line]
-    value = refused(Git(change), [proof(tmp_path / "one", lines, exit_code=1)])
+    value = refused(Git(change), [proof(tmp_path / "one", lines)])
     assert value["failed"] == [WEB]
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "uv run pytest -v -k stopped",
-        "uv run pytest -v -x",
-        "uv run pytest -v --maxfail=1",
-        "uv run pytest -v -m not docker",
-        f"uv run pytest -v {E2E}::test_one",
-    ],
-)
-def test_part_of_a_file_is_not_the_file(tmp_path, command):
-    rest = proof(tmp_path / "rest", [passed(CHAIN), passed(RUNNER)])
-    part = proof(tmp_path / "part", [passed(E2E)], command=command)
-    assert refused(Git(RUNNER_CHANGE), [rest, part])["partly_run"] == [E2E]
+def one_of_two(path: str) -> str:
+    """What -k, -m, a group, a crashed worker or a time limit leaves: less."""
+    return f"[gw0] [ 50%] PASSED {path}::test_one[duckdb]@group "
 
 
-@pytest.mark.parametrize(
-    ("other", "reason"),
-    [
-        ({"sha": "b" * 40}, "another commit"),
-        ({"timed_out": True}, "the run did not end"),
-        ({"exit_code": 143}, "the run did not end"),
-    ],
-)
-def test_a_run_of_another_commit_or_cut_short_does_not_count(tmp_path, other, reason):
-    folder = proof(tmp_path / "one", [passed(path) for path in NEEDED], **other)
+def test_part_of_a_file_is_not_the_file(tmp_path):
+    lines = [passed(CHAIN), passed(RUNNER), one_of_two(E2E)]
+    value = refused(Git(RUNNER_CHANGE), [proof(tmp_path / "one", lines)])
+    assert value["partly_run"] == [E2E] and value["not_run"] == []
+
+
+def test_two_runs_that_together_pass_every_test_count(tmp_path):
+    first = proof(tmp_path / "one", [passed(CHAIN), passed(RUNNER), one_of_two(E2E)])
+    other = proof(tmp_path / "two", [f"{E2E}::test_two PASSED [100%]"])
+    result = release.security_runs(
+        Path("."), "1.2.3", [first, other], run=Git(RUNNER_CHANGE)
+    )
+    assert result["ok"]
+
+
+def test_a_run_of_another_commit_does_not_count(tmp_path):
+    lines = [passed(path) for path in NEEDED]
+    folder = proof(tmp_path / "one", lines, sha="b" * 40)
     value = refused(Git(RUNNER_CHANGE), [folder])
     assert value["not_run"] == NEEDED
-    assert value["ignored_results"] == [dict(results=str(folder), reason=reason)]
+    assert value["ignored_results"] == [
+        dict(results=str(folder), reason="another commit")
+    ]
+
+
+def test_a_log_that_names_no_security_test_is_reported(tmp_path):
+    folder = proof(tmp_path / "one", ["2 checks: 2 passed"])
+    value = refused(Git(RUNNER_CHANGE), [folder])
+    assert value["ignored_results"][0]["reason"] == "its log names no security test"
+
+
+def test_only_test_sources_are_listed_not_their_snapshots():
+    names = ["a_security_test.ts", "a_security_test.stack.test.ts"]
+    spec = release.SECURITY_PATHSPECS
+    assert all(any(fnmatch(n, pattern) for pattern in spec) for n in names)
+    assert not any(fnmatch("a_security_test.ts.snap", pattern) for pattern in spec)
 
 
 @pytest.mark.parametrize(
     ("path", "areas"),
     [
         ("apps/api/src/a.ts", {"apps/api"}),
-        ("stack/compose.yml", {"stack/e2e", "stack/tests"}),
+        ("stack/compose.yml", None),
+        (".github/workflows/release.yml", None),
+        ("apps/cli/src/metrics_book/assets/skills/a/SKILL.md", {"apps/cli"}),
+        ("README.md", set()),
         ("packages/client/src/a.ts", {"apps/web"}),
         ("templates/ecommerce/pages/a.yml", {"apps/cli"}),
         ("docs/decisions/release.md", set()),
-        ("apps/cli/PYPI.md", set()),
         ("pnpm-lock.yaml", None),
     ],
 )
@@ -182,7 +202,7 @@ def test_version_lines_alone_need_no_area_and_a_real_change_does():
     bump = '-version = "1.2.2"\n+version = "1.2.3"\n'
     git = Git({"apps/api/package.json": bump, "stack/runner/pyproject.toml": bump})
     assert release.changed_areas(Path("."), "1.2.3", git) == set()
-    git = Git({"apps/api/package.json": bump + '+"zod": "4"\n'})
+    git = Git({"apps/api/package.json": bump + '+"zod": "11.2.30"\n'})
     assert release.changed_areas(Path("."), "1.2.3", git) == {
         "apps/api",
         "stack/e2e",

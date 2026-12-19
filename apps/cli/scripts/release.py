@@ -43,25 +43,28 @@ ALWAYS_RUN = "stack/runner/tests/jobs/incremental_chain_security_test.py"
 # These prove the whole stack, so a change to any part of it needs them.
 WHOLE_STACK = {"stack/e2e", "stack/tests"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Test sources only: a Vitest snapshot sits beside them under the same stem.
+SECURITY_PATHSPECS = tuple(f"*_security_test*.{end}" for end in ("py", "ts", "tsx"))
+# The files a version bump rewrites (prepare and its commands).
+BUMPED = ("uv.lock", "apps/api/openapi.json")
+BUMPED_NAMES = ("jobs_constraints.txt",)
 OUTCOME = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
-PYTEST_FILE = r"(\S+_security_test\.py)"
-PYTEST_LINES = (
-    re.compile(rf"{OUTCOME} {PYTEST_FILE}(?:::|$)"),
-    re.compile(rf"^{PYTEST_FILE}::.*? {OUTCOME}\b"),
-    re.compile(rf"{OUTCOME} \[\d+\] {PYTEST_FILE}:"),
+PYTEST_ID = r"(\S+_security_test\S*?\.py)::(.+?)"
+# A result line under xdist, without it, and in the short summary.
+XDIST_LINE = re.compile(rf"^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?{OUTCOME} {PYTEST_ID}\s*$")
+PLAIN_LINE = re.compile(rf"^{PYTEST_ID} {OUTCOME}(?:\s+\(.*\))?(?:\s+\[\s*\d+%\])?\s*$")
+BROKEN_LINE = re.compile(
+    r"^(?:FAILED|ERROR|SKIPPED \[\d+\]) (\S+_security_test\S*?\.py)(?::|\s|$)"
 )
-VITEST_FILE = r"(\S+_security_test\.[cm]?[jt]sx?)"
+# The xdist group pytest appends to a test id; a parameter's own "@" ends in "]".
+GROUP = re.compile(r"@[\w.\-]+$")
+VITEST_FILE = r"(\S+_security_test\S*?\.tsx?)"
 # Vitest's marks: passed, failed, skipped and a failed test.
 VITEST_PASSED = "\u2713"
 VITEST_LINE = re.compile(
     rf"^\s*([\u2713\u276f\u2193\u00d7])\s.*?{VITEST_FILE} \((\d+) tests?([^)]*)\)"
 )
-VITEST_FAIL = re.compile(rf"^\s*FAIL\s.*?{VITEST_FILE}")
-# Words that run part of a file, or stop before its end.
-PARTIAL_RUN = re.compile(
-    r"""(?:^|\s)(?:-k|-x|--exitfirst|--maxfail|--deselect|--testNamePattern)(?:[\s=]|$)"""
-    r"""|(?:^|\s)-m\s+(?:["']|not\s)"""
-)
+VITEST_FAIL = re.compile(rf'(?:^\s*FAIL\s.*?|originated in "?){VITEST_FILE}')
 CHANGELOG = "apps/docs/src/content/docs/changelog.md"
 FORMAT_FILE = "apps/cli/src/metrics_book/project/__init__.py"
 MIGRATIONS = "apps/cli/src/metrics_book/upgrade/migrations.py"
@@ -130,10 +133,10 @@ RULES = {
     DOCS_BUILD_MISSING: ("Docs build or manifest is missing.", "Build or restore it."),
     DUPLICATE_DOCS_ENTRY: ("Each docs version is listed once.", "Use a new version."),
     SECURITY_RUNS_MISSING: (
-        "Every security test file of a changed area runs whole and green on the "
-        "release commit.",
-        "Run the files in value.required with pytest -v or Vitest on this commit, "
-        "with no -k, -m, -x or --maxfail, and pass each result folder as --results.",
+        "Every test of every security file of a changed area passes on the release "
+        "commit.",
+        "Run the files in value.required with pytest -v -n 2 or Vitest on this "
+        "commit, and pass each result folder as --results.",
     ),
     NO_PREVIOUS_TAG: ("A release has a previous tag.", "Fetch the tags."),
 }
@@ -330,12 +333,13 @@ def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
 
 def area_of(path: str) -> set[str] | None:
     """The areas a changed file needs security runs of; None is every area."""
-    if path.endswith((".md", ".mdx")) or path.startswith(("docs/", ".github/")):
+    if path.startswith("docs/") or ("/" not in path and path.endswith(".md")):
         return set()
     top, _, rest = path.partition("/")
     if top in ("apps", "stack"):
         name, separator, _ = rest.partition("/")
-        return {f"{top}/{name}"} if separator else set(WHOLE_STACK)
+        # A file at the top of stack/, such as compose.yml, is read everywhere.
+        return {f"{top}/{name}"} if separator else None
     if top == "packages":
         return {"apps/web"}
     if top in ("templates", "examples", "secrets"):
@@ -344,26 +348,32 @@ def area_of(path: str) -> set[str] | None:
 
 
 def changed_areas(root: Path, version: str, run: Runner) -> set[str] | None:
-    """The areas changed since the previous tag. A file whose changed lines all
-    name the old or the new version is the release's own bookkeeping."""
+    """The areas changed since the previous tag. A version file whose changed
+    lines all name the old or the new version is the release's own bookkeeping."""
     describe = ["git", "describe", "--tags", "--abbrev=0", "--match", "v*"]
     try:
         previous = run([*describe, "--exclude", f"v{version}", "HEAD"], root).strip()
     except subprocess.CalledProcessError as error:
         raise RefusedError(NO_PREVIOUS_TAG, "tag", None) from error
-    versions = (version, previous.removeprefix("v"))
+    named = "|".join(map(re.escape, (version, previous.removeprefix("v"))))
+    bumped = re.compile(rf"(?<![\d.])(?:{named})(?![\d.])")
     span = f"{previous}..HEAD"
     areas: set[str] = set()
     names = run(["git", "diff", "--name-only", "--no-renames", span], root)
     for path in names.splitlines():
-        diff = run(["git", "diff", "-U0", span, "--", path], root).splitlines()
-        lines = [
-            line
-            for line in diff
-            if line[:1] in ("+", "-") and not line.startswith(("+++", "---"))
-        ]
-        if lines and all(any(v in line for v in versions) for line in lines):
-            continue
+        if (
+            path in VERSION_SOURCES
+            or path in BUMPED
+            or path.rsplit("/", 1)[-1] in BUMPED_NAMES
+        ):
+            diff = run(["git", "diff", "-U0", span, "--", path], root).splitlines()
+            lines = [
+                line
+                for line in diff
+                if line[:1] in ("+", "-") and not line.startswith(("+++", "---"))
+            ]
+            if lines and all(bumped.search(line) for line in lines):
+                continue
         found = area_of(path)
         if found is None:
             return None
@@ -374,70 +384,97 @@ def changed_areas(root: Path, version: str, run: Runner) -> set[str] | None:
     return areas
 
 
-def log_outcomes(text: str) -> dict[str, set[str]]:
-    """Each security test file a log names, with what happened to it."""
-    seen: dict[str, set[str]] = {}
-    for line in ANSI.sub("", text).splitlines():
-        for number, pattern in enumerate(PYTEST_LINES):
-            if match := pattern.search(line):
-                groups = match.groups()
-                name, outcome = groups if number == 1 else groups[::-1]
-                seen.setdefault(name, set()).add(outcome)
-        if match := VITEST_LINE.search(line):
-            mark, name, count, extra = match.groups()
-            clean = mark == VITEST_PASSED and int(count) > 0 and "skipped" not in extra
-            seen.setdefault(name, set()).add("PASSED" if clean else "FAILED")
-        elif match := VITEST_FAIL.search(line):
-            seen.setdefault(match[1], set()).add("FAILED")
-    return seen
+class Outcomes:
+    """What result logs say of each security test file."""
+
+    def __init__(self, files: list[str]):
+        self.files = files
+        self.passed: dict[str, set[str]] = {}
+        self.clean: set[str] = set()
+        self.failed: set[str] = set()
+
+    def path(self, name: str) -> str | None:
+        # Vitest names a file from its package's folder.
+        found = [p for p in self.files if p == name or p.endswith(f"/{name}")]
+        return found[0] if len(found) == 1 else None
+
+    def read(self, log: str) -> int:
+        """Take in one log and count its lines about a security file."""
+        count = 0
+        for line in ANSI.sub("", log).splitlines():
+            name, outcome, test = None, "FAILED", None
+            if match := XDIST_LINE.search(line):
+                outcome, name, test = match.groups()
+            elif match := PLAIN_LINE.search(line):
+                name, test, outcome = match.groups()
+            elif match := BROKEN_LINE.search(line):
+                name = match[1]
+            elif match := VITEST_LINE.search(line):
+                mark, name, tests, extra = match.groups()
+                if mark == VITEST_PASSED and int(tests) and "skipped" not in extra:
+                    outcome = "PASSED"
+            elif match := VITEST_FAIL.search(line):
+                name = match[1]
+            path = self.path(name) if name else None
+            if path is None:
+                continue
+            count += 1
+            if outcome != "PASSED":
+                self.failed.add(path)
+            elif test is None:
+                self.clean.add(path)
+            else:
+                self.passed.setdefault(path, set()).add(GROUP.sub("", test))
+        return count
+
+
+def collected(root: Path, paths: list[str], run: Runner) -> dict[str, set[str]]:
+    """Every test id of each pytest file at this commit, without running one."""
+    areas: dict[str, list[str]] = {}
+    for path in paths:
+        areas.setdefault("/".join(path.split("/")[:2]), []).append(path)
+    ids: dict[str, set[str]] = {path: set() for path in paths}
+    for group in areas.values():
+        argv = ["uv", "run", "--frozen", "pytest", "--collect-only", "-q"]
+        for line in run([*argv, "-p", "no:cacheprovider", *group], root).splitlines():
+            path, separator, test = line.partition("::")
+            if separator and path in ids:
+                ids[path].add(GROUP.sub("", test.rstrip()))
+    return ids
 
 
 def security_runs(
     root: Path, version: str, results: list[Path], *, run: Runner
 ) -> dict[str, object]:
     """Name every security test file that did not run, and refuse while one the
-    release needs is among them. A result folder is one of test-vm.sh's. It
-    counts when it ran this commit to its end."""
+    release needs is among them. A result folder is one of test-vm.sh's, and it
+    counts when it ran this commit. A pytest file ran when every test collected
+    from it passed in one of them."""
     valid(version)
     commit = run(["git", "rev-parse", "HEAD"], root).strip()
-    files = sorted(run(["git", "ls-files", "*_security_test.*"], root).splitlines())
+    listed = run(["git", "ls-files", *SECURITY_PATHSPECS], root).splitlines()
+    files = sorted(listed)
     areas = changed_areas(root, version, run)
     required = {
         path
         for path in files
         if areas is None or "/".join(path.split("/")[:2]) in areas
     } | {ALWAYS_RUN}
-    passed: set[str] = set()
-    partly: set[str] = set()
-    failed: set[str] = set()
+    outcomes = Outcomes(files)
     ignored: list[dict[str, str]] = []
     for folder in results:
-        summary = json.loads((folder / "summary.json").read_text())
-        reason = None
-        if summary["sha"] != commit:
-            reason = "another commit"
-        elif summary["timed_out"] or summary["exit_code"] not in (0, 1):
-            reason = "the run did not end"
-        if reason:
+        if json.loads((folder / "summary.json").read_text())["sha"] != commit:
+            ignored.append(dict(results=str(folder), reason="another commit"))
+        elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
+            reason = "its log names no security test"
             ignored.append(dict(results=str(folder), reason=reason))
-            continue
-        command = summary["command"]
-        log = (folder / "log.txt").read_text(errors="replace")
-        for name, outcomes in log_outcomes(log).items():
-            # Vitest names a file from its package's folder.
-            matches = [p for p in files if p == name or p.endswith(f"/{name}")]
-            if len(matches) != 1:
-                continue
-            (path,) = matches
-            if outcomes != {"PASSED"}:
-                failed.add(path)
-            elif PARTIAL_RUN.search(command) or f"{path}::" in command:
-                partly.add(path)
-            else:
-                passed.add(path)
-    passed -= failed
-    partly -= passed | failed
-    not_run = [path for path in files if path not in passed | partly | failed]
+    failed = outcomes.failed
+    ran = sorted(set(outcomes.passed) - failed)
+    ids = collected(root, ran, run) if ran else {}
+    whole = {path for path in ran if ids[path] and ids[path] <= outcomes.passed[path]}
+    partly = set(ran) - whole
+    whole |= outcomes.clean - failed
+    not_run = [path for path in files if path not in whole | partly | failed]
     missing = dict(
         not_run=[path for path in not_run if path in required],
         partly_run=sorted(partly & required),
@@ -447,7 +484,7 @@ def security_runs(
         not_required_not_run=[path for path in not_run if path not in required],
         ignored_results=ignored,
     )
-    if any(missing.values()) or ALWAYS_RUN not in passed:
+    if any(missing.values()) or ALWAYS_RUN not in whole:
         value = dict(commit=commit, required=sorted(required), **missing, **rest)
         raise RefusedError(SECURITY_RUNS_MISSING, "results", value)
     return success(
