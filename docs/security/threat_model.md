@@ -748,8 +748,42 @@ file and grants no read or write operation.
     catalog's `rowSchema` reads hidden fields to find keys and foreign keys, in
     the same visibility and audit scope as `getDataset`. A value that must not
     be read per row needs a policy tag.
+  - Rows that add nothing to the number are left out and counted (18 December
+    2026). `services/row-sieve.ts` takes both from the reader's own batches, after
+    the masks and before anything is stored, so the count covers no row that the
+    caller's own query would not return. A list that is refused gives no count.
+  - A column may come from another model (18 December 2026): one the project
+    chose in `semantic/metric_values.yml`, or an entity page's label over a
+    `one_way` join. It is one more field of the same query, so it carries its own
+    model's tags and visibility, and the proof decides the join. A field the
+    caller's catalog does not show is left out and not named. One reached over a
+    join key that is masked at either end is left out and named, and so is one
+    whose own mask cannot stand for a value. With a hash it shows the hash.
+    A field marked `hidden` is not named. A model reached more than one way is
+    left out, and so is a distinct count's column that the counting rows reach
+    past the counted field, as it might not be the thing's own. What anfra may
+    take and the catalog does not tell of counts as one more way: a join with an
+    operator the catalog leaves out, one the caller's catalog does not show, and
+    one the metric sets with `with_relationships`. An interval join
+    (`many_to_many`) counts only beside a join of the same two models, as anfra
+    takes it over no other way. Where the catalog is cut short
+    or cannot say, no joined column is taken but the date the period filters on,
+    which the list's own filter reads over the same way.
+    An entity page's label is never filled in by default where it, its key or the
+    id has a policy tag, whoever reads it. Only the project's choice shows it.
+  - A row rule narrows a joined model as it narrows any other. Under one, a
+    column whose model does not lead to the rule's is left out. Where the proof
+    refuses a join, or anfra does not compile it, the list is asked for again
+    without the joined columns. Where a join lost rows, or may have and the list
+    does not come to its number, it is made again without that column. Each is a full query
+    with its own decision, proof and audit row, and lists no row that the
+    caller's list without the column would not.
+  - A link names only an entity page the caller may open, by Cerbos, and only
+    where the key is a column of the list and is not masked.
   - Each query's audit row keeps the metric and its filters under
     `after.rows_behind`. The values of a filter on a tagged field are left out.
+    The `rows` of a list's audit row counts only the rows kept, without those that
+    add nothing.
   - The public demo's visitor reaches the route through `isMetricRowsRequest`
     on the door list (`apps/api/src/access/anonymous.ts`), under the query
     allowance. The impersonation guard refuses it, unlike `POST /api/v1/query`:
@@ -1370,7 +1404,10 @@ file and grants no read or write operation.
   a forged receipt or one issued to another principal.
   For the rows behind a metric, `app.ts` gives `services/metric-rows.ts`
   a function that opens a receipt for the reader. One token covers the
-  number and its rows. Both queries still pass through `queryDataset`.
+  number and its rows: two queries normally and four at most, when the count
+  beside the number is refused and the rows are listed again without a joined
+  column. Each still passes through `queryDataset`, with its own decision,
+  proof and audit row.
   For goals and pages, `payPrepaidBatch` draws one more token for each
   batch after the first. `services/goals.ts` runs at most 120 queries a
   read (`MAX_GOAL_QUERIES`), a batch per dataset and date.

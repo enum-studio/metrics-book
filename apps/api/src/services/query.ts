@@ -80,6 +80,7 @@ import {
   type ResultTally,
   type ResultWriter,
 } from "./query-results-store.js";
+import { type LeaveOut, type LeftOut, rowSieve } from "./row-sieve.js";
 import {
   type AccessResource,
   type AttributeValue,
@@ -496,7 +497,9 @@ export interface QueryService {
       tally?: {
         value: string;
         key: string;
-        read: (tally: ResultTally) => void;
+        /** Which rows add nothing and are never stored (row-sieve.ts). */
+        leaveOut: LeaveOut;
+        read: (tally: ResultTally, left: LeftOut) => void;
       };
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
@@ -3807,12 +3810,14 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // On a hit as on a fresh compile: this request's own proof.
                 await proveFirst(chosen.sql);
               }
+              let sieve: ReturnType<typeof rowSieve> | undefined;
               const onHeader = async (
                 header: QueryColumn[],
                 fields: string[],
               ) => {
                 await confirmRuns();
                 await masking?.header(header, fields, { aql, input });
+                if (tally !== undefined) sieve = rowSieve(tally, fields);
               };
               let recorder: ReturnType<typeof answerRecorder> | undefined;
               const onBatch = async (
@@ -3827,8 +3832,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                 // Too large to keep: whoever waits runs its own now.
                 if (recorder?.over) flightLead?.end({ kept: false });
                 // Masked here, before the batch is kept, stored or paged.
-                const rows =
+                const shown =
                   masking && !masked ? masking.mask(received) : received;
+                const rows = sieve === undefined ? shown : sieve.keep(shown);
                 signal.throwIfAborted();
                 lease.signal.throwIfAborted();
                 whole?.add(rows);
@@ -4503,9 +4509,9 @@ export function createQueryService(deps: QueryDeps): QueryService {
                   answer.result_id === null
                     ? undefined
                     : await results.tally?.(answer.result_id, principal, tally);
-                if (read === undefined)
+                if (read === undefined || sieve === undefined)
                   throw new Error("The rows of a number were not stored");
-                tally.read(read);
+                tally.read(read, sieve.left());
               }
               return answer;
             },

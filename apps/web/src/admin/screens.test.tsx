@@ -971,6 +971,14 @@ it("folds the budget owner roles into one group the search opens", async () => {
   expect(group?.open).toBe(false);
   type(find, "lega");
   expect(group?.open).toBe(true);
+  // Closed again, then cleared: the same word shows its match again.
+  act(() => {
+    if (group) group.open = false;
+    group?.dispatchEvent(new Event("toggle"));
+  });
+  type(find, "");
+  type(find, "lega");
+  expect(group?.open).toBe(true);
   type(find, "");
   expect(group?.querySelector("summary")?.textContent).toBe(
     "Budget owners6 roles, 1 ticked",
