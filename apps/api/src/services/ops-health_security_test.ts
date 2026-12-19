@@ -1295,6 +1295,8 @@ it("queued observations exclude completed legacy requests", async () => {
 });
 
 it("an alert check that waits more than an hour fails the doctor", async () => {
+  // Its own reader: the shared one's request allowance is for the others.
+  const own = await person(["ops_reader"]);
   const run = await seed("chain");
   const id = randomUUID();
   try {
@@ -1302,7 +1304,7 @@ it("an alert check that waits more than an hour fails the doctor", async () => {
       "insert into alert_check(id,run_id,datasets,requested_at,attempts,not_before) values($1,$2,'{}',now()-interval '50 minutes',1,now()+interval '5 minutes')",
       [id, run],
     );
-    expect(field(await health().doctor(reader), "alert_checks")).toMatchObject({
+    expect(field(await health().doctor(own), "alert_checks")).toMatchObject({
       value: "0",
       passed: true,
     });
@@ -1310,7 +1312,7 @@ it("an alert check that waits more than an hour fails the doctor", async () => {
       "update alert_check set requested_at=now()-interval '61 minutes' where id=$1",
       [id],
     );
-    expect(field(await health().doctor(reader), "alert_checks")).toMatchObject({
+    expect(field(await health().doctor(own), "alert_checks")).toMatchObject({
       value: "1",
       passed: false,
       evidence: "measured",
