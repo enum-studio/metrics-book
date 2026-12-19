@@ -40,7 +40,7 @@ describe("kit.css", () => {
   it("names only --mb- tokens the look and the palette define", () => {
     const named = new Set(kit.match(/--mb-[a-z0-9-]+/g));
     const known =
-      /^--mb-(page|surface(-raised)?|sunken|ink(-secondary|-muted)?|border|input|accent(-ink|-soft)?|warning(-soft)?|better(-soft)?|worse(-soft)?|chart-(text|grid|axis)|current|previous|plan|type-[a-z]+|leading-[a-z]+|font-(text|display|numbers|labels)|label-(case(-kpi)?|tracking)|space-[1-8]|density-(row|pad|gap)|radius-(control|button|card|chip|pane|pill|circle)|shadow-(card|pane)|state-[a-z-]+|focus-(width|offset)|duration-(short|medium)|ease|tooltip-(ground|ink))$/;
+      /^--mb-(page|surface(-raised)?|sunken|ink(-secondary|-muted)?|border|input|accent(-ink|-soft)?|warning(-soft)?|better(-soft)?|worse(-soft)?|chart-(text|grid|axis)|current|previous|plan|type-[a-z]+|leading-[a-z]+|font-(text|display|numbers|labels)|label-(case(-kpi)?|tracking(-kpi)?)|weight-(heading|kpi)|selected-(ground|ink)|ring|space-[1-8]|density-(row|pad|gap)|radius-(control|button|card|chip|pane|pill|circle|table)|shadow-(card|pane|table)|table-(head|row|ink|weight|label)|state-[a-z-]+|focus-(width|offset)|duration-(short|medium)|ease|tooltip-(ground|ink))$/;
     expect([...named].filter((name) => !known.test(name))).toEqual([]);
   });
 

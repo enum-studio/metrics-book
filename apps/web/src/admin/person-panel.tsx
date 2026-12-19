@@ -89,7 +89,7 @@ function Rights({
   return (
     <>
       <ul className="border-t border-border" aria-label="Rights">
-        {rights.map(({ label, value, names, through, where }, index) => {
+        {rights.map(({ label, value, names, note, through, where }, index) => {
           const repeated = rights[index - 1]?.label === label;
           return (
             <li
@@ -105,6 +105,7 @@ function Rights({
                 className={`min-w-0 [overflow-wrap:anywhere] sm:col-start-2 ${label === "Hidden from them" || value === "No data" ? "text-ink-secondary" : "text-ink"}`}
               >
                 {names === undefined ? value : <Names names={names} />}
+                {note !== undefined && `, ${note}`}
                 {where !== undefined && (
                   <>
                     {" "}

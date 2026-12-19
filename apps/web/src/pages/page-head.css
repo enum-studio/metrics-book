@@ -268,7 +268,10 @@
   }
 
   /* The counts stand under the sections too, where the questions are. */
-  .page-head .resource-meta > :is(.u-chip, [data-questions-chip]) {
+  .page-head
+    :not([data-counts="shown"])
+    > .resource-meta
+    > :is(.u-chip, [data-questions-chip]) {
     display: none;
   }
 
@@ -282,5 +285,111 @@
 
   .page-head .button-icon {
     display: block;
+  }
+}
+
+/*
+ * What a page's layout says of its parts, beyond what the rules above already
+ * draw for the core's two layouts (packages/layouts). Each selector matches
+ * only where a layout says something else.
+ */
+.page-head[data-title-size="heading"] .page-title {
+  font-size: var(--type-heading);
+}
+
+.fill-bar[data-title-size="title"] > .fill-title .page-title {
+  font-size: var(--mb-type-page, var(--type-title));
+}
+
+@media (width >= 640px) {
+  .page-head[data-crumb="inline"] > .page-head-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+  }
+
+  .page-head[data-crumb="inline"] > .page-head-title > .page-crumb::after {
+    margin-inline-start: var(--space-2);
+    color: var(--mb-ink-muted);
+    content: "/" / "";
+  }
+
+  .page-head[data-crumb="inline"] > .page-head-title > .page-facts {
+    flex-basis: 100%;
+  }
+}
+
+.fill-bar[data-crumb="above"] > .fill-title {
+  display: block;
+}
+
+.fill-bar[data-crumb="above"] > .fill-title > .page-crumb::after {
+  content: none;
+}
+
+/* Counts may hide at any width; a control never does. */
+[data-counts="hidden"] > .resource-meta > .u-chip {
+  display: none;
+}
+
+[data-labels="icons"] .button-words {
+  position: absolute;
+  overflow: hidden;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+}
+
+/* A menu's chevron goes with its words; a fill page's bar keeps it. */
+.page-head [data-labels="icons"] .button-words ~ svg,
+.filter-actions[data-labels="icons"] .button-words ~ svg {
+  display: none;
+}
+
+[data-labels="icons"] .button-icon {
+  display: block;
+}
+
+[data-labels="words"][data-labels] .button-words,
+[data-labels="words"][data-labels] .u-text {
+  position: static;
+  overflow: visible;
+  inline-size: auto;
+  block-size: auto;
+  clip-path: none;
+}
+
+[data-labels="words"][data-labels] .button-words ~ svg {
+  display: block;
+}
+
+[data-labels="words"][data-labels] .button-icon {
+  display: none;
+}
+
+/* Only these two squeeze their buttons; a fill page's bar keeps the kit's. */
+[data-labels="words"]:where(.page-head *, .filter-actions)[data-labels]
+  .mb-button {
+  inline-size: auto;
+  padding-inline: var(--space-3);
+}
+
+/* A row that scrolls sideways from 640; below it the strip around it does. */
+@media (width >= 640px) {
+  .page-controls[data-scroll="sideways"] > .page-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .page-controls[data-scroll="sideways"] > .page-filters > * {
+    flex: none;
+  }
+}
+
+/* Words are too wide to stick over a phone's filters: they scroll along. */
+@media (width < 640px) {
+  .filter-actions[data-labels="words"] {
+    position: static;
   }
 }

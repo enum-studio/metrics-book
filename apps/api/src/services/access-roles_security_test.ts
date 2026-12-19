@@ -110,11 +110,14 @@ it("says what each role opens by itself, as the policies decide it", async () =>
     "finance_viewer",
     "order_editor",
   ]);
+  // The dataset that declares no domain is restricted and counted in none.
   expect(answer).toMatchObject({
     datasets: 3,
     restricted_datasets: 2,
+    restricted_domain_datasets: { finance: 1 },
     truncated: false,
   });
+  expect(by.admin?.restricted_domain_datasets).toEqual({ finance: 1 });
   // Only an admin changes access, or does anything else of an admin's.
   expect(
     answer.roles
@@ -148,6 +151,7 @@ it("says what each role opens by itself, as the policies decide it", async () =>
       datasets: 0,
       restricted_datasets: 0,
       restricted_domains: [],
+      restricted_domain_datasets: {},
       pages: ["overview"],
       reports: [],
       actions: [],
@@ -171,6 +175,7 @@ it("says what each role opens by itself, as the policies decide it", async () =>
     datasets: 1,
     restricted_datasets: 0,
     restricted_domains: [],
+    restricted_domain_datasets: {},
     pages: ["overview"],
     reports: [],
     policy_tags: [],
@@ -179,6 +184,7 @@ it("says what each role opens by itself, as the policies decide it", async () =>
   expect(by.finance_viewer).toMatchObject({
     restricted_datasets: 1,
     restricted_domains: ["finance"],
+    restricted_domain_datasets: { finance: 1 },
   });
   expect(by.ops_reader).toMatchObject({ ops_actions: ["read", "queue"] });
   expect(by.board_member).toMatchObject({ reports: ["Weekly"] });
@@ -379,6 +385,7 @@ it("gives a folder's targets to its role alone, and only where the policies do",
     datasets: 0,
     restricted_datasets: 0,
     restricted_domains: [],
+    restricted_domain_datasets: {},
     pages: [],
     reports: [],
     actions: [],
@@ -538,4 +545,94 @@ it("describes a bounded number of roles, the core's own and the held first, and 
   expect(names).toContain("held_role");
   expect(names).toContain("pii_reader");
   expect(names).not.toContain("board_member");
+});
+
+it("counts the datasets of a restricted domain that open in part", async () => {
+  const cerbos = createAuthorizer(cerbosUrl());
+  const three: Record<string, AccessResource["attr"]> = {
+    ...DATASETS,
+    margin: { domain: "finance", declared: true, restricted: true, tags: [] },
+  };
+  const reader = createAccessRoles({
+    pool,
+    // As a project's own policy may: one dataset of the domain alone.
+    authorizer: {
+      ...cerbos,
+      authorize: async (principal, action, resources) => {
+        const allowed = await cerbos.authorize(principal, action, resources);
+        return allowed.map(
+          (each, index) => each && resources[index]?.id !== "margin",
+        );
+      },
+    },
+    datasets: {
+      names: () => Object.keys(three),
+      attributes: (id) => Promise.resolve(three[id] ?? null),
+    },
+    pages,
+    reports,
+    access,
+  });
+  const answer = await heldBy(reader, {
+    id: "lead",
+    roles: ["finance_viewer"],
+    attributes: {},
+  });
+  expect(answer.restricted_domain_datasets).toEqual({ finance: 2 });
+  expect(answer.together.restricted_domain_datasets).toEqual({ finance: 1 });
+});
+
+it("lists a folder role's targets and marks those whose data the roles together cannot read", async () => {
+  await owner.query(
+    `insert into catalog_node (id, kind, layer, name, dataset, datasets, attrs) values
+      ('metric:profit.fees', 'metric', 'semantic', 'fees', 'profit', '{profit}',
+       '{"tags":["domain:finance","budget:partners"]}')`,
+  );
+  const owned = {
+    ...pages,
+    actions: [
+      {
+        name: "set_budget",
+        roles: ["partners_budget_owner"],
+        target: { records: "budget" },
+      },
+    ],
+    record_types: [
+      {
+        name: "budget",
+        edit: "owner",
+        owners_from: ["budget"],
+        attach: {
+          date: "period",
+          metrics: [{ dataset: "profit", metric: "fees" }],
+        },
+      },
+    ],
+  } as unknown as typeof pages;
+  const reader = createAccessRoles({
+    pool,
+    authorizer: createAuthorizer(cerbosUrl()),
+    datasets: {
+      names: () => Object.keys(DATASETS),
+      attributes: (id) => Promise.resolve(DATASETS[id] ?? null),
+    },
+    pages: owned,
+    reports,
+    access,
+  });
+  const held = (...roles: string[]) =>
+    heldBy(reader, { id: "lead", roles, attributes: {} });
+
+  // Finance's reader may query the data, so the folder is theirs to set now.
+  const reads = await held("finance_viewer", "partners_budget_owner");
+  expect(reads.together.target_folders).toEqual(["partners"]);
+  expect(reads.unread_target_folders).toEqual([]);
+  expect(reads.roles.map((each) => [each.role, each.target_folders])).toEqual([
+    ["finance_viewer", []],
+    ["partners_budget_owner", ["partners"]],
+  ]);
+  // Without it the role is still the one that would set them.
+  const waits = await held("partners_budget_owner", "viewer");
+  expect(waits.together.target_folders).toEqual(["partners"]);
+  expect(waits.unread_target_folders).toEqual(["partners"]);
 });

@@ -586,6 +586,9 @@ function PageBody({
   const order = dashboard
     ? placed.order
     : (["head", "tabs", "filters"] as const);
+  // What the layout says of the title and its row, on the page on screen.
+  const headRow = dashboard && live ? placed.rows.head : undefined;
+  const headTitle = dashboard && live ? placed.parts.title : undefined;
   const title = guide ? (
     <>
       {eyebrow !== undefined && (
@@ -614,6 +617,7 @@ function PageBody({
       entity={entity}
       tabbed={tabs !== undefined}
       folded={folded}
+      subtitleLine={headTitle?.subtitle === "line"}
       exportFormat={exportFormat}
       waiting={Boolean(waiting)}
     />
@@ -665,15 +669,21 @@ function PageBody({
                         ? ""
                         : undefined
                     }
-                    className={
+                    className={[
                       bar
                         ? "fill-bar"
                         : controls === undefined
                           ? "mb-(--density-gap)"
                           : guide
                             ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                            : "page-head"
-                    }
+                            : "page-head",
+                      headRow?.classes,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    data-mb-row={headRow?.name}
+                    data-title-size={headTitle?.size}
+                    data-crumb={headTitle?.crumb}
                   >
                     <div
                       className={

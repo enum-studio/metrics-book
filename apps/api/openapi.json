@@ -352,6 +352,18 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "restricted_domain_datasets": {
+            "additionalProperties": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "description": "How many datasets each restricted domain has.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "roles": {
             "items": {
               "additionalProperties": false,
@@ -437,6 +449,18 @@
                   "minimum": -9007199254740991,
                   "type": "integer"
                 },
+                "restricted_domain_datasets": {
+                  "additionalProperties": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
                 "restricted_domains": {
                   "items": {
                     "type": "string"
@@ -473,7 +497,7 @@
                   "type": "string"
                 },
                 "target_folders": {
-                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                  "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                   "items": {
                     "type": "string"
                   },
@@ -495,6 +519,7 @@
                 "datasets",
                 "restricted_datasets",
                 "restricted_domains",
+                "restricted_domain_datasets",
                 "pages",
                 "reports",
                 "actions",
@@ -514,7 +539,13 @@
             "type": "boolean"
           }
         },
-        "required": ["roles", "datasets", "restricted_datasets", "truncated"],
+        "required": [
+          "roles",
+          "datasets",
+          "restricted_datasets",
+          "restricted_domain_datasets",
+          "truncated"
+        ],
         "type": "object"
       },
       "ActionFields": {
@@ -10297,6 +10328,18 @@
                       "minimum": -9007199254740991,
                       "type": "integer"
                     },
+                    "restricted_domain_datasets": {
+                      "additionalProperties": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "description": "How many datasets each restricted domain has.",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "roles": {
                       "description": "Each role the person holds and what it opens alone, so a right is given by the roles that list it.",
                       "items": {
@@ -10371,6 +10414,18 @@
                             "minimum": -9007199254740991,
                             "type": "integer"
                           },
+                          "restricted_domain_datasets": {
+                            "additionalProperties": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer"
+                            },
+                            "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "restricted_domains": {
                             "items": {
                               "type": "string"
@@ -10401,7 +10456,7 @@
                             "type": "string"
                           },
                           "target_folders": {
-                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                            "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                             "items": {
                               "type": "string"
                             },
@@ -10423,6 +10478,7 @@
                           "datasets",
                           "restricted_datasets",
                           "restricted_domains",
+                          "restricted_domain_datasets",
                           "pages",
                           "reports",
                           "actions",
@@ -10537,6 +10593,18 @@
                           "minimum": -9007199254740991,
                           "type": "integer"
                         },
+                        "restricted_domain_datasets": {
+                          "additionalProperties": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "description": "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
                         "restricted_domains": {
                           "items": {
                             "type": "string"
@@ -10548,7 +10616,7 @@
                           "type": "boolean"
                         },
                         "target_folders": {
-                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+                          "description": "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
                           "items": {
                             "type": "string"
                           },
@@ -10561,6 +10629,7 @@
                         "datasets",
                         "restricted_datasets",
                         "restricted_domains",
+                        "restricted_domain_datasets",
                         "pages",
                         "reports",
                         "actions",
@@ -10574,6 +10643,13 @@
                     "truncated": {
                       "description": "True when the person holds more roles than one answer lists.",
                       "type": "boolean"
+                    },
+                    "unread_target_folders": {
+                      "description": "Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -10583,10 +10659,12 @@
                     "suspended",
                     "roles",
                     "together",
+                    "unread_target_folders",
                     "hidden_policy_tags",
                     "row_limits",
                     "datasets",
                     "restricted_datasets",
+                    "restricted_domain_datasets",
                     "truncated",
                     "attributes",
                     "assignments"

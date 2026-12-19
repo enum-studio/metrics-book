@@ -134,6 +134,12 @@ it: text at 4.5:1 on the grounds it sits on, graphics at 3:1.
 | Motion | `--mb-duration-short` 200ms, `-medium` 280ms, `--mb-ease`; both 0ms under reduced motion | no |
 | Tooltip ground | `--mb-tooltip-ground`: a tooltip's background, `surface-raised`, or `ink` when inverse | yes, by the look's `components.tooltip.style` |
 | Tooltip text | `--mb-tooltip-ink`: a tooltip's text, `ink`, or `surface` when inverse | yes, by the look's `components.tooltip.style` |
+| Large headings | `--mb-type-section` 19px, `--mb-leading-section` 26px and `--mb-weight-heading` 500, read by `.mb-section-title`; `--mb-type-page` 34px, the app's page titles only | only with `fonts.headings: large` |
+| Tile text | `--mb-weight-kpi` 600: a tile's name and change | only with `components.kpi_tiles.text: bold` |
+| Tile tracking | `--mb-label-tracking-kpi` 0em: a tile's name in its own case | only with capital labels and `fonts.labels.kpi_case: none` |
+| Chosen choice | `--mb-selected-ground`, `--mb-selected-ink`: the chosen one of a row of choices and its focus ring | only with `components.segmented.selected: filled` |
+| Card table | `--mb-radius-table`, `--mb-shadow-table`, `--mb-table-head`, `-row` 44px, `-ink`, `-weight` 600, `-label` 400 | only with `components.table.style: card` |
+| Section rule (the app only) | `--mb-section-rule` 0px: no line beside a section's title | only with `components.section_titles.rule: false` |
 | Glass (the app only) | `--mb-material-ground`, `--mb-material-blur`, `--mb-material-edge` | drawn by the look's `material: glass`; the ground's opacity is computed per palette, over `page`, `surface`, `sunken`, `accent` and the chart series, never `ink` |
 
 Glass is the app's floating layer, never content: the stuck filter bar, the
