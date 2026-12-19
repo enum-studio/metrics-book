@@ -341,7 +341,9 @@
   clip-path: inset(50%);
 }
 
-[data-labels="icons"] .button-words ~ svg {
+/* A menu's chevron goes with its words; a fill page's bar keeps it. */
+.page-head [data-labels="icons"] .button-words ~ svg,
+.filter-actions[data-labels="icons"] .button-words ~ svg {
   display: none;
 }
 
