@@ -10,7 +10,7 @@ import {
   recordTypeResource,
   type CatalogRecordType,
 } from "../access/page-catalog.js";
-import type { Principal } from "../access/principal.js";
+import { mayNamePeople, nameFor, type Principal } from "../access/principal.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { invalidName } from "./audit-name.js";
 import type { ReadPool } from "./catalog.js";
@@ -52,6 +52,7 @@ export type RecordAnswer = {
   key: string | null;
   fields: StoredRecord["fields"];
   author: string;
+  author_name: string | null;
   version: number;
   hidden: boolean;
   metric: string | null;
@@ -98,6 +99,8 @@ export type AttachmentQuery = {
   newest?: boolean;
   status?: "open";
   limit?: number;
+  /** A caller that shows no author sends false, and no name is looked up. */
+  names?: false;
 };
 
 /** A page of a find: how many records it answers by default and at most. */
@@ -140,6 +143,7 @@ const answerOf = (record: StoredRecord): RecordAnswer => ({
   key: record.entity_key,
   fields: record.fields,
   author: record.author,
+  author_name: null,
   version: record.version,
   hidden: record.hidden,
   metric: record.attach_metric,
@@ -449,6 +453,34 @@ export function createRecordService({
     ...(queries && { queries }),
   });
 
+  /**
+   * Says who wrote each record, by the rule every name follows (nameFor).
+   * An id two kinds of account share names nobody.
+   */
+  async function named(
+    principal: Principal,
+    records: RecordAnswer[],
+  ): Promise<RecordAnswer[]> {
+    if (records.length === 0 || !mayNamePeople(principal)) return records;
+    // Versions have no author kind. Two credential types can identify the
+    // same service account, but different kinds with one ID are ambiguous.
+    const { rows } = await pool.query<{ id: string; name: string }>(
+      `select id,min(name) as name from (
+         select id,name,'person' as kind from "user" where id=any($1::text[])
+         union select name,name,'service_account' from service_account where name=any($1::text[])
+         union select substr(client_id,4),substr(client_id,4),'service_account' from service_account_key
+         where client_id=any(select 'sa:' || wanted from unnest($1::text[]) as wanted)
+         union select 'alerts','Alerts','system' where 'alerts'=any($1::text[])
+       ) candidates group by id having count(*)=1`,
+      [[...new Set(records.map((record) => record.author))]],
+    );
+    const names = new Map(rows.map(({ id, name }) => [id, name]));
+    return records.map((record) => ({
+      ...record,
+      author_name: nameFor(principal, names.get(record.author)),
+    }));
+  }
+
   /** A page export's release is rechecked for the tags its records show in the clear. */
   const foldIntoExport = async (principal: Principal, audit: MaskingAudit) => {
     if (principal.page_export)
@@ -659,7 +691,8 @@ export function createRecordService({
         return {
           ...(decided && { masking: decided }),
           answer: {
-            records,
+            records:
+              query.names === false ? records : await named(principal, records),
             ...(query.limit === undefined
               ? {}
               : {
@@ -724,7 +757,7 @@ export function createRecordService({
             keepMasking,
           );
           return {
-            answer: { records },
+            answer: { records: await named(principal, records) },
             rows: records.length,
             ...(masking && { masking }),
           };
@@ -934,7 +967,10 @@ export function createRecordService({
             keepMasking,
           );
           return {
-            answer: { records, next_cursor: next },
+            answer: {
+              records: await named(principal, records),
+              next_cursor: next,
+            },
             rows: records.length,
             ...(masking && { masking }),
           };
@@ -1142,7 +1178,7 @@ export function createRecordService({
           );
           const decided = joinedMasking(targets, masking);
           return {
-            answer: { records },
+            answer: { records: await named(principal, records) },
             rows: records.length,
             ...(decided && { masking: decided }),
           };

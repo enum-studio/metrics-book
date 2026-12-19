@@ -89,7 +89,7 @@ no team directory. Read responses and audit diffs must be redacted even
 for an editor whose policy does not permit a referenced dataset.
 
 Rule 14 keeps "No agent holds a production credential that can write."
-Its access and curation exception is changes made by a person through People,
+Its access and curation exception is changes made by a person through Access,
 the curation screen or `mb`, with their own sign-in and transactional audit.
 CLI changes need explicit `access:write`, at most one hour with no refresh;
 a read login cannot change access or curation. Agents run access-changing or

@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { z } from "zod";
-import { session, type Principal } from "../access/principal.js";
+import { nameFor, session, type Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
 import {
@@ -176,8 +176,19 @@ function writeSession(principal: Principal): string | null {
     : session(principal);
 }
 
+/** A person as this caller is told them: the name only where nameFor gives it. */
+const told = <T extends { name: string | null }>(
+  principal: Principal,
+  someone: T,
+): T => ({ ...someone, name: nameFor(principal, someone.name) });
+
 export function createTeamAlerts(deps: Deps) {
-  function editorRefusal(team: string, editors: { name: string }[]) {
+  function editorRefusal(
+    principal: Principal,
+    team: string,
+    editors: { name: string }[],
+  ) {
+    const names = editors.flatMap((e) => nameFor(principal, e.name) ?? []);
     return new ServiceError(
       403,
       "alerts.not_team_editor",
@@ -188,9 +199,11 @@ export function createTeamAlerts(deps: Deps) {
         field: "team",
         value: team,
         team,
-        suggestion: editors.length
-          ? `Ask ${editors.map((e) => e.name).join(" or ")}, the ${team} team's alert editors.`
-          : `Ask an admin to appoint alert editors for ${team}.`,
+        suggestion: names.length
+          ? `Ask ${names.join(" or ")}, the ${team} team's alert editors.`
+          : editors.length
+            ? `Ask one of the ${team} team's alert editors.`
+            : `Ask an admin to appoint alert editors for ${team}.`,
       },
     );
   }
@@ -305,7 +318,7 @@ export function createTeamAlerts(deps: Deps) {
       ]);
       if (!allowed) {
         if (action === "view" || action === "mute") throw notFound("not_found");
-        throw editorRefusal(team, editors.rows);
+        throw editorRefusal(live, team, editors.rows);
       }
       const result = await work(live, team);
       if (!decidedInTransaction)
@@ -327,7 +340,8 @@ export function createTeamAlerts(deps: Deps) {
   async function transaction<T>(
     dryRun: boolean,
     work: (client: pg.PoolClient) => Promise<T>,
-    team?: string,
+    /** Set where a lost editor appointment is answered with who can write. */
+    editorWrite?: { principal: Principal; team: string },
   ) {
     const client = await deps.pool.connect();
     let discard = false;
@@ -363,11 +377,12 @@ export function createTeamAlerts(deps: Deps) {
           error?.code === "P0002"
         )
           throw notFound("not_found");
-        if (error?.constraint === "team_alert_editor_required" && team) {
+        if (error?.constraint === "team_alert_editor_required" && editorWrite) {
+          const { principal, team } = editorWrite;
           const editors = await deps.pool.query<{ name: string }>(EDITORS, [
             team,
           ]);
-          throw editorRefusal(team, editors.rows);
+          throw editorRefusal(principal, team, editors.rows);
         }
         if (error?.constraint === "team_alert_no_change")
           throw new ServiceError(
@@ -478,6 +493,7 @@ export function createTeamAlerts(deps: Deps) {
       return {
         ...alert,
         withheld,
+        created_by: told(principal, alert.created_by),
         ...(withheld
           ? {
               label: null,
@@ -493,7 +509,13 @@ export function createTeamAlerts(deps: Deps) {
             }
           : {}),
         latest_change: alert.latest_change
-          ? redactHistory(alert.latest_change, hidden)
+          ? redactHistory(
+              {
+                ...alert.latest_change,
+                actor: told(principal, alert.latest_change.actor),
+              },
+              hidden,
+            )
           : null,
       };
     });
@@ -562,7 +584,10 @@ export function createTeamAlerts(deps: Deps) {
         );
         const visible = candidates.filter((_, index) => allowed[index]);
         const result = {
-          teams: visible.map((row) => row.team),
+          teams: visible.map(({ team }) => ({
+            ...team,
+            editors: team.editors.map((editor) => told(live, editor)),
+          })),
           team_alerts: await present(
             live,
             visible.flatMap((row) => row.alerts),
@@ -595,7 +620,9 @@ export function createTeamAlerts(deps: Deps) {
           ),
         );
         return {
-          history: history.map((h) => redactHistory(h, hidden)),
+          history: history.map((h) =>
+            redactHistory({ ...h, actor: told(live, h.actor) }, hidden),
+          ),
         };
       });
     },
@@ -713,7 +740,7 @@ export function createTeamAlerts(deps: Deps) {
                 alert: await readOne(client, live, target),
               };
             },
-            team,
+            { principal: live, team },
           );
         },
         input,
@@ -772,7 +799,7 @@ export function createTeamAlerts(deps: Deps) {
                 grain: rule.grain,
               })),
             }),
-            team,
+            { principal: live, team },
           );
         },
         undefined,

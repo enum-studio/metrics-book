@@ -18,7 +18,7 @@ export function personalAlertTools(server: McpServer, context: ToolContext) {
     "list_alert_recipients",
     {
       description:
-        "List active people available for a shared alert. Use person:<id> in draft_alert_rule. Continue with next_cursor when present.",
+        "List active people available for a shared alert, each with an id and a name, which can be null. Use person:<id> in draft_alert_rule. Continue with next_cursor when present.",
       inputSchema: recipientQuery,
       annotations: ANNOTATIONS,
     },

@@ -82,7 +82,7 @@ export function useReorderPins() {
 
 /**
  * Makes these metrics the person's metric pins, in this order; none leaves
- * the home to the project's key numbers. The api changes one pin at a time,
+ * the home to the standard key numbers. The api changes one pin at a time,
  * so a choice is added first, then what it left out is removed and the order
  * is set; the other way around where adding first would pass the limit. A
  * choice that cannot fit is refused before the first write. A failure on the

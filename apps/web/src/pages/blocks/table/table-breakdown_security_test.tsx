@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { meQuery } from "../../../shell/theme";
+import { close } from "../../test-open";
 import { notes, open, rows, TABLE } from "./test-breakdown";
 import { answer, parts, PARTS, served } from "./test-breakdown-client";
 
@@ -29,6 +30,40 @@ it("shows the refusal alone where the finer dimension is masked for the reader",
   // Neither a count of the parts nor a difference, which would be a total.
   expect(document.querySelector(".data-part")).toBeNull();
   expect(notes()).toEqual([]);
+});
+
+it("tells the reader of a public demo that parts are refused, and not why", async () => {
+  const REFUSED = "Parts by sub category cannot be shown.";
+  const LIMIT = "The result exceeds the public demo's byte allowance.";
+  for (const [status, error, message, said] of [
+    [403, "masked_field_use", "products.sub_category is masked.", REFUSED],
+    [403, "policy_tags.lineage_untagged", "sub_category is locked.", REFUSED],
+    [400, "engine_query_failed", "No field sub_category.", REFUSED],
+    [400, "demo_result_too_large", LIMIT, LIMIT],
+  ] as const) {
+    served.answer = () => ({ status, body: { error, message } });
+    await open(
+      OPEN,
+      undefined,
+      {},
+      (client) => {
+        client.setQueryData(meQuery.queryKey, {
+          kind: "anonymous",
+          id: "anonymous",
+          name: "Public demo",
+          email: "",
+          may_admin: false,
+          access_version: "v1",
+          theme: "system",
+        });
+      },
+      "anonymous",
+    );
+    expect(rows()[1]?.[0]).toBe(said);
+    expect(document.body.textContent).not.toContain("sub_category");
+    expect(document.body.textContent).not.toContain("Try again");
+    close();
+  }
 });
 
 it("leaves a withheld column out of the part read, and says nothing of it", async () => {

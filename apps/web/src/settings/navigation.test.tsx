@@ -47,18 +47,18 @@ it("links directly between personal and workspace settings in the demo", async (
       .map((link) => link.pathname),
   ).toEqual(["/settings/notifications"]);
 
-  const people = desktop.find((link) => link.pathname === "/admin/people");
+  const people = desktop.find((link) => link.pathname === "/admin/access");
   if (!people) throw new Error("Missing People navigation");
   await act(async () => {
     people.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(router.state.location.pathname).toBe("/admin/people");
+  expect(router.state.location.pathname).toBe("/admin/access");
   expect(
     links(selector)
       .filter((link) => link.getAttribute("aria-current") === "page")
       .map((link) => link.pathname),
-  ).toEqual(["/admin/people"]);
+  ).toEqual(["/admin/access"]);
 });
 
 it("provides personal settings and conceals workspace administration for a viewer", async () => {
@@ -93,7 +93,7 @@ it("uses the existing admin capability to show workspace settings", async () => 
       .filter((link) => link.pathname.startsWith("/admin/"))
       .map((link) => link.pathname),
   ).toEqual([
-    "/admin/people",
+    "/admin/access",
     "/admin/curation",
     "/admin/service-accounts",
     "/admin/connections",

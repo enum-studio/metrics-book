@@ -1,3 +1,4 @@
+import { createRowsChoice } from "./services/metric-rows-choice.js";
 import { createTeamAlerts } from "./services/team-alerts.js";
 import { createAlertEditors } from "./services/alert-editors.js";
 import {
@@ -855,6 +856,7 @@ const personalAlerts = createPersonalAlerts({
 });
 const app = createApp({
   queryLimiter: limiter,
+  rowsChoice: createRowsChoice({ pages, authorizer, datasets: catalog }),
   pageRead,
   openedPages,
   goals: createGoalsService({

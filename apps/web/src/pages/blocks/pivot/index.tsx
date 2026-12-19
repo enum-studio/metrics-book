@@ -42,7 +42,7 @@ import {
   pivotPartQuery,
   type PivotCell,
 } from "./data";
-import { usePageNameOf } from "../../value-names";
+import { usePageNameOf, usePageValueNames } from "../../value-names";
 import "./pivot.css";
 
 /**
@@ -331,6 +331,7 @@ export function PivotGrid({
   meanings?: Meanings;
 }) {
   const nameOf = usePageNameOf();
+  const valueNames = usePageValueNames();
   /** A cell's number, opening its rows when its labels can find them. */
   const number = (cell: PivotCell | undefined, by: PivotPart) => {
     const text = format(cell?.v);
@@ -356,6 +357,8 @@ export function PivotGrid({
   const first = partial || capped;
   const grid = pivotGrid(cells, {
     partial: first,
+    rowOrder: valueNames[pivot.rows]?.order,
+    columnOrder: valueNames[pivot.columns]?.order,
     // The column totals are read in full, so they name every column.
     columnLabels: totals?.columns.map((cell) => pivotLabel(cell.c)),
   });

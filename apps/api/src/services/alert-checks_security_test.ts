@@ -540,10 +540,35 @@ it("requires admin permission for test, previews each recipient and writes only 
   ]);
   const recipient: unknown = expect.objectContaining({
     recipient: session.user.id,
+    email: session.user.email,
     withheld: false,
   });
   const notifications: unknown = expect.arrayContaining([recipient]);
   expect(await result.json()).toMatchObject({ notifications });
+  // The same admin through another app is told who by id, never by address.
+  // A service account cannot test a rule: its audit row would name it as the
+  // preview actor, which must be a person.
+  const told = await worker.test(
+    {
+      kind: "person",
+      id: session.user.id,
+      roles: ["admin"],
+      attributes: {},
+      via: "api",
+      client_id: "another-app",
+      connection: {
+        kind: "oauth",
+        id: "another-app",
+        sessionId: null,
+        issuedAt: 0,
+        expiresAt: 0,
+      },
+    },
+    randomUUID(),
+    RULE.name,
+  );
+  expect(JSON.stringify(told)).toContain(session.user.id);
+  expect(JSON.stringify(told)).not.toContain(session.user.email);
   expect(
     (
       await pool.query(

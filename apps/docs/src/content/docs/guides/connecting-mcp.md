@@ -5,7 +5,7 @@ description: Connect Claude, Codex, Cursor or ChatGPT to the governed metrics wi
 
 Give your MCP client the connector URL of your Metrics Book deployment, such as `https://metrics.example.com/api/mcp`. The connector uses Streamable HTTP and OAuth. Each tool runs with the signed-in person's current roles.
 
-You need a running deployment, a sign-in provider and a database assignment managed by an admin through People or `mb access`. For local work, use the connector URL returned by `mb dev up --json`. A remote hosted client needs a URL it can reach; a loopback address on your laptop is not reachable from its servers.
+You need a running deployment, a sign-in provider and a database assignment managed by an admin through Access or `mb access`. For local work, use the connector URL returned by `mb dev up --json`. A remote hosted client needs a URL it can reach; a loopback address on your laptop is not reachable from its servers.
 
 ## Connect your client
 

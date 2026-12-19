@@ -73,8 +73,9 @@ function useFound(query: string, metrics: readonly Choice[]): Choice[] {
 /**
  * Chooses the home's key numbers: a search over the metrics the person may
  * see, and the chosen ones in their order. The choice is the person's metric
- * pins. Until they have one it starts as the project's own key numbers, and a
- * choice equal to those keeps no pins, so the home follows the project again.
+ * pins. Until they have one it starts as the standard key numbers, the team's
+ * or the project's, and a choice equal to those keeps no pins, so the home
+ * follows them again.
  * It stops at the numbers the home draws. A person who pinned more than that
  * from the metrics' own pages keeps them until they remove some.
  * Nothing is stored before Save.

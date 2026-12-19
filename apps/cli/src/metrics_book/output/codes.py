@@ -1130,6 +1130,15 @@ PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 
+# The columns metric_values.yml chooses for a list of rows: mb check and
+# mb metric columns.
+METRIC_VALUES_ROWS_UNKNOWN_MODEL: Final = "metric_values.rows_unknown_model"
+METRIC_VALUES_ROWS_NO_KEY: Final = "metric_values.rows_no_key"
+METRIC_VALUES_ROWS_REPEAT: Final = "metric_values.rows_repeat"
+METRIC_VALUES_ROWS_UNREACHABLE: Final = "metric_values.rows_unreachable"
+METRIC_VALUES_ROWS_TWO_WAY: Final = "metric_values.rows_two_way"
+METRIC_VALUES_ROWS_UNUSED: Final = "metric_values.rows_unused"
+
 NOTIFICATIONS_SECRET_MISSING: Final = "notifications.secret_missing"
 
 # Column policy tags: mb check's policy_tags check and mb tags.
@@ -1144,6 +1153,7 @@ POLICY_TAGS_DECLASSIFY_UNCHANGED: Final = "policy_tags.declassify_unchanged"
 POLICY_TAGS_DECLASSIFIED: Final = "policy_tags.declassified"
 POLICY_TAGS_NARROW_BY_TAGGED: Final = "policy_tags.narrow_by_tagged"
 POLICY_TAGS_SPLIT_BY_TAGGED: Final = "policy_tags.split_by_tagged"
+POLICY_TAGS_UNPLACED_DIMENSION: Final = "policy_tags.unplaced_dimension"
 POLICY_TAGS_TARGET_UNTAGGED: Final = "policy_tags.target_untagged"
 POLICY_TAGS_LATER_RUN_UNREAD: Final = "policy_tags.later_run_unread"
 POLICY_TAGS_VALUE_NAMES_TAGGED: Final = "policy_tags.value_names_tagged"

@@ -537,7 +537,7 @@ export default function Curation() {
     >
       <Breadcrumbs
         trail={[
-          { label: "People", link: { to: "/admin/people" } },
+          { label: "Access", link: { to: "/admin/access" } },
           { label: "Teams", link: { to: "/admin/curation" } },
           ...(team === undefined
             ? []

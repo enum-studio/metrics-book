@@ -1770,10 +1770,21 @@ it("derives entered_by and budgeted splits from live budget records", async () =
       "with inserted as (insert into record(type,attach_metric,attach_from,attach_to,attach_grain,narrow,created_by,created_by_kind) values('budget','total_net_sales_excl_vat',$1,$2,'month',$3::jsonb,'goals-test','person') returning id) insert into record_version(record_id,version,fields,author) select id,1,'{\"value\":1000}'::jsonb,'goals-test' from inserted",
       [start, end, JSON.stringify({ country: "DK" })],
     );
-    const answer = await application(fixture.datasets, now).goals(
-      person(["viewer"]),
-      { year, period: String(year), split: [`${SALES}:country`] },
-    );
+    const served = application(fixture.datasets, now);
+    const queries = vi.spyOn(pool, "query");
+    const answer = await served.goals(person(["viewer"]), {
+      year,
+      period: String(year),
+      split: [`${SALES}:country`],
+    });
+    // The budget records are read for their splits alone, so the database is
+    // asked for none of their authors' names.
+    expect(
+      queries.mock.calls.filter(([sql]) =>
+        JSON.stringify(sql).includes("having count(*)=1"),
+      ),
+    ).toHaveLength(0);
+    queries.mockRestore();
     expect(answer.tree[0]?.split).toEqual({
       dimensions: ["country"],
       entered_by: "country",

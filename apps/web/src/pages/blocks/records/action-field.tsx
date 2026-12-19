@@ -2,6 +2,7 @@ import { ApiError } from "../../../api/client";
 import { Select } from "../../../shell/page";
 import { sentence } from "../../../shell/text";
 import type { Action } from "./data";
+import { isLongText, LongText, ShortText } from "./long-text";
 
 type Field = Action["fields"][number];
 
@@ -22,7 +23,11 @@ export function fieldValues(
     const value = data.get(field.name);
     if (field.type === "bool") values[field.name] = data.has(field.name);
     else if (typeof value === "string" && value !== "")
-      values[field.name] = field.type === "number" ? Number(value) : value;
+      values[field.name] =
+        field.type === "number"
+          ? Number(value)
+          : // A form may send a text box's line breaks as two characters.
+            value.replaceAll("\r\n", "\n");
   }
   return values;
 }
@@ -42,9 +47,21 @@ export function ActionField({
   /** The value the record holds now, when it is being edited. */
   current?: unknown;
   error: Error | null;
-  /** A long text field is drawn as a box of several lines. */
+  /** Draws a box of several lines even where the field's limit is short. */
   multiline?: boolean;
 }) {
+  const refused =
+    error instanceof ApiError && error.detail?.field === field.name ? (
+      <span role="alert" className="text-worse">
+        {error.message} {error.detail.suggestion}
+      </span>
+    ) : null;
+  if (field.type === "text" && (multiline || isLongText(field)))
+    return (
+      <LongText field={field} defaultValue={textOf(current, false)}>
+        {refused}
+      </LongText>
+    );
   return (
     <label className="flex flex-col gap-1">
       <span>{sentence(field.name)}</span>
@@ -61,16 +78,8 @@ export function ActionField({
             </option>
           ))}
         </Select>
-      ) : field.type === "text" && multiline ? (
-        <textarea
-          className="field"
-          name={field.name}
-          rows={3}
-          defaultValue={textOf(current, false)}
-          required={field.required}
-          minLength={field.min}
-          maxLength={field.max}
-        />
+      ) : field.type === "text" ? (
+        <ShortText field={field} defaultValue={textOf(current, true)} />
       ) : (
         <input
           className="field"
@@ -87,7 +96,6 @@ export function ActionField({
                 : field.type
           }
           required={field.type === "bool" ? undefined : field.required}
-          maxLength={field.type === "text" ? field.max : undefined}
           min={field.type === "number" ? field.min : undefined}
           max={field.type === "number" ? field.max : undefined}
           step={field.type === "number" ? "any" : undefined}
@@ -98,11 +106,7 @@ export function ActionField({
           Use the person's sign-in ID.
         </small>
       )}
-      {error instanceof ApiError && error.detail?.field === field.name && (
-        <span role="alert" className="text-worse">
-          {error.message} {error.detail.suggestion}
-        </span>
-      )}
+      {refused}
     </label>
   );
 }
