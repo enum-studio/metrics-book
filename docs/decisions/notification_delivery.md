@@ -124,9 +124,17 @@ and it lists the values. Spec:
   can tell an admin that the alert fired. It is shown only while its reader is
   an admin, and the same reason comes at most once a calendar week. A message
   that the api did not decide in time is told too, because a daily alert's next
-  check looks at another day. So is one that a newer catalog overtook: a run
-  writes its catalog after its alerts are checked, so no other check follows.
+  check looks at another day. So is one that the catalog of another run or of a
+  deploy overtook, because no other check follows.
   `docs/security/threat_model.md` lists the cases that have no notice.
+- **An alert is checked when it is saved, and then after each data refresh.**
+  Saving a personal or team alert asks for a check at once, also while a data
+  run works. A data run asks for its check when it publishes, and the api
+  starts it when that run has written its catalog. Checked before, the message
+  named a generation that the same run replaced moments later, and a channel
+  never got it. A run that ended without a catalog, or whose runner is gone,
+  holds up no check. The runner's lock on its run tells which one is gone, so
+  there is no time limit to choose.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. A timeout counts as told, and so does one of Slack's

@@ -140,8 +140,72 @@ afterEach(async () => {
   await migrator.query("delete from metric_follower where metric_key=$1", [
     `${RULE.metric.dataset}.${RULE.metric.metric}`,
   ]);
+  await migrator.query(
+    "delete from catalog_sync where run_id=any($1::uuid[])",
+    [[...runs]],
+  );
   await migrator.query("delete from run where id=any($1::uuid[])", [[...runs]]);
   runs.clear();
+});
+
+it("checks a data run's alerts once its catalog is written, or once the run has ended", async () => {
+  const runner = await migrator.connect();
+  const status = async (check: string) => {
+    await worker.drain();
+    const { rows } = await pool.query<{ status: string; run_id: string }>(
+      "select status,run_id from alert_check where id=$1",
+      [check],
+    );
+    if (!rows[0]) throw new Error("Missing check");
+    return rows[0];
+  };
+  // The runner holds this lock for as long as it works on the run.
+  const start = async (check: string) => {
+    const { rows } = await migrator.query<{ run_id: string }>(
+      "update run set status='running' from alert_check c where c.id=$1 and run.id=c.run_id returning run.id as run_id",
+      [check],
+    );
+    const run = rows[0]?.run_id;
+    if (!run) throw new Error("Missing run");
+    await runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1))",
+      [run],
+    );
+    return run;
+  };
+  const catalog = (run: string, result: string) =>
+    migrator.query(
+      "insert into catalog_sync(run_id,git_sha,status,started_at,finished_at) values($1,'test',$2,now()-interval '1 day',now())",
+      [run, result],
+    );
+  try {
+    const published = await enqueue();
+    const run = await start(published);
+    expect((await status(published)).status).toBe("pending");
+    await catalog(run, "failed");
+    expect((await status(published)).status).toBe("pending");
+    await catalog(run, "skipped");
+    expect((await status(published)).status).toBe("passed");
+
+    const ended = await enqueue();
+    await start(ended);
+    expect((await status(ended)).status).toBe("pending");
+    await migrator.query(
+      "update run set status='failed' from alert_check c where c.id=$1 and run.id=c.run_id",
+      [ended],
+    );
+    expect((await status(ended)).status).toBe("passed");
+
+    // Its runner died: the row still says running, and nobody holds the lock.
+    const left = await enqueue();
+    await start(left);
+    expect((await status(left)).status).toBe("pending");
+    await runner.query("select pg_advisory_unlock_all()");
+    expect((await status(left)).status).toBe("passed");
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
+  }
 });
 
 it("notifies each active and authorized named person once across overlapping recipient selections", async () => {

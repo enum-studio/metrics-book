@@ -20,6 +20,7 @@ import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import type { MetricOwners } from "./metric-owners.js";
+import { RUN_STATUS } from "./models-state.js";
 import {
   notFound,
   ServiceError,
@@ -650,6 +651,19 @@ export function createNotifications(
   };
 }
 
+/**
+ * The pending checks that may be evaluated now. A saved alert is checked at
+ * once. A data run asks for its check when it publishes and writes its catalog
+ * after that, so its check waits for that catalog: evaluated before, a message
+ * would name a generation the same run replaces. A run that ended, or whose
+ * runner is gone, writes none, and its check goes ahead.
+ */
+const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id
+  from alert_check c left join run r on r.id=c.run_id
+  where c.status='pending' and (r.id is null or ${RUN_STATUS}<>'running'
+    or exists (select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
+  order by c.requested_at,c.id limit 20`;
+
 export function createAlertChecks(deps: {
   pool: pg.Pool;
   gitSha: string;
@@ -1073,9 +1087,7 @@ export function createAlertChecks(deps: {
         requested_at: Date;
         personal_rule_id: string | null;
         team_rule_id: string | null;
-      }>(
-        "select id,datasets,requested_at,personal_rule_id,team_rule_id from alert_check where status='pending' order by requested_at,id limit 20",
-      );
+      }>(DUE_CHECKS);
       for (const check of rows) {
         let evaluated = 0;
         let failures = 0;
