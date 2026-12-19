@@ -469,6 +469,10 @@
                 },
                 "tracking": { "type": "number" }
               }
+            },
+            "headings": {
+              "description": "The size of page and section titles: regular (28 and 15 px, semibold) or large (34 and 19 px, medium).",
+              "type": "string"
             }
           }
         },
@@ -523,13 +527,23 @@
               "properties": {
                 "layout": { "type": "string" },
                 "change": { "type": "string" },
-                "label": { "type": "string" }
+                "label": { "type": "string" },
+                "text": {
+                  "description": "The tile's name and change: regular or bold.",
+                  "type": "string"
+                }
               }
             },
             "segmented": {
               "type": "object",
               "additionalProperties": false,
-              "properties": { "style": { "type": "string" } }
+              "properties": {
+                "style": { "type": "string" },
+                "selected": {
+                  "description": "The chosen one of a row of choices: soft (the look's quiet mark) or filled (on accent).",
+                  "type": "string"
+                }
+              }
             },
             "nav_item": {
               "description": "The selected rail item: soft (on nav-highlight) or filled (on accent).",
@@ -548,12 +562,22 @@
               "additionalProperties": false,
               "properties": {
                 "numbered": { "type": "boolean" },
+                "rule": {
+                  "description": "Whether a line runs from a section's title to the edge: true (the default) or false.",
+                  "type": "boolean"
+                },
                 "number_font": { "type": "string" },
                 "number_style": { "type": "string" },
                 "number_colour": { "type": "string" }
               }
             },
             "strip": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "style": { "type": "string" } }
+            },
+            "table": {
+              "description": "Tables: lines (a thin frame, quiet rows) or card (the card's corners and shadow, taller rows, bold names and numbers).",
               "type": "object",
               "additionalProperties": false,
               "properties": { "style": { "type": "string" } }

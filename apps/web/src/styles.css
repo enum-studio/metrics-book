@@ -269,11 +269,21 @@
 @layer components {
   .page-title {
     @apply font-display text-heading font-semibold tracking-tight text-ink sm:text-title;
+    font-weight: var(--mb-weight-heading, 600);
     line-height: 1.2;
+  }
+
+  @media (width >= 640px) {
+    .page-title {
+      font-size: var(--mb-type-page, var(--mb-type-title));
+    }
   }
 
   .section-title {
     @apply font-display text-body font-semibold tracking-tight text-ink;
+    font-size: var(--mb-type-section, var(--mb-type-body));
+    font-weight: var(--mb-weight-heading, 600);
+    line-height: var(--mb-leading-section, var(--mb-leading-body));
   }
 
   /* On or off, drawn as a switch where a checkbox would read as a choice. */
@@ -969,6 +979,7 @@
   :root[data-segmented="pills"] .mb-segmented {
     gap: var(--mb-space-2);
     padding: 0;
+    border-radius: var(--radius-none);
     background: none;
   }
 
@@ -984,7 +995,7 @@
       [aria-current="page"]
     ) {
     border-color: var(--mb-accent);
-    background: var(--mb-accent-soft);
+    background: var(--mb-selected-ground, var(--mb-accent-soft));
     box-shadow: var(--shadow-none);
   }
 

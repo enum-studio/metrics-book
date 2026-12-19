@@ -98,6 +98,27 @@ mb brand apply look.yml --dry-run --json
 
 Another value is refused as `brand.component`, with the values that pass.
 
+## Headings, tiles, choices and tables
+
+Five look settings change how much something stands out. Each leaves the app
+and reports as they are until set:
+
+- `fonts.headings`: `regular` (default) or `large`, page and section titles at
+  34 and 19 px in place of 28 and 15.
+- `components.kpi_tiles.text`: `regular` (default) or `bold`, a tile's name
+  and change.
+- `components.segmented.selected`: `soft` (default) or `filled`, the chosen
+  one of a row of choices on `accent` with `accent-ink` text.
+- `components.section_titles.rule`: `true` (default) or `false`, the line
+  beside a section's title.
+- `components.table.style`: `lines` (default) or `card`, the card's corners
+  and shadow, taller rows, bold names and numbers.
+
+```bash
+printf 'fonts: {headings: large}\ncomponents:\n  table: {style: card}\n' > look.yml
+mb brand apply look.yml --dry-run --json
+```
+
 ## Glass on the floating layer
 
 `material`: `solid` (default) or `glass`, Apple's word (SwiftUI
