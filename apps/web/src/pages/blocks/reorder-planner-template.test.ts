@@ -22,6 +22,7 @@ async function draw(
   snapshot: boolean,
   onHand = 7,
   day: string | null = "2026-12-18",
+  dayState = "success",
 ) {
   const rows = Array.from({ length: count }, (_, i) => ({
     product_id: String(i),
@@ -36,7 +37,11 @@ async function draw(
     result: { rows },
     error: { message: "Stock unavailable" },
   };
-  const lastDay = { state: "success", result: { rows: [{ day }] } };
+  const lastDay = {
+    state: dayState,
+    result: dayState === "success" ? { rows: [{ day }] } : undefined,
+    error: { message: "Day unavailable" },
+  };
   const declared: string[] = [];
   let update: () => void = vi.fn();
   vi.stubGlobal("Anfra", {
@@ -96,6 +101,15 @@ it("asks for no stock when the warehouse holds no day", async () => {
   const { declared } = await draw(0, false, 7, null);
   expect(declared).toHaveLength(1);
   expect(document.body.textContent).toContain("No stock data for this period.");
+});
+
+it("shows a refused read of the last day and asks for no stock", async () => {
+  const { declared } = await draw(1, false, 7, null, "error");
+  expect(declared).toHaveLength(1);
+  expect(document.querySelector(".mb-error")?.textContent).toBe(
+    "Day unavailable",
+  );
+  expect(document.querySelector("select")?.disabled).toBe(true);
 });
 
 it("keeps a covered range and a refused query distinct on the screen", async () => {
