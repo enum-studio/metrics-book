@@ -86,10 +86,10 @@ const PREVIOUS: Rows = Array.from({ length: 11 }, (_, index) => [
   100 + index,
 ]);
 
-const open = async (current: Rows, search = "") => {
+const open = async (current: Rows, search = "", previous = PREVIOUS) => {
   served.parts = {
     "trend:0:current": current,
-    "trend:0:comparison": PREVIOUS,
+    "trend:0:comparison": previous,
   };
   await openAt(`/pages/sales/overview${search}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
@@ -121,30 +121,48 @@ const open = async (current: Rows, search = "") => {
       await new Promise((resolve) => setTimeout(resolve, 0));
   });
 };
-/** Each row of the trend's table: its month, this year's value and last year's. */
+/** Each row of the trend's table: month, this year's value, last year's and the change. */
 const rows = () =>
   [...document.querySelectorAll("tbody tr")].map((row) =>
-    [...row.querySelectorAll("th, td")]
-      .slice(0, 3)
-      .map((cell) => cell.textContent),
+    [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
   );
 
 it("sets last year's values against their own months where the history starts later", async () => {
   await open(CURRENT, "?trend.0.0.view=table");
   expect(rows()).toEqual([
-    ["Nov 2025", "210", "No value"],
-    ["Dec 2025", "211", "No value"],
-    ["Jan 2026", "212", "100"],
-    ["Feb 2026", "213", "101"],
-    ["Mar 2026", "214", "102"],
-    ["Apr 2026", "215", "103"],
-    ["May 2026", "216", "104"],
-    ["Jun 2026", "217", "105"],
-    ["Jul 2026", "218", "106"],
-    ["Aug 2026", "219", "107"],
-    ["Sep 2026", "220", "108"],
-    ["Oct 2026", "221", "109"],
-    ["Nov 2026", "222", "110"],
+    ["Nov 2025", "210", "No value", "No value"],
+    ["Dec 2025", "211", "No value", "No value"],
+    ["Jan 2026", "212", "100", "+112.0%"],
+    ["Feb 2026", "213", "101", "+110.9%"],
+    ["Mar 2026", "214", "102", "+109.8%"],
+    ["Apr 2026", "215", "103", "+108.7%"],
+    ["May 2026", "216", "104", "+107.7%"],
+    ["Jun 2026", "217", "105", "+106.7%"],
+    ["Jul 2026", "218", "106", "+105.7%"],
+    ["Aug 2026", "219", "107", "+104.7%"],
+    ["Sep 2026", "220", "108", "+103.7%"],
+    ["Oct 2026", "221", "109", "+102.8%"],
+    ["Nov 2026", "222", "110", "+101.8%"],
+  ]);
+});
+
+it("says no change only from 0 to 0, not where a value is missing", async () => {
+  await open(
+    [
+      [month(12), 0],
+      [month(13), 5],
+      [month(14), 7],
+    ],
+    "?trend.0.0.view=table",
+    [
+      [month(0), 0],
+      [month(1), 0],
+    ],
+  );
+  expect(rows()).toEqual([
+    ["Jan 2026", "0", "0", "No change"],
+    ["Feb 2026", "5", "0", "No value"],
+    ["Mar 2026", "7", "No value", "No value"],
   ]);
 });
 

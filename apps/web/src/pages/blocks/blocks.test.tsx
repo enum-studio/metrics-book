@@ -794,6 +794,48 @@ it("ends a windowed trend on a whole week and says which days it holds", async (
   ).toBe(false);
 });
 
+it("marks a note from a day without rows on the last day that has a value", async () => {
+  const note: Annotation = {
+    id: "a",
+    date: "2026-11-14",
+    to: null,
+    narrow: {},
+    text: "Price change",
+    author: "person-1",
+    author_name: null,
+    fields: { text: "Price change" },
+  };
+  fetched(() => Response.json({ records: [] }));
+  try {
+    await show(
+      [{ trend: { metrics: [SALES], grain: "day", compare: false } }],
+      (client) => {
+        client.setQueryData(
+          trendQuery(SALES, FILTERS, null, "day", false).queryKey,
+          {
+            ...TREND,
+            current: [
+              { date: "2026-11-13", value: 1 },
+              { date: "2026-11-14", value: null },
+              { date: "2026-11-15", value: 2 },
+            ],
+            previous: [],
+          },
+        );
+        client.setQueryData(
+          trendNotesQuery(SALES, FILTERS, null, "person:viewer").queryKey,
+          [note],
+        );
+      },
+    );
+    expect(
+      block("trend").querySelector("[data-line]")?.getAttribute("data-markers"),
+    ).toBe('[{"category":"2026-11-13","text":"Price change"}]');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("draws both signed-in trend lines and removes the note when the viewer becomes anonymous", async () => {
   const notes: Annotation[] = [
     {
