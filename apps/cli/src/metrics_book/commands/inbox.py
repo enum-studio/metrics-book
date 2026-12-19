@@ -39,7 +39,9 @@ def inbox(
     The answer groups the rows of this page per alert and period under
     `messages`: each has the rule, the period, the ids of its rows and how many
     are unread. An alert whose metric or severity changed within the period has
-    one message for each.
+    one message for each. A row of kind `delivery` tells an admin that an alert
+    did not reach its Slack channel: the alert, the channel, a `reason` and a
+    `message` in words, never a number.
 
     Examples: mb inbox --unread --json
     mb inbox --rule net_sales_down --period 2026-11-01 --json

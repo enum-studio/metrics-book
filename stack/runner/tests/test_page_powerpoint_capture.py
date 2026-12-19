@@ -65,6 +65,37 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
             with Image.open(BytesIO(trend.png)) as image:
                 assert image.size == (400, 200)
                 assert image.format == "PNG"
+            assert not table.opened
+            # An open row's parts are set in under it.
+            page.locator('[data-block="table"] tbody').evaluate(
+                "body => body.insertAdjacentHTML('beforeend',"
+                " '<tr class=\"data-part\"><td>Aarhus</td><td>4.10</td><td></td></tr>')"
+            )
+            opened = capture_page(page).sections[0].blocks[0]
+            assert opened.opened
+            assert opened.cells[-1] == ("    Aarhus", "4.10")
+            assert opened.closing == 0
+            page.locator("tr.data-part").evaluate(
+                'row => row.outerHTML = \'<tr class="data-note">'
+                '<td colspan="3" data-parts-left>Parts are not shown.</td></tr>\''
+            )
+            closed = capture_page(page).sections[0].blocks[0]
+            assert closed.closing == 1
+            assert not closed.opened
+            assert closed.cells[-1] == ("Parts are not shown.",)
+            # The Total stands before that line, as the page marks it either way.
+            for marked in ("data-table-total", 'class="table-total"'):
+                page.locator("tr.data-note").evaluate(
+                    "(note, marked) => { document.querySelectorAll('.added')"
+                    ".forEach(row => row.remove()); note.insertAdjacentHTML("
+                    "'beforebegin', `<tr ${marked}><td>Total</td><td>16.40</td>"
+                    "<td></td></tr>`); note.previousSibling.classList.add('added') }",
+                    marked,
+                )
+                both = capture_page(page).sections[0].blocks[0]
+                assert both.closing == 2
+                assert both.cells[-2][0] == "Total"
+            page.locator("tr.added").evaluate("row => row.remove()")
             # Capturing an empty/failure tile retains its visible state as an image.
             page.locator('[data-block="kpi_tiles"]').evaluate(
                 "block => block.innerHTML = '<div data-kpi-tile>No value</div>'"

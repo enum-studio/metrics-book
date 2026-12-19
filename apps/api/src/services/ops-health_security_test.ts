@@ -1294,6 +1294,33 @@ it("queued observations exclude completed legacy requests", async () => {
   }
 });
 
+it("an alert check that waits more than an hour fails the doctor", async () => {
+  const run = await seed("chain");
+  const id = randomUUID();
+  try {
+    await migrator.query(
+      "insert into alert_check(id,run_id,datasets,requested_at,attempts,not_before) values($1,$2,'{}',now()-interval '50 minutes',1,now()+interval '5 minutes')",
+      [id, run],
+    );
+    expect(field(await health().doctor(reader), "alert_checks")).toMatchObject({
+      value: "0",
+      passed: true,
+    });
+    await migrator.query(
+      "update alert_check set requested_at=now()-interval '61 minutes' where id=$1",
+      [id],
+    );
+    expect(field(await health().doctor(reader), "alert_checks")).toMatchObject({
+      value: "1",
+      passed: false,
+      evidence: "measured",
+      suggestion: "On the server, the api container's `docker logs` say why.",
+    });
+  } finally {
+    await migrator.query("delete from alert_check where id=$1", [id]);
+  }
+});
+
 it("container health reports unhealthy and missing services together", async () => {
   containerHealth = { api: 0, anfra: 1, cerbos: 1, jobs: 1 };
   expect(field(await health().doctor(reader), "containers")).toMatchObject({

@@ -42,8 +42,8 @@ def test_alert(
     omit the number, change and group values. The failures count reports refused
     evaluations, which cannot be treated as quiet rules. Channels says for each
     Slack channel the rule names whether it would get the alert, or why it gets
-    nothing: dataset_closed, row_rule, policy_tag or unavailable. It is empty
-    with --as.
+    nothing: dataset_closed, row_rule, policy_tag, too_many_groups or
+    unavailable. It is empty with --as.
 
     Example: mb alerts test net_sales_down --dry-run --json
     """
