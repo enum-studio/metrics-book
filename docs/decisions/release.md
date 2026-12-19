@@ -5,7 +5,7 @@ These are the Phase 10 release decisions. The release workflow and packaging are
 Before tagging the merge commit, three things pass on that commit:
 
 1. `uv run python apps/cli/scripts/release.py verify <version>`, which checks that every version source names the version.
-2. `release_dry_run.py --version <version>`, which builds the release and starts its api image (A light dry run, below).
+2. `release_dry_run.py --version <version>`, which builds the release and starts its api image, with `--native-only` on a test server (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
 
 No full suite runs at a release. `release.py verify --heavy` runs one when a maintainer asks for it: `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
@@ -22,6 +22,8 @@ E2e runs outside `mb check` because the full release proof can exceed its delibe
 **`release_dry_run.py` builds and checks the release and runs no test suite.** It proves the registry, the builder, both images with their attestations and signatures, that the api image starts, the wheel and sdist with `mb check` in a new project, both npm packages and the docs archive. Its `--heavy` flag first runs `verify_heavy_proofs`, as `release.py verify --heavy` does. On 17 December 2026 the 0.5.19 dry run spent over 40 minutes in `mb check --all` and the end-to-end suite before building anything, and Martin ruled full suites out of a release: a release gets the targeted VM runs named at the top of this file, and the build-only dry run took under 8 minutes on the test VM.
 
 **The dry run starts the native api image with no network and no environment.** It runs `node dist/db/migrate.js` and `node dist/main.js`, as the image's CMD does, each in a container of its own name, and passes only when each gets as far as refusing its first missing setting (`Error: <NAME> is not set`). It fails with `dry_run.api_image_start` on `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_PATH_NOT_EXPORTED` or `SyntaxError`, matched on the output rather than the exit code, and names a failed pull, a container Docker could not start and an entry past 300 seconds apart from those. 0.5.19 shipped an api image that crashed at its first import (#751): no step a tag required started the image. The check proves what the api imports at start; a module it loads later, on a request, is not covered.
+
+**On the test servers the proof is `--native-only`.** They are amd64, where the arm64 images build under emulation: on 19 December 2026 a two-platform dry run did not finish within a proof's 60 minutes, and the same commit passed with `--native-only` in 4 minutes. The release workflow still builds both platforms, each on a native runner.
 
 **One dry run at a time on a Docker host.** Its registry and builder have fixed names, so a second run refuses with `dry_run.already_running` before it makes anything, and a run removes only a registry or builder its own create made. On 17 December 2026 a second run's cleanup removed the registry of a 0.5.20 dry run in progress.
 

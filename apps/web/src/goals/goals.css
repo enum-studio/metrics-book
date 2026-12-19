@@ -62,7 +62,6 @@
    sorted column says which way as the data table's headings do: drawn, not
    read, since the header announces its own aria-sort. */
 .goal-sort {
-  font: inherit;
   color: inherit;
   text-align: inherit;
   background: none;
