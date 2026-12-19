@@ -102,10 +102,17 @@ const off = () =>
   area()?.querySelector("button")?.getAttribute("aria-disabled") === "true";
 // The shell keeps closed dialogs of its own.
 const dialog = () => document.querySelector("dialog[open]");
-const settled = () =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+/**
+ * Waits until the page shows what has been answered. An answer reaches the page
+ * through timers the query client sets only after the answer's promises ran, so a
+ * single timer set here could fire before them.
+ */
+const settled = async () => {
+  for (let turn = 0; turn < 5; turn += 1)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+};
 const press = async (name: string) => {
   await act(async () => {
     for (const button of document.querySelectorAll("button"))
