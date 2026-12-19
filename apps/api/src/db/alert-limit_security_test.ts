@@ -78,11 +78,25 @@ async function personalRule(limit: Limit): Promise<Rule> {
   const name = `personal_${rows[0].id.replaceAll("-", "")}`;
   return { ...rows[0], name, limit, personal: true };
 }
-const setPersonalLimit = async (rule: Rule, limit: unknown, who = "member") =>
+const setPersonalLimit = async (
+  rule: Rule,
+  limit: unknown,
+  who = "member",
+  {
+    session = `${who}-session`,
+    via = "cli",
+  }: { session?: string | null; via?: string | null } = {},
+) =>
   (
     await api.query<{ changed: boolean }>(
-      "select alert_personal_limit($1,$2,$3::jsonb,'monday') as changed",
-      [who, rule.id, limit === null ? null : JSON.stringify(limit)],
+      "select alert_personal_limit($1,$4,$5,null,gen_random_uuid(),$2,$3::jsonb,'monday') as changed",
+      [
+        who,
+        rule.id,
+        limit === null ? null : JSON.stringify(limit),
+        session,
+        via,
+      ],
     )
   ).rows[0]?.changed;
 
@@ -327,23 +341,53 @@ it("keeps the bounds of a limit in the database, for a person's and a team's ale
     ).rejects.toMatchObject({ code: "42501" });
 });
 
-it("refuses a message that names another limit than its rule", async () => {
+const queuedLimits = async (rule: Rule) =>
+  (
+    await owner.query<{ state: Record<string, unknown> }>(
+      `select e.state from alert_message_event e join alert_message m on m.id=e.message_id
+        where m.rule=$1 order by m.period`,
+      [rule.name],
+    )
+  ).rows.map(({ state: queued }) => {
+    expect(queued).not.toHaveProperty("week_starts");
+    return queued.message_limit;
+  });
+
+it("gives a message the limit of its rule, whatever the call says", async () => {
   const rule = await teamRule({ count: 1, per: "day" });
-  for (const limit of [
-    null,
-    { count: 100, per: "day", week_starts: "monday" },
-    { count: 1, per: "day", week_starts: "someday" },
-    { count: 1, per: "day" },
-  ])
-    await expect(
-      tell(rule, day(1), { state: { message_limit: limit } }),
-    ).rejects.toMatchObject({ code: "22023" });
+  const said = [
+    { message_limit: null },
+    { message_limit: null, week_starts: "sunday" },
+    { message_limit: { count: 100, per: "day", week_starts: "monday" } },
+  ];
+  for (const [index, state] of said.entries())
+    await tell(rule, day(index + 1), { state });
+  expect(await queuedLimits(rule)).toEqual(
+    ["monday", "sunday", "monday"].map((week_starts) => ({
+      count: 1,
+      per: "day",
+      week_starts,
+    })),
+  );
+  expect(await sendAll()).toEqual(["member email last:day"]);
+
   const free = await teamRule();
-  await expect(
-    tell(free, day(1), {
-      state: { message_limit: stateLimit({ count: 1, per: "day" }) },
-    }),
-  ).rejects.toMatchObject({ code: "22023" });
+  await tell(free, day(1), {
+    state: { message_limit: stateLimit({ count: 1, per: "day" }) },
+  });
+  expect(await queuedLimits(free)).toEqual([null]);
+  expect(await sendAll()).toEqual(["member email"]);
+
+  // What does not fit is still refused.
+  for (const state of [
+    { message_limit: { count: 1, per: "day", week_starts: "someday" } },
+    { message_limit: { count: 1, per: "day" } },
+    { week_starts: "someday" },
+    { week_starts: 1 },
+  ])
+    await expect(tell(rule, day(9), { state })).rejects.toMatchObject({
+      code: "22023",
+    });
 });
 
 it("sends a person as many messages as the limit allows, and says which is the last", async () => {
@@ -440,6 +484,8 @@ it("does not count a message that was surely refused, and counts one that may ha
     "address",
     "channel_disabled",
     "provider_refused",
+    // Such as without a token: nothing was posted.
+    "invalid",
   ].entries()) {
     await tell(rule, day(index + 1));
     expect(await sendAll(refused)).toEqual(["member email last:month"]);
@@ -449,12 +495,12 @@ it("does not count a message that was surely refused, and counts one that may ha
   expect(await sendAll("slack_user_not_found")).toEqual([
     "member slack last:month",
   ]);
-  for (const [first, options] of [
-    [6, {}],
-    [16, slack],
+  for (const [first, options, unknown] of [
+    [6, {}, "timeout"],
+    [16, slack, "callback"],
   ] as const) {
     await tell(rule, day(first), options);
-    expect(await sendAll("timeout")).toHaveLength(1);
+    expect(await sendAll(unknown)).toHaveLength(1);
     // Nobody knows that the last line arrived, so one more says it, and no more.
     await tell(rule, day(first + 1), options);
     expect(await sendAll()).toEqual([expect.stringContaining("last:month")]);
@@ -626,8 +672,30 @@ it("changes the limit of a person's own alert in place, with the messages that w
   // No new revision, so nothing told is told again, and no check is asked for.
   expect(await stored()).toEqual({ ...before, limit: raised });
   expect(await sendAll()).toEqual(["member email", "member email last:month"]);
-  // A check that read the old limit is refused, so its next try reads the new one.
-  await expect(tell(rule, day(9))).rejects.toMatchObject({ code: "22023" });
+  // A check that read the old limit holds the new one all the same, and goes on.
+  await tell(rule, day(9));
+  expect((await queuedLimits(rule)).at(-1)).toEqual(stateLimit(raised));
+  expect(await sendAll()).toEqual([]);
+  // Each change is in the audit with its limit, in the same transaction.
+  const audited = async () =>
+    (
+      await owner.query<Record<string, unknown>>(
+        `select principal_id as who,session_id as session,via,action,resource_kind as kind,decision,"after"
+          from audit_event where resource_id=$1 order by at`,
+        [rule.id],
+      )
+    ).rows;
+  expect(await audited()).toEqual([
+    {
+      who: "member",
+      session: "member-session",
+      via: "cli",
+      action: "update",
+      kind: "personal_alert",
+      decision: "allow",
+      after: { max_messages: raised },
+    },
+  ]);
 
   rule = { ...rule, limit: raised };
   await tell(rule, day(3));
@@ -643,6 +711,7 @@ it("changes the limit of a person's own alert in place, with the messages that w
   expect(await sendAll()).toEqual([]);
 
   // Only its owner's, and only within the bounds.
+  const changes = (await audited()).length;
   expect(await setPersonalLimit(rule, null, "editor")).toBe(false);
   const team = await teamRule({ count: 1, per: "month" });
   expect(await setPersonalLimit(team, null)).toBe(false);
@@ -652,6 +721,53 @@ it("changes the limit of a person's own alert in place, with the messages that w
       constraint: "personal_alert_rule_max_messages",
     });
   expect((await stored())?.limit).toEqual({ count: 1, per: "month" });
+  expect(await audited()).toHaveLength(changes);
+});
+
+it("changes a person's limit for their own live session only", async () => {
+  const rule = await personalRule(null);
+  await owner.query(`insert into session(id,user_id,token,expires_at,updated_at,impersonated_by) values
+    ('limit-seen','member','synthetic-limit-seen',now()+interval '10 minutes',now(),'admin'),
+    ('limit-over','member','synthetic-limit-over',now()-interval '1 minute',now(),null)`);
+  const limit: Limit = { count: 1, per: "day" };
+  const refused = { code: "42501", constraint: "alert_limit_person" };
+  const unchanged = async () => {
+    expect(
+      (
+        await owner.query(
+          `select r.max_messages,(select count(*)::int from audit_event where resource_id=$1::text) as audited
+            from personal_alert_rule r where r.id=$1::uuid`,
+          [rule.id],
+        )
+      ).rows,
+    ).toEqual([{ max_messages: null, audited: 0 }]);
+  };
+  for (const as of [
+    { session: "limit-seen" },
+    { session: "limit-over" },
+    { session: "editor-session" },
+    { session: "unknown" },
+    { session: null },
+    { via: "mcp" },
+    { via: null },
+  ])
+    await expect(
+      setPersonalLimit(rule, limit, "member", as),
+      JSON.stringify(as),
+    ).rejects.toMatchObject(refused);
+  await owner.query(
+    `update "user" set banned=true,ban_reason='test' where id='member'`,
+  );
+  try {
+    await expect(setPersonalLimit(rule, limit)).rejects.toMatchObject(refused);
+  } finally {
+    await owner.query(
+      `update "user" set banned=false,ban_reason=null where id='member'`,
+    );
+  }
+  await unchanged();
+  // Control: the same change with the owner's own session.
+  expect(await setPersonalLimit(rule, limit)).toBe(true);
 });
 
 it("tells in a new window what the limit held back, and keeps one held event", async () => {
@@ -808,31 +924,35 @@ it("lets a daily digest through whatever the limit, and counts none of it", asyn
   expect(await tell(rule, day(6))).toMatchObject({ inbox: 1, digest: true });
 });
 
-it("shows in the inbox what comes up while the last message is being sent", async () => {
-  const limited = await personalRule({ count: 1, per: "month" });
-  const unlimited = await personalRule(null);
-  for (const rule of [limited, unlimited]) {
-    // A person who chose email alone for this alert.
-    await owner.query(
-      "update notification_setting set rule_channels=rule_channels||jsonb_build_object($1::text,array['email']) where user_id='member'",
-      [rule.name],
-    );
-    await tell(rule, day(1));
-    const claim = await takeMessage();
-    if (!claim) throw new Error("Missing claim");
-    await tell(rule, day(1), { groups: ["DK", "SE"] });
-    await deliver(claim);
-  }
-  const shown = async (rule: Rule) =>
-    (
-      await owner.query<{ country: string }>(
-        `select "group"->>'country' as country from notification where rule=$1 and inbox_visible order by 1`,
-        [rule.name],
-      )
-    ).rows.map(({ country }) => country);
-  expect(await shown(limited)).toEqual(["SE"]);
-  expect(await shown(unlimited)).toEqual([]);
-});
+it.each(["email", "slack"])(
+  "shows in the inbox what comes up while the last message is being sent by %s",
+  async (channel) => {
+    const limited = await personalRule({ count: 1, per: "month" });
+    const unlimited = await personalRule(null);
+    for (const rule of [limited, unlimited]) {
+      // A person who chose this channel alone for this alert.
+      await owner.query(
+        "update notification_setting set rule_channels=rule_channels||jsonb_build_object($1::text,array[$2::text]) where user_id='member'",
+        [rule.name, channel],
+      );
+      const channels = [channel];
+      await tell(rule, day(1), { channels });
+      const claim = await takeMessage();
+      if (!claim) throw new Error("Missing claim");
+      await tell(rule, day(1), { channels, groups: ["DK", "SE"] });
+      await deliver(claim);
+    }
+    const shown = async (rule: Rule) =>
+      (
+        await owner.query<{ country: string }>(
+          `select "group"->>'country' as country from notification where rule=$1 and inbox_visible order by 1`,
+          [rule.name],
+        )
+      ).rows.map(({ country }) => country);
+    expect(await shown(limited)).toEqual(["SE"]);
+    expect(await shown(unlimited)).toEqual([]);
+  },
+);
 
 async function channelCheck() {
   const run = randomUUID();
@@ -1262,6 +1382,33 @@ it("goes back to the schema of 0149 with its down migration, and keeps what it c
           )
         ).rows,
       ).toEqual([{ was: { label: "A" }, is: { label: "B" } }]);
+    },
+  );
+});
+
+it("goes back to the schema of 0151 with the down migration of 0152", async () => {
+  let before: string[] = [];
+  await withMigrationDatabase(
+    "alert_limit_before_fixes",
+    "0151_run_now",
+    async ({ owner: migrating, migrateUp }) => {
+      await migrateUp();
+      before = await shape(migrating);
+    },
+  );
+  await withMigrationDatabase(
+    "alert_limit_fixes",
+    "0152_alert_limit_fixes",
+    async ({ owner: migrating, migrateUp }) => {
+      await migrateUp();
+      expect(await shape(migrating)).not.toEqual(before);
+      const down = await readFile(
+        "drizzle/down/0152_alert_limit_fixes.sql",
+        "utf8",
+      );
+      for (const statement of down.split("--> statement-breakpoint"))
+        if (statement.trim()) await migrating.query(statement);
+      expect(await shape(migrating)).toEqual(before);
     },
   );
 });

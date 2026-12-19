@@ -692,7 +692,8 @@ async def send_message(
         result = await SyncSender(operation, operation.origin).send(
             key, body, credential, acknowledge=email_answer
         )
-        return result.reason, _kept(reference, result.reason, token)
+        reason = _posted(result.reason)
+        return reason, _kept(reference, reason, token)
 
     if kind == "changed":
         # A reply goes only to the reference the database stored, never to
@@ -776,7 +777,8 @@ async def send_message(
     result = await SyncSender(operation, operation.origin).send(
         key, json.dumps(message).encode(), credential, acknowledge=post_answer
     )
-    return result.reason, _kept(reference, result.reason, token)
+    reason = _posted(result.reason)
+    return reason, _kept(reference, reason, token)
 
 
 async def send_channel_message(
@@ -879,10 +881,8 @@ async def send_channel_message(
     if result.status == 429:
         # Slack took nothing: the database lets the message wait and go again.
         return "slack_busy", {}
-    if result.reason == "invalid":
-        # Slack's answer did not fit the sender, after the message left.
-        return "callback", {}
-    return result.reason, _kept(reference, result.reason, token)
+    reason = _posted(result.reason)
+    return reason, _kept(reference, reason, token)
 
 
 def _slack_refusal(answer: Mapping[str, object]) -> str:
@@ -938,6 +938,13 @@ async def _slack_channel(channel: str, key: str, credential: str) -> str:
     if result.reason != "ok" or len(found) != 1:
         return "slack_channel_unchecked"
     return found[0]
+
+
+def _posted(reason: str) -> str:
+    """What a post ended as. `invalid` says everywhere else that nothing left,
+    and uses up none of an alert's limit. Here the provider's answer did not fit
+    the sender, after the message left."""
+    return "callback" if reason == "invalid" else reason
 
 
 def _kept(reference: Reference, reason: str, token: str) -> Reference:

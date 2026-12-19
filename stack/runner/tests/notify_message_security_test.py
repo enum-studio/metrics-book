@@ -29,6 +29,7 @@ from metrics_book_runner.notify_lane import (
     deliver_next,
     message,
 )
+from metrics_book_runner.sync_sender import SendResult
 
 HANDLE = "6a1d3c52-0000-4000-8000-000000000001"
 LEGACY_HANDLE = "6a1d3c52-0000-4000-8000-000000000002"
@@ -635,6 +636,35 @@ def test_a_link_that_could_end_slack_markup_is_left_out(
     ]
     assert json.loads(requests[4][1])["text"] == EMAIL["text"]
     assert all(b"evil.example>" not in raw for _, raw in requests)
+
+
+@pytest.mark.parametrize(
+    ("event", "posting"),
+    [
+        (release, "slack_message"),
+        (email_release, "resend_email"),
+    ],
+)
+def test_an_answer_that_does_not_fit_after_the_post_is_not_a_refusal(
+    providers, monkeypatch: pytest.MonkeyPatch, event, posting: str
+) -> None:
+    real = notify_lane.SyncSender
+
+    def answering(name: str) -> None:
+        class Answering(real):  # type: ignore[misc, valid-type]
+            async def send(self, *args: Any, **kwargs: Any) -> SendResult:
+                if self._descriptor.name == name:
+                    return SendResult("invalid", 200, 1, 1, 1)
+                return await super().send(*args, **kwargs)
+
+        monkeypatch.setattr(notify_lane, "SyncSender", Answering)
+
+    # `invalid` uses up none of a limit, so it may only say that nothing left.
+    answering(posting)
+    assert sent(event()).finished() == [(HANDLE, "callback", "{}")]
+    if posting == "slack_message":
+        answering("slack_lookup")
+        assert sent(event()).finished() == [(HANDLE, "invalid", "{}")]
 
 
 def test_a_disabled_channel_or_missing_credential_sends_nothing(providers) -> None:

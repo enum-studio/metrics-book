@@ -154,7 +154,8 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "FUNCTION public alert_message_limit_valid(jsonb) migrator",
         "FUNCTION public alert_limit_start(jsonb, text, timestamp with time zone) "
         "migrator",
-        "FUNCTION public alert_personal_limit(text, uuid, jsonb, text) migrator",
+        "FUNCTION public alert_personal_limit(text, text, text, text, uuid, uuid, "
+        "jsonb, text) migrator",
         "FUNCTION public alert_channel_unsent(text) migrator",
         "FUNCTION public policy_tag_lineage_record(uuid, boolean, jsonb, jsonb) "
         "migrator",
