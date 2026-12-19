@@ -34,7 +34,6 @@ LINES = [
     "mb secrets {v} X",
     "mb   secrets  {v} X",
     "cd x && mb secrets {v} X",
-    "VAR=1 mb secrets {v} X",
     "mb --json secrets {v} X",
     "uv run mb secrets {v} X",
     "uv run mb --json secrets {v} X",
@@ -51,7 +50,10 @@ ASKED_ONLY_LINES = [
 ]
 # Projects also guard the Python module invocation. The wrapped mb secrets remove
 # glob is in the core's own list, so every copy carries it through the core.
-WIDE_GLOBS = ["Bash(*metrics_book *secrets *)"]
+WIDE_GLOBS = [
+    "Bash(python* -m metrics_book *secrets *)",
+    "Bash(uv run python* -m metrics_book *secrets *)",
+]
 WRAPPED_LINES = [
     "/usr/bin/env X=1 mb secrets {v} X",
     "/usr/bin/timeout 60 mb secrets {v} X",
@@ -151,6 +153,26 @@ def test_claude_code_does_not_ask_for_the_read_only_commands(
 ) -> None:
     ask = json.loads((repo_root / path).read_text())["permissions"]["ask"]
     command = line.format(v=verb)
+
+    assert not [rule for rule in ask if claude_matches(rule, command)], command
+
+
+SCRIPTS = [
+    "python3 - <<'X'\nprint('mb secrets: dry-run')\nX",
+    'git commit -m "Let mb list secrets, and run the check"',
+    "rg -n 'mb access people create' docs",
+    "ssh host 'cat mb.log | grep secrets; date; ./run.sh'",
+]
+
+
+@pytest.mark.parametrize("path", CLAUDE)
+@pytest.mark.parametrize("command", SCRIPTS)
+def test_claude_code_does_not_ask_for_a_command_that_only_mentions_mb(
+    repo_root: Path, path: str, command: str
+) -> None:
+    """Rules that began with `*` asked about 702 commands in three weeks, and at
+    most 87 of them called `mb`. A prompt a person always accepts guards nothing."""
+    ask = json.loads((repo_root / path).read_text())["permissions"]["ask"]
 
     assert not [rule for rule in ask if claude_matches(rule, command)], command
 
