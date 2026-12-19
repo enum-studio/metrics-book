@@ -563,6 +563,7 @@ it("queues nothing for a dataset with a row rule", async () => {
   await owner.query(
     `update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true') where id='dataset:sales'`,
   );
+  // Not a check to repeat: the catalog is the current one.
   expect(await queue(["DK"])).toBe(false);
   expect(await events()).toEqual([]);
 });

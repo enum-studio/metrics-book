@@ -1133,6 +1133,12 @@ export function createAlertChecks(deps: {
         let lasting = 0;
         let followUps = check.failures;
         const retryAfter = RETRY_AFTER[check.attempts];
+        const configured =
+          check.personal_rule_id === null && check.team_rule_id === null
+            ? deps.rules.filter((rule) =>
+                check.datasets.includes(rule.metric.dataset),
+              )
+            : [];
         const deliveries: {
           rule: CatalogAlertRule;
           notice: Notice;
@@ -1161,18 +1167,6 @@ export function createAlertChecks(deps: {
             );
             continue;
           }
-          const configured =
-            check.personal_rule_id === null && check.team_rule_id === null
-              ? deps.rules
-                  .filter((rule) =>
-                    check.datasets.includes(rule.metric.dataset),
-                  )
-                  .map((rule) => ({
-                    rule,
-                    personal: undefined,
-                    team: undefined,
-                  }))
-              : [];
           const resolved = await recipients(
             check.id,
             configured.length > 0 || teams.length > 0
@@ -1181,7 +1175,11 @@ export function createAlertChecks(deps: {
           );
           failures += resolved.failures;
           for (const { rule, personal: scoped, team } of [
-            ...configured,
+            ...configured.map((rule) => ({
+              rule,
+              personal: undefined,
+              team: undefined,
+            })),
             ...personal.map((entry) => ({
               rule: entry.rule,
               personal: entry,
@@ -1274,16 +1272,6 @@ export function createAlertChecks(deps: {
               failures++;
               failure(check.id, rule.name, error);
             }
-            if (!scoped && !team) {
-              const queued = await queueForChannels(
-                client,
-                check,
-                rule,
-                retryAfter === undefined,
-              );
-              failures += queued.failures;
-              lasting += queued.lasting;
-            }
           }
           // A refused follow-up must never suppress a notification or another rule.
           const opened = new Map<string, string | null>();
@@ -1330,6 +1318,18 @@ export function createAlertChecks(deps: {
         } catch (error) {
           failures++;
           failure(check.id, "recipients", error);
+        }
+        // After the people and outside their try: what keeps a person's read
+        // from starting must not leave a channel without a message or a reason.
+        for (const rule of configured) {
+          const queued = await queueForChannels(
+            client,
+            check,
+            rule,
+            retryAfter === undefined,
+          );
+          failures += queued.failures;
+          lasting += queued.lasting;
         }
         if (failures > lasting && retryAfter !== undefined) {
           await client.query(

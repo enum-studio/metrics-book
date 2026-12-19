@@ -252,7 +252,9 @@ begin
       );
   if not found then
     -- The alert was read before the catalog changed. A value the channel was never told
-    -- fails the check, which then reads the alert again.
+    -- fails the check, which then reads the alert again. On the current catalog the
+    -- dataset has a row rule, which no later read changes.
+    if public.alert_channel_current(current_state) then return false; end if;
     told=public.alert_channel_told(channel_name,rule_name,target_period,current_state);
     if exists (select from jsonb_array_elements(current_state->'over') c
         where not exists (select from jsonb_array_elements(told) p where p=c->'group')) then
