@@ -338,6 +338,8 @@ export const CATALOG_STATEMENTS = {
 const ACTIVE_JOINS_STATEMENT = `select id, jsonb_build_array(attrs->'from'->>'model', attrs->'to'->>'model') as pair
      from catalog_node where kind = 'relationship' and dataset = $1 and attrs->>'active' <> 'false'
     order by id`;
+/** $1 dataset. The name of every metric, hidden or not. */
+const METRIC_NAMES_STATEMENT = `select name from catalog_node where kind = 'metric' and dataset = $1 order by id`;
 
 /**
  * The statements a snapshot answers from the kept catalog graph's rows: each
@@ -352,6 +354,7 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   TAG_POLICIES_STATEMENT,
   MODELS_STATEMENT,
   ACTIVE_JOINS_STATEMENT,
+  METRIC_NAMES_STATEMENT,
   SHOWN_COLUMNS_STATEMENT,
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
@@ -454,7 +457,6 @@ export type MetricEdges = {
 
 /** A dimension's definition that is one column of its model's own table. */
 const PLAIN_COLUMN = /^\s*\{\{\s*#SOURCE\.("?)\w+\1\s*\}\}\s*$/u;
-
 /**
  * What a list of rows is planned from (metric-rows.ts): every model's fields,
  * the hidden ones too, since a row's key or the key of what it points at often
@@ -465,6 +467,8 @@ export type RowSchema = {
   models: {
     name: string;
     label: string | null;
+    /** What each measure's definition names, as `reads` of a field. */
+    measures: Record<string, string[] | null>;
     fields: {
       name: string;
       label: string | null;
@@ -473,6 +477,12 @@ export type RowSchema = {
       primary_key: boolean;
       /** Worked out by its definition, which may hold a total, and no plain column. */
       calculated: boolean;
+      /**
+       * The fields and measures its definition names, as model.field. Null where
+       * one is not certain: a metric, a model named whole, a word nothing here
+       * has, or a definition the catalog sync could not read (row_columns.py).
+       */
+      reads: string[] | null;
       tags: PolicyTagNote[];
       /** Locked for everyone until the project declares the tag in git. */
       locked: boolean;
@@ -1429,10 +1439,49 @@ function catalogService(
             const intervals = new Set(
               interval_joins.map(([a, b]) => JSON.stringify([a, b])),
             );
+            const { rows: metricNames } = await db.query<{ name: string }>(
+              METRIC_NAMES_STATEMENT,
+              [name],
+            );
+            // A bare word may be one of these, also where a field has its name.
+            const taken = new Set(
+              [...metricNames, ...shown].map((each) => each.name.toLowerCase()),
+            );
+            const named = new Map(
+              [
+                ...shown.flatMap((model) =>
+                  Object.keys(model.attrs.measure_reads).map(
+                    (measure) => `${model.name}.${measure}`,
+                  ),
+                ),
+                ...[...located.values()].map(
+                  ({ model, field }) => `${model}.${field}`,
+                ),
+              ].map((each) => [each.toLowerCase(), each]),
+            );
+            /** The names the sync found in a definition, or null if not certain. */
+            const readsOf = (model: string, names: string[] | null) => {
+              const found = names?.map((name) =>
+                taken.has(name.toLowerCase())
+                  ? undefined
+                  : named.get(
+                      (name.includes(".")
+                        ? name
+                        : `${model}.${name}`
+                      ).toLowerCase(),
+                    ),
+              );
+              return found?.every((at) => at !== undefined) ? found : null;
+            };
             const answer: RowSchema = {
               models: shown.map((model) => ({
                 name: model.name,
                 label: model.label,
+                measures: Object.fromEntries(
+                  Object.entries(model.attrs.measure_reads).map(
+                    ([measure, names]) => [measure, readsOf(model.name, names)],
+                  ),
+                ),
                 fields: (byModel.get(model.id) ?? []).map(
                   ({ name, label, attrs }) => ({
                     name,
@@ -1443,6 +1492,15 @@ function catalogService(
                     // Without a definition anfra reads the column of its name.
                     calculated:
                       attrs.aql !== null && !PLAIN_COLUMN.test(attrs.aql),
+                    // An older runner's catalog tells of a plain column alone.
+                    reads: readsOf(
+                      model.name,
+                      attrs.reads ??
+                        (attrs.reads === undefined &&
+                        (attrs.aql === null || PLAIN_COLUMN.test(attrs.aql))
+                          ? []
+                          : null),
+                    ),
                     tags:
                       notes(attrs.policy_tags, attrs.policy_tags_unfit) ?? [],
                     locked:

@@ -106,6 +106,11 @@ export const nodeAttrs = z.object({
   formula: z.string().nullable().default(null),
   /** The executable definition of a semantic field. */
   aql: z.string().nullable().default(null),
+  /**
+   * The names a dimension's definition reads, null where the sync cannot be
+   * certain of them, and absent in an older runner's catalog (row_columns.py).
+   */
+  reads: z.array(z.string()).nullable().optional(),
   format: z.string().nullable().default(null),
   type: z.string().nullable().default(null),
   data_type: z.string().nullable().default(null),
@@ -146,6 +151,10 @@ export const nodeAttrs = z.object({
   policy_tags_lineage: z.unknown().default(null),
   /** On a semantic model: each measure's policy tags, which have no node. */
   measure_policy_tags: z.record(z.string(), z.array(z.string())).default({}),
+  /** On a semantic model: the names each measure's definition reads, as `reads`. */
+  measure_reads: z
+    .record(z.string(), z.array(z.string()).nullable())
+    .default({}),
   /** On a semantic model: each measure's tags whose mask cannot apply to it. */
   measure_policy_tags_unfit: z
     .record(z.string(), z.array(z.string()))

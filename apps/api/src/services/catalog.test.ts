@@ -822,6 +822,77 @@ describe("getDataset", () => {
     expect(answer).not.toHaveProperty("unsure_joins");
   });
 
+  it("tells a list's plan what a field's definition names, and not for a metric", async () => {
+    const { sales, id, prefix, db } = fixture;
+    const { rows } = await db.query<{ id: string; name: string }>(
+      `select n.id, n.name from catalog_edge e join catalog_node n on n.id = e.child_id
+        where e.parent_id = $1 and e.edge_type = 'contains' and n.kind = 'dimension'
+        order by n.id`,
+      [id.salesModel],
+    );
+    const [field, other] = rows;
+    if (field === undefined || other === undefined)
+      throw new Error("two fields");
+    const {
+      rows: [metric],
+    } = await db.query<{ name: string }>(
+      "select name from catalog_node where kind = 'metric' and dataset = $1 order by id",
+      [sales],
+    );
+    const patch = (node: string, attrs: object) =>
+      db.query(
+        "update catalog_node set attrs = attrs || $2::jsonb where id = $1",
+        [node, JSON.stringify(attrs)],
+      );
+    const model = `${prefix}_sales_m`;
+    // Measures may share a name with a metric and with the model itself.
+    const measures = ["total", metric?.name ?? "", model];
+    await patch(id.salesModel, {
+      measure_reads: Object.fromEntries(
+        measures.map((each) => [each, [other.name]]),
+      ),
+    });
+    const plain = "{{ #SOURCE.amount }}";
+    for (const [attrs, reads] of [
+      [{ reads: [`${model}.${other.name}`] }, [`${model}.${other.name}`]],
+      [{ reads: [other.name.toUpperCase()] }, [`${model}.${other.name}`]],
+      [
+        { reads: ["total", "customer_key"] },
+        [`${model}.total`, `${model}.customer_key`],
+      ],
+      [{ reads: [`${model}.total`] }, [`${model}.total`]],
+      [{ reads: [] }, []],
+      // A metric, a model named whole, a word nothing has, and not certain.
+      [{ reads: [metric?.name ?? "", other.name] }, null],
+      [{ reads: [model] }, null],
+      [{ reads: ["elsewhere.name"] }, null],
+      [{ reads: ["unheard_of"] }, null],
+      [{ reads: null, aql: plain }, null],
+      // An older runner's catalog says what a plain column is and no more.
+      [{ aql: plain }, []],
+      [{ aql: `upper({{ ${other.name} }})` }, null],
+    ] as const) {
+      await db.query(
+        "update catalog_node set attrs = attrs - 'reads' where id = $1",
+        [field.id],
+      );
+      await patch(field.id, attrs);
+      const { models } = await serviceFor(sales).rowSchema(caller(), {
+        name: sales,
+      });
+      const found = models.find(({ name }) => name === model);
+      expect(
+        found?.fields.find(({ name }) => name === field.name)?.reads,
+        JSON.stringify(attrs),
+      ).toEqual(reads);
+      expect(found?.measures).toEqual(
+        Object.fromEntries(
+          measures.map((each) => [each, [`${model}.${other.name}`]]),
+        ),
+      );
+    }
+  });
+
   // Most relationships were counted before a hidden end took one out, so a
   // dataset at the limit read as cut.
   describe("the limit on relationships", () => {

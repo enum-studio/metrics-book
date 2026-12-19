@@ -26,6 +26,7 @@ const field = (name: string, rest: Partial<Field> = {}): Field => ({
   hidden: false,
   primary_key: false,
   calculated: false,
+  reads: [],
   tags: [],
   locked: false,
   ...rest,
@@ -208,6 +209,7 @@ function rowsOf(
           models: Object.entries(MODELS).map(([name, fields]) => ({
             name,
             label: null,
+            measures: {},
             fields: fields.map((each) =>
               each.name === "place" ? { ...each, hidden: unlisted } : each,
             ),
