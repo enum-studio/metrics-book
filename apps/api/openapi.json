@@ -37823,7 +37823,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -37912,6 +37917,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -40574,7 +40580,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -40663,6 +40674,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52144,7 +52156,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52233,6 +52250,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52481,7 +52499,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52570,6 +52593,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",
@@ -52772,7 +52796,12 @@
                             "type": ["string", "null"]
                           },
                           "author": {
+                            "description": "The account that wrote this version: a sign-in id or a service account's name.",
                             "type": "string"
+                          },
+                          "author_name": {
+                            "description": "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+                            "type": ["string", "null"]
                           },
                           "created_at": {
                             "type": "string"
@@ -52861,6 +52890,7 @@
                           "key",
                           "fields",
                           "author",
+                          "author_name",
                           "version",
                           "hidden",
                           "metric",

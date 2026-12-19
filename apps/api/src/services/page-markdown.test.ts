@@ -344,6 +344,7 @@ function reader(statementNames: string[] = ["Acme Ltd"]) {
               key: "P-1",
               fields: { text: "Call partner" },
               author: "reader",
+              author_name: null,
               version: 1,
               hidden: false,
               metric: null,

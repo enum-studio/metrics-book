@@ -261,6 +261,7 @@ const openFollowUp = (
           key: null,
           fields: { status, assignee },
           author: "alerts",
+          author_name: null,
           version: 1,
           hidden: false,
           metric: "sales",

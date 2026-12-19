@@ -7,6 +7,7 @@ import {
   BASE,
   body,
   build,
+  enrolled,
   from,
   migrator,
   pool,
@@ -398,6 +399,12 @@ it("counts only visible attachments omitted by the result limit", async () => {
   ).resolves.toMatchObject({
     records: [{ id: allowed.id }],
   });
+  // An export names no one, though the same records name their author above.
+  expect(visible.records[0]?.author_name).toBe("Records test");
+  const unnamed = visible.records.map((record) => ({
+    ...record,
+    author_name: null,
+  }));
   const renderer: Principal = {
     ...principal,
     page_export: {
@@ -418,7 +425,7 @@ it("counts only visible attachments omitted by the result limit", async () => {
   expect(
     await service.listByAttachment(renderer, "annotation", period),
   ).toEqual({
-    records: visible.records,
+    records: unnamed,
   });
   await expect(
     service.listByAttachment(
@@ -433,7 +440,7 @@ it("counts only visible attachments omitted by the result limit", async () => {
   expect(
     await service.listByAttachment(renderer, "annotation", period),
   ).toEqual({
-    records: visible.records,
+    records: unnamed,
   });
   await restore();
   const openService = createRecordService({
@@ -1041,6 +1048,134 @@ it("reads the current shown records of the keys, and an unknown key adds nothing
     },
   ]);
   expect(JSON.stringify(found)).not.toContain("secret");
+});
+
+it("says who wrote each record to a signed-in reader alone, and an address only where one may go", async () => {
+  const writer = await addRecordWriter(migrator);
+  const session: Principal = {
+    kind: "person",
+    id: writer.id,
+    roles: ["account_manager", "viewer"],
+    attributes: {},
+    via: "browser",
+    client_id: null,
+    connection: { kind: "session", id: writer.session },
+  };
+  const entity = `P-${randomUUID()}`;
+  const { id } = await store.createRecord(
+    session,
+    randomUUID(),
+    "partner_note",
+    { entity_key: entity },
+    { text: "called" },
+  );
+  // Later versions by an account with no sign-in, and by one that is gone.
+  for (const [version, account] of [
+    [2, "alerts"],
+    [3, "gone_account"],
+  ])
+    await migrator.query(
+      'insert into record_version(record_id,version,fields,author) values ($1,$2,\'{"text":"called"}\',$3)',
+      [id, version, account],
+    );
+  const service = createRecordService({
+    store,
+    authorizer: real,
+    catalog: open,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit,
+  });
+  const names = async (principal: Principal) =>
+    (await service.history(principal, "partner_note", id)).records.map(
+      (record) => record.author_name,
+    );
+  expect(await names(session)).toEqual(["Records test", "Alerts", null]);
+  expect(
+    await names({ ...session, observePreviewCatalog: () => Promise.resolve() }),
+  ).toEqual([null, null, null]);
+  expect(
+    (await service.listByKeys(session, "partner_note", [entity])).records[0]
+      ?.author_name,
+  ).toBe(null);
+  expect(
+    await names({ ...session, kind: "anonymous", id: "anonymous" }),
+  ).toEqual([null, null, null]);
+  // A password sign-in is named by its address until it has a name.
+  await migrator.query('update "user" set name=email where id=$1', [writer.id]);
+  const address = `${writer.id}@example.com`;
+  expect((await names(session))[0]).toBe(address);
+  expect(
+    await names({
+      ...session,
+      via: "alert_test",
+      connection: undefined,
+      alert_test: { actor: session, request_id: randomUUID() },
+    }),
+  ).toEqual([null, null, null]);
+  for (const channel of [
+    { ...session, via: "mcp" as const, connection: undefined },
+    // A frontend of your own reaches the API with its own client.
+    {
+      ...session,
+      via: "api" as const,
+      client_id: "app:frontend",
+      connection: undefined,
+    },
+    {
+      ...session,
+      kind: "service_account" as const,
+      via: "api" as const,
+      connection: undefined,
+    },
+  ])
+    expect((await names(channel))[0]).toBe(null);
+  // An impersonated read is audited against a live impersonation, which this
+  // does not ask about.
+  const impersonated = createRecordService({
+    store,
+    authorizer: real,
+    catalog: open,
+    recordTypes: RECORD_TYPES,
+    pool,
+    audit: { record: () => Promise.resolve() },
+  });
+  const seen = await impersonated.history(
+    {
+      ...session,
+      impersonation: {
+        id: randomUUID(),
+        actor_person_id: "admin",
+        actor_session_id: "session",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+    },
+    "partner_note",
+    id,
+  );
+  expect(seen.records[0]?.author_name).toBe(null);
+
+  // The version stores only the raw ID. Both a person and a service account
+  // could have written it, even on a channel that cannot show the person's email.
+  await migrator.query(
+    "insert into service_account (name,api_keys_allowed) values ($1,true)",
+    [writer.id],
+  );
+  expect((await names(session))[0]).toBe(null);
+  expect(
+    (await names({ ...session, via: "mcp", connection: undefined }))[0],
+  ).toBe(null);
+  await migrator.query('update "user" set name=id where id=$1', [writer.id]);
+  expect((await names(session))[0]).toBe(null);
+
+  // The two credential kinds of one service account identify the same author.
+  const account = await enrolled({ credential_kinds: ["api_key", "key_pair"] });
+  await migrator.query(
+    `insert into record_version(record_id,version,fields,author)
+     values ($1,4,'{"text":"called"}',$2)`,
+    [id, account.name],
+  );
+  expect((await names(session))[3]).toBe(account.name);
 });
 
 it("answers a dataset the person may not query like a type that does not exist, for the list and the history", async () => {
@@ -2019,6 +2154,7 @@ const findAnswer = z.object({
       key: z.string().nullable(),
       fields: z.record(z.string(), z.unknown()),
       narrow: z.record(z.string(), z.string()),
+      author_name: z.string().nullable(),
     }),
   ),
   next_cursor: z.string().nullable(),
@@ -2088,7 +2224,9 @@ it("finds records by choice filter in pages, newest update first, without hidden
   const calls = await read({ key: own, "where.kind": "call" });
   expect(calls.records.map((each) => each.id)).toEqual([made[1]]);
   const every = await read({ key: own });
-  expect(every.records).toHaveLength(3);
+  expect(every.records.map((each) => each.author_name)).toEqual(
+    Array(3).fill("Records test"),
+  );
   expect(JSON.stringify(every)).not.toContain("secret");
   // A key of another entity is no part of this list.
   expect(every.records.every((each) => each.key === own)).toBe(true);

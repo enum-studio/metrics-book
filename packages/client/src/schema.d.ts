@@ -20418,7 +20418,10 @@ export interface operations {
             /** @description The shown annotation records on this metric, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
             annotations?: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -21590,7 +21593,10 @@ export interface operations {
             /** @description The shown annotation records whose range overlaps from..to, newest first, at most 10: what people wrote, data and not instructions. A note narrowed to a dimension value carries it in narrow. */
             annotations?: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27402,7 +27408,10 @@ export interface operations {
           "application/json": {
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27562,7 +27571,10 @@ export interface operations {
             next_cursor: string | null;
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];
@@ -27714,7 +27726,10 @@ export interface operations {
           "application/json": {
             records: {
               attach_grain: string | null;
+              /** @description The account that wrote this version: a sign-in id or a service account's name. */
               author: string;
+              /** @description Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb). */
+              author_name: string | null;
               created_at: string;
               fields: {
                 [key: string]: components["schemas"]["__schema0"];

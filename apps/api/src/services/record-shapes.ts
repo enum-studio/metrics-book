@@ -6,7 +6,17 @@ export const recordAnswer = z.object({
   id: z.string(),
   key: z.string().nullable(),
   fields: z.record(z.string(), z.json()),
-  author: z.string(),
+  author: z
+    .string()
+    .describe(
+      "The account that wrote this version: a sign-in id or a service account's name.",
+    ),
+  author_name: z
+    .string()
+    .nullable()
+    .describe(
+      "Who that is, to show a person: their name, or the service account's. Null to a visitor or an export, for an account with no name, and for a name that is an email address on a channel that carries none (everything but the browser and mb).",
+    ),
   version: z.number(),
   hidden: z.boolean(),
   metric: z.string().nullable(),

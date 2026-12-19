@@ -108,6 +108,20 @@ export function viaMbCli(principal: Principal): boolean {
   );
 }
 
+/**
+ * Whether a channel may carry another person's email address. Only a person's
+ * own browser session and `mb` do; MCP and every other OAuth client get the
+ * name (docs/specs/2026-11-07-people-access.md: no service-account or MCP
+ * access to people's addresses). An impersonating admin reads as MCP does.
+ */
+export function mayCarryEmail(principal: Principal): boolean {
+  if (principal.kind !== "person" || principal.impersonation !== undefined)
+    return false;
+  if (principal.via === "browser")
+    return principal.connection?.kind === "session";
+  return viaMbCli(principal);
+}
+
 /** The original sign-in behind a browser or delegated person credential. */
 export function session(principal: Principal): string | null {
   const connection = principal.connection;

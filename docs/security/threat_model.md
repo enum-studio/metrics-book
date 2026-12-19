@@ -10320,6 +10320,14 @@ hidden key looks like a missing one. A read takes 1 to 200 keys, refused as
 - **History.** The service first looks up the saved entity key or the metric and narrowing, checks current access, then reads the versions. Component-level filters cannot confer access.
 - **Narrowing is not access.** `narrow.<dimension>=<value>` only chooses
   which annotations fit a line; it never widens what Cerbos allows.
+- **Who wrote it.** Each record carries `author_name` beside the account id,
+  by the rule questions name their askers by: a signed-in person or service
+  account that may read the record is told the author's name, or the service
+  account's. A visitor, an export renderer and an alert preview are told none.
+  A sign-in with no name of its own stores its email address as the name, so a
+  name holding `@` is told only to the channels that may carry an address (a
+  browser session and `mb`, never MCP, another OAuth client, a service account
+  or an impersonating admin), as a metric owner's email is.
 - **Orphans.** `orphans(type, currentKeys)` lists records whose key left the
   semantic layer and deletes none. No route calls it yet.
 - **Tests.** `apps/api/src/rest/records_security_test.ts`.
