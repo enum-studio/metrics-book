@@ -1294,7 +1294,7 @@ it("queued observations exclude completed legacy requests", async () => {
   }
 });
 
-it("an alert check that waits more than an hour fails the doctor", async () => {
+it("an alert check that waits more than an hour, or failed all its tries today, fails the doctor", async () => {
   // Its own reader: the shared one's request allowance is for the others.
   const own = await person(["ops_reader"]);
   const run = await seed("chain");
@@ -1318,6 +1318,22 @@ it("an alert check that waits more than an hour fails the doctor", async () => {
       evidence: "measured",
       suggestion: "On the server, the api container's `docker logs` say why.",
     });
+    for (const [attempts, age, value] of [
+      [3, "23 hours", "1"],
+      [3, "25 hours", "0"],
+      // Ended at once, because another try could not help.
+      [0, "1 hour", "0"],
+    ] as const) {
+      await migrator.query(
+        "update alert_check set status='failed',attempts=$2,not_before=null,finished_at=now()-$3::interval where id=$1",
+        [id, attempts, age],
+      );
+      expect(field(await health().doctor(own), "alert_checks")).toMatchObject({
+        value,
+        passed: value === "0",
+        evidence: "measured",
+      });
+    }
   } finally {
     await migrator.query("delete from alert_check where id=$1", [id]);
   }
