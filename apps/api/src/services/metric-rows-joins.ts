@@ -19,10 +19,13 @@ export type Joins = {
   /**
    * Every step on any way from one model to another, or null when there is no
    * way. anfra picks the way, so what holds for a list has to hold for all.
-   * `only` is false too where a join of `unsure` may lead there, and where one
-   * of `intervals` joins the two models of a step.
+   * `only` is false too where a join of `unsure` may lead there, and where the
+   * way is `beside` one of `intervals`, which joins the two models of a step.
    */
-  way: (from: string, to: string) => { steps: Step[]; only: boolean } | null;
+  way: (
+    from: string,
+    to: string,
+  ) => { steps: Step[]; only: boolean; beside: boolean } | null;
   /** The one join each field of a model is the key of. */
   from: (field: string) => Step[];
 };
@@ -107,15 +110,13 @@ export function joinsOf(
             );
       };
       walk(from, [], new Set([from]));
-      return ways === 0
-        ? null
-        : {
-            steps: [...found],
-            only:
-              ways === 1 &&
-              ![...found].some(besideInterval) &&
-              !strays(from, to),
-          };
+      if (ways === 0) return null;
+      const beside = [...found].some(besideInterval);
+      return {
+        steps: [...found],
+        only: ways === 1 && !beside && !strays(from, to),
+        beside,
+      };
     },
   };
 }

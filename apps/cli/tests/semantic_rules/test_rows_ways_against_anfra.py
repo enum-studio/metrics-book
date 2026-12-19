@@ -7,7 +7,10 @@ the two models of a plain join on the way: there the one written first is taken.
 Needs docker and the pinned image; the test fails, never skips, without them.
 """
 
+import re
 from pathlib import Path
+
+import httpx
 
 from metrics_book.anfra_check.check import CORE_ANFRA_SETTINGS
 
@@ -76,6 +79,18 @@ INTERVALS = (
         f"{CUSTOMERS}.customer_id",
         f"{REGIONS}.region_id",
         f"{REGIONS}.region <= {CUSTOMERS}.name",
+    )
+    + interval(
+        "member_by_order",
+        f"{ORDERS}.order_id",
+        f"{MEMBERSHIPS}.membership_id",
+        f"{MEMBERSHIPS}.in_force_from <= {ORDERS}.order_date",
+    )
+    + interval(
+        "region_of_member",
+        f"{MEMBERSHIPS}.membership_id",
+        f"{REGIONS}.region_id",
+        f"{REGIONS}.opened_on <= {MEMBERSHIPS}.in_force_from",
     )
 )
 ORDER_CUSTOMER = f"{ORDERS}.customer_id > {CUSTOMERS}.customer_id"
@@ -149,6 +164,30 @@ def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
                 [to_buyer, *regions, day, "relationship(region_of_name, true)"],
                 f"{REGIONS}.region",
             ),
+            # Two interval joins: one beside each step of the way.
+            f"two_beside_first{way}": (
+                [REGIONS, ORDERS, CUSTOMERS, DATES],
+                [
+                    "relationship(customer_in_order, true)",
+                    "relationship(region_of_name, true)",
+                    *buyer,
+                    *regions,
+                    day,
+                ],
+                f"{REGIONS}.region",
+            ),
+            # And a way of their own past another model, beside the plain one.
+            f"two_around{way}": (
+                [REGIONS, MEMBERSHIPS, ORDERS, CUSTOMERS, DATES],
+                [
+                    "relationship(member_by_order, true)",
+                    "relationship(region_of_member, true)",
+                    *buyer,
+                    *regions,
+                    day,
+                ],
+                f"{REGIONS}.region",
+            ),
         }
     return found
 
@@ -202,7 +241,7 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
     # Any other way through an interval join ranks below every way without one.
     assert {name for name, ways in taken.items() if ways != {"plain"}} == {
         f"{name}{way}"
-        for name in ("beside_first", "beside_next_first")
+        for name in ("beside_first", "beside_next_first", "two_beside_first")
         for way in ("", "_two_way")
     }, "; ".join(f"{name} {sorted(ways)}" for name, ways in taken.items())
 
@@ -216,3 +255,168 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
             if "inactive" not in name
         }
     assert {name for name, text in alone.items() if "<=" not in text} == set(), alone
+
+
+def test_a_period_reached_over_an_interval_join_moves_no_other_column(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """Memberships reach the dates over the interval join alone. Their customer is
+    still their own, and not the buyer of an order on one of those days."""
+    datasets: dict[str, list[str]] = {}
+    for way, one_way in (("", True), ("_two_way", False)):
+        plain = [
+            join(each, one_way=one_way) for each in (MEMBER, ORDER_CUSTOMER, ORDER_DATE)
+        ]
+        on_day = "relationship(membership_on, true)"
+        datasets |= {
+            f"interval_first{way}": [on_day, *reversed(plain)],
+            f"interval_last{way}": [*plain, on_day],
+        }
+    repo = write_files(
+        tmp_path / "members",
+        {
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "relationships.aml": INTERVALS,
+            **{f"{n}.model.aml": model(n, *c) for n, c in COLUMNS.items()},
+            **{
+                f"{name}.dataset.aml": dataset(
+                    name,
+                    list(COLUMNS),
+                    joins,
+                    {"members": f"count({MEMBERSHIPS}.membership_id)"},
+                )
+                for name, joins in datasets.items()
+            },
+        },
+    )
+    assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
+    query = (
+        f"explore {{ dimensions {{ {MEMBERSHIPS}.membership_id, {CUSTOMERS}.name }} "
+        f"measures {{ members }} {PERIOD} }}"
+    )
+    with anfra_client(repo) as client:
+        compiled = {name: compiled_sql(client, name, query) for name in datasets}
+    for name, sql in compiled.items():
+        assert "<=" in sql, f"{name} reaches the dates another way: {sql}"
+        assert ORDERS not in sql, f"{name} goes past the orders: {sql}"
+
+
+def test_a_worked_out_dimension_takes_its_own_models_way(
+    tmp_path: Path, anfra_tool: str
+) -> None:
+    """A customer's home, worked out from the regions, and an order's, worked out
+    from that. What a list may show of either rests on these answers
+    (metric-rows-layout.ts and row_columns.py)."""
+    shipped = join(f"{ORDERS}.order_id > {REGIONS}.region_id")
+    buyer, lives = join(ORDER_CUSTOMER), join(CUSTOMER_REGION)
+    own = (f"{CUSTOMERS}.region_id = region_id",)
+    by_name = (f"{CUSTOMERS}.name = region",)
+    between = (f"{CUSTOMERS}.name >= region",)
+    refused = ("Fan-out error",)
+    beside = {
+        "equal": ("relationship(region_named, true)", by_name),
+        "interval": ("relationship(region_of_name, true)", between),
+        # anfra compiles >= as an = join.
+        "operator": (join(f"{CUSTOMERS}.name >= {REGIONS}.region"), by_name),
+    }
+    # The joins between the customers, the orders and the regions as they are
+    # written, and what anfra joins the regions over.
+    ways = {
+        # The orders lead there too. Their region is never the customer's, and
+        # where the customers lead to none, anfra refuses the column.
+        "order_first": ([shipped, lives, buyer], own),
+        "order_last": ([buyer, lives, shipped], own),
+        "inactive": (
+            [buyer, shipped, f"relationship({CUSTOMER_REGION}, false)"],
+            refused,
+        ),
+        "absent": ([buyer, shipped], refused),
+        "order_by_interval": (
+            ["relationship(region_open, true)", buyer, lives],
+            own,
+        ),
+        "order_by_operator": (
+            [join(f"{ORDERS}.order_id >= {REGIONS}.region_id"), buyer, lives],
+            own,
+        ),
+        # Two joins of the customers and the regions: the order they are written
+        # in decides, which no list knows.
+        **{
+            f"{name}_first": ([by, lives, buyer], over)
+            for name, (by, over) in beside.items()
+        },
+        **{
+            f"{name}_last": ([buyer, lives, by], own)
+            for name, (by, _) in beside.items()
+        },
+    }
+    homes = "".join(
+        f"  dimension {name} {{\n    model: {owner}\n    label: 'Home'\n"
+        f"    type: 'text'\n    definition: @aql {read} ;;\n  }}\n"
+        for name, owner, read in (
+            ("home", CUSTOMERS, f"{REGIONS}.region"),
+            ("buyer_home", ORDERS, f"{CUSTOMERS}.home"),
+        )
+    )
+    repo = write_files(
+        tmp_path / "homes",
+        {
+            ".anfra/config.yml": CORE_ANFRA_SETTINGS,
+            ".anfra/data_sources.yml": DATA_SOURCES,
+            "relationships.aml": INTERVALS
+            + interval(
+                "region_named",
+                f"{CUSTOMERS}.customer_id",
+                f"{REGIONS}.region_id",
+                f"{CUSTOMERS}.name == {REGIONS}.region",
+            ),
+            **{f"{n}.model.aml": model(n, *c) for n, c in COLUMNS.items()},
+            **{
+                f"{name}.dataset.aml": dataset(
+                    name, [ORDERS, CUSTOMERS, REGIONS], joins, METRICS
+                ).rstrip()[:-1]
+                + f"{homes}}}\n"
+                for name, (joins, _) in ways.items()
+            },
+        },
+    )
+
+    def joined(answer: httpx.Response) -> tuple[str, ...]:
+        """Each join to the regions, from the side of the other model."""
+        text = answer.text if answer.status_code != 200 else answer.json()["sql"]
+        if answer.status_code == 422 and refused[0] in text:
+            return refused
+        turned = {"<=": ">=", ">=": "<=", "=": "="}
+        side = r'"(\w+)"\."(\w+)"'
+        found = {
+            f"{one}.{field} {sign} {key}"
+            for one, field, sign, two, key in re.findall(
+                f"{side} (=|<=|>=) {side}", text
+            )
+            if two == REGIONS
+        } | {
+            f"{two}.{field} {turned[sign]} {key}"
+            for one, key, sign, two, field in re.findall(
+                f"{side} (=|<=|>=) {side}", text
+            )
+            if one == REGIONS
+        }
+        return tuple(sorted(found)) or (text,)
+
+    with anfra_client(repo) as client:
+        answered = {
+            (name, metric, column): joined(
+                compile_answer(
+                    client,
+                    name,
+                    f"explore {{ dimensions {{ {ORDERS}.{KEYS[metric]}, {column} }} "
+                    f"measures {{ {metric} }} }}",
+                )
+            )
+            for name in ways
+            for metric in ("orders", "buyers")
+            for column in (f"{CUSTOMERS}.home", f"{ORDERS}.buyer_home")
+        }
+    unlike = {at: over for at, over in answered.items() if over != ways[at[0]][1]}
+    assert unlike == {}
