@@ -1058,6 +1058,7 @@ describe("the pivot's shared wording", () => {
       "Product category",
     );
     expect(pivotHeading("shipping_country_code")).toBe("Shipping country code");
+    expect(pivotHeading("record:order_note_count")).toBe("Order note count");
   });
 });
 

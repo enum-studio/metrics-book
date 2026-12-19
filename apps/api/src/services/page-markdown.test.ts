@@ -1400,7 +1400,7 @@ it("joins latest and count record columns by stable keys in declared column orde
     { principal, type: "partner_note", keys: ["stable-1", "stable-2"] },
   ]);
   expect(text).toContain(
-    "| partners.name | record:partner_note | net_sales | record:partner_note_count |",
+    "| Name | Partner note | net_sales | Partner note count |",
   );
   expect(text).toContain(
     "| Same name | Newest \\| note · false | 123.4500 | 2 |",
@@ -1852,7 +1852,7 @@ describe("a table of several datasets", () => {
     );
     expect(text).toContain(
       [
-        "| orders.date | net_sales | cost |",
+        "| Date | net_sales | cost |",
         "| --- | --- | --- |",
         "| D1 | 10 | 1000 |",
         "| D3 | 8 | 300 |",
@@ -2360,6 +2360,11 @@ it("orders a table's rows by its declared sort and shows its label in the first 
             table: {
               ...block,
               label: "partners.trading_name",
+              columns: [
+                ...(Array.isArray(block.columns) ? block.columns : []),
+                { dimension: "partners.sales_region", label: "Where" },
+                "partners.sign_up_date",
+              ],
               sort: "net_sales",
               direction: "asc",
             },
@@ -2370,7 +2375,10 @@ it("orders a table's rows by its declared sort and shows its label in the first 
   });
   expect(reads.at(-1)?.input.aql).toContain("row_label: partners.trading_name");
   expect(reads.at(-1)?.input.aql).toContain("sorts { column_2 asc }");
-  expect(text).toContain("| partners.trading_name |");
+  // Each column is headed as on the screen, by the page's own words where it has them.
+  expect(text).toContain(
+    "| Trading name | Partner note | net_sales | Partner note count | Where | Sign up date |",
+  );
   expect(text).toContain("| p-2 |");
   expect(text).toContain("| Zest Foods |");
 });
@@ -3627,9 +3635,7 @@ describe("a figure limited by where", () => {
       "measures { column_1: net_sales, column_2: orders }",
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
-    expect(text).toContain(
-      "| orders.date | Sales \\| net (net_sales) | orders |",
-    );
+    expect(text).toContain("| Date | Sales \\| net (net_sales) | orders |");
   });
 
   it("keeps two columns of one metric apart, and sorts by the limited one's label", async () => {
@@ -3652,7 +3658,7 @@ describe("a figure limited by where", () => {
       `measures { column_2: ${measure}, column_1: net_sales }`,
     );
     expect(asked[0]).toContain("sorts { column_2 desc }");
-    expect(text).toContain(`| orders.date | net_sales | ${named} |`);
+    expect(text).toContain(`| Date | net_sales | ${named} |`);
     expect(text).toContain("| D1 | 10 | 4 |");
   });
 });

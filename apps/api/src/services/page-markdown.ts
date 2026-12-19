@@ -2130,6 +2130,8 @@ export function createPageMarkdown(deps: Deps) {
                   {
                     kind: "dimension",
                     name: field,
+                    heading:
+                      typeof column === "string" ? undefined : column.label,
                     alias,
                     expression: qualify(field),
                   },
@@ -2403,12 +2405,13 @@ export function createPageMarkdown(deps: Deps) {
                   : "";
             }),
           );
+          // As the screen heads them: the page's own words, else the field's.
           const headings = columns.map((column, index) =>
-            index === 0 && label !== undefined
-              ? label
-              : "heading" in column
-                ? (column.heading ?? column.name)
-                : column.name,
+            "heading" in column && column.heading !== undefined
+              ? column.heading
+              : pivotHeading(
+                  index === 0 && label !== undefined ? label : column.name,
+                ),
           );
           const isOpen = (row: Record<string, unknown> | undefined) =>
             openRows !== undefined &&
@@ -2509,7 +2512,7 @@ export function createPageMarkdown(deps: Deps) {
           };
           text = markdownTable(
             withParts && breakdown !== undefined
-              ? [headings[0], breakdown.by, ...headings.slice(1)]
+              ? [headings[0], pivotHeading(breakdown.by), ...headings.slice(1)]
               : headings,
             rows.flatMap((line, at) => linesOf(line, shown[at]?.row)),
           );

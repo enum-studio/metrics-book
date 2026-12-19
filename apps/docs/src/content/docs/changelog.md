@@ -19,6 +19,11 @@ A currency code in a name or a stored value is written in capitals, so `excl_vat
 reads "excl VAT AED". This covers 25 codes, up from EUR, GBP and USD. A code that is
 also a word, such as `try` or `top`, is left as it is.
 
+A table in a Page's Markdown export and in `get_page` heads its dimension and record
+columns as the screen does: "Product category", not
+`dim_products_base__products.product_category`, or the column's own `label`. A script
+that looks for the field name in the heading must look for the words instead.
+
 The rows behind a number show each number in the `format` of its field, such as 40
 for a quantity and €12.50 for a price. A number without a format loses only its
 trailing zeros. The same holds for the text of `mb metric rows`, and `rows.columns` in

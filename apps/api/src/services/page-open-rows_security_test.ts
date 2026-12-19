@@ -197,7 +197,7 @@ describe("the open rows of an export", () => {
     expect(partReads(asked)).toHaveLength(1);
     const lines = text.split("\n").filter((line) => line.startsWith("| "));
     expect(lines).toEqual([
-      "| products.category | products.sub_category | net_sales | customers |",
+      "| Category | Sub category | net_sales | customers |",
       "| --- | --- | --- | --- |",
       "| Footwear |  | 30 | 12 |",
       "| Footwear | Boots | 18 | 9 |",
