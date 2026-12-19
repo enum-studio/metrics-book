@@ -15,6 +15,10 @@ To upgrade:
 - Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
 - Migration 0151 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` before you upgrade.
 
+A currency code in a name or a stored value is written in capitals, so `excl_vat_aed`
+reads "excl VAT AED". This covers 25 codes, up from EUR, GBP and USD. A code that is
+also a word, such as `try` or `top`, is left as it is.
+
 The rows behind a number show each number in the `format` of its field, such as 40
 for a quantity and €12.50 for a price. A number without a format loses only its
 trailing zeros. The same holds for the text of `mb metric rows`, and `rows.columns` in

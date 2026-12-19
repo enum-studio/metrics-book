@@ -7,6 +7,11 @@
     ["size_10", "Size 10"],
     ["of_the_day", "Of the Day"],
     ["utm_source", "UTM Source"],
+    [
+      "aed_aud_bhd_cad_chf_cny_czk_dkk_eur_gbp_hkd_huf_inr_jod_jpy_kwd_nok_nzd_omr_pln_qar_sar_sek_sgd_usd",
+      "AED AUD BHD CAD CHF CNY CZK DKK EUR GBP HKD HUF INR JOD JPY KWD NOK NZD OMR PLN QAR SAR SEK SGD USD"
+    ],
+    ["all_top_try_mop_cup_ron", "All Top Try Mop Cup Ron"],
     ["Home & garden", "Home & garden"],
     ["DK", "DK"],
     ["gift-card", "gift-card"],

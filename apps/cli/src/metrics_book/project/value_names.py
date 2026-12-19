@@ -17,8 +17,11 @@ _SMALL = re.compile(
     r"a|an|and|as|at|but|by|for|from|in|of|on|or|per|the|to|via|vs|with"
 )
 _ACRONYM = re.compile(
-    r"abc|api|aov|cac|cli|cogs|cpc|cpm|csv|ctr|eur|gbp|id|ip|kpi|ltv|mcp|mer|rfm"
-    r"|roas|sk|sku|url|usd|utm|vat"
+    r"abc|api|aov|cac|cli|cogs|cpc|cpm|csv|ctr|id|ip|kpi|ltv|mcp|mer|rfm"
+    r"|roas|sk|sku|url|utm|vat"
+    # Currency codes that are no everyday word, the same as acronyms.ts.
+    r"|aed|aud|bhd|cad|chf|cny|czk|dkk|eur|gbp|hkd|huf|inr|jod|jpy|kwd|nok"
+    r"|nzd|omr|pln|qar|sar|sek|sgd|usd"
 )
 
 

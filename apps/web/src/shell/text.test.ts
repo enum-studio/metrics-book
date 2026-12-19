@@ -3,6 +3,10 @@ import { readable, sentence, valueText } from "./text";
 
 it("spells a name in words, with acronyms in capitals", () => {
   expect(sentence("total_net_sales_excl_vat")).toBe("Total net sales excl VAT");
+  expect(sentence("total_net_sales_excl_vat_aed")).toBe(
+    "Total net sales excl VAT AED",
+  );
+  expect(sentence("try_all_top_sellers")).toBe("Try all top sellers");
   expect(sentence("order_line_id")).toBe("Order line ID");
   expect(sentence("video_ids")).toBe("Video ids");
 });
