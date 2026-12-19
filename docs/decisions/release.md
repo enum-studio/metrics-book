@@ -35,6 +35,14 @@ Stops being right when a full suite runs before every tag.
 
 Stops being right when a full suite runs before every tag.
 
+## Naming what did not run
+
+**`release.py security-runs <version>` passes on the commit to be tagged before the tag is pushed.** Give it each targeted run's result folder, copied from the server: `--results <folder>`, once per run, holding `summary.json` and `log.txt`. It names every `*_security_test` file that did not run, and exits 1 while one the release needs has not run whole and green: every file of an area changed since the previous tag, `stack/e2e` and `stack/tests` when anything in the stack changed, and the incremental chain test. A version bump alone changes no area, and a changed file that belongs to no area, such as a lockfile, a workflow or `stack/compose.yml`, needs every file. So does a change under `stack/` outside `runner`, `monitoring`, `e2e` and `tests`, since other areas' tests guard it. On 19 December 2026, 0.5.25 was tagged with three of these sets never run.
+
+A pytest file counts as run when every test that `pytest --collect-only` finds in it at this commit passed in one of the folders, so `-k`, `-m`, an end to end group, a crashed worker or a time limit leaves it partly run until the rest passes. Run with `-v -n 2` or more, which puts each result on its own line. A Vitest file counts when the default reporter marks it passed with nothing skipped. A failure or a skip in any folder given keeps the file failed. Only a folder of this commit counts. GitHub Actions cannot see the server's results, so `check-tag` does not ask: the person or agent who tags does.
+
+Stops being right when the release workflow runs the security tests itself.
+
 ## No merge queue
 
 **Pull requests merge after the light gate; the full suite does not run before each merge.** A merge queue that ran `mb check --all --e2e` on the test VM for every pull request was built and then removed on 7 December 2026: the time and upkeep of a VM run per merge cost more than fixing `main` when the full suite finds something. The full suite runs on the VM when a maintainer asks; a release gets the targeted VM runs named at the top of this file.
