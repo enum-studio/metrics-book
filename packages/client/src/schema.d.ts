@@ -2985,7 +2985,7 @@ export interface components {
         preview_actor_id: string | null;
         principal_id: string;
         /** @enum {string} */
-        principal_kind: "person" | "service_account";
+        principal_kind: "person" | "service_account" | "channel";
         principal_label: string;
         reason: string | null;
         request_id: string;
@@ -8361,6 +8361,13 @@ export interface operations {
         };
         content: {
           "application/json": {
+            channels: {
+              channel: string;
+              refused:
+                | ("dataset_closed" | "row_rule" | "policy_tag" | "unavailable")
+                | null;
+              would_send: boolean;
+            }[];
             failures: number;
             notifications: {
               change: number | null;

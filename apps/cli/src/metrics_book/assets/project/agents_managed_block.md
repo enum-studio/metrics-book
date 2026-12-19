@@ -97,6 +97,15 @@ hold `{entity_key}`, and an action that sends a `DELETE` sets `confirm: true`.
 `alerts/<name>.yml` declares a metric threshold or period change and optional
 follow-up records. A rule with `by` sends each person one email or Slack
 message per period that lists the values, not one per value.
+`notify` may also name a Slack channel, `channel:<name>`, listed as
+`slack_channels: {<name>: <Slack channel id>}` under `notifications` in
+`stack.yml`. Nobody knows who reads a channel, so it gets only what role
+`viewer` may see, otherwise nothing at all. `mb check` refuses a channel on a
+restricted domain (`alerts.channel_closed`), a dataset with row rules
+(`alerts.channel_row_rule`) or a number or breakdown that a policy tag hides
+(`alerts.channel_policy_tag`), and
+one that is not listed (`alerts.channel_unlisted`). Metrics Book does not send
+to a channel yet: `mb alerts test RULE --dry-run` says what one would get.
 Run `mb check` after editing any of these files.
 Definitions change in git. These declarations do not execute writes.
 

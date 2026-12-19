@@ -2,6 +2,7 @@ import {
   bufferedQueryResponse,
   withQueryResponse,
 } from "../http/query-response.js";
+import { CHANNEL_REFUSALS } from "../services/alert-channel-read.js";
 import type { createAlertChecks } from "../services/alert-checks.js";
 import { jsonBody, callers } from "./validation.js";
 import { MASKS } from "../services/masking.js";
@@ -103,6 +104,17 @@ export function alertRoutes(
         "Test an alert rule",
         z.object({
           failures: z.number().int().nonnegative(),
+          /**
+           * Each Slack channel the rule names: whether the alert would be sent
+           * there now, or why nothing is. Empty with `as`.
+           */
+          channels: z.array(
+            z.object({
+              channel: z.string(),
+              would_send: z.boolean(),
+              refused: z.enum(CHANNEL_REFUSALS).nullable(),
+            }),
+          ),
           notifications: z.array(
             z.object({
               recipient: z.string(),

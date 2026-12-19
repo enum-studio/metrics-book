@@ -8079,6 +8079,18 @@ Daily digests and question events stay on the queue above.
   its numbers, has told nobody a value, so a later check may queue it.
   `alert_message_finish` refuses a success for an event that was not released.
   After a restore, a pending or sending event counts as released.
+- A project alert may name a Slack channel listed in `stack.yml`. Its readers
+  are not known, guests and other companies included, so it is read as a
+  principal of kind `channel` with the role `viewer` and no attribute. Cerbos
+  decides every dataset of the metric, a row rule refuses before any query runs,
+  and it unmasks no policy tag, whatever the project's policies say, so a
+  number or breakdown that a tag hides from anyone refuses the whole answer. A
+  total or count the tag's `aggregates` shows to every reader is not hidden. A
+  policy that keeps some people out by an attribute does not match a channel,
+  which has none: it can refuse `principal_kind` `channel` instead. A refusal gives the channel nothing, since a line without the
+  number still tells that a limit was crossed. Every decision and query is
+  audited under `channel:<name>`. Nothing is sent to a channel yet: only the
+  admin dry run reads as one, and it returns no number and no group.
 - The rendered text exists only while its send is under way. A constraint allows
   it on a sending event alone, and whatever ends the event clears it. The values
   a message showed stay on the message, so that later checks can compare with

@@ -76,11 +76,31 @@ and it lists the values. Spec:
 - **The two queues take turns.** Each child of the lane sends one thing and
   picks at random which queue it asks first, so a long line of alerts holds up
   no question or digest.
+- **A channel gets what every viewer may see, or nothing.** A project alert can
+  name a Slack channel of `stack.yml`. Who reads it is Slack's to decide, so the
+  alert is read for a principal of its own kind, `channel`, with the role
+  `viewer` and no attribute. Cerbos must let it describe and query every dataset
+  of the metric and none may have a row rule. It unmasks no policy tag, also
+  when the project lets `viewer` do so, and an answer with a masked field is
+  refused whole. A total or count that a tag shows to everyone
+  (`aggregates: allowed` or `count_only`) is no masked field, and goes out. A
+  refusal sends
+  nothing, not the line without numbers that a person gets, because the line
+  tells that a limit was crossed. `mb check` refuses what it can see in the
+  files, and the api decides again at every read. The kind is its own so that a
+  policy can refuse channels and the audit tells them apart.
+- **The channel is chosen in git.** Project alerts alone name one, and
+  `notifications.slack_channels` lists which are allowed, by Slack id. A person
+  reviews both. There is no screen, so nobody can point numbers at a channel
+  without a pull request. The reviewer answers for guests and shared channels.
 - **At most 20 values are listed.** The rest is counted in one line. A name is
   cut at 120 characters and a payload at 24,000 bytes, below the sender's cap.
 
 ## Not built yet
 
+- Nothing is sent to a channel. `mb check` and the dry run of
+  `mb alerts test` use the channel's reader; the queue and the lane do not know
+  channels.
 - The first Slack message is not updated in place and not rewritten when its
   reader loses access. Both need `chat.update`, a new outbound operation with
   its own security review. Until then `withdrawn_at` only closes a message: a

@@ -43,6 +43,7 @@ Keep the template marker when working with the shipped file. For a new rule, use
 | Check each group | Use dimensions from the same dataset, for example `by: [fct_orders_base__orders.channel]` for the net sales rule. Omit `by` to check the total. Add `skip_empty: true` to leave out a group whose `by` values are all empty, so a rating with no partner raises no alert that names nobody. It leaves nothing out when a `by` field is masked for the reader, because a masked value reads as empty. It defaults to false and needs `by`; personal and team alerts have no `by`. |
 | Change the period or severity | Use `grain: day`, `week` or `month` and `severity: info`, `warning` or `critical`. Both fields are required in YAML. |
 | Route to people | Add `owner`, `followers`, project role names or `person:<id>` to `notify`. Use `mb alerts recipients --json` to look up active people and roles. The web draft form offers the business owner, yourself and named people. |
+| Name a Slack channel | Add `channel:<name>` to `notify`, with the channel listed in `stack.yml`. Metrics Book checks the channel but does not send to it yet. [Name a Slack channel](#name-a-slack-channel) |
 
 Each check runs with the recipient's dataset permissions. Reassigning the business owner changes who receives future owner-routed alerts. A withheld notice leaves out the metric value, change and group values.
 
@@ -55,6 +56,32 @@ mb alerts test net_sales_down --dry-run --json
 To surface notices in a Page, add an `alerts` block and list the rule name under `rules`. The ecommerce Management overview uses this pattern for `net_sales_down` in **Needs attention**. Each signed-in reader sees their own available notices. [Build Pages and reports](/docs/guides/pages/)
 
 A shared rule can also declare `follow_up: { records: sales_follow_up, assign: owner }` once your project defines that record type. The type must attach to the metric and have a choice field named `status` with `open` and `done` options. Grant the core `alerts` principal write access to that type. An action with `target.explanation` can save a dated explanation and close the follow-up in one write.
+
+## Name a Slack channel
+
+Metrics Book does not send to a channel yet. You can list one and name it in an alert today, and `mb check` and the dry run tell you what it would get.
+
+List the channel in `stack.yml` under a name of your own, with its Slack channel ID. In Slack, open the channel's details: the ID is at the bottom and starts with `C` or `G`. It stays the same when the channel is renamed.
+
+```yaml
+notifications:
+  slack: true
+  slack_channels:
+    leadership: C0123ABCD
+```
+
+Then add `channel:leadership` to the `notify` list of an alert in `alerts/`. Only project alerts can name a channel, so the choice is reviewed in a pull request like any other change.
+
+Metrics Book cannot know who reads a channel. A channel therefore gets only what every signed-in person may see, which is what the role `viewer` sees, and otherwise nothing at all. Whoever reviews the alert answers for guests in the channel and for people from other companies. `mb check` refuses an alert that names a channel when:
+
+- the metric is in a restricted domain, or the project's policies keep it from `viewer`;
+- the dataset has row rules, so each person sees their own rows;
+- a policy tag hides the number or its `by` dimension from some readers. A total or count that the tag shows to everyone is allowed;
+- the channel is not listed in `stack.yml`.
+
+If a policy of your own keeps some people out by an attribute, such as external consultants, it does not match a channel, which has no attributes. Add a rule that denies `principal_kind` `channel` for that data.
+
+The same is decided again each time the alert is read, so a policy changed later holds at once. The dry run lists each channel under `channels` with `would_send`, or the reason it gets nothing in `refused`.
 
 ## Choose channels and delivery times
 

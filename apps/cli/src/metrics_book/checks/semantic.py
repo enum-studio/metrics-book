@@ -12,7 +12,9 @@ from pathlib import Path
 from metrics_book.checks.anfra import AML_SUFFIX
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
+from metrics_book.project import STACK_FILE
 from metrics_book.project.metric_values import FILE as METRIC_VALUES_FILE
+from metrics_book.project.slack_channels import an_alert_names_a_channel
 from metrics_book.project.writes import WRITE_FOLDERS
 from metrics_book.semantic_roots import (
     APPS_FOLDER,
@@ -39,6 +41,8 @@ def is_semantic_input(path: Path) -> bool:
         return path.suffix == ".yml"
     if root is None:
         return False
+    if path == root.parent / STACK_FILE:
+        return an_alert_names_a_channel(root.parent)
     if path.is_relative_to(root.parent / "blocks"):
         return True
     if path == root.parent / "shell.yml" or path.is_relative_to(root.parent / "pages"):

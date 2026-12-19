@@ -201,6 +201,10 @@ and add a line under Changes. Do not delete the row.
 | `actions.unknown_dimension` | current |
 | `actions.unknown_operation` | current |
 | `actions.unknown_record_type` | current |
+| `alerts.channel_closed` | current |
+| `alerts.channel_policy_tag` | current |
+| `alerts.channel_row_rule` | current |
+| `alerts.channel_unlisted` | current |
 | `alerts.dimension_other_dataset` | current |
 | `alerts.expected_range_undeclared` | current |
 | `load.disk_floor` | renamed to `build.disk_floor` |
