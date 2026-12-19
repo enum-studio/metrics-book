@@ -381,6 +381,8 @@ NOTE = {
     "to": "2026-10-22",
     "narrow": {"channel": "web"},
     "fields": {"text": "Launch week"},
+    "author": "account-1",
+    "author_name": "Sam Reyes",
 }
 
 
@@ -396,6 +398,7 @@ def test_values_text_shows_notes_and_how_many_more_exist() -> None:
     )
     assert "Notes:" in text
     assert "2026-10-20 to 2026-10-22 [channel=web]: Launch week" in text
+    assert "Author: Sam Reyes (account-1)" in text
     assert (
         "3 more notes. Read them with: mb records list annotation "
         "--metric average_order_value_excl_vat --from 2026-10-01 --to 2026-10-24"
