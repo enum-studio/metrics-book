@@ -717,6 +717,14 @@ function compareOn(filter: ShellFilter): string {
   return fallback ?? "prior_period";
 }
 
+/** Where the bar is stuck as the page scrolls; `wide` is from 640. */
+const STICK = {
+  wide: "sm:sticky sm:top-[calc(var(--viewing-bar)+var(--top-bar))] lg:top-(--viewing-bar)",
+  always:
+    "sticky top-[calc(var(--viewing-bar)+var(--top-bar))] lg:top-(--viewing-bar)",
+  never: "",
+};
+
 /**
  * Marks the bar while it sticks under the top, so it gains its shadow, the page's
  * title and, under glass, the material. Only while it is sticky: below `sm` it
@@ -1043,6 +1051,7 @@ export function FilterBar({
   views,
   trailing,
   actions,
+  stick,
 }: {
   filters: readonly ShellFilter[];
   page: Pick<Page, "filters" | "parameter" | "title">;
@@ -1067,6 +1076,8 @@ export function FilterBar({
   trailing?: ReactNode;
   /** The page's buttons, at the bar's end: its own row would repeat the heading. */
   actions?: ReactNode;
+  /** The layout's row: `never` leaves the bar in the page, `always` holds it on a phone too. */
+  stick?: "never" | "always";
 }) {
   const entity = useEntityName(page.parameter, useValueNames());
   const shell = useQuery(shellQuery);
@@ -1100,7 +1111,7 @@ export function FilterBar({
         data-dashboard-filters={aboveHeading ? "" : undefined}
         data-stuck={stuck ? "" : undefined}
         data-material-layer={stuck ? "bar" : undefined}
-        className={`z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 sm:sticky sm:top-[calc(var(--viewing-bar)+var(--top-bar))] lg:top-(--viewing-bar) ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
+        className={`z-10 m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 border-b border-border bg-surface py-2 ${STICK[stick ?? "wide"]} ${compact ? "page-filters mb-(--density-gap) px-0" : "-mx-(--sheet-pad-x) -mt-(--sheet-pad-top) mb-4 px-(--sheet-pad-x)"}`}
       >
         <legend className="sr-only">Filters</legend>
         {nameWhenStuck && (!aboveHeading || headingPast) && (
