@@ -120,17 +120,20 @@ export const KEY_NUMBERS_MAX = 8;
 /**
  * The home's key numbers: the metrics the project names for it, in its order,
  * else its north stars in catalog order, and only metrics the reader's
- * catalog lists. A named metric it does not list is skipped.
+ * catalog lists. A named metric it does not list is skipped, and so is one the
+ * API says the reader may not see (`hidden`), before the first eight are taken.
  */
 export function keyNumbers<
   T extends { dataset: string; name: string; tier: string | null },
 >(
   visible: readonly T[],
   named: readonly { dataset: string; metric: string }[] | undefined,
+  hidden: readonly { dataset: string; metric: string }[] = [],
 ): T[] {
   const listed = new Map(
     visible.map((metric) => [`${metric.dataset}.${metric.name}`, metric]),
   );
+  for (const each of hidden) listed.delete(`${each.dataset}.${each.metric}`);
   const leads =
     named === undefined
       ? [...listed.values()].filter((metric) => metric.tier === "north_star")

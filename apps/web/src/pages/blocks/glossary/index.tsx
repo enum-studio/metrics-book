@@ -14,6 +14,7 @@ import {
 } from "../metric-list/data";
 import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
+import { ShortText } from "../../../catalog/short-text";
 
 function RelatedMetrics({
   tree,
@@ -123,7 +124,9 @@ export function GlossaryTerms({
                         {title(term)}
                       </a>
                     </td>
-                    <td>{term.summary}</td>
+                    <td>
+                      <ShortText text={term.summary ?? ""} />
+                    </td>
                     <td>
                       <RelatedMetrics tree={tree} term={term} byName={byName} />
                     </td>
@@ -147,7 +150,7 @@ export function GlossaryTerms({
                     >
                       {title(term)}
                     </a>,
-                    term.summary,
+                    <ShortText text={term.summary ?? ""} />,
                     <RelatedMetrics tree={tree} term={term} byName={byName} />,
                   ]}
                 />

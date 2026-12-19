@@ -645,7 +645,15 @@ file and grants no read or write operation.
   service's own message, which that reader got before as the answer to the whole
   export. An anonymous export says so only for a locked column (`missingBlock`). The home's key numbers (shell.yml `home.metrics`) are
   filtered by the same describe decision as the catalog tree, so the shell
-  names no metric of a hidden dataset. Each home tile with a number makes
+  names no metric of a hidden dataset. `GET /api/v1/shell` also leaves out a
+  number the reader may not see: one `withheldMetric` refuses, as a page read
+  does, or one in a dataset they may not query. It audits the withheld ones as
+  a page read does. When the project names no key numbers, the answer's
+  `home_hidden` names the `tier:north_star` metrics a home must drop, each one
+  the reader's catalog tree already lists. `GET /api/v1/me/pins` marks such a
+  pinned metric `hidden` by the same function (`services/hidden-numbers.ts`).
+  Neither is the control on the value: a query of it is still decided and
+  refused. Test: `page-read_security_test.ts`. Each home tile with a number makes
   one read through the values route, the anonymous visitor's included, and
   is decided and audited there like any values read; the browser paces
   them two at a time and retries a 429 after its `Retry-After`, at most

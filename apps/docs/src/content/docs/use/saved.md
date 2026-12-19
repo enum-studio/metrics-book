@@ -15,7 +15,7 @@ jobs: [{ title: Save a view, line: Keep a data app's filters to open again later
 
 Press Customize beside Key numbers on your home. Search for a metric by its name, its area or another name it goes by, and press Enter to add it. Drag a row by its handle to move it, or use the arrow keys while the handle has focus. Nothing changes until you press Save.
 
-Until you have pinned a metric, your list starts as the numbers your project chose. "Back to the standard numbers" brings those back. Home shows 8 numbers, so with 8 chosen you remove one before you add another. A metric you pin from its own page joins your list, last. If it is your first, your project's numbers stay before it, unless it is one of them already. After the eighth, a metric shows its name only, and the page says so when you pin it.
+Until you have pinned a metric, your list starts as your team's numbers, and the heading names the team. Where your team has none, it starts as the numbers your project chose. "Back to the standard numbers" brings those back. Home shows 8 numbers, so with 8 chosen you remove one before you add another. A metric you pin from its own page joins your list, last. If it is your first, those numbers stay before it, unless it is one of them already. After the eighth, a metric shows its name only, and the page says so when you pin it.
 
 ## Add a whole page or one block of it
 
@@ -26,6 +26,8 @@ In a data app, each block has an "Add to Your space" button in its corner. Pick 
 ## When you can no longer open something
 
 Something you saved or pinned that you can no longer open shows as "No longer available", under the name you saved it with, in its place on your home and in your space. It looks the same whether it was deleted or your access changed. Press Remove to clear it. It cannot be added back, so there is no Undo.
+
+A pinned metric that you can still open, but whose number is hidden from your role, shows as "Hidden for you" instead of an empty tile. Press Remove to clear it, or leave it: the number comes back if your access does.
 
 ## Order, rename and remove
 
