@@ -134,8 +134,7 @@ function useOwnership(email: string) {
   const follows = useQuery(followsQuery);
   const mine = (owners.data ?? [])
     .filter(
-      (row) =>
-        row.owner?.email !== undefined && fold(row.owner.email) === fold(email),
+      (row) => row.owner !== null && fold(row.owner.email) === fold(email),
     )
     .map((row) => row.metric);
   const owned = new Set(mine);

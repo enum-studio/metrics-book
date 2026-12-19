@@ -1093,9 +1093,10 @@ it("says who wrote each record to a signed-in reader alone, and an address only 
   expect(await names(session)).toEqual(["Records test", "Alerts", null]);
   // A writer who has since lost access stays named on what they wrote.
   const later = await addRecordWriter(migrator);
-  await migrator.query('update "user" set banned=true where id=$1', [
-    writer.id,
-  ]);
+  await migrator.query(
+    'update "user" set banned=true,ban_reason=$2 where id=$1',
+    [writer.id, "left the company"],
+  );
   expect(
     await names({
       ...session,
@@ -1103,9 +1104,10 @@ it("says who wrote each record to a signed-in reader alone, and an address only 
       connection: { kind: "session", id: later.session },
     }),
   ).toEqual(["Records test", "Alerts", null]);
-  await migrator.query('update "user" set banned=false where id=$1', [
-    writer.id,
-  ]);
+  await migrator.query(
+    'update "user" set banned=false,ban_reason=null where id=$1',
+    [writer.id],
+  );
   // Who is told names is a list: a channel that is not on it is told none.
   for (const via of ["download_link", "alert_check"] as const)
     expect(await names({ ...session, via, connection: undefined })).toEqual([

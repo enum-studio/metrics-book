@@ -832,7 +832,7 @@ it("draws both signed-in trend lines and removes the note when the viewer become
     );
     expect(
       block("trend").querySelector("[data-trend-notes]")?.textContent,
-    ).toBe("Notes9 Nov 2026: Price change (market: AE)");
+    ).toBe("Notes9 Nov 2026: Price change (market: AE) · Someone");
     requests.length = 0;
     act(() => {
       client.setQueryData(meQuery.queryKey, {
