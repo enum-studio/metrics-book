@@ -72,6 +72,8 @@ it.each([
   ["an ampersand", "R&D; Food & drink", "R\\&D; Food & drink"],
   ["a negative number", "-12.50", "-12.50"],
   ["a closing number sign", "Acme ##", "Acme \\##"],
+  ["a number sign alone", "#", "\\#"],
+  ["a number sign in a name", "C#", "C#"],
 ])("writes %s of the data as text in a cell", (_name, value, written) => {
   expect(markdownTable(["Name"], [[value]])).toBe(
     `| Name |\n| --- |\n| ${written} |`,

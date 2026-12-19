@@ -186,7 +186,7 @@ const cell = (value: unknown): string => {
   return oneLine(
     typeof value === "string" ? value : JSON.stringify(value),
   ).replaceAll(
-    /[\\`*~[\]<>|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&(?=#?[\p{L}\p{N}]+;)|(?<=\s)#(?=#*\s*$)/gu,
+    /[\\`*~[\]<>|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&(?=#?[\p{L}\p{N}]+;)|(?<=^|\s)#(?=#*\s*$)/gu,
     "\\$&",
   );
 };
