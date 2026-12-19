@@ -71,6 +71,8 @@ const BY_ID = oneOf(
 );
 const OPEN: readonly string[] = ["running", "requested", "stopped"];
 
+// Only a whole chain says how long one takes. One run on the host can build a part
+// (`mbr run chain --args`), and has no request that says so.
 // `nulls last` is how run_step_served_idx is ordered; without it Postgres reads every run.
 const FACTS = `with served as (
     select s.kind, s.detail->>'run_id' as run_id, s.started_at
@@ -93,8 +95,9 @@ const FACTS = `with served as (
      and started_at>=date_trunc('day',now(),'UTC')
      and not exists (select 1 from job_request a where a.job='chain' and a.run_id=h.id)) as used,
   (select case when count(*)>=3 then least(round(percentile_cont(0.5) within group (order by seconds)),2147483647)::int end
-     from (select extract(epoch from finished_at-started_at) as seconds from run
+     from (select extract(epoch from finished_at-started_at) as seconds from run h
             where job='chain' and status='passed' and trigger<>'bench' and finished_at is not null
+              and exists(select from job_request a where a.job='chain' and a.run_id=h.id and a.args='{}')
             order by started_at desc limit 10) passed) as usual_seconds,
   (select attrs->'refresh_schedules' from catalog_node
     where kind='source' and attrs ? 'refresh_schedules' and id not like 'template:%'
@@ -114,7 +117,7 @@ type Row = {
 };
 type Request = NonNullable<ChainStatus["request"]>;
 type Facts = Row & {
-  start: ChainStatus["start"];
+  start: Omit<ChainStatus["start"], "blocked">;
   /** The chain that is pending or running, or else the last one. */
   newest: Request | null;
   /** The chain that is pending or running. */
@@ -122,24 +125,12 @@ type Facts = Row & {
 };
 
 /**
- * Who started these runs, by run: the person in the audit's allowed decision
- * for the run's request, never the request's own `requested_by`, which the jobs
- * lane and the host's `mbr --by` write as they like. A run started on the host
- * has no such row. Only for a caller who holds admin/read_access (mayReadNames).
+ * Who asked for a run: the person in the audit's allowed decision, never the
+ * request's own `requested_by`, which the jobs lane and the host's `mbr --by`
+ * write as they like. The decision is written just before the request, so the
+ * read of the audit is bounded. Only for a caller who holds admin/read_access
+ * (mayReadNames).
  */
-export async function startedBy(
-  db: Queryable,
-  runs: string[],
-): Promise<Map<string, string>> {
-  if (!runs.length) return new Map();
-  const { rows } = await db.query<{ run_id: string; name: string }>(
-    `select q.run_id, u.name from job_request q ${DECIDED}
-      where q.job='chain' and q.run_id=any($1::uuid[])`,
-    [runs],
-  );
-  return new Map(rows.map((row) => [row.run_id, row.name]));
-}
-/** The decision is written just before the request, so the read of the audit is bounded. */
 const DECIDED = `join lateral (
     select e.principal_id from audit_event e
      where e.at between q.requested_at-interval '1 minute' and q.requested_at+interval '1 minute'
@@ -150,7 +141,7 @@ const DECIDED = `join lateral (
    join "user" u on u.id=decided.principal_id`;
 
 /** Whether the caller may read who started a run: a person, in their own client. */
-export async function mayReadNames(
+async function mayReadNames(
   authorizer: Authorizer,
   principal: Principal,
 ): Promise<boolean> {
@@ -170,12 +161,16 @@ export async function mayReadNames(
 export async function canStartRun(
   authorizer: Authorizer,
   principal: Principal,
+  db: Queryable,
 ): Promise<boolean> {
   if (
     principal.kind !== "person" ||
     principal.impersonation ||
     delegatedTo(principal) !== null
   )
+    return false;
+  // The project turned it off.
+  if ((await db.query("select from chain_limit where manual_runs=0")).rowCount)
     return false;
   const ops = [{ kind: "ops" as const, id: "chain", attr: {} }];
   const [[run], [read]] = await Promise.all([
@@ -234,8 +229,7 @@ const unconfirmed = ({ start }: Facts, confirmed: Confirmed) => {
     ...(start.replaces !== null && { replaces: start.replaces }),
     ...(start.rollback_run !== null && { rollback_run: start.rollback_run }),
   };
-  const rollback =
-    (confirmed.rollback_run?.toLowerCase() ?? null) !== start.rollback_run;
+  const rollback = (confirmed.rollback_run ?? null) !== start.rollback_run;
   return refuse(
     "confirmation_required",
     [
@@ -381,12 +375,16 @@ export function createOpsChain({
     code: ServiceError["code"] | undefined,
     found: Facts,
     confirmed: Confirmed,
-    principal: Principal,
+    principal?: Principal,
   ): Promise<ServiceError | undefined> => {
     switch (code) {
       case "ops_busy": {
         const { open } = found;
-        if (open === null || !(await mayReadNames(authorizer, principal)))
+        if (
+          open === null ||
+          principal === undefined ||
+          !(await mayReadNames(authorizer, principal))
+        )
           return busy(open);
         const { rows } = await readPool.query<{ name: string }>(
           `select u.name from job_request q ${DECIDED} where q.id=$1`,
@@ -406,18 +404,35 @@ export function createOpsChain({
         return undefined;
     }
   };
-  const blocked = (found: Facts, confirmed: Confirmed) => {
+  /** What no confirmation gets past. */
+  const barred = (found: Facts) => {
     if (found.open !== null) return "ops_busy";
     if (found.rollback_pending) return "rollback_pending";
     if (found.allowed === null) return "chain_limit_unset";
     if (found.used >= found.allowed) return "chain_limit";
+    return undefined;
+  };
+  const startNow = async (found: Facts): Promise<ChainStatus["start"]> => {
+    const code = barred(found);
+    const refusal = await refused(code, found, {});
+    return {
+      ...found.start,
+      blocked:
+        code && refusal
+          ? {
+              error: code,
+              message: refusal.message,
+              suggestion: refusal.suggestion ?? "",
+            }
+          : null,
+    };
+  };
+  const blocked = (found: Facts, confirmed: Confirmed) => {
+    const code = barred(found);
+    if (code !== undefined) return code;
     const { replaces, rollback_run } = found.start;
-    const agreed =
-      confirmed.replaces === undefined
-        ? null
-        : new Date(confirmed.replaces).toISOString();
-    return agreed === replaces &&
-      (confirmed.rollback_run?.toLowerCase() ?? null) === rollback_run
+    return (confirmed.replaces ?? null) === replaces &&
+      (confirmed.rollback_run ?? null) === rollback_run
       ? undefined
       : "confirmation_required";
   };
@@ -431,14 +446,23 @@ export function createOpsChain({
           transaction(true, async (db) => {
             const found = await readFacts(db);
             if (id === undefined)
-              return { request: found.newest, start: found.start };
+              return { request: found.newest, start: await startNow(found) };
             const named = await newest(db, id);
             if (named === null) throw notFound("ops_not_found");
-            return { request: named, start: found.start };
+            return { request: named, start: await startNow(found) };
           }),
         { job: "chain", load: () => Promise.resolve(undefined) },
       ),
-    async start(context, confirmed) {
+    async start(context, sent) {
+      // As the facts write them, so they compare and the audit reads the same.
+      const confirmed: Confirmed = {
+        ...(sent.replaces !== undefined && {
+          replaces: new Date(sent.replaces).toISOString(),
+        }),
+        ...(sent.rollback_run !== undefined && {
+          rollback_run: sent.rollback_run.toLowerCase(),
+        }),
+      };
       // Made first, so the audit and the request hold the same id whatever is lost.
       const id = randomUUID();
       const commit = { attempted: false };
@@ -490,7 +514,11 @@ export function createOpsChain({
               syncs: found.start.syncs,
             };
           },
-          { job: "chain", bucket: "chain_start" },
+          {
+            job: "chain",
+            bucket: "chain_start",
+            ...(Object.keys(confirmed).length > 0 && { confirmed }),
+          },
         );
       } catch (error) {
         if (commit.attempted)

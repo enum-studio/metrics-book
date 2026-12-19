@@ -1605,6 +1605,35 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "blocked": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "error": {
+                        "enum": [
+                          "ops_busy",
+                          "rollback_pending",
+                          "chain_limit",
+                          "chain_limit_unset"
+                        ],
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "suggestion": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["error", "message", "suggestion"],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "replaces": {
                 "type": ["string", "null"]
               },
@@ -1643,7 +1672,8 @@
               "rollback_run",
               "usual_seconds",
               "alert_rules",
-              "syncs"
+              "syncs",
+              "blocked"
             ],
             "type": "object"
           }
@@ -21241,9 +21271,6 @@
                                       "type": "array"
                                     },
                                     "started_at": {
-                                      "type": "string"
-                                    },
-                                    "started_by": {
                                       "type": "string"
                                     },
                                     "status": {

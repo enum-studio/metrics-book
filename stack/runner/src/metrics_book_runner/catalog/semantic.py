@@ -8,6 +8,7 @@ from pathlib import Path
 from metrics_book.conventions.load import load_conventions
 from metrics_book.project.domains import term_domain
 from metrics_book.project.labels import access_tags, tag_labels
+from metrics_book.project.row_columns import names_read
 from metrics_book.semantic_rules.aml import (
     TOKEN,
     AmlBlock,
@@ -221,7 +222,13 @@ def read_semantic(
                     **_uncatalogued_joins(block),
                 }
                 if block.kind == "dataset"
-                else {}
+                else {
+                    "measure_reads": {
+                        field.name: names_read(field)
+                        for field in block.fields
+                        if field.kind == "measure"
+                    }
+                }
             ),
             "path": block.path.relative_to(project_root).as_posix(),
         }
@@ -396,13 +403,17 @@ def read_semantic(
 
 
 def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
-    """The model pairs of the dataset's joins that are no catalog relationship,
-    so a reader walking the relationships knows where its walk is incomplete.
-    Always written, [] for none: the API reads a missing marker as a catalog
-    an older runner wrote, whose walk it cannot trust.
+    """Two markers on the dataset, for a reader that walks the relationships.
 
-    interval_joins names the pairs among them that a many_to_many alone joins, each
-    with whether one is active: anfra ranks a way over one below every other."""
+    uncatalogued_joins: the model pairs of joins that are no catalog relationship,
+    active or not, so the reader knows where its walk is incomplete. Always
+    written, [] for none: the API reads a missing marker as a catalog an older
+    runner wrote, whose walk it cannot trust.
+
+    interval_joins: the pairs among them that a many_to_many alone joins, each with
+    whether one is active. anfra ranks a way over one below every other, except
+    beside a join of the same two models, where it takes the one written first. A
+    pair that another operator joins too is not among them."""
     operators: dict[tuple[str, ...], set[str]] = {}
     active: dict[tuple[str, ...], bool] = {}
     for left, _, right, _, on, _, operator in block.relationships:
@@ -455,7 +466,12 @@ def _field_attrs(field: AmlField, custom_labels: tuple[str, ...]) -> dict[str, o
         "labels": tag_labels(field.tags),
         "aql": field.definition,
         **(
-            {"defined_in_dataset": field.model is not None}
+            {
+                "defined_in_dataset": field.model is not None,
+                # What its definition names, or null where that is not certain
+                # (row_columns.py). The api plans a list of rows by it.
+                "reads": names_read(field),
+            }
             if field.kind == "dimension"
             else {}
         ),

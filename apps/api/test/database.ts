@@ -96,7 +96,18 @@ const COMPOSE_FILE = fileURLToPath(new URL("./compose.yml", import.meta.url));
 const STATE = join(CHECKOUT_ROOT, ".metrics_book/state");
 const MIGRATIONS = fileURLToPath(new URL("../drizzle/", import.meta.url));
 
-export type LocalDatabase = { port: number; project: string; subnet: string };
+export type LocalDatabase = {
+  port: number;
+  cerbosPort: number;
+  exporterPort: number;
+  project: string;
+  subnet: string;
+};
+
+// Three blocks from 10000 to 32499: above the well-known ports and below the
+// ones a system hands to any socket that asks, from 32768 on Linux and 49152 on
+// macOS. A fixed port up there is now and then taken when Docker wants it.
+const PORT_SLOTS = 7500;
 
 export function deriveLocalDatabase(
   checkoutRoot: string,
@@ -108,12 +119,11 @@ export function deriveLocalDatabase(
   const slug = basename(checkoutRoot)
     .replace(/[^a-z0-9]+/gi, "_")
     .toLowerCase();
-  // 20000 to 29999 sits above the well-known ports and below the ephemeral
-  // range macOS hands out (49152 and up), so no outbound socket takes it.
-  const slot = parseInt(digest.slice(0, 8), 16) % 10000;
-  const port = 20000 + slot;
+  const slot = parseInt(digest.slice(0, 8), 16) % PORT_SLOTS;
   return {
-    port,
+    exporterPort: 10_000 + slot,
+    port: 10_000 + PORT_SLOTS + slot,
+    cerbosPort: 10_000 + 2 * PORT_SLOTS + slot,
     // Each port slot owns a /24 for the database and concurrent test workers.
     subnet: [10, 128 + Math.floor(slot / 256), slot % 256, "0/24"].join("."),
     project: `mb_api_test_${slug.slice(0, 24)}_${digest.slice(0, 8)}${server === undefined ? "" : `_${server}`}`,
@@ -537,9 +547,9 @@ function compose(stdio: "inherit" | "pipe", ...subcommand: string[]): string {
         MB_API_TEST_CHECKOUT: realpathSync(CHECKOUT_ROOT),
         MB_API_TEST_DB_SUBNET: local.subnet,
         MB_API_TEST_PG_PORT: String(local.port),
-        MB_API_TEST_CERBOS_PORT: String(local.port + 10_000),
+        MB_API_TEST_CERBOS_PORT: String(local.cerbosPort),
         MB_API_TEST_CERBOS_CPUS: testCerbosCpus(),
-        MB_API_TEST_EXPORTER_PORT: String(local.port - 10000),
+        MB_API_TEST_EXPORTER_PORT: String(local.exporterPort),
       },
     },
   );
@@ -684,7 +694,7 @@ export function postgresContainerId(): string {
 }
 
 export function postgresExporterUrl(): URL {
-  return new URL(`http://127.0.0.1:${String(local.port - 10000)}/metrics`);
+  return new URL(`http://127.0.0.1:${String(local.exporterPort)}/metrics`);
 }
 
 export async function preparePostgresExporter(): Promise<void> {
@@ -724,12 +734,12 @@ export function startDatabase(): void {
       "--status",
       "running",
       "--format",
-      "{{.Service}} {{.Networks}}",
+      "{{.Service}} {{.Networks}} {{.Ports}}",
     ).split("\n");
     const services = server === undefined ? SHARED_SERVICES : OWN_SERVICES;
     const peers = new Set(["postgres", "postgres_exporter", "restore_sandbox"]);
     const ready = running.map((line) => {
-      const [name, networks] = line.trim().split(" ");
+      const [name, networks, ...ports] = line.trim().split(" ");
       if (
         name &&
         peers.has(name) &&
@@ -737,6 +747,13 @@ export function startDatabase(): void {
       )
         throw new Error(
           `The running ${name} service in Compose project ${local.project} uses an older test network. Stop that project after its test runs finish, then retry.`,
+        );
+      if (
+        name === "postgres" &&
+        !ports.join(" ").includes(`:${String(local.port)}->`)
+      )
+        throw new Error(
+          `The running postgres service in Compose project ${local.project} does not publish port ${String(local.port)}, so it is from an older test setup. Stop that project after its test runs finish (pnpm --dir apps/api db:test:down), then retry.`,
         );
       return name;
     });

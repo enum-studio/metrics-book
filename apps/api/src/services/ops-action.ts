@@ -62,6 +62,8 @@ export function createOpsAction(deps: {
         resource: { kind: "ops", id: resourceId },
         decision,
         status,
+        ...(status === "decided" &&
+          detail?.confirmed && { confirmed: detail.confirmed }),
         ...(job !== undefined
           ? { reason: job }
           : reason !== undefined

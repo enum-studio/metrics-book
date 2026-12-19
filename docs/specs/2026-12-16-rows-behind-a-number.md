@@ -382,8 +382,44 @@ than none, so what is not known counts against a column:
   models or joins short, or was written before it named such joins, no column of
   another model is taken. The date the period filters on is the exception: the
   list's own filter takes the same way to it, so the date shown is always the one
-  the period picked the row by. It goes only where the metric sets a join that may
-  lead to it.
+  the period picked the row by. It goes where the metric sets a join that may lead
+  to it, and where an interval join stands beside a join on the way: the filter may
+  take that one, which finds a row many days.
+
+**A column worked out from another model is taken where exactly one sure way, over
+active joins, leads from the model of its definition to each model that definition
+reads.** A dimension of the customers may be the country they live in. The way from
+the rows does not count for that part, so an order's list shows the country of its
+customer also where the orders lead to the country they ship to. anfra takes the same
+way, refuses the column where there is none, and takes the one written first of two
+joins between the same two models
+(`apps/cli/tests/semantic_rules/test_rows_ways_against_anfra.py`). So with an interval
+join or one with another operator beside the plain one, the column is left out.
+
+A definition is followed through the fields it names and the measures of their own
+model, each from its own model on. It may also add up the rows of a model that leads
+to its own. A join the metric sets does not count here, as anfra works a dimension
+out over the dataset's own joins. Masks, row rules and joins that lose a row decide it
+as they decide a column of that model. The period's date follows the same rule where
+it is worked out itself.
+
+**A definition that holds anything not known for certain leaves the column out.**
+That is a metric, another model's measure, a model named whole (`count(orders)`), a
+name nothing has, a function outside the known ones, `with_relationships`, a dot with
+spaces around it, or a backslash before a quote. In `@sql`, names are read inside
+`{{ }}` only. What else the SQL reads is its author's, so SQL that reads other rows
+itself is shown as it is. A catalog that is cut short leaves out every column that is
+worked out from others.
+
+One reader decides what a definition names: `names_read` in `row_columns.py`. `mb
+check` uses it, and the catalog sync keeps its answer on the field as `reads` and on
+the model as `measure_reads`, which the API plans by. A catalog synced by an older
+runner has neither, so its worked-out columns are left out until the next sync.
+
+`mb check` notes such a column as `metric_values.rows_unused` with the dataset, the
+reason and what would show it, and fails nothing, since 0.5.24 took it. `mb metric
+columns` lists it under `not_possible`, or names the datasets that leave it out in
+`left_out_in`.
 
 **A distinct count's columns are those of the thing counted.** Its list is read
 from the rows that name the thing: a count of ordering customers joins from the

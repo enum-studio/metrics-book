@@ -4,7 +4,7 @@ import type { PolicyTagNote } from "./catalog-shapes.js";
 import { GROUPABLE_MASKS } from "./masking.js";
 import type { RowsChoice } from "./metric-rows-choice.js";
 import { type Joins, joinsOf, type Step } from "./metric-rows-joins.js";
-import type { How, Part, RowList } from "./metric-rows-plan.js";
+import type { How, ModelPair, Part, RowList } from "./metric-rows-plan.js";
 import type { RowsAnswer, RowsFilter } from "./metric-rows-shapes.js";
 
 /**
@@ -31,6 +31,8 @@ export type Column = NonNullable<RowsAnswer["rows"]>["columns"][number] & {
   aql: string;
   /** Whether taking it can lose a row (metric-rows-joins.ts). */
   loses: boolean;
+  /** Whether the query joins another model for it. */
+  joined: boolean;
 };
 export const maskOf = (tags: readonly PolicyTagNote[]) =>
   tags.find((tag) => tag.masked && !GROUPABLE_MASKS.has(tag.mask)) ??
@@ -243,11 +245,17 @@ export function layOut(
   taken: Taken = "all",
 ): Layout | null {
   // What is not told of every join leaves no way that is surely the only one.
-  const told =
-    !schema.truncated && schema.unsure_joins !== null && part.switches !== null;
+  const catalogued = !schema.truncated && schema.unsure_joins !== null;
+  const told = catalogued && part.switches !== null;
   const joins = joinsOf(
     schema.relationships,
     [...(schema.unsure_joins ?? []), ...(part.switches ?? [])],
+    schema.interval_joins,
+  );
+  // anfra works a dimension out over the dataset's joins, whatever the number sets.
+  const declared = joinsOf(
+    schema.relationships,
+    schema.unsure_joins ?? [],
     schema.interval_joins,
   );
   const keyOf = (model: string) =>
@@ -302,20 +310,82 @@ export function layOut(
       ? way.steps
       : null;
   };
+  const measures = new Map<string, readonly string[] | null>(
+    schema.models.flatMap((model) =>
+      Object.entries(model.measures).map(
+        ([name, reads]) => [`${model.name}.${name}`, reads] as const,
+      ),
+    ),
+  );
+  /** What the definition of a field or a measure names, or null if not certain. */
+  const namedBy = (at: string): readonly string[] | null => {
+    const field = fields.get(at);
+    return field === undefined ? (measures.get(at) ?? null) : field.reads;
+  };
+  /**
+   * Each step from a model to another that a field's definition takes, through
+   * the fields it names and the measures of their own model, or null where it
+   * names another model's measure or anything that is not certain.
+   */
+  const readsOver = (at: string): ModelPair[] | null => {
+    // A set yields what is added to it while it is walked.
+    const read = new Set([at]);
+    const steps = new Map<string, ModelPair>();
+    for (const each of read) {
+      const named = namedBy(each);
+      if (named === null) return null;
+      for (const name of named) {
+        const [from, to] = [modelOf(each), modelOf(name)];
+        if (!fields.has(name) && to !== from) return null;
+        read.add(name);
+        if (to !== from) steps.set(`${from} ${to}`, [from, to]);
+      }
+    }
+    return [...steps.values()];
+  };
+  type Way = { model: string; steps: readonly Step[] };
+  /**
+   * The way to a field's model and those its definition takes on from there, or
+   * null where one is not sure. Only the way from the model that names a field
+   * decides, as anfra takes no other: a customer's country is not the one an
+   * order ships to, though the orders lead to both. A definition may also add up
+   * the rows of a model that leads to its own, which loses no row.
+   */
+  const waysTo = (at: string): Way[] | null => {
+    // What a cut catalog does not hold may be what a name stands for.
+    if (!catalogued && namedBy(at)?.length !== 0) return null;
+    const own = wayTo(at);
+    const read = readsOver(at);
+    if (own === null || read === null) return null;
+    const ways: Way[] = [{ model: modelOf(at), steps: own }];
+    for (const [from, model] of read) {
+      const on = declared.way(from, model);
+      const back = declared.way(model, from);
+      if (on?.only) ways.push({ model, steps: on.steps });
+      else if (back?.only)
+        ways.push({
+          model,
+          steps: back.steps.map((step) => ({ ...step, loses: false })),
+        });
+      else return null;
+    }
+    return ways;
+  };
   /**
    * Whether taking a column can lose a row. A row rule already asks for every
    * row that the way to its model passes, so no more are lost there.
    */
   const losesOn = (at: string) =>
-    (wayTo(at)?.some((step) => step.loses) ?? false) &&
-    !(
-      schema.row_scoped &&
-      choice.ruled.some((ruled) => {
-        const way = joins.way(part.model, ruled);
-        return (
-          way?.only && way.steps.some(({ to }) => to.model === modelOf(at))
-        );
-      })
+    (waysTo(at) ?? []).some(
+      ({ model, steps }) =>
+        steps.some((step) => step.loses) &&
+        !(
+          schema.row_scoped &&
+          choice.ruled.some((ruled) => {
+            const way = joins.way(part.model, ruled);
+            return way?.only && way.steps.some(({ to }) => to.model === model);
+          })
+        ),
     );
   /**
    * Whether this reader's list may have a column, and why not: there is none
@@ -323,19 +393,26 @@ export function layOut(
    */
   const standing = (at: string): "taken" | "absent" | "hidden" | "dropped" => {
     const field = fields.get(at);
-    const way = wayTo(at);
-    if (field === undefined || way === null) return "absent";
+    const ways = waysTo(at);
+    if (field === undefined || ways === null) return "absent";
     if (!listable(field)) return "hidden";
-    if (way.length === 0) return "taken";
+    const joined = ways.filter(({ steps }) => steps.length > 0);
+    if (joined.length === 0) return "taken";
     // No query may join on a masked field. Under row rules it may join only
     // what leads to every model a rule reads (row-plan.ts).
-    if (!way.every(({ from, to }) => open(from) && open(to))) return "hidden";
+    if (
+      !joined.every(({ steps }) =>
+        steps.every(({ from, to }) => open(from) && open(to)),
+      )
+    )
+      return "hidden";
     if (
       schema.row_scoped &&
       (choice.ruled.length === 0 ||
-        !choice.ruled.every(
-          (ruled) =>
-            ruled === modelOf(at) || joins.way(modelOf(at), ruled) !== null,
+        !joined.every(({ model }) =>
+          choice.ruled.every(
+            (ruled) => ruled === model || joins.way(model, ruled) !== null,
+          ),
         ))
     )
       return "hidden";
@@ -365,7 +442,11 @@ export function layOut(
     const field = fields.get(at);
     if (field === undefined || listed.has(at) || columns.length >= MAX_COLUMNS)
       return undefined;
-    const found = role === "other" ? standing(at) : "taken";
+    // A date is the row's own by the period. One worked out from others is held
+    // to the rule of any column.
+    const held =
+      role === "other" || (role === "date" && namedBy(at)?.length !== 0);
+    const found = held ? standing(at) : "taken";
     if (found === "absent") return undefined;
     listed.add(at);
     if (found !== "taken") {
@@ -384,7 +465,8 @@ export function layOut(
       shown,
       link: null,
       aql: at,
-      loses: role === "other" && losesOn(at),
+      loses: held && losesOn(at),
+      joined: held && (waysTo(at) ?? []).some(({ steps }) => steps.length > 0),
     };
     columns.push(column);
     return column;
@@ -402,6 +484,7 @@ export function layOut(
       link: null,
       aql: part.aql,
       loses: false,
+      joined: false,
     });
   };
 
@@ -512,6 +595,7 @@ export function layOut(
  * finds one value of it. A date reached the other way round, as a month's days
  * are from the month, would repeat the row, so there is none. Nor is there one
  * where the number sets a join on the way: its date may be another of the row's.
+ * Beside an interval join the filter may take that one, which finds many days.
  */
 function periodField(
   filtered: string,
@@ -521,8 +605,9 @@ function periodField(
 ): string | null {
   if (filtered.startsWith(`${model}.`)) return filtered;
   const of = filtered.slice(0, filtered.indexOf("."));
-  if (switches?.length !== 0 && !(switches && joins.way(model, of)?.only))
-    return null;
+  const way = joins.way(model, of);
+  if (way?.beside) return null;
+  if (switches?.length !== 0 && !(switches && way?.only)) return null;
   const active = relationships.filter((each) => each.active);
   const joined = active.find(
     ({ from, to }) =>

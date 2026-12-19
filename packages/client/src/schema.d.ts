@@ -3253,6 +3253,16 @@ export interface components {
       } | null;
       start: {
         alert_rules: number;
+        blocked: {
+          /** @enum {string} */
+          error:
+            | "ops_busy"
+            | "rollback_pending"
+            | "chain_limit"
+            | "chain_limit_unset";
+          message: string;
+          suggestion: string;
+        } | null;
         replaces: string | null;
         rollback_run: string | null;
         syncs: number;
@@ -11954,7 +11964,6 @@ export interface operations {
                     status: string;
                   }[];
                   started_at: string;
-                  started_by?: string;
                   status: string;
                   trigger: string;
                 }[];

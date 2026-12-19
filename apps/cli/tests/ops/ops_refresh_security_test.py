@@ -34,6 +34,7 @@ def status(
     *,
     replaces: str | None = None,
     rollback_run: str | None = None,
+    blocked: dict[str, str] | None = None,
 ) -> Reply:
     request = state and {
         "id": REQUEST,
@@ -48,6 +49,7 @@ def status(
         "usual_seconds": 600,
         "alert_rules": 4,
         "syncs": 2,
+        "blocked": blocked,
     }
     return (200, {"request": request, "start": start}, {})
 
@@ -204,6 +206,26 @@ def test_a_dry_run_offers_no_start_that_would_be_refused(
         exit_code, document = run("refresh", "--dry-run", "--confirm-replaces", PLANNED)
         assert exit_code == 1
         assert refusals(document)[0]["code"] == "ops.confirmation_required"
+
+
+def test_the_status_and_a_dry_run_say_what_would_refuse_a_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    full = {
+        "error": "chain_limit",
+        "message": "The 10 runs people may start in a day are used up.",
+        "suggestion": "Wait until 00:00 UTC.",
+    }
+    with listener([status(blocked=full)] * 3) as (origin, calls):
+        transport_credential(origin, monkeypatch)
+        exit_code, document = run("refresh", "--dry-run")
+        assert (exit_code, document["start_command"]) == (0, None)
+        assert document["start"]["blocked"] == full  # type: ignore[index]
+        for arguments in (["refresh", "--dry-run"], ["refresh-status"]):
+            text = CliRunner().invoke(app, ["ops", *arguments]).stdout
+            assert "are used up. Wait until 00:00 UTC." in text
+            assert "To start" not in text
+        assert calls == ["GET /api/v1/ops/chain"] * 3
 
 
 def test_a_read_login_and_a_service_account_are_refused_before_the_post(

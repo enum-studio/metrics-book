@@ -11,9 +11,26 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 To upgrade:
 
-- Run `mb access policies sync` to get the new rule. Until then nobody may start a run.
-- Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
-- Migration 0151 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` first.
+- Run `mb access policies sync` and deploy the change. Until then nobody may start a run.
+- Set `manual_runs_per_day` in `stack.yml` if 10 runs by hand in a UTC day is not right for you. 0 turns it off and hides the button. On BigQuery and Snowflake, `max_chain_runs_per_day` can allow fewer.
+- Migration 0151 needs the database role `chain_owner`. The stack creates it before the API migrates. If you run Postgres yourself, run `stack/postgres/init/03_sync_roles.sql` before you upgrade.
+
+The rows behind a number no longer show a column that is worked out from another
+model where more than one way may lead there from its own, such as a dimension of the
+customers that is the name of their country. An interval join (`many_to_many`) beside the join to
+that model counts as a second way. The same goes for a column whose definition holds
+anything a list cannot be certain of: a metric, another model's measure, a model named
+whole, `with_relationships` or an unknown word. `mb check` fails nothing for it. It
+notes the column as `metric_values.rows_unused` with the reason and what would show
+it. `mb metric columns` no longer offers such a column, or names the datasets that
+leave it out in `left_out_in`. The
+list also leaves out the period's date where an interval join stands beside a join to
+the calendar. There a row could be listed once per day.
+
+To upgrade, run `mb check` and read its `metric_values.rows_unused` notes. Change the
+definition or the joins as a note says, choose another column, or leave it. Columns
+worked out from others are missing from these lists until the first catalog sync after
+the upgrade.
 
 ## 0.5.24 (2026-12-19)
 
