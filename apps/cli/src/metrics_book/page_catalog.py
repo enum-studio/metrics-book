@@ -33,6 +33,7 @@ from metrics_book.project.pages import (
     load_shell,
     page_filters,
 )
+from metrics_book.project.row_columns import chosen_rows, metric_rows
 from metrics_book.project.table_splits import split_tables, table_splits
 from metrics_book.project.ui import UI_CODES, default_ui
 from metrics_book.project.writes import load_writes
@@ -689,6 +690,8 @@ def page_catalog_json(project_root: Path) -> str:
     value_names = named_fields(values, blocks)
     catalog: dict[str, Any] = {
         **({"value_names": value_names} if value_names else {}),
+        **({"rows": rows} if (rows := chosen_rows(values)) else {}),
+        **({"metric_rows": own} if (own := metric_rows(values)) else {}),
         **({"figure_name_metrics": figure_name_metrics} if figure_name_metrics else {}),
         "shell": {
             **resolve(shell),
