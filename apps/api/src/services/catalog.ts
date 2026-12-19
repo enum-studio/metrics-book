@@ -62,6 +62,7 @@ import {
   type SourceCatalog,
   type SourceRow,
 } from "./pipeline-catalog.js";
+import { canStartRun } from "./ops-chain.js";
 import { addSourceActivity, describeSchedules } from "./source-activity.js";
 import { resolvePeriod, type SourcesPeriodQuery } from "./source-period.js";
 import { catalogSync, type Queryable, servedRun } from "./freshness.js";
@@ -2669,6 +2670,12 @@ function catalogService(
                   now,
                 )
               : null;
+            if (!demo)
+              answer.can_start_run = await canStartRun(
+                authorizer,
+                principal,
+                db,
+              );
             if (answer.sources.length)
               answer.period = {
                 since: new Date(period.since).toISOString(),

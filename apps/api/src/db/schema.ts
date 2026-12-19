@@ -233,6 +233,14 @@ export const run = pgTable(
     // The newest runs, read by Catalog > Data sources and the state of the
     // models, among every run ever recorded.
     index("run_started_at_idx").on(table.startedAt),
+    // The newest chains, among the many runs of every other job.
+    index("run_chain_started_idx")
+      .on(table.startedAt)
+      .where(sql`${table.job} = 'chain'`),
+    // The few runs that are going, whatever their age: what holds back a start.
+    index("run_running_idx")
+      .on(table.job)
+      .where(sql`${table.status} = 'running'`),
     check(
       "run_trigger_check",
       sql`${table.trigger} in ('schedule', 'manual', 'deploy', 'bench')`,
@@ -326,6 +334,15 @@ export const jobRequest = pgTable(
     uniqueIndex("job_request_pending_chain_uidx")
       .on(table.job)
       .where(sql`${table.job} = 'chain' and ${table.completedAt} is null`),
+    // The chain requests alone, newest first: the status read a person polls,
+    // and the day's count in request_chain.
+    index("job_request_chain_requested_idx")
+      .on(table.requestedAt)
+      .where(sql`${table.job} = 'chain'`),
+    // Whether a chain's run was asked for, or started on the host.
+    index("job_request_chain_run_idx")
+      .on(table.runId)
+      .where(sql`${table.job} = 'chain'`),
     uniqueIndex("job_request_pending_rollback_uidx")
       .on(table.job)
       .where(sql`${table.job} = 'rollback' and ${table.completedAt} is null`),
@@ -355,6 +372,32 @@ export const jobRequest = pgTable(
     check(
       "job_request_trigger_check",
       sql`${table.trigger} in ('schedule', 'manual', 'deploy', 'bench')`,
+    ),
+  ],
+);
+
+/**
+ * How many chains people may start by hand in one UTC day. The build worker
+ * works it out from stack.yml and writes the one row when it starts; api_rw
+ * only reads it, and request_chain refuses without it.
+ */
+export const chainLimit = pgTable(
+  "chain_limit",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    manualRuns: integer("manual_runs").notNull(),
+    /** The stack.yml setting that decided the number. */
+    setting: text("setting").notNull(),
+  },
+  (table) => [
+    check("chain_limit_singleton_check", sql`${table.singleton}`),
+    check(
+      "chain_limit_manual_runs_check",
+      sql`${table.manualRuns} between 0 and 100`,
+    ),
+    check(
+      "chain_limit_setting_check",
+      sql`${table.setting} in ('manual_runs_per_day', 'max_chain_runs_per_day')`,
     ),
   ],
 );
@@ -490,7 +533,7 @@ export const queryRate = pgTable(
     }),
     check(
       "query_rate_bucket_check",
-      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview')`,
+      sql`${table.bucket} in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start')`,
     ),
     check("query_rate_count_check", sql`${table.count} >= 1`),
     // The sweep deletes windows a day old; without this it reads the whole table.

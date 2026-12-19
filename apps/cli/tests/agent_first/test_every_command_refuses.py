@@ -300,6 +300,8 @@ REMOTE_ARGV = {
     "ops bench": "ops bench --scale 0.1",
     "ops rollback": "ops rollback",
     "ops restore-test": "ops restore-test latest",
+    "ops refresh": "ops refresh",
+    "ops refresh-status": "ops refresh-status",
     "ops request": "ops request 12345678-1234-1234-1234-123456789abc",
 }
 

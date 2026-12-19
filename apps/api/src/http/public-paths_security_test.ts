@@ -147,6 +147,7 @@ const deps = {
     },
   },
   opsJobs: { current: unreachable, enqueue: unreachable, request: unreachable },
+  opsChain: { status: unreachable, start: unreachable },
   syncRequests: {
     list: unreachable,
     status: unreachable,
@@ -872,6 +873,7 @@ const PINNED_REST_PATHS: readonly string[] = [
   "/api/v1/metrics/:name/values",
   "/api/v1/metrics/owners",
   "/api/v1/openapi.json",
+  "/api/v1/ops/chain",
   "/api/v1/ops/check",
   "/api/v1/ops/diff/:sha",
   "/api/v1/ops/disk/:request_id",
@@ -1002,7 +1004,10 @@ describe("every REST endpoint", () => {
     // without a credential, and db/alert-reset_security_test.ts,
     // services/team-alerts_security_test.ts and
     // rest/notification-settings_security_test.ts who may reset which alert.
-    expect(paths.size).toBe(153);
+    // 154: /api/v1/ops/chain, the newest run of the whole chain and its start.
+    // The walk above proves it refuses without a credential, and
+    // ops/chain-routes_security_test.ts who may read it and who may start one.
+    expect(paths.size).toBe(154);
     for (const path of [
       "/api/v1/cache",
       "/api/v1/alerts",
@@ -1130,6 +1135,7 @@ it("walks every route group mounted by app.ts", () => {
     metricsRoutes: "/api/v1/ops/metrics",
     opsReadRoutes: "/api/v1/ops/top",
     opsJobRoutes: "/api/v1/ops/jobs/:job",
+    opsChainRoutes: "/api/v1/ops/chain",
     catalogRoutes: "/api/v1/catalog/tree",
     modelSqlRoutes: "/api/v1/catalog/models/:name/sql",
     modelTestsRoutes: "/api/v1/catalog/models/:name/tests",

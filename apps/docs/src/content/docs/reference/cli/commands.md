@@ -3575,6 +3575,61 @@ mb ops queries --since 24h --slow --json
 
 `remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `usage`.
 
+### `mb ops refresh`
+
+Start a run of the whole chain now: load, transform and publish.
+
+**Usage**
+
+```text
+mb ops refresh [OPTIONS]
+```
+
+**Options**
+
+- `--confirm-replaces VALUE`: The planned run this one takes the place of.
+- `--confirm-rollback VALUE`: The run a served rollback went back to, to publish over.
+- `--wait VALUE`: Seconds to follow the run, 0 to 14400. Default: `0`.
+- `--dry-run`: Check and show the change as a diff; write nothing. Default: `false`.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+
+**Example**
+
+```bash
+mb ops refresh --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `access.person_required`, `ops.chain_pending`, `ops.confirmation_required`, `ops.write_required`, `ops.write_uncertain`, `ops.pending`, `ops.request_failed`, `usage`.
+
+### `mb ops refresh-status`
+
+Read the newest run of the whole chain, and what a start would need now.
+
+**Usage**
+
+```text
+mb ops refresh-status [OPTIONS]
+```
+
+**Options**
+
+- `--id VALUE`: One request's id, to trace an uncertain start.
+- `--json`: Print one JSON document to stdout and nothing else. Default: `false`.
+- `--url VALUE`: Deployment origin; overrides MB_URL and the saved login.
+
+**Example**
+
+```bash
+mb ops refresh-status --json
+```
+
+**Refusal codes**
+
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `access.person_required`, `ops.chain_pending`, `ops.confirmation_required`, `ops.write_required`, `ops.write_uncertain`, `ops.pending`, `ops.request_failed`, `usage`.
+
 ### `mb ops request`
 
 Inspect one actual request outcome; defaults to one GET.

@@ -140,6 +140,7 @@ it("shows only authorized sources and nested raw tables, and audits the read", a
     expect(await service.catalogSources(none)).toEqual({
       sources: [],
       truncated: false,
+      can_start_run: false,
     });
     expect(
       (

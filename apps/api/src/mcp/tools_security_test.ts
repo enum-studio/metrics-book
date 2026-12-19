@@ -1833,7 +1833,7 @@ it("lists every read-only tool with next-call guidance and typed MCP inputs", as
     .parse(await response.json());
   expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOLS].sort());
   for (const tool of tools) {
-    expect(tool.name).not.toMatch(/create|update|delete|write/i);
+    expect(tool.name).not.toMatch(/create|update|delete|write|start|refresh/i);
     expect(tool.annotations).toEqual({
       readOnlyHint: true,
       openWorldHint: false,

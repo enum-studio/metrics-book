@@ -1,6 +1,7 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import { idleEventLoop } from "../../test/event-loop-delay.js";
 import { createOpsUsage } from "../services/ops-usage.js";
+import { createOpsChain } from "../services/ops-chain.js";
 import { createOpsJobs } from "../services/ops-jobs.js";
 import { createConnections } from "../services/connections.js";
 import { createServiceAccountKeys } from "../services/service-account-keys.js";
@@ -348,6 +349,13 @@ it("allows a real monitoring role key only the metrics scrape among ops routes",
     apiKeys: apiKeyRuntime(api),
     logger,
     gitSha,
+    opsChain: createOpsChain({
+      pool: api,
+      readPool: api,
+      act,
+      authorizer,
+      declared: { alertRules: 0, syncs: 0 },
+    }),
     opsJobs: createOpsJobs({
       pool: api,
       act,
@@ -419,6 +427,7 @@ it("allows a real monitoring role key only the metrics scrape among ops routes",
       ),
     ].sort(),
   ).toEqual([
+    "GET /api/v1/ops/chain",
     "GET /api/v1/ops/check",
     "GET /api/v1/ops/diff/:sha",
     "GET /api/v1/ops/disk/:request_id",
@@ -431,10 +440,12 @@ it("allows a real monitoring role key only the metrics scrape among ops routes",
     "GET /api/v1/ops/top",
     "GET /api/v1/ops/usage",
     "GET /api/v1/ops/whoami",
+    "POST /api/v1/ops/chain",
     "POST /api/v1/ops/jobs/:job",
   ]);
 
   for (const path of [
+    "/chain",
     "/rollback/current",
     "/usage",
     "/requests/00000000-0000-4000-8000-000000000001",
@@ -453,13 +464,15 @@ it("allows a real monitoring role key only the metrics scrape among ops routes",
       path,
     ).toBe(403);
   }
-  expect(
-    (
-      await from(guarded, "/api/v1/ops/jobs/ops_disk", {
-        method: "POST",
-        headers: { ...key, "content-type": "application/json" },
-        body: "{}",
-      })
-    ).status,
-  ).toBe(403);
+  for (const path of ["/chain", "/jobs/ops_disk"])
+    expect(
+      (
+        await from(guarded, `/api/v1/ops${path}`, {
+          method: "POST",
+          headers: { ...key, "content-type": "application/json" },
+          body: "{}",
+        })
+      ).status,
+      path,
+    ).toBe(403);
 });

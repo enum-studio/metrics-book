@@ -30,6 +30,8 @@ OPS = {
     "ops rollback",
     "ops restore-test",
     "ops request",
+    "ops refresh",
+    "ops refresh-status",
 }
 REMOTE = {
     "login",
@@ -63,6 +65,7 @@ CHANGING = {
     "ops bench",
     "ops rollback",
     "ops restore-test",
+    "ops refresh",
     "login",
     "logout",
     "auth login",

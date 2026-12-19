@@ -144,6 +144,8 @@ _ALLOWED = {
     "ops_disk_report",
     "ops_enqueue_job",
     "ops_request",
+    "ops_chain",
+    "ops_start_chain",
     "ops_rollback_current",
     "read_audit",
     "list_secrets",

@@ -607,6 +607,7 @@ def test_current_access_schema_passes_the_trusted_restore_inventory(
         b"alert_message_event",
         b"alert_channel_event",
         b"alert_channel_refusal",
+        b"chain_limit",
         b"action_send",
         b"action_send_grant",
         b"delivery_configuration",

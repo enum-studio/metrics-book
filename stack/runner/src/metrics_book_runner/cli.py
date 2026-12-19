@@ -903,6 +903,7 @@ def worker(
                 from metrics_book_runner.jobs import serving_tables
                 from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due
+                from metrics_book_runner.manual_runs import due_upkeep
 
                 profile_enabled = (
                     project.stack.publish_model_previews
@@ -910,8 +911,11 @@ def worker(
                     or (project.root / "access/anonymous.yml").is_file()
                 )
                 map_tiles_due = due_check(project.root)
+                upkeep_due = due_upkeep(project.stack)
+                upkeep_due(connection)
                 while True:
                     if not take_and_run(connection, project, git_sha):
+                        upkeep_due(connection)
                         # A manifest this cannot read is the observer's to report.
                         with suppress(
                             WarehouseError, ArtifactError, OSError, ValueError

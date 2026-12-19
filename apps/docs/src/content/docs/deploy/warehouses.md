@@ -76,7 +76,8 @@ BigQuery applies `max_bytes_billed_per_query` to wrapper and dbt queries, and `j
 dlt queries are outside the byte cap. Actual server enforcement remains unproven.
 Snowflake applies `statement_timeout_seconds` and checks its compute and resource-monitor guards.
 `max_chain_runs_per_day` bounds scheduled billable jobs on the busiest UTC day.
-Manual and API runs are outside that schedule guard. Bench is refused with `benchmark_warehouse_bills`.
+Runs a person starts with `mb ops refresh` get what that day leaves free, and at most `manual_runs_per_day`. With a limit of 4 and 3 scheduled runs, one is allowed.
+`mbr run` on the host is never refused by this limit. A chain started there by hand uses up the day's manual runs. Bench is refused with `benchmark_warehouse_bills`.
 
 Use a dedicated BigQuery project or Snowflake database.
 Publish owns `marts`, `serving` and `marts__*`, and refuses a foreign `marts`.

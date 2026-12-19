@@ -74,6 +74,7 @@ def test_current_schema_preserves_pages_history_and_deployment_identity() -> Non
         "alert_message_event",
         "alert_channel_event",
         "alert_channel_refusal",
+        "chain_limit",
         "action_send",
         "action_send_grant",
         "delivery_configuration",
@@ -164,6 +165,8 @@ def test_quality_history_restores_with_its_keys_and_index() -> None:
         "FUNCTION public connector_grant_live(text, text) migrator",
         "FUNCTION public page_export_note_masking(uuid, jsonb) migrator",
         "FUNCTION public catalog_change_notify() migrator",
+        "FUNCTION public job_request_api_guard() migrator",
+        "FUNCTION public request_chain(uuid, text, uuid) chain_owner",
     ],
 )
 def test_known_executable_definitions_are_skipped(description: str) -> None:

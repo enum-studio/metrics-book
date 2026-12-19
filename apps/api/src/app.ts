@@ -77,11 +77,13 @@ import type { AdminPeople } from "./services/admin-people.js";
 import { opsReadRoutes } from "./ops/read-routes.js";
 import { opsUsageRoutes } from "./rest/ops-usage.js";
 import type { OpsUsage } from "./services/ops-usage.js";
+import { opsChainRoutes } from "./ops/chain-routes.js";
 import { opsJobRoutes } from "./ops/job-routes.js";
 import type { OpsWork } from "./services/ops-work.js";
 import type { OpsQueries } from "./services/ops-queries.js";
 import type { OpsBudgets } from "./services/ops-budgets.js";
 import type { OpsHealth } from "./services/ops-health.js";
+import type { OpsChain } from "./services/ops-chain.js";
 import type { OpsJobs } from "./services/ops-jobs.js";
 import { createQueryResultLinks } from "./services/query-result-links.js";
 import { downloadRoutes } from "./rest/downloads.js";
@@ -332,6 +334,7 @@ export type AppDeps = {
     health: OpsHealth;
   };
   opsJobs?: OpsJobs;
+  opsChain?: OpsChain;
   syncRequests?: SyncRequests;
   syncReview?: Parameters<typeof verifyRoutes>[2];
   engineHealth?: () => Promise<{ ok: boolean }>;
@@ -1029,6 +1032,17 @@ export function createApp(
         resources.api,
         sessionCookieName(deps.auth),
         deps.opsJobs,
+      ),
+    );
+
+  if (deps.opsChain !== undefined)
+    app.route(
+      "/api/v1/ops",
+      opsChainRoutes(
+        authenticate,
+        resources.api,
+        sessionCookieName(deps.auth),
+        deps.opsChain,
       ),
     );
 

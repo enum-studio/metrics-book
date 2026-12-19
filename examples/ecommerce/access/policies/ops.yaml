@@ -1,5 +1,5 @@
-# The stack's operations: reading runs and timings, rolling a build back and
-# discarding a sync's pending deliveries.
+# The stack's operations: reading runs and timings, rolling a build back,
+# starting a run of the whole chain and discarding a sync's pending deliveries.
 apiVersion: api.cerbos.dev/v1
 resourcePolicy:
   resource: ops
@@ -21,6 +21,12 @@ resourcePolicy:
         match:
           expr: P.attr.principal_kind == "person"
     - actions: [rollback]
+      effect: EFFECT_ALLOW
+      roles: [admin]
+      condition:
+        match:
+          expr: P.attr.principal_kind == "person"
+    - actions: [run]
       effect: EFFECT_ALLOW
       roles: [admin]
       condition:

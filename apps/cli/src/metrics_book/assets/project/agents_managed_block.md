@@ -907,11 +907,22 @@ projection. The default window is 24h. Enqueue leaves are
 `ops/rollback` permission. `mb ops request <id> --watch --json --url <origin>`
 inspects the actual worker outcome; `--wait 0` on enqueue means accepted, not done.
 
+`mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by
+default). Run it only when a person tells you to: it sends alerts and starts syncs
+that follow a publish, and its answer counts both. It refuses with
+`ops.confirmation_required` when it takes the place of a planned run or publishes
+over a rollback, and prints the command that confirms it; let the person decide.
+`--wait N` follows it, `--dry-run` starts nothing, and
+`mb ops refresh-status --json` reads the newest run. Both say in `start.blocked`
+why a start would be refused. `manual_runs_per_day` in `stack.yml` (10, from 0 to
+100, 0 for none) limits the runs started by hand in one UTC day;
+`max_chain_runs_per_day` can allow fewer. The schedule stays in git.
+
 Request `ops:write` explicitly with `mb login --scopes ops:write --url <origin>`
 after an ordinary read login. A person approves on the device page. The grant
 lasts at most one hour, has no refresh token, and stays separate from the read
-login in `~/.config/mb/ops-write.json`, mode 0600. Rollback spends the local copy
-under the credential lock before sending, and restores it only for a definite
+login in `~/.config/mb/ops-write.json`, mode 0600. Rollback and refresh spend the local copy
+under the credential lock before sending, and restore it only for a definite
 refusal. Other jobs retain it until expiry. An enqueue 401 removes a rejected
 grant. `mb logout --url <origin> --json` removes both local credentials, including
 a corrupt write file. Same-user processes can read and copy the grant; the server

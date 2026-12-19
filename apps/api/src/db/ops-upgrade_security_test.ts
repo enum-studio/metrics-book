@@ -598,6 +598,7 @@ it("upgrades populated 0025 with flood and compact access while preserving peopl
     "0148_alert_channel_messages",
     "0149_alert_reset",
     "0150_alert_message_limit",
+    "0151_run_now",
   ]);
   await upgrade(
     async (db) => {

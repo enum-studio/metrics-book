@@ -358,7 +358,18 @@ const secrets = createSecrets({
   gitSha: config.gitSha,
   baseUrl: config.publicBaseUrl,
 });
+const reverseEtl = loadReverseEtlCatalog(
+  config.projectRoot,
+  process.env.MB_SYNC_ENABLED === "1",
+  config.anonymous === null ? [] : catalog.syncExamples,
+);
 const ops = createOpsRuntime({
+  publishSetsOff: {
+    alertRules: pages.alert_rules.length,
+    syncs: reverseEtl.syncs.filter(
+      (entry) => entry.trigger === "after_publish" && !entry.example,
+    ).length,
+  },
   maskingKey: maskingKey(config.authSecret),
   admitWarehouseQuery: cloudQueryAdmission(warehouse, pool),
   admission: anfraAdmission,
@@ -411,11 +422,6 @@ const {
   publish_model_sql: publishModelSql,
   publish_compiled_model_sql: publishCompiledModelSql,
 } = projectSourceSettings(config.projectRoot);
-const reverseEtl = loadReverseEtlCatalog(
-  config.projectRoot,
-  process.env.MB_SYNC_ENABLED === "1",
-  config.anonymous === null ? [] : catalog.syncExamples,
-);
 /**
  * The report, model test and catalog services over one authorizer and audit
  * log: the request path's, and the pages' planner's own
