@@ -845,8 +845,13 @@ describe("getDataset", () => {
         [node, JSON.stringify(attrs)],
       );
     const model = `${prefix}_sales_m`;
-    const total = { total: [other.name] };
-    await patch(id.salesModel, { measure_reads: total });
+    // Measures may share a name with a metric and with the model itself.
+    const measures = ["total", metric?.name ?? "", model];
+    await patch(id.salesModel, {
+      measure_reads: Object.fromEntries(
+        measures.map((each) => [each, [other.name]]),
+      ),
+    });
     const plain = "{{ #SOURCE.amount }}";
     for (const [attrs, reads] of [
       [{ reads: [`${model}.${other.name}`] }, [`${model}.${other.name}`]],
@@ -880,7 +885,11 @@ describe("getDataset", () => {
         found?.fields.find(({ name }) => name === field.name)?.reads,
         JSON.stringify(attrs),
       ).toEqual(reads);
-      expect(found?.measures).toEqual({ total: [`${model}.${other.name}`] });
+      expect(found?.measures).toEqual(
+        Object.fromEntries(
+          measures.map((each) => [each, [`${model}.${other.name}`]]),
+        ),
+      );
     }
   });
 

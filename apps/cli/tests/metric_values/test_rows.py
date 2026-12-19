@@ -685,6 +685,23 @@ def test_takes_a_dimension_that_adds_up_its_own_models_rows(
     assert "join buys to countries in shop" in finding.suggestion
 
 
+@pytest.mark.parametrize("name", ["buyer_count", "buyers"])
+def test_takes_no_measure_that_shares_its_name_with_a_metric_or_a_model(
+    project: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    answering(monkeypatch)
+    worked_out(project, "buys", "@aql spent | dimensionalize(buys.status)", BUYER)
+    chosen = choose(project, buys=["buys.worked"])
+    assert left_out(chosen) == []
+    path = project / "semantic/shop.aml"
+    path.write_text(re.sub(r"\bspent\b", name, path.read_text()))
+    [finding] = left_out(chosen)
+    assert f"worked out from {name}, and a list is sure only" in finding.rule
+    # With its model before it, the name is the measure's alone.
+    path.write_text(path.read_text().replace(f"@aql {name} |", f"@aql buys.{name} |"))
+    assert left_out(chosen) == []
+
+
 def test_says_which_model_a_dataset_lacks_for_a_column(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
