@@ -484,6 +484,13 @@ it("lets one message over the limit say so when none before it did, and never a 
   expect(await sendAll()).toEqual(["member email last:month"]);
   await tell(rule, day(5));
   // A worse severity is held back too: the person was told of the limit.
+  const { revision } = await applyTeam({
+    kind: "update",
+    id: rule.id,
+    revision: rule.revision,
+    severity: "critical",
+  });
+  rule = { ...rule, revision };
   expect(
     await tell(rule, day(6), { state: { severity: "critical" } }),
   ).toMatchObject({ kinds: ["email fired"] });
@@ -1136,7 +1143,7 @@ it("goes back to the schema of 0149 with its down migration, and keeps what it c
       ])
         expect(added.some((item) => item.includes(name))).toBe(true);
       await migrating.query(
-        `insert into "user"(id,name,email) values('member','Member','member@example.com')`,
+        `insert into "user"(id,name,email,provider) values('member','Member','member@example.com','google')`,
       );
       const held = JSON.stringify({
         metric: "sales.margin",
