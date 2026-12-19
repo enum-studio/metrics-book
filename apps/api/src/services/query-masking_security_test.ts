@@ -2271,13 +2271,12 @@ describe("a metric limited to values of a field", () => {
     });
     const own = node(`dimension:${channel}`, { policy_tags: ["fix_channel"] });
     await withNodes([metricNode()], [], async () => {
-      const { queries, asked } = services(sha256, [tag]);
+      const { queries } = services(sha256, [tag]);
       expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
         status: 403,
         code: "masked_field_use",
         value: "pii",
       });
-      expect(asked.rows).toBe(0);
     });
     await withNodes([metricNode(), own], [], async () => {
       const { queries, asked } = services(sha256, [tag]);

@@ -279,16 +279,12 @@ describe("a tagged dimension whose tag sits on no column", () => {
           `${through("zz_channel_key")}explore { measures { ${count} } filters { pick(${orders}) == '${value}' } }`,
         ),
       ).toEqual({ refused: "masked_field_filter", ran: 0 });
-    const selected = await outcome(
-      `${through("zz_channel_plain")}explore { dimensions { c: pick(${orders}) } }`,
-    );
-    expect(selected).toEqual({
-      rows: expect.arrayContaining([
-        [expect.stringMatching(/^h_[0-9a-f]{16}$/)],
-      ]) as unknown,
-      ran: 1,
-    });
-    expect(JSON.stringify(selected)).not.toContain(real);
+    // anfra takes no such call as an output, so none can show the value.
+    expect(
+      await outcome(
+        `${through("zz_channel_plain")}explore { dimensions { c: pick(${orders}) } }`,
+      ),
+    ).toEqual({ refused: "invalid_query", ran: 0 });
   });
 
   // The selected expression is refused before its filter is checked.
