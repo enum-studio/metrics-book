@@ -86,7 +86,7 @@ def switches(
     """The joins a metric sets for itself (with_relationships), here or in what it
     is built on, or None where one of them cannot be read."""
     found: list[Join] = []
-    for text in _texts(blocks, dataset, definition):
+    for text in _texts(blocks, dataset, definition, dimensions=True):
         joins = switched_joins(text)
         if joins is None:
             return None
@@ -146,17 +146,23 @@ def _texts(
     dataset: AmlBlock,
     definition: str | None,
     read: Callable[[str], str] = str,
+    *,
+    dimensions: bool = False,
 ) -> Iterator[str]:
     """A definition and those of the metrics and measures it is built on, each as
-    `read` leaves it."""
+    `read` leaves it, and where asked of the dimensions too."""
     metrics = {f.name.lower(): f for f in dataset.fields if f.kind == "metric"}
     measures = {
         f"{block.name}.{field.name}".lower(): field
         for block in blocks
         if block.kind == "model" and block.name in dataset.models
         for field in block.fields
-        if field.kind != "dimension"
+        if dimensions or field.kind != "dimension"
     }
+    if dimensions:
+        measures |= {
+            f"{f.model}.{f.name}".lower(): f for f in dataset.fields if f.model
+        }
     waiting, seen = [definition or ""], set[str]()
     while waiting:
         text = read(waiting.pop())

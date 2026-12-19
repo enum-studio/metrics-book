@@ -1616,8 +1616,8 @@ ${metric("billed_cities", `count_distinct(${SHIPPED})`)}}
       const at = (field: string) =>
         rows?.columns.findIndex((each) => each.field === field) ?? -1;
       const [id, city] = [at(SHIPPED), at(SHIP_CITY)];
-      expect(id).toBeGreaterThan(-1);
-      if (city === -1) return;
+      expect([id, city]).not.toContain(-1);
+      expect(rows?.records.length).toBeGreaterThan(0);
       for (const record of rows?.records ?? [])
         expect(record[city]).toBe(names.get(record[id] ?? null));
     },

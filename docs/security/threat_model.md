@@ -752,7 +752,8 @@ file and grants no read or write operation.
     take and the catalog does not tell of counts as one more way: a join with an
     operator the catalog leaves out, one the caller's catalog does not show, and
     one the metric sets with `with_relationships`. Where the catalog is cut short
-    or cannot say, no joined column is taken.
+    or cannot say, no joined column is taken but the date the period filters on,
+    which the list's own filter reads over the same way.
     An entity page's label is never filled in by default where it, its key or the
     id has a policy tag, whoever reads it. Only the project's choice shows it.
   - A row rule narrows a joined model as it narrows any other. Under one, a

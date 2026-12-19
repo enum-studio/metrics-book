@@ -1,9 +1,9 @@
 """The way the pinned anfra takes from a row to a column of another model, where
 an interval join (a many_to_many Relationship) leads there too.
 
-The lists of rows count no way through an interval join beside one without
-(project/row_columns.py and the api's metric-rows-joins.ts). An anfra that takes
-the interval join, as it may where it is shorter or written first, fails here.
+It ranks a way through an interval join below every way without one, however
+short and wherever it is written. The one exception is an interval join between
+the two models of a plain join on the way: there the one written first is taken.
 Needs docker and the pinned image; the test fails, never skips, without them.
 """
 
@@ -97,8 +97,9 @@ def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
     the interval join alone."""
     found: dict[str, tuple[list[str], list[str], str]] = {}
     for way, one_way in (("", True), ("_two_way", False)):
-        buyer = [join(ORDER_CUSTOMER, one_way=one_way)] if plain else []
+        to_buyer = join(ORDER_CUSTOMER, one_way=one_way)
         region = join(CUSTOMER_REGION, one_way=one_way)
+        buyer, regions = ([to_buyer], [region]) if plain else ([], [])
         day = join(ORDER_DATE, one_way=one_way)
         member = join(MEMBER, one_way=one_way)
         found |= {
@@ -134,12 +135,12 @@ def shapes(*, plain: bool) -> dict[str, tuple[list[str], list[str], str]]:
             # The same on the second step of the way.
             f"beside_next_first{way}": (
                 [REGIONS, ORDERS, CUSTOMERS, DATES],
-                ["relationship(region_of_name, true)", *buyer, region, day],
+                ["relationship(region_of_name, true)", to_buyer, *regions, day],
                 f"{REGIONS}.region",
             ),
             f"beside_next_last{way}": (
                 [REGIONS, ORDERS, CUSTOMERS, DATES],
-                [*buyer, region, day, "relationship(region_of_name, true)"],
+                [to_buyer, *regions, day, "relationship(region_of_name, true)"],
                 f"{REGIONS}.region",
             ),
         }
@@ -199,7 +200,7 @@ def test_anfra_takes_an_interval_join_only_where_no_other_way_leads(
         for way in ("", "_two_way")
     }, "; ".join(f"{name} {sorted(ways)}" for name, ways in taken.items())
 
-    # Without the orders' own join to the customers the same lists take it.
+    # Without the plain join it stands beside, or goes round, each is taken.
     repo = repository(tmp_path / "interval", plain=False)
     assert anfra_answer(repo, anfra_tool, "validate")["valid"] is True
     with anfra_client(repo) as client:

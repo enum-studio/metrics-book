@@ -372,7 +372,10 @@ than none, so what is not known counts against a column:
   `mb metric columns` names them in `left_out_of_metrics`.
 - A join the reader's catalog does not show. Where the catalog cuts a dataset's
   models or joins short, or was written before it named such joins, no column of
-  another model is taken.
+  another model is taken. The date the period filters on is the exception: the
+  list's own filter takes the same way to it, so the date shown is always the one
+  the period picked the row by. It goes only where the metric sets a join that may
+  lead to it.
 
 **A distinct count's columns are those of the thing counted.** Its list is read
 from the rows that name the thing: a count of ordering customers joins from the

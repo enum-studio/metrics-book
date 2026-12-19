@@ -455,6 +455,23 @@ def test_notes_the_metrics_that_set_a_join_for_themselves(
     assert row_notes(shaped(project, BUYER, inactive)) == []
 
 
+def test_reads_the_joins_a_metric_sets_inside_what_it_adds_up(project: Path) -> None:
+    pinned = f"(buyers.name {TO_PAYER})"
+    joins = (BUYER, PAYER.replace("true", "false"))
+    shaped(project, *joins)
+    path = project / "semantic/shop.aml"
+    text = path.read_text()
+    field = f"dimension payer_name {{ model: buys definition: @aql {pinned} ;; }}"
+    for metrics in (
+        f"metric inside {{ definition: @aql sum(buys, {pinned}) ;; }}",
+        f"{field} metric inside {{ definition: @aql max(buys.payer_name) ;; }}",
+    ):
+        path.write_text(text.rstrip()[:-1] + metrics + "\n}\n")
+        notes = row_notes(choose(project, buys=["buyers.name"]))
+        [rule] = [n.rule for n in notes if n.code == "metric_values.rows_unused"]
+        assert "shop.inside" in rule
+
+
 def test_notes_a_metrics_choice_for_rows_it_never_lists(project: Path) -> None:
     semantic = choose_for(project, "sales.order_count", lines=["lines.channel"])
     [note] = row_notes(semantic)
