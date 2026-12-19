@@ -425,7 +425,6 @@ describe("a change on the comparison period", () => {
       orderTableRows(rows, (row) => row.by, {
         key: "k",
         descending,
-        emptyLast: true,
       }).map(({ k }) => k);
     expect(order(true)).toEqual(["c", "b", "a"]);
     expect(order(false)).toEqual(["b", "c", "a"]);

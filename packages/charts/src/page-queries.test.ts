@@ -1469,6 +1469,16 @@ describe("keyNumbers", () => {
   });
 });
 
+it("puts the rows with no value last whichever way the others run", () => {
+  const rows = [null, 3, "", 1].map((weeks, index) => ({ sku: index, weeks }));
+  const weeks = (descending: boolean) =>
+    orderTableRows(rows, (row) => row.weeks, { key: "sku", descending }).map(
+      (row) => row.weeks,
+    );
+  expect(weeks(false)).toEqual([1, 3, null, ""]);
+  expect(weeks(true)).toEqual([3, 1, null, ""]);
+});
+
 it("puts the declared values of a sorted field first, and reverses the whole order", () => {
   const order = ["Monday", "Tuesday", "Sunday"];
   const rows = ["Friday", "Sunday", "Monday", "Tuesday"].map((day) => ({
