@@ -901,9 +901,13 @@ it("limits each Slack channel on its own, in UTC, and tells no admin", async () 
 
   const midnight =
     "date_trunc('day',now() at time zone 'UTC') at time zone 'UTC'";
+  // Microseconds apart, in the order they were sent: the newest says what was told.
   const moved = (moment: string) =>
     owner.query(
-      `update alert_channel_event set attempted_at=${moment},released_at=${moment} where attempted_at is not null`,
+      `update alert_channel_event e set attempted_at=${moment}+o.place*interval '1 microsecond',released_at=${moment}+o.place*interval '1 microsecond'
+        from (select channel,rule,period,sequence,row_number() over (order by attempted_at) as place
+          from alert_channel_event where attempted_at is not null) o
+        where (e.channel,e.rule,e.period,e.sequence)=(o.channel,o.rule,o.period,o.sequence)`,
     );
   await moved(midnight);
   await queue("leadership", day(3));
