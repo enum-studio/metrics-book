@@ -76,7 +76,7 @@ templates:
       semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: 5bef514bcff318334914c7c5102e47e60da2f1f524704db2873c0d66fcbbb967
       semantic/datasets/templates/ecommerce/ecommerce_site.dataset.aml: 32f65eab11f8befb893844e89b9d02d46cd3b73f084c210d7e010c17de9232ab
       semantic/metric_tree/templates/ecommerce/metric_tree.yml: 11fc797d4f9e612154ee441106ec341f72161c70d038a5b3dbc709915254bd99
-      semantic/metric_values.yml: 45fb463cae639915aee4b2b6663ee459030bfb1121957b7110fdba64e10c3406
+      semantic/metric_values.yml: 38c94417f6758145f3b4ff5da7e4d332a460e796b9b88564c7da78c45d502520
       semantic/models/templates/ecommerce/conversion_rates_base/dim_conversion_rates_base__exchange_rates.model.aml: 5f5b0d80263b16cfbf86f4dab11d299c0240be878f856b261127836d34834e08
       semantic/models/templates/ecommerce/customers_base/dim_customers_base__customers.model.aml: a4efa1d78a41d6c303629d9caacb4255bb2ff1aafca872cb40b09c89cdbcd59a
       semantic/models/templates/ecommerce/ecommerce_high_level/dim_ecommerce_high_level__channels.model.aml: 8866df64beaf6dc7155be6e411dc2f91893d8f42180c53be9e78dd3ae4244c04
