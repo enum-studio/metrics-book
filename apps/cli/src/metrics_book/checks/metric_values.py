@@ -4,7 +4,8 @@ import argparse
 import json
 import sys
 import tempfile
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -21,10 +22,29 @@ from metrics_book.anfra_check.container import (
 )
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
+from metrics_book.output import codes
 from metrics_book.project import ProjectError, parse_yaml
-from metrics_book.project.metric_values import FILE, SCHEMA, resolve
+from metrics_book.project.metric_values import (
+    FILE,
+    SCHEMA,
+    read_metric_values,
+    resolve,
+)
+from metrics_book.project.row_columns import (
+    Chosen,
+    Join,
+    chosen_by_metric,
+    counted_joins,
+    every_choice,
+    key_of,
+    left_out_of_metrics,
+    related,
+    rows_of_metric,
+    way_from_counted,
+    way_to,
+)
 from metrics_book.semantic_roots import semantic_root_of
-from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import same_name
 
 
@@ -198,7 +218,14 @@ def check_root(root: Path) -> list[Finding]:
                         )
             if resolved.fields:
                 probes.append((dataset.name, metric.name, list(resolved.fields)))
-    if probes or freshness_probes:
+    # Several choices may ask for one list, which is compiled once.
+    row_probes: dict[tuple[str, str, tuple[str, ...]], list[str]] = {}
+    for setting, dataset_name, key, columns in _row_findings(
+        document, blocks, described, known, refuse
+    ):
+        asked = (dataset_name, key, tuple(columns))
+        row_probes.setdefault(asked, []).append(setting)
+    if probes or freshness_probes or row_probes:
         unreachable: dict[tuple[str, str, str, str], dict[str, list[str]]] = {}
         image = anfra_image(root)
         require_image(image)
@@ -264,6 +291,23 @@ def check_root(root: Path) -> list[Finding]:
                         unreachable.setdefault((dataset_name, field, value, name), {})[
                             metric_name
                         ] = passed
+                for (dataset_name, key, joined), settings in row_probes.items():
+                    if _lists(container, dataset_name, key, joined):
+                        continue
+                    for column in joined:
+                        if _lists(container, dataset_name, key, [column]):
+                            continue
+                        model = key.partition(".")[0]
+                        for setting in settings:
+                            refuse(
+                                "unreachable_field",
+                                setting,
+                                column,
+                                f"A list by {key} must compile with this column "
+                                f"in {dataset_name}",
+                                f"Remove {column}, or leave one way from {model} to "
+                                f"{column.partition('.')[0]} in {dataset_name}",
+                            )
         for (dataset_name, field, value, name), failures in unreachable.items():
             total = sum(key.startswith(f"{dataset_name}.") for key in known)
             suggestion = f"Remove {field}"
@@ -280,6 +324,274 @@ def check_root(root: Path) -> list[Finding]:
                 suggestion,
             )
     return list(findings.values())
+
+
+def _lists(container: str, dataset: str, key: str, columns: Sequence[str]) -> bool:
+    """Whether anfra compiles a list of rows with these columns."""
+    answer = run_anfra(
+        container,
+        "query",
+        "compile",
+        "--dataset",
+        dataset,
+        f"explore {{ dimensions {{ {', '.join([key, *columns])} }} "
+        f"measures {{ listed: count({key}) }} }}",
+    )
+    refused = "valid: false" in answer.stderr
+    if answer.returncode and not refused:
+        raise AnfraCheckError(
+            f"anfra compile exited {answer.returncode}: {answer.stderr}"
+        )
+    return not refused and "[WARN: NO_SLICE]" not in answer.stdout
+
+
+def _row_findings(
+    document: dict[str, Any],
+    blocks: Sequence[AmlBlock],
+    described: Mapping[str, AmlField],
+    known: Collection[str],
+    refuse: Callable[[str, str, str, str, str], None],
+) -> Iterator[tuple[str, str, str, list[str]]]:
+    """Refuses a choice of columns no list can show, and gives what anfra has to
+    compile: the setting, each dataset, the field that names its rows and the
+    columns joined to them. A distinct count names the model's rows by the field
+    it counts, so its list is one more to compile."""
+    models = {block.name: block for block in blocks if block.kind == "model"}
+    for choice in every_choice(document):
+        if choice.metric is not None and choice.metric not in known:
+            continue
+        setting, name = choice.setting, choice.model
+        datasets = choice.datasets(blocks)
+        if name not in models or not datasets:
+            held = {
+                model
+                for model in models
+                if replace(choice, model=model).datasets(blocks)
+            }
+            refuse(
+                "rows_unknown_model",
+                setting,
+                name,
+                "Rows are those of a model that "
+                + (f"{choice.dataset} holds" if choice.metric else "a dataset holds"),
+                ", ".join(get_close_matches(name, sorted(held), n=3))
+                or f"Remove {setting}",
+            )
+            continue
+        key = key_of(models[name])
+        if key is None:
+            refuse(
+                "rows_no_key",
+                setting,
+                name,
+                "A row is named by the model's one primary_key dimension",
+                f"Set primary_key: true on the dimension that names a row of {name}, "
+                f"or remove {setting}",
+            )
+            continue
+        joined: dict[tuple[str, str], list[str]] = {}
+        for column in choice.columns:
+            owner = column.partition(".")[0]
+            if column not in described or owner not in models:
+                refuse(
+                    "unknown_field",
+                    setting,
+                    column,
+                    "A column is an existing dimension of a model, as model.field",
+                    ", ".join(
+                        get_close_matches(
+                            column,
+                            sorted(
+                                each
+                                for each in described
+                                if each.partition(".")[0] in models
+                            ),
+                            n=3,
+                        )
+                    )
+                    or f"Remove {column} from {setting}",
+                )
+                continue
+            rows = f"{name}.{key.name}"
+            reached = [each for each in datasets if way_to(each, name, owner)]
+            for dataset in reached:
+                way = way_to(dataset, name, owner)
+                if way is None or not way.only:
+                    joins = way.joins if way else ()
+                    refuse(
+                        "unreachable_field",
+                        setting,
+                        column,
+                        f"One way alone may lead from {name} to {owner}. In "
+                        f"{dataset.name} several do, over "
+                        + ", ".join(map(str, joins)),
+                        _one_way(joins, dataset.name, several=bool(way and way.several))
+                        + f", or remove {column}; metrics.<dataset>.<metric>.rows."
+                        f"{name} can keep it for a metric of another dataset",
+                    )
+                    continue
+                if owner != name:
+                    joined.setdefault((dataset.name, rows), []).append(column)
+                for join in counted_joins(blocks, dataset, models[name]):
+                    if column != rows and way_from_counted(dataset, join, owner):
+                        counted = f"{join.source}.{join.source_field}"
+                        joined.setdefault((dataset.name, counted), []).append(column)
+            if reached:
+                continue
+            repeats = [each.name for each in datasets if related(each, name, owner)]
+            if repeats:
+                refuse(
+                    "rows_repeat",
+                    setting,
+                    column,
+                    f"A row of {name} may find several rows of {owner}, so it would "
+                    "be listed more than once. Each join on the way must be "
+                    "many-to-one or one-to-one",
+                    f"Choose a column of {name} or of a model it points at; "
+                    f"mb metric columns {name} lists them",
+                )
+            else:
+                refuse(
+                    "rows_unreachable",
+                    setting,
+                    column,
+                    f"A dataset must join {name} to {owner} with an active "
+                    "relationship",
+                    f"Add relationship({name}.<id> > {owner}.<key>, true, 'one_way') "
+                    f"to a dataset, or remove {column}",
+                )
+        for (dataset_name, named_by), taken in joined.items():
+            yield setting, dataset_name, named_by, taken
+
+
+def _one_way(joins: Sequence[Join], dataset: str, *, several: bool) -> str:
+    """What leaves one of these joins' ways to a model."""
+    others = dict.fromkeys(join.other for join in joins if join.other)
+    beside = dict.fromkeys(join.interval for join in joins if join.interval)
+    steps = []
+    if others:
+        steps.append(
+            f"Write {' and '.join(others)} with > or -, as it counts even where it is "
+            "inactive"
+        )
+    if beside:
+        steps.append(
+            f"Make {' and '.join(beside)} inactive in {dataset}, as anfra may take an "
+            "interval join in place of the join between the same two models"
+        )
+    if several:
+        rest = "the others" if beside else "these relationships"
+        steps.append(f"Make all but one of {rest} inactive in {dataset}")
+    return ". ".join(steps)
+
+
+def _unused_notes(
+    choice: Chosen, own: Collection[str], blocks: Sequence[AmlBlock], path: Path
+) -> Iterator[Finding]:
+    """A choice no list, or not every list, can show. The metrics of `own` choose
+    for themselves."""
+    if choice.metric is not None:
+        possible = rows_of_metric(blocks, choice.metric)
+        if possible and choice.model not in possible:
+            yield Finding(
+                codes.METRIC_VALUES_ROWS_UNUSED,
+                choice.setting,
+                choice.model,
+                f"No list of {choice.metric} is of rows of {choice.model}, so these "
+                "columns are never shown. A note: it does not fail the check",
+                f"Choose columns for {' or '.join(sorted(possible))}, or remove "
+                f"{choice.setting}",
+                str(path),
+            )
+            return
+    model = next(b for b in blocks if b.kind == "model" and b.name == choice.model)
+    for dataset in choice.datasets(blocks):
+        for join in counted_joins(blocks, dataset, model):
+            counted = f"{join.source}.{join.source_field}"
+            for column in choice.columns:
+                owner = column.partition(".")[0]
+                if way_from_counted(dataset, join, owner) or (
+                    owner != choice.model and not way_to(dataset, choice.model, owner)
+                ):
+                    continue
+                yield Finding(
+                    codes.METRIC_VALUES_ROWS_UNUSED,
+                    choice.setting,
+                    column,
+                    f"In {dataset.name} a list of what {counted} counts leaves "
+                    f"{column} out, as {join.source} also has it without "
+                    f"{counted} and so it might not be that of {choice.model}. A "
+                    "note: it does not fail the check",
+                    f"Nothing has to change. To show it there too, leave {counted} as "
+                    f"the one active way from {join.source} to {owner} in "
+                    f"{dataset.name}",
+                    str(path),
+                )
+        for column in choice.columns:
+            owner = column.partition(".")[0]
+            left = [
+                metric
+                for metric in left_out_of_metrics(blocks, dataset, model, owner)
+                if metric == choice.metric
+                or (choice.metric is None and metric not in own)
+            ]
+            if not left:
+                continue
+            yield Finding(
+                codes.METRIC_VALUES_ROWS_UNUSED,
+                choice.setting,
+                column,
+                f"The lists of {', '.join(left)} leave {column} out: "
+                "with_relationships sets a join there that may lead to another row of "
+                f"{owner} than {dataset.name} does. A note: it does not fail the check",
+                f"Nothing has to change. To show {column} there too, take "
+                "with_relationships out of the metric, or remove the column",
+                str(path),
+            )
+
+
+def row_notes(root: Path) -> list[Finding]:
+    """What is worth knowing of the chosen columns and fails nothing: a join that
+    can take rows out of a list, which is then made again without the column, and
+    a choice that some list does not show."""
+    path = root / FILE
+    document = read_metric_values(root)
+    if not every_choice(document):
+        return []
+    blocks = read_repo(root)
+    found: list[Finding] = []
+    for choice in every_choice(document):
+        name = choice.model
+        own = chosen_by_metric(document, name)
+        found += _unused_notes(choice, own, blocks, path)
+        for column in choice.columns:
+            owner = column.partition(".")[0]
+            losing = {
+                dataset.name: [str(join) for join in way.joins if not join.keeps_rows]
+                for dataset in choice.datasets(blocks)
+                if (way := way_to(dataset, name, owner)) and not way.keeps_rows
+            }
+            if not losing:
+                continue
+            [joins, *_] = losing.values()
+            found.append(
+                Finding(
+                    codes.METRIC_VALUES_ROWS_TWO_WAY,
+                    choice.setting,
+                    column,
+                    f"{column} is joined two ways in {', '.join(losing)} "
+                    f"({'; '.join(joins)}), which drops a row that finds nothing. "
+                    "Such a list is made again without this column. A note: it "
+                    "does not fail the check",
+                    "Check that dbt's not_null and relationships tests pass on the "
+                    "left-hand column: then no row is lost and nothing has to "
+                    "change. Where rows do find nothing, write 'one_way' on that "
+                    "relationship, after checking that no metric counts on the "
+                    "join to leave them out",
+                    str(path),
+                )
+            )
+    return found
 
 
 def is_metric_values_input(path: Path) -> bool:
@@ -310,6 +622,10 @@ def main() -> int:
         return 1
     for finding in findings:
         print(json.dumps(asdict(finding) | {"line": None, "what": finding.rule}))
+    if not findings:
+        for note in (note for root in roots for note in row_notes(root)):
+            document = asdict(note) | {"line": None, "what": note.rule}
+            print(json.dumps(document | {"severity": "warning"}))
     return int(bool(findings))
 
 

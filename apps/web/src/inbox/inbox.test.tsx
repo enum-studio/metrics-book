@@ -221,7 +221,7 @@ const explainAction = { name: "explain_sales", label: "Explain and close" };
 
 const openFollowUp = (
   assignee: string,
-  action?: typeof explainAction,
+  action?: typeof explainAction & { min?: number; max?: number },
   status = "open",
 ) =>
   openAt("/inbox#record-record", (client) => {
@@ -261,6 +261,7 @@ const openFollowUp = (
           key: null,
           fields: { status, assignee },
           author: "alerts",
+          author_name: null,
           version: 1,
           hidden: false,
           metric: "sales",
@@ -274,6 +275,25 @@ const openFollowUp = (
       ],
     });
   });
+
+it("counts the explanation against the limit its action takes", async () => {
+  await openFollowUp("viewer", { ...explainAction, min: 1, max: 280 });
+  const box = document.querySelector("#record-record textarea");
+  if (!(box instanceof HTMLTextAreaElement))
+    throw new Error("Missing explanation form");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(box, "x".repeat(281));
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.querySelector("#record-record")?.textContent).toContain(
+    "1 character over the limit",
+  );
+  expect(box.getAttribute("aria-invalid")).toBe("true");
+  expect(box.validity.customError).toBe(true);
+});
 
 it("opens the linked follow-up through the records service", async () => {
   await openFollowUp("viewer");
@@ -525,25 +545,43 @@ it("tells an admin which channel an alert did not reach, why and what to do", as
           metric: "shop.sales",
           reason: "slack_channel_not_member",
           message: "The app is not in the channel. Add it in Slack.",
-          link: "/catalog/metrics/shop/sales",
-          link_target: {
-            kind: "metric",
-            key: { dataset: "shop", name: "sales" },
-          },
+          uncertain: false,
+          link: "/settings/alerts?alert=sales_down",
+          link_target: { kind: "alert", key: { name: "sales_down" } },
           created_at: "2026-11-25T12:00:00Z",
           read_at: null,
         },
+        {
+          kind: "delivery",
+          id: "unconfirmed",
+          alert: "sales_down",
+          channel: "leadership",
+          metric: "shop.sales",
+          reason: "timeout",
+          message: "It is not known whether the message arrived.",
+          uncertain: true,
+          link: "/settings/alerts?alert=sales_down",
+          link_target: { kind: "alert", key: { name: "sales_down" } },
+          created_at: "2026-11-25T11:00:00Z",
+          read_at: null,
+        },
       ],
-      unread_count: 1,
+      unread_count: 2,
       next_cursor: null,
     });
   });
   const row = document.querySelector('[data-notification="undelivered"]');
   expect(row?.querySelector("a")?.textContent).toBe("Sales down");
   expect(row?.querySelector("a")?.getAttribute("href")).toBe(
-    "/catalog/metrics/shop/sales",
+    "/settings/alerts?alert=sales_down",
   );
   expect(row?.textContent).toContain("Slack channel leadership: not delivered");
+  // Nobody knows whether this one arrived, so it is never called not delivered.
+  const other = document.querySelector('[data-notification="unconfirmed"]');
+  expect(other?.textContent).toContain(
+    "Slack channel leadership: not confirmed",
+  );
+  expect(other?.textContent).not.toContain("not delivered");
   expect(row?.textContent).toContain(
     "The app is not in the channel. Add it in Slack.",
   );
@@ -858,4 +896,71 @@ it("marks one value read without touching the others", async () => {
   expect(posts.filter((request) => request.startsWith("POST"))).toEqual([
     "POST /api/v1/me/notifications/se/read",
   ]);
+});
+
+it("says under an alert that its Slack message did not arrive, and why", async () => {
+  const one = {
+    kind: "alert" as const,
+    team: null,
+    rule: "sales",
+    severity: "warning" as const,
+    metric: "shop.sales",
+    period: "2026-11-16",
+    value: null,
+    change: null,
+    withheld: true,
+    link: null,
+    link_target: { kind: "inbox" as const, key: {} },
+    follow_up: null,
+    follow_up_type: null,
+    created_at: "2026-11-25T12:00:00Z",
+    read_at: null,
+  };
+  const failed = {
+    channel: "slack" as const,
+    reason: "slack_user_not_found",
+    message: "Slack has no account with your address.",
+    uncertain: false,
+  };
+  await openAt("/inbox", (client) => {
+    client.setQueryData(inboxQuery().queryKey, {
+      notifications: [
+        { ...one, id: "1", group: {} },
+        { ...one, id: "2", group: {}, rule: "costs" },
+        { ...one, id: "3", group: {}, rule: "costs" },
+        { ...one, id: "4", group: {}, rule: "quiet" },
+      ],
+      messages: [
+        {
+          rule: "sales",
+          period: one.period,
+          ids: ["1"],
+          unread: 1,
+          undelivered: [failed],
+        },
+        {
+          rule: "costs",
+          period: one.period,
+          ids: ["2", "3"],
+          unread: 2,
+          undelivered: [
+            { ...failed, channel: "email" as const, uncertain: true },
+          ],
+        },
+        { rule: "quiet", period: one.period, ids: ["4"], unread: 1 },
+      ],
+      unread_count: 4,
+      next_cursor: null,
+    });
+  });
+  expect(
+    document.querySelector('[data-notification="1"] [data-undelivered]')
+      ?.textContent,
+  ).toBe("Slack: not delivered. Slack has no account with your address.");
+  const grouped = document.querySelector("[data-inbox-message]");
+  expect(grouped?.querySelectorAll("[data-undelivered]")).toHaveLength(1);
+  expect(grouped?.textContent).toContain("Email: not confirmed.");
+  expect(
+    document.querySelector('[data-notification="4"] [data-undelivered]'),
+  ).toBeNull();
 });

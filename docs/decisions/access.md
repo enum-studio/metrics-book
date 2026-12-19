@@ -117,7 +117,7 @@ grouping to decide access declares a domain.
 - **A domain needs no policy.** `domain_reader` matches any role named
   `<domain>_viewer` against the declared `domain`, so a new domain is an entry
   in `access/domains.yml`, a `domain:` tag in AML and a database role
-  assignment managed through People or `mb access`.
+  assignment managed through Access or `mb access`.
 - **Admin's actions are listed, not `*`.** An action the api adds, or
   misspells, is refused to everyone until a policy names it; the suite asks
   `delete` of every kind and expects a refusal.
@@ -382,7 +382,7 @@ see something that stands for the name, and its log with it.
 ## A project's own roles
 
 People's provider-bound assignments live in Postgres and change through
-People or `mb access`. `access/assignments.yml` is refused, not a seed file.
+Access or `mb access`. `access/assignments.yml` is refused, not a seed file.
 Service-account declarations remain in `access/service_accounts.yml`.
 The required `access_admin_guard` check reserves `admin/manage_access` for
 exactly `admin`, so the database's counted last admin can still administer

@@ -7,16 +7,17 @@ import { startTestVite } from "../test-vite-server";
 // An HTML app's script and a custom block's. Each answer goes to the console.
 const script = (who: string) => `
   const say = (line) => console.log("${who} " + line);
+  const seen = (one) => one.fields.note + "/" + one.author_name;
   const read = async (name, type, keys) => {
     try {
       const answer = await mb.records(type, keys);
-      say(name + ": " + answer.records.map((one) => one.fields.note).join());
+      say(name + ": " + answer.records.map(seen).join());
     } catch (error) { say(name + ": " + error.message); }
   };
   const list = async (name, type, filter) => {
     try {
       const answer = await mb.recordList(type, filter);
-      say(name + ": " + answer.records.map((one) => one.fields.note).join() + " next=" + answer.next_cursor);
+      say(name + ": " + answer.records.map(seen).join() + " next=" + answer.next_cursor);
     } catch (error) { say(name + ": " + error.message); }
   };
   say("actions: " + mb.actions.join() + " frozen " + Object.isFrozen(mb.actions));
@@ -84,7 +85,15 @@ it("reads only the record types a script declares, through the records route, an
           } else
             response.end(
               JSON.stringify({
-                records: [{ fields: { note: "Seen" } }],
+                records: [
+                  // A sign-in with no name of its own: the page may show the
+                  // address, a script is never handed it.
+                  {
+                    fields: { note: "Seen" },
+                    author_name: "sam@example.com",
+                  },
+                  { fields: { note: "Too" }, author_name: "Sam Reyes" },
+                ],
                 next_cursor: null,
               }),
             );
@@ -121,15 +130,15 @@ it("reads only the record types a script declares, through the records route, an
         .map((line) => line.slice(who.length + 1));
     const bounds = "Read records with 1 to 200 entity keys";
     const reads = (undeclared: string) => [
-      "declared: Seen",
-      "one key: Seen",
+      "declared: Seen/null,Too/Sam Reyes",
+      "one key: Seen/null,Too/Sam Reyes",
       `undeclared: ${undeclared}`,
       `path: ${undeclared}`,
       `no keys: ${bounds}`,
       `too many: ${bounds}`,
       `not a key: ${bounds}`,
       "refused: No such record type.",
-      "list declared: Seen next=null",
+      "list declared: Seen/null,Too/Sam Reyes next=null",
       `list undeclared: ${undeclared}`,
       `list path: ${undeclared}`,
       "list unknown filter: List records with where, metric, from, to, key, pageSize and cursor",

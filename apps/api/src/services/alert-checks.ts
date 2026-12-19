@@ -9,7 +9,7 @@ import {
   type CatalogAlertRule,
 } from "../access/page-catalog.js";
 import { channelOf } from "../access/channel-reader.js";
-import type { Principal } from "../access/principal.js";
+import { mayCarryEmail, type Principal } from "../access/principal.js";
 import { decideTags } from "../access/policy-tags.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import type { Logger } from "../log.js";
@@ -24,6 +24,7 @@ import { rankGroups, type AlertGroup } from "./alerts-arithmetic.js";
 import { auditedRead } from "./audited-read.js";
 import { personalAlertRows } from "./personal-alert-rows.js";
 import type { MetricOwners } from "./metric-owners.js";
+import { RUN_STATUS } from "./models-state.js";
 import {
   notFound,
   ServiceError,
@@ -32,9 +33,13 @@ import {
 } from "./query.js";
 import type { RecordStore } from "./record-store.js";
 import { readForChannel, type ChannelRefusal } from "./alert-channel-read.js";
-import { CHANNEL_FAILURES, channelFailure } from "./channel-failures.js";
+import {
+  CHANNEL_FAILURES,
+  channelFailure,
+  PERSON_FAILURES,
+} from "./channel-failures.js";
 import { CURRENT_CATALOG, metricResources } from "./alert-source.js";
-import { linkTarget, resolveStored } from "./links.js";
+import { alertLink, linkTarget, resolveStored } from "./links.js";
 import type { Ui } from "./ui.js";
 import { authorizeInChunks } from "./visibility.js";
 
@@ -125,8 +130,14 @@ export const notificationShape = z.object({
   link_target: linkTarget,
   follow_up: z.string().nullable(),
   follow_up_type: z.string().nullable(),
+  /** The action that explains the follow-up, with the limits of its text. */
   follow_up_action: z
-    .object({ name: z.string(), label: z.string() })
+    .object({
+      name: z.string(),
+      label: z.string(),
+      min: z.number().optional(),
+      max: z.number().optional(),
+    })
     .optional(),
   created_at: z.string(),
   read_at: z.string().nullable(),
@@ -162,6 +173,8 @@ export const deliveryNotificationShape = z.object({
   reason: channelFailure,
   /** The reason in words, with what to do about it. */
   message: z.string(),
+  /** Nobody knows whether it arrived. */
+  uncertain: z.boolean(),
   link: z.string().nullable(),
   link_target: linkTarget,
   created_at: z.string(),
@@ -177,6 +190,18 @@ export const inboxMessage = z.object({
   period: z.string().nullable(),
   ids: z.array(z.uuid()),
   unread: z.number().int().nonnegative(),
+  /** The newest email or Slack message of this entry that did not arrive, per channel, with the reason in words. */
+  undelivered: z
+    .array(
+      z.object({
+        channel: z.enum(["email", "slack"]),
+        reason: z.string(),
+        message: z.string(),
+        /** Nobody knows whether it arrived. */
+        uncertain: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export const inboxAnswer = z.object({
   notifications: z.array(
@@ -204,6 +229,16 @@ function person(principal: Principal, writing = false) {
   )
     throw new ServiceError(403, "forbidden", "Use your own person sign-in.");
 }
+function explaining({ name, label, fields }: CatalogAction) {
+  const text = fields.find((field) => field.name === "text");
+  return {
+    name,
+    label,
+    ...(text?.min !== undefined && { min: text.min }),
+    ...(text?.max !== undefined && { max: text.max }),
+  };
+}
+
 export function createNotifications(
   pool: Pick<pg.Pool, "query">,
   deps: {
@@ -454,12 +489,7 @@ export function createNotifications(
                   ...stored,
                   ...resolveStored(ui, stored.link),
                   ...(label !== null && describable && { label }),
-                  ...(action && {
-                    follow_up_action: {
-                      name: action.name,
-                      label: action.label,
-                    },
-                  }),
+                  ...(action && { follow_up_action: explaining(action) }),
                   created_at: stored.created_at.toISOString(),
                   read_at: stored.read_at?.toISOString() ?? null,
                 };
@@ -483,7 +513,8 @@ export function createNotifications(
                 ...told,
                 metric: row.metric,
                 message: CHANNEL_FAILURES[told.reason].message,
-                ...resolveStored(ui, row.link as string),
+                uncertain: CHANNEL_FAILURES[told.reason].uncertain ?? false,
+                ...alertLink(ui, told.alert, row.link as string),
                 created_at: (row.created_at as Date).toISOString(),
                 read_at: (row.read_at as Date | null)?.toISOString() ?? null,
               });
@@ -532,6 +563,50 @@ export function createNotifications(
             if (entry.ids.length === 0) messages.push(entry);
             entry.ids.push(notice.id);
             if (notice.read_at === null) entry.unread += 1;
+          }
+          // The newest send of each entry and channel that the person did not
+          // end by their own choice. Immediate messages are events of the
+          // message queue, a digest's items rows of the older one.
+          const { rows: sends } = await pool.query<{
+            id: string;
+            channel: "email" | "slack";
+            arrived: boolean;
+            reason: string;
+          }>(
+            `select distinct on (id,channel) id,channel,arrived,reason from (
+              select n.id,e.channel,e.status='done' as arrived,e.sequence,coalesce(e.attempted_at,e.created_at) as at,
+                  case when e.status='cancelled' then 'expired'
+                    when e.reason='sender_failed' and e.released_at is null then 'not_reviewed' else e.reason end as reason
+                from notification n
+                join alert_message m on (m.recipient_user_id,m.rule,m.period)=(n.recipient_user_id,n.rule,n.period)
+                join alert_message_event e on e.message_id=m.id and e.state->>'metric'=n.metric and e.state->>'severity'=n.severity
+                where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and n.kind='alert'
+                  and (e.status in ('done','failed') or (e.status='cancelled' and m.withdrawn_at is null))
+              union all
+              select n.id,d.channel,d.status='done',0,coalesce(d.attempted_at,d.due_at),d.reason
+                from notification n
+                join notification o on (o.recipient_user_id,o.rule,o.metric,o.period,o.severity,o.kind)=(n.recipient_user_id,n.rule,n.metric,n.period,n.severity,n.kind)
+                join notification_delivery d on d.notification_id=o.id and d.channel in ('email','slack') and d.status in ('done','failed')
+                where n.id=any($2::uuid[]) and n.recipient_user_id=$1 and n.kind='alert'
+              ) s where reason is null or reason not in ('channel_disabled','recipient_unavailable')
+              order by id,channel,at desc,sequence desc,arrived,reason`,
+            [principal.id, messages.flatMap(({ ids }) => ids.slice(0, 1))],
+          );
+          for (const entry of messages) {
+            const undelivered = sends.flatMap((send) => {
+              const failure = PERSON_FAILURES[send.reason];
+              return send.id !== entry.ids[0] || send.arrived || !failure
+                ? []
+                : [
+                    {
+                      channel: send.channel,
+                      reason: send.reason,
+                      message: failure.message,
+                      uncertain: failure.uncertain ?? false,
+                    },
+                  ];
+            });
+            if (undelivered.length > 0) entry.undelivered = undelivered;
           }
           return {
             answer: {
@@ -602,10 +677,24 @@ export function createNotifications(
  */
 const RETRY_AFTER = ["1 minute", "5 minutes", "15 minutes"] as const;
 
-/** The pending checks that are due: one that waits for another try takes no place. */
-const DUE_CHECKS = `select id,datasets,requested_at,personal_rule_id,team_rule_id,attempts,failures
-  from alert_check where status='pending' and (not_before is null or not_before<=now())
-  order by requested_at,id limit 20`;
+/**
+ * The pending checks that may be evaluated now. Every check waits until the
+ * current catalog is this version's ($1), as after a deploy: under another
+ * version's it would find no metric and end without a word. A saved alert is
+ * then checked at once, also while a data run works. A data run asks for its
+ * check when it publishes and writes its catalog after that, so its check
+ * waits for that catalog too: evaluated before, a message would name a
+ * generation the same run replaces. A run that ended, or whose runner is gone,
+ * writes none, and its check goes ahead on the current one.
+ * A check that waits for any of this, or for another try, takes no place.
+ */
+const DUE_CHECKS = `select c.id,c.datasets,c.requested_at,c.personal_rule_id,c.team_rule_id,c.attempts,c.failures
+  from alert_check c left join run r on r.id=c.run_id
+  where c.status='pending' and (c.not_before is null or c.not_before<=now())
+    and exists (select from (${CURRENT_CATALOG}) current where current.git_sha=$1)
+    and (c.run_id is null or ${RUN_STATUS}<>'running' or exists (
+      select from catalog_sync s where s.run_id=r.id and s.status in ('passed','skipped')))
+  order by c.requested_at,c.id limit 20`;
 
 export function createAlertChecks(deps: {
   pool: pg.Pool;
@@ -1061,7 +1150,7 @@ export function createAlertChecks(deps: {
         team_rule_id: string | null;
         attempts: number;
         failures: number;
-      }>(DUE_CHECKS);
+      }>(DUE_CHECKS, [deps.gitSha]);
       for (const check of rows) {
         let evaluated = 0;
         let failures = 0;
@@ -1467,16 +1556,20 @@ export function createAlertChecks(deps: {
               refused: read.refused,
             });
           }
+          const matching =
+            as === undefined
+              ? notifications
+              : notifications.filter(
+                  (item) => item.email.toLowerCase() === as.toLowerCase(),
+                );
           return {
             answer: {
               failures: result.failures + resolved.failures + channelFailures,
               channels,
-              notifications:
-                as === undefined
-                  ? notifications
-                  : notifications.filter(
-                      (item) => item.email.toLowerCase() === as.toLowerCase(),
-                    ),
+              // Decided on the caller, not on the test's copy of them.
+              notifications: mayCarryEmail(principal)
+                ? matching
+                : matching.map((item) => ({ ...item, email: undefined })),
             },
             rows: 0,
           };

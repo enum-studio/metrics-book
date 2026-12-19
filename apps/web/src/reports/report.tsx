@@ -252,10 +252,12 @@ function AboutReport({ report }: { report: Report }) {
             </dd>
           </div>
         )}
-        <div className="min-w-0">
-          <dt>Owner</dt>
-          <dd className="wrap-anywhere">{report.owner}</dd>
-        </div>
+        {report.owner !== undefined && (
+          <div className="min-w-0">
+            <dt>Owner</dt>
+            <dd className="wrap-anywhere">{report.owner}</dd>
+          </div>
+        )}
         <div className="min-w-0">
           <dt>Source file</dt>
           <dd className="text-ink-secondary">

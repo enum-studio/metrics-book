@@ -39,3 +39,12 @@ it("leads with the project's where that team has none, not another team's", () =
   const sections = [team("finance"), team("marketing", "gross_profit")];
   expect(lead(sections, "")).toEqual([undefined, "number_of_orders"]);
 });
+
+it("never leads with a team the project no longer declares, picked or first", () => {
+  const sections = [
+    { ...team("gone", "net_sales"), declared: false },
+    team("finance", "gross_profit"),
+  ];
+  expect(lead(sections, "")).toEqual(["finance", "gross_profit"]);
+  expect(lead(sections, "gone")).toEqual([undefined, "number_of_orders"]);
+});

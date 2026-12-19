@@ -429,6 +429,8 @@ export const partsText = {
     `No parts by ${by} ${undated ? "across all dates" : "in this period"}.`,
   cut: (by: string, undated: boolean) =>
     `There are too many parts by ${by} to read at once. Narrow ${undated ? "a filter" : "the period or a filter"}.`,
+  /** Where the reader is not told why, as anyone on a public demo. */
+  refused: (by: string) => `Parts by ${by} cannot be shown.`,
   /** Said where a page cannot read itself again, as the screen does. */
   moved: () =>
     "The data was published again while these parts were read. Read them once more.",

@@ -478,6 +478,19 @@ export const relationshipAnswer = z.object({
 });
 export type RelationshipAnswer = z.infer<typeof relationshipAnswer>;
 
+export const modelPair = z.tuple([z.string(), z.string()]);
+/** What the catalog job says of a dataset's joins it keeps no relationship for. */
+export const uncataloguedJoins = z.object({
+  uncatalogued_joins: z.array(modelPair).nullable().default(null),
+  /**
+   * The pairs among them that interval joins (many_to_many) alone join, and
+   * whether one is active. An older runner's catalog names none.
+   */
+  interval_joins: z
+    .array(z.tuple([z.string(), z.string(), z.boolean()]))
+    .default([]),
+});
+
 /**
  * A field of a model, as the ERD lists it. `hidden` is AML's display flag: a
  * join key often has it, and a relationship may still join the field.

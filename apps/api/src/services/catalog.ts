@@ -27,6 +27,7 @@ import {
   type PageMetricDescriptor,
   type ModelField,
   isOneDatasetsDimension,
+  modelPair,
   nodeAttrs,
   shortName,
   type RelationshipAnswer,
@@ -35,6 +36,7 @@ import {
   summaryOf,
   type TermAnswer,
   termAnswer,
+  uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
 import { invalidName } from "./audit-name.js";
@@ -134,6 +136,7 @@ import {
   areaOfMetric,
   budgetOwnerOf,
   pagesNaming,
+  sourceOwnerFor,
   technicalOwnerFor,
   treeEdgesOf,
   trustOf,
@@ -330,6 +333,11 @@ export const CATALOG_STATEMENTS = {
      limit $4`,
 };
 
+/** $1 dataset. Every join in force, shown to the reader or not. */
+const ACTIVE_JOINS_STATEMENT = `select id, jsonb_build_array(attrs->'from'->>'model', attrs->'to'->>'model') as pair
+     from catalog_node where kind = 'relationship' and dataset = $1 and attrs->>'active' <> 'false'
+    order by id`;
+
 /**
  * The statements a snapshot answers from the kept catalog graph's rows: each
  * reads only catalog_node and catalog_edge, whose writes the catalog change
@@ -342,6 +350,7 @@ export const KEPT_STATEMENTS: ReadonlySet<string> = new Set([
   TREE_MODELS_STATEMENT,
   TAG_POLICIES_STATEMENT,
   MODELS_STATEMENT,
+  ACTIVE_JOINS_STATEMENT,
   SHOWN_COLUMNS_STATEMENT,
   ...KEPT_POLICY_TAG_STATEMENTS,
 ]);
@@ -469,6 +478,17 @@ export type RowSchema = {
     }[];
   }[];
   relationships: RelationshipAnswer[];
+  /**
+   * The two models of each join that `relationships` leaves out and anfra may
+   * still take: one the catalog does not hold, or one this reader is not shown.
+   * Null where the catalog does not say. It plans a list and is in no answer.
+   */
+  unsure_joins: [string, string][] | null;
+  /**
+   * The two models of each active interval join (many_to_many). anfra takes one
+   * over no other way, but may in place of a join of the same two models.
+   */
+  interval_joins: [string, string][];
   /** Whether row rules narrow the dataset: only a declared false says they do not. */
   row_scoped: boolean;
   truncated: boolean;
@@ -1392,6 +1412,22 @@ function catalogService(
             return { answer, id: row.id, dataset: name, rows: 1 };
           }
           if (mode === "rows") {
+            const inForce = await db.query<{ id: string; pair: unknown }>(
+              ACTIVE_JOINS_STATEMENT,
+              [name],
+            );
+            const told = new Set(
+              joins.rows
+                .slice(0, LIST_LIMIT)
+                .flatMap(({ id, ends }) =>
+                  ends.every((end) => located.has(end)) ? [id] : [],
+                ),
+            );
+            const { uncatalogued_joins: uncatalogued, interval_joins } =
+              uncataloguedJoins.parse(row.attrs);
+            const intervals = new Set(
+              interval_joins.map(([a, b]) => JSON.stringify([a, b])),
+            );
             const answer: RowSchema = {
               models: shown.map((model) => ({
                 name: model.name,
@@ -1418,6 +1454,20 @@ function catalogService(
                 ),
               })),
               relationships,
+              unsure_joins:
+                uncatalogued === null
+                  ? null
+                  : [
+                      ...uncatalogued.filter(
+                        (pair) => !intervals.has(JSON.stringify(pair)),
+                      ),
+                      ...inForce.rows
+                        .filter(({ id }) => !told.has(id))
+                        .map(({ pair }) => modelPair.parse(pair)),
+                    ],
+              interval_joins: interval_joins.flatMap(([a, b, active]) =>
+                active ? [[a, b]] : [],
+              ),
               row_scoped: !(
                 typeof row.attrs === "object" &&
                 row.attrs !== null &&
@@ -2524,6 +2574,8 @@ function catalogService(
               ? await metricText(db, allowed)
               : (description: string | null) => description;
             const answer = groupSources(rows, text);
+            for (const source of answer.sources)
+              source.owner = sourceOwnerFor(principal, source.owner);
             const now = Date.now();
             const period = resolvePeriod(query, now);
             describeSchedules(answer, period.tz, now);

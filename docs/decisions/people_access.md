@@ -96,7 +96,7 @@ git no longer reviews every role holder. Audit, the last-admin constraint and
 local recovery replace that part of git review.
 
 Rule 14 keeps "No agent holds a production credential that can write."
-Its one access exception is a person changing access through People or `mb` with
+Its one access exception is a person changing access through Access or `mb` with
 their own sign-in, not an agent credential. The managed project `AGENTS.md`
 block says agents do not run access-changing commands unless a person tells
 them to. Definitions and deployments still reach production through reviewed git.

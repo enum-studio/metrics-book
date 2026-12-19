@@ -54,6 +54,27 @@ and it lists the values. Spec:
   queues its values again, and it uses up no day's email. An alert with more than 500 values over its limit is the
   exception: only 500 are stored, so a later message also needs a new inbox
   row.
+- **A failed message is shown where the alert is.** The inbox answer carries the
+  newest send of each entry and channel when it failed, with a closed reason and
+  a sentence from the api. It says "not confirmed" when the answer left it open
+  whether the message arrived. The inbox shows it, and the alert's page beside
+  the numbers. A send that the person's own choice ended, such as a mute or a
+  channel they turned off, is no failure and is not shown. Three gaps stay. A person who
+  left the inbox out of the alert's channels sees nothing. A later message that
+  arrives hides an earlier one that did not. And two reasons that mostly stand for
+  the person's own choice can have another cause, which is then not shown either:
+  `recipient_unavailable` a newer catalog or an access change, and
+  `channel_disabled` a channel the project turned off.
+- **A channel's state is shown on the alert.** An admin's notice comes once a week
+  and only to admins, so everyone else would take a quiet channel for a good number.
+  `GET /api/v1/me/notification-settings` lists the project alerts a person may read.
+  Each carries `slack_channels`: the last check's refusal while it stands, otherwise
+  the newest message, in words without a value, a group or a setting. It is left out
+  like the alert itself for who may not read it. A message exists only where a limit
+  was passed. That tells a reader nothing new, because a channel never gets a number
+  behind a policy tag, but on rows of their own only a refusal is shown. The admins'
+  notice links to the alert. Every reason has its words in one table,
+  `channel-failures.ts`, and "not confirmed" is never called "not delivered".
 - **The inbox decides what is new.** A first message needs a new inbox row, so a
   person who adds a channel, leaves the digest or is upgraded to this queue is
   not sent the alerts they had. A value the older queue carries on the same
@@ -128,11 +149,20 @@ and it lists the values. Spec:
   no try could read is told too, and so is one with too many groups: nobody knows
   whether it would have fired. A message that the api did not decide in time is
   told when no try is left, because a daily alert's next check looks at another
-  day. One that a newer catalog overtook is told at once: a run
-  writes its catalog after its alerts are checked, so no other check follows.
-  `alert_channel_refusal` keeps the last check's reason until a check can read the
-  alert again.
+  day. One that another catalog overtook is told at once, because a catalog job
+  alone or a deploy asks for no check. `alert_channel_refusal` keeps the last
+  check's reason until a check can read the alert again.
   `docs/security/threat_model.md` lists the cases that have no notice.
+- **An alert is checked when it is saved, and then after each data refresh.**
+  Saving a personal or team alert asks for a check at once, also while a data
+  run works. A data run asks for its check when it publishes, and the api
+  starts it when that run has written its catalog. Checked before, the message
+  named a generation that the same run replaced moments later, and a channel
+  never got it. A run that ended without a catalog, or whose runner is gone,
+  holds up no check. The runner's lock on its run tells which one is gone, so
+  there is no time limit to choose. After a deploy, every check waits for the
+  catalog of the new version, that of a saved or resumed alert too: before it, the
+  api finds no metric, and the check would pass without having looked at anything.
 - **A refused message is tried again, an unanswered one is not.** Slack's refusal
   means that nothing was posted, so those values count as untold and the next
   check of the same period queues them again. Some causes pass by themselves: Slack
@@ -166,6 +196,11 @@ An api from before this queue does not review it. A lane of this version then
 ends each waiting message as a failed send after eight seconds, and the older
 api does not send it again. Roll back the jobs image with the api, or expect
 the alerts waiting at that moment in the inbox only.
+
+Run `down/0148` when the api goes back to a version without Slack channels. That
+api reads an admin's notice about a channel as a question, and the inbox of every
+admin who has one fails. The down migration deletes those notices. An alert check
+that waits for another try holds nothing up: the older api takes it at once.
 
 ## Stops being right when
 

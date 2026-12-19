@@ -1,0 +1,167 @@
+[
+  {
+    "name": "a plain join alone",
+    "joins": [["orders", ">", "customers", true]],
+    "from": "orders",
+    "to": "customers",
+    "way": "only"
+  },
+  {
+    "name": "two plain ways",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["customers", ">", "regions", true],
+      ["orders", ">", "regions", true]
+    ],
+    "from": "orders",
+    "to": "regions",
+    "way": "unsure"
+  },
+  {
+    "name": "an interval join leads there past other models",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["orders", ">", "dates", true],
+      ["memberships", ">", "customers", true],
+      ["memberships", "interval", "dates", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "only"
+  },
+  {
+    "name": "the interval join is written first",
+    "joins": [
+      ["memberships", "interval", "dates", true],
+      ["memberships", ">", "customers", true],
+      ["orders", ">", "dates", true],
+      ["orders", ">", "customers", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "only"
+  },
+  {
+    "name": "the interval join is the shorter way",
+    "joins": [
+      ["orders", "interval", "regions", true],
+      ["orders", ">", "customers", true],
+      ["customers", ">", "regions", true]
+    ],
+    "from": "orders",
+    "to": "regions",
+    "way": "only"
+  },
+  {
+    "name": "an interval join beside the plain join",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["orders", "interval", "customers", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "unsure"
+  },
+  {
+    "name": "the same written first, from the other side",
+    "joins": [
+      ["customers", "interval", "orders", true],
+      ["orders", ">", "customers", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "unsure"
+  },
+  {
+    "name": "an interval join beside a later step",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["customers", ">", "regions", true],
+      ["customers", "interval", "regions", true]
+    ],
+    "from": "orders",
+    "to": "regions",
+    "way": "unsure"
+  },
+  {
+    "name": "an interval join beside a join the way does not take",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["orders", ">", "dates", true],
+      ["orders", "interval", "dates", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "only"
+  },
+  {
+    "name": "an inactive interval join beside the plain join",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["orders", "interval", "customers", false]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "only"
+  },
+  {
+    "name": "an interval join is the only way",
+    "joins": [["orders", "interval", "customers", true]],
+    "from": "orders",
+    "to": "customers",
+    "way": "none"
+  },
+  {
+    "name": "the only way passes an interval join",
+    "joins": [
+      ["orders", ">", "dates", true],
+      ["memberships", ">", "customers", true],
+      ["memberships", "interval", "dates", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "none"
+  },
+  {
+    "name": "the plain join is inactive beside an interval join",
+    "joins": [
+      ["orders", ">", "customers", false],
+      ["orders", "interval", "customers", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "none"
+  },
+  {
+    "name": "a join with = leads there past an interval join",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["orders", "interval", "dates", true],
+      ["dates", "=", "customers", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "only"
+  },
+  {
+    "name": "a join with = leads there past a plain one",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["orders", ">", "dates", true],
+      ["dates", "=", "customers", true]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "unsure"
+  },
+  {
+    "name": "an inactive join with = beside the plain join",
+    "joins": [
+      ["orders", ">", "customers", true],
+      ["customers", "=", "orders", false]
+    ],
+    "from": "orders",
+    "to": "customers",
+    "way": "unsure"
+  }
+]

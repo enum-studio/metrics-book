@@ -167,8 +167,136 @@ afterEach(async () => {
   await migrator.query("delete from metric_follower where metric_key=$1", [
     `${RULE.metric.dataset}.${RULE.metric.metric}`,
   ]);
+  await migrator.query(
+    "delete from catalog_sync where run_id=any($1::uuid[])",
+    [[...runs]],
+  );
   await migrator.query("delete from run where id=any($1::uuid[])", [[...runs]]);
   runs.clear();
+});
+
+it("checks a data run's alerts once its catalog is written, or once the run has ended", async () => {
+  const runner = await migrator.connect();
+  const status = async (check: string) => {
+    await worker.drain();
+    const { rows } = await pool.query<{ status: string; run_id: string }>(
+      "select status,run_id from alert_check where id=$1",
+      [check],
+    );
+    if (!rows[0]) throw new Error("Missing check");
+    return rows[0];
+  };
+  const checkOf = async (rule: string | undefined) =>
+    (
+      await pool.query<{ status: string; evaluated: number }>(
+        "select status,evaluated from alert_check where personal_rule_id=$1",
+        [rule],
+      )
+    ).rows;
+  // The runner holds this lock for as long as it works on the run.
+  const start = async (check: string) => {
+    const { rows } = await migrator.query<{ run_id: string }>(
+      "update run set status='running' from alert_check c where c.id=$1 and run.id=c.run_id returning run.id as run_id",
+      [check],
+    );
+    const run = rows[0]?.run_id;
+    if (!run) throw new Error("Missing run");
+    await runner.query(
+      "select pg_advisory_lock(hashtext('metrics_book.run'),hashtext($1))",
+      [run],
+    );
+    return run;
+  };
+  const catalog = (run: string, result: string) =>
+    migrator.query(
+      "insert into catalog_sync(run_id,git_sha,status,started_at,finished_at) values($1,'test',$2,now()-interval '1 day',now())",
+      [run, result],
+    );
+  try {
+    const published = await enqueue();
+    const run = await start(published);
+    expect((await status(published)).status).toBe("pending");
+    await catalog(run, "failed");
+    expect((await status(published)).status).toBe("pending");
+    // An alert saved meanwhile is checked at once.
+    const owner = await identity(["admin"]);
+    const { rows: saved } = await migrator.query<{ id: string }>(
+      "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values($1,'Saved meanwhile',$2,'{\"above\":1}','week','info') returning id",
+      [owner.id, `${RULE.metric.dataset}.${RULE.metric.metric}`],
+    );
+    expect((await status(published)).status).toBe("pending");
+    expect(
+      (
+        await pool.query(
+          "select status from alert_check where personal_rule_id=$1",
+          [saved[0]?.id],
+        )
+      ).rows,
+    ).toEqual([{ status: "passed" }]);
+    await migrator.query("delete from personal_alert_rule where user_id=$1", [
+      owner.id,
+    ]);
+    await catalog(run, "skipped");
+    expect((await status(published)).status).toBe("passed");
+
+    const changed = await enqueue();
+    const second = await start(changed);
+    expect((await status(changed)).status).toBe("pending");
+    await catalog(second, "passed");
+    expect((await status(changed)).status).toBe("passed");
+
+    const ended = await enqueue();
+    await start(ended);
+    expect((await status(ended)).status).toBe("pending");
+    await migrator.query(
+      "update run set status='failed' from alert_check c where c.id=$1 and run.id=c.run_id",
+      [ended],
+    );
+    expect((await status(ended)).status).toBe("passed");
+
+    // Its runner died: the row still says running, and nobody holds the lock.
+    const left = await enqueue();
+    await start(left);
+    expect((await status(left)).status).toBe("pending");
+    await runner.query("select pg_advisory_unlock_all()");
+    expect((await status(left)).status).toBe("passed");
+
+    // A deploy stopped the run: this version's catalog is still to come.
+    const stopped = await enqueue();
+    const resumer = await identity(["admin"]);
+    const other = randomUUID();
+    await migrator.query(
+      "insert into catalog_sync(id,git_sha,status,started_at,finished_at) values($1,'another','passed',now()+interval '1 hour',now()+interval '1 hour')",
+      [other],
+    );
+    let resumed: string | undefined;
+    try {
+      // An alert saved or resumed then waits too: it would find no metric and
+      // pass without having looked at anything.
+      resumed = (
+        await migrator.query<{ id: string }>(
+          "insert into personal_alert_rule(user_id,label,metric,condition,grain,severity) values($1,'Resumed after a deploy',$2,'{\"above\":1}','week','info') returning id",
+          [resumer.id, `${RULE.metric.dataset}.${RULE.metric.metric}`],
+        )
+      ).rows[0]?.id;
+      expect((await status(stopped)).status).toBe("pending");
+      expect(await checkOf(resumed)).toEqual([
+        { status: "pending", evaluated: 0 },
+      ]);
+    } finally {
+      await migrator.query("delete from catalog_sync where id=$1", [other]);
+    }
+    expect((await status(stopped)).status).toBe("passed");
+    expect(await checkOf(resumed)).toEqual([
+      { status: "passed", evaluated: 1 },
+    ]);
+    await migrator.query("delete from personal_alert_rule where user_id=$1", [
+      resumer.id,
+    ]);
+  } finally {
+    await runner.query("select pg_advisory_unlock_all()");
+    runner.release();
+  }
 });
 
 it("notifies each active and authorized named person once across overlapping recipient selections", async () => {
@@ -412,10 +540,35 @@ it("requires admin permission for test, previews each recipient and writes only 
   ]);
   const recipient: unknown = expect.objectContaining({
     recipient: session.user.id,
+    email: session.user.email,
     withheld: false,
   });
   const notifications: unknown = expect.arrayContaining([recipient]);
   expect(await result.json()).toMatchObject({ notifications });
+  // The same admin through another app is told who by id, never by address.
+  // A service account cannot test a rule: its audit row would name it as the
+  // preview actor, which must be a person.
+  const told = await worker.test(
+    {
+      kind: "person",
+      id: session.user.id,
+      roles: ["admin"],
+      attributes: {},
+      via: "api",
+      client_id: "another-app",
+      connection: {
+        kind: "oauth",
+        id: "another-app",
+        sessionId: null,
+        issuedAt: 0,
+        expiresAt: 0,
+      },
+    },
+    randomUUID(),
+    RULE.name,
+  );
+  expect(JSON.stringify(told)).toContain(session.user.id);
+  expect(JSON.stringify(told)).not.toContain(session.user.email);
   expect(
     (
       await pool.query(

@@ -53,10 +53,11 @@ const COLLECTOR_SILENT =
   "On the server, run `systemctl list-timers 'metrics-book-host-metrics-*'` and `docker ps -a`. Without a timer, follow /docs/deploy/vm/#monitoring-on-the-host; with one, start node_exporter.";
 const JOBS_LOG = "On the server, the jobs container's `docker logs` say why.";
 const API_LOG = "On the server, the api container's `docker logs` say why.";
-/** What waits too long, as the app database counts it. */
+/** What waits too long or ended without a result, as the app database counts it. */
 const WAITING: Readonly<Record<string, string>> = {
   queue: "No requested job may wait more than 10 minutes.",
-  alert_checks: "No alert check may wait more than an hour.",
+  alert_checks:
+    "No alert check may wait more than an hour, or have failed all its tries in the last 24 hours.",
 };
 const CRASH_DUMP_FIX =
   "On the server run `sudo systemctl disable --now apport.service`, put `kernel.core_pattern = core` and `fs.suid_dumpable = 0` in /etc/sysctl.d/90-metrics-book.conf, then run `sudo sysctl --system`";
@@ -285,7 +286,8 @@ union all select 'first_job',git_sha,status,finished_at from
 union all select 'queue',count(*)::text,'measured',min(requested_at) from job_request
   where taken_at is null and completed_at is null and requested_at <= $1::timestamptz - interval '10 minutes'
 union all select 'alert_checks',count(*)::text,'measured',min(requested_at) from alert_check
-  where status='pending' and requested_at <= $1::timestamptz - interval '1 hour'`;
+  where (status='pending' and requested_at <= $1::timestamptz - interval '1 hour')
+    or (status='failed' and attempts=3 and finished_at > $1::timestamptz - interval '24 hours')`;
 const EVIDENCE = `select distinct on(job) job,status,finished_at,
   exists(select 1 from run_step where run_id=run.id and kind=case when job='backup' then 'backup' else 'restore' end and status='passed') as recorded
 from run where job in ('backup','restore_test') and status not in ('running','skipped') and started_at <= $1 order by job,started_at desc,id desc`;

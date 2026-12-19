@@ -146,7 +146,7 @@ through the derived role `budget_owner` in `access/policies/record_owners.yaml`.
 admin writes every such record. The roles of an action that writes the type
 do not.** The api reads the metric's tags from the catalog it serves and
 sends them to Cerbos, so a new team is a tag in git and a role assignment
-through People or `mb access`, never a policy edit, where the action that
+through Access or `mb access`, never a policy edit, where the action that
 writes the type says `owners: true` (below), as the template's does. Budgets are for people:
 the derived role needs `principal_kind` `person`, and admin still writes every
 budget. The two rules that allow an owner write output the roles the allow

@@ -66,6 +66,21 @@ const actions: CatalogAction[] = [
     target: { connection: "crm", operation: "create_task" },
   },
   { ...action, name: "receipt", target: { records: "partner_receipt" } },
+  {
+    ...action,
+    name: "short_receipt",
+    target: { records: "partner_receipt" },
+    fields: [{ name: "text", type: "text", min: 3, max: 20 }],
+  },
+  {
+    ...action,
+    name: "narrow_note",
+    fields: [
+      { name: "text", type: "text", required: true, max: 10 },
+      { name: "kind", type: "choice", options: ["call"] },
+      { name: "score", type: "number", min: 2, max: 5 },
+    ],
+  },
   { ...action, name: "annotation", target: { records: "annotation" } },
   {
     ...action,
@@ -218,6 +233,53 @@ it("refuses cross-site requests and oversized bodies", async () => {
       })
     ).status,
   ).toBe(413);
+});
+it("holds an action's own limits where they are stricter than the record type's", async () => {
+  // Each value fits the record type: text to 200 or 20, any option, 0 to 10.
+  const cases = [
+    ["short_receipt", { text: "x".repeat(48) }, "records.field_too_long"],
+    ["short_receipt", { text: "no" }, "records.field_out_of_range"],
+    ["narrow_note", { text: "x".repeat(11) }, "records.field_too_long"],
+    ["narrow_note", { text: "ok", kind: "visit" }, "records.choice_unknown"],
+    ["narrow_note", { text: "ok", score: 1 }, "records.field_out_of_range"],
+    ["narrow_note", { text: "ok", score: 9 }, "records.field_out_of_range"],
+  ] as const;
+  for (const [name, fields, code] of cases)
+    for (const query of ["", "?dry_run=true"]) {
+      const entity_key = randomUUID();
+      const response = await post(`${name}${query}`, { entity_key, fields });
+      expect([name, fields, response.status]).toEqual([name, fields, 400]);
+      expect(await body(response)).toMatchObject({ error: code });
+      expect(await count(entity_key)).toBe(0);
+    }
+  // Characters count as the database counts them, not as UTF-16 units.
+  const atLimit = await post("short_receipt", {
+    entity_key: randomUUID(),
+    fields: { text: "🙂".repeat(20) },
+  });
+  expect(atLimit.status).toBe(200);
+});
+it("holds the action's limits on a new version, and audits the refusal", async () => {
+  const created = await body(
+    await post("add_partner_note", createBody("fits")),
+  );
+  const { id } = created.record as { id: string };
+  const refused = await post("narrow_note", {
+    record_id: id,
+    fields: { text: "x".repeat(11) },
+  });
+  expect(refused.status).toBe(400);
+  const versions = await migrator.query(
+    "select version from record_version where record_id=$1",
+    [id],
+  );
+  expect(versions.rows).toHaveLength(1);
+  const audit = await migrator.query(
+    "select decision,status from audit_event where resource_kind='action' and resource_id='narrow_note' order by id desc limit 1",
+  );
+  expect(audit.rows).toEqual([
+    { decision: "deny", status: "records.field_too_long" },
+  ]);
 });
 it("creates, versions and hides through one endpoint", async () => {
   const payload = createBody();

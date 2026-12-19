@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -215,7 +215,7 @@ function seed(
   const latest = SPLIT_PREVIEW.periods.at(-1);
   client.setQueryData(
     alertNotificationsQuery(MINE.name, latest?.start ?? "").queryKey,
-    [],
+    { notifications: [], undelivered: [] },
   );
 }
 const main = () => document.querySelector("main");
@@ -355,28 +355,38 @@ it("opens an alert with each country past the limit and lists only its follow-up
     });
     client.setQueryData(
       alertNotificationsQuery(MINE.name, "2026-11-01").queryKey,
-      [
-        {
-          kind: "alert",
-          id: "4f0b9a52-0000-4000-8000-000000000002",
-          rule: MINE.name,
-          team: null,
-          severity: "warning",
-          metric: MINE.metric,
-          period: "2026-11-01",
-          group: { [COUNTRY]: "DK" },
-          value: "140",
-          change: null,
-          withheld: false,
-          link: null,
-          link_target: { kind: "inbox", key: {} },
-          follow_up: follow,
-          follow_up_type: "metric_follow_up",
-          follow_up_action: { name: "explain", label: "Mark handled" },
-          created_at: "2026-12-01T06:00:00Z",
-          read_at: null,
-        },
-      ],
+      {
+        undelivered: [
+          {
+            channel: "slack" as const,
+            reason: "network",
+            message: "Nothing confirmed that the message arrived.",
+            uncertain: true,
+          },
+        ],
+        notifications: [
+          {
+            kind: "alert",
+            id: "4f0b9a52-0000-4000-8000-000000000002",
+            rule: MINE.name,
+            team: null,
+            severity: "warning",
+            metric: MINE.metric,
+            period: "2026-11-01",
+            group: { [COUNTRY]: "DK" },
+            value: "140",
+            change: null,
+            withheld: false,
+            link: null,
+            link_target: { kind: "inbox", key: {} },
+            follow_up: follow,
+            follow_up_type: "metric_follow_up",
+            follow_up_action: { name: "explain", label: "Mark handled" },
+            created_at: "2026-12-01T06:00:00Z",
+            read_at: null,
+          },
+        ],
+      },
     );
     client.setQueryData(followUpQuery("metric_follow_up", follow).queryKey, {
       records: [
@@ -409,6 +419,9 @@ it("opens an alert with each country past the limit and lists only its follow-up
     sheet?.querySelector('a[href="/catalog/metrics/shop/sales"]'),
   ).not.toBeNull();
   expect(sheet?.textContent).toContain("Edit alert");
+  expect(document.querySelector("[data-undelivered]")?.textContent).toBe(
+    "Slack: not confirmed. Nothing confirmed that the message arrived.",
+  );
 });
 
 it("reads a linked alert's notifications by its rule and period, every page", async () => {
@@ -441,6 +454,43 @@ it("reads a linked alert's notifications by its rule and period, every page", as
     ]);
   });
   traffic.done();
+});
+
+it("shows only what the newest wording of an alert failed to deliver", async () => {
+  const entry = (message: string | null) => ({
+    rule: MINE.name,
+    period: "2026-11-01",
+    ids: [],
+    unread: 0,
+    ...(message && {
+      undelivered: [
+        { channel: "slack", reason: "expired", message, uncertain: false },
+      ],
+    }),
+  });
+  for (const [newest, shown] of [
+    ["The newest failed.", ["Slack: not delivered. The newest failed."]],
+    [null, []],
+  ] as const) {
+    const traffic = answering((request) =>
+      new URL(request.url).pathname === "/api/v1/me/notifications"
+        ? Response.json({
+            notifications: [],
+            messages: [entry(newest), entry("An older one failed.")],
+            next_cursor: null,
+            unread_count: 0,
+          })
+        : undefined,
+    );
+    const client = new QueryClient();
+    const { undelivered } = await client.query(
+      alertNotificationsQuery(MINE.name, "2026-11-01"),
+    );
+    expect(
+      undelivered.map(({ message }) => `Slack: not delivered. ${message}`),
+    ).toEqual(shown);
+    traffic.done();
+  }
 });
 
 it("says that a linked alert's follow-ups could not be read", async () => {
@@ -814,4 +864,57 @@ it("offers templates when the reader has no alert yet", async () => {
   expect(main()?.textContent).toContain("No alerts yet");
   expect(main()?.textContent).toContain("Alert templates");
   expect(main()?.textContent).not.toContain("over the limit");
+});
+
+it("shows on the alert what became of each Slack channel it names, also from an admin's notice", async () => {
+  await openAt("/settings/alerts?alert=sales_down", (client) => {
+    seed(client);
+    client.setQueryData(notificationSettingsQuery.queryKey, {
+      ...SETTINGS,
+      rules: SETTINGS.rules.map((rule) => ({
+        ...rule,
+        slack_channels: [
+          {
+            channel: "leadership",
+            state: "not_sent" as const,
+            message: "The message could not be posted.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "sales",
+            state: "not_confirmed" as const,
+            message: "Slack did not confirm the message.",
+            at: "2026-11-16T12:00:00Z",
+          },
+          {
+            channel: "board",
+            state: "sent" as const,
+            message: null,
+            at: "2026-11-16T12:00:00Z",
+          },
+        ],
+      })),
+    });
+  });
+  const sheet = document.querySelector("dialog[open]");
+  expect(
+    Array.from(
+      sheet?.querySelectorAll("[data-channel-state]") ?? [],
+      (each) => each.textContent,
+    ),
+  ).toEqual([
+    "Slack channel leadership: not delivered, 16 Nov 2026. The message could not be posted.",
+    "Slack channel sales: not confirmed, 16 Nov 2026. Slack did not confirm the message.",
+    "Slack channel board: sent, 16 Nov 2026.",
+  ]);
+  // The list says it too, so nobody has to open each alert to find out.
+  expect(
+    Array.from(
+      document.querySelectorAll("[data-channel-trouble]"),
+      (each) => each.textContent,
+    ),
+  ).toEqual([
+    "Slack channel leadership: not delivered",
+    "Slack channel sales: not confirmed",
+  ]);
 });
