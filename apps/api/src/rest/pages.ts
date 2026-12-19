@@ -91,6 +91,10 @@ const shellAnswer = z.object({
       kind: z.enum(["period", "compare", "currency", "dimension"]),
       dimension: z.string().optional(),
       default: z.json().optional(),
+      /** False where the filter's list is never narrowed by the other chosen filters. */
+      narrowed: z.boolean().optional(),
+      /** The filter this one is under: it never narrows that one, nor anything above it. */
+      under: z.string().optional(),
     }),
   ),
   /**
@@ -240,11 +244,8 @@ const pageAnswer = z.object({
    * The page's layout resolved into its desktop, tablet and phone widths:
    * the rows above the body, where the body scrolls, what stands below it
    * and each part's options. The web app draws the arrangement of the
-   * window's width but reads only parts of it. These keys do nothing yet:
-   * top_bar, top.row, top.sticky, top.scroll, top.class, top.groups,
-   * top.views, top.freshness, parts.title.size, parts.title.subtitle,
-   * parts.title.crumb, parts.freshness.size, parts.actions.labels and
-   * parts.actions.counts. Of a row's classes it reads `mb-bar` alone.
+   * window's width; an export, Present and a preview take the desktop's.
+   * These keys do nothing yet: top.groups, top.views and top.freshness.
    */
   layout_definition: layoutDefinition,
   /** Computed by mb build for a guide. */

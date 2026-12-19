@@ -5,6 +5,8 @@ import type { Authenticate, Resource } from "../auth/authenticate.js";
 import {
   personalAlertId,
   personalAlertInput,
+  personalAlertLimitInput,
+  personalAlertLimitShape,
   personalAlertShape,
   recipientPage,
   recipientQuery,
@@ -12,6 +14,11 @@ import {
   removedPersonalAlertShape,
   type createPersonalAlerts,
 } from "../services/personal-alerts.js";
+import {
+  alertResetId,
+  alertResetQuery,
+  alertResetShape,
+} from "../services/alert-reset.js";
 import {
   callers,
   describe,
@@ -27,7 +34,9 @@ callers(
   "list_alert_recipients",
   "list_personal_alerts",
   "create_personal_alert",
+  "set_personal_alert_limit",
   "remove_personal_alert",
+  "reset_personal_alert",
 );
 
 export function personalAlertRoutes(
@@ -120,6 +129,35 @@ export function personalAlertRoutes(
         ),
       ),
   );
+  routes.patch(
+    "/me/alerts/:id",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe(
+      "set_personal_alert_limit",
+      "Change how many messages a personal alert may send",
+      personalAlertLimitShape,
+    ),
+    validate("query", emptyQuery),
+    validate("param", personalAlertId),
+    jsonBody("Use a JSON object with max_messages, or null for no limit."),
+    validate("json", personalAlertLimitInput),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.setLimit(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param"),
+            c.req.valid("json"),
+          ),
+          200,
+          { "cache-control": "no-store" },
+        ),
+      ),
+  );
   routes.delete(
     "/me/alerts/:id",
     async (c, next) => {
@@ -145,6 +183,33 @@ export function personalAlertRoutes(
           {
             "cache-control": "no-store",
           },
+        ),
+      ),
+  );
+  routes.post(
+    "/me/alerts/:id/reset",
+    async (c, next) => {
+      c.set("principal", await authenticate(c, resource));
+      return crossSite(c) ?? next();
+    },
+    describe(
+      "reset_personal_alert",
+      "Start a personal alert over for its current period",
+      alertResetShape,
+    ),
+    validate("query", alertResetQuery),
+    validate("param", alertResetId),
+    (c) =>
+      answer(c, async () =>
+        c.json(
+          await service.reset(
+            c.get("principal"),
+            c.get("requestId"),
+            c.req.valid("param").id,
+            c.req.valid("query").dry_run === "true",
+          ),
+          200,
+          { "cache-control": "no-store" },
         ),
       ),
   );

@@ -1,14 +1,32 @@
 import type pg from "pg";
 import { z } from "zod";
-import { session, type Principal } from "../access/principal.js";
+import { nameFor, session, type Principal } from "../access/principal.js";
 import { needsConsent } from "../auth/client-ids.js";
 import { grantShape } from "../access/database-access.js";
-import { teamSuggestion, alertCondition } from "../access/page-catalog.js";
+import {
+  alertCondition,
+  alertMaxMessages,
+  teamSuggestion,
+} from "../access/page-catalog.js";
 import type { createPersonalAlerts } from "./personal-alerts.js";
 import { alertWithholding } from "./team-alert-visibility.js";
 import { alertRule } from "./alert-rule.js";
 import { alertField, alertFilters } from "./alert-fields.js";
 import { checkAlertFields } from "./alert-field-access.js";
+import {
+  CHECK_FAILED,
+  CHECK_RETRIES,
+  CHECKING,
+  LAST_CHECKED,
+  lastCheckShape,
+  RUN_CHECKS,
+} from "./alert-last-check.js";
+import {
+  isAlertId,
+  projectAlertRefusal,
+  resetAlert,
+  resetRefusal,
+} from "./alert-reset.js";
 import { authorizedAlertSource } from "./alert-source.js";
 import { notFound, ServiceError, unavailable } from "./query.js";
 
@@ -23,6 +41,8 @@ const fields = {
   filters: alertFilters.optional(),
   /** One dimension: the rule is checked for each of its values; null removes it. */
   by: alertField.nullable().optional(),
+  /** At most so many emails and Slack messages a day, week or month; null removes the limit. */
+  max_messages: alertMaxMessages.nullable().optional(),
 };
 export const teamAlertInput = z.strictObject(fields);
 type TeamAlertInput = z.infer<typeof teamAlertInput>;
@@ -39,6 +59,8 @@ const snapshot = teamAlertInput.omit({ when: true }).extend({
   // A change from before filters existed has neither key.
   filters: alertFilters.nullable().default([]),
   by: alertField.nullable().default(null),
+  // A change from before messages could be limited has no such key.
+  max_messages: alertMaxMessages.nullable().default(null),
 });
 export const teamAlertHistory = z.object({
   withheld: z.boolean().default(false),
@@ -59,6 +81,7 @@ export const teamAlertShape = teamAlertInput.extend({
   /** Null when the alert is withheld. */
   filters: alertFilters.nullable(),
   by: alertField.nullable(),
+  max_messages: alertMaxMessages.nullable(),
   id: z.uuid(),
   name: z.string(),
   team: z.string(),
@@ -74,6 +97,15 @@ export const teamAlertShape = teamAlertInput.extend({
     .pipe(z.iso.datetime())
     .nullable(),
   recipient_count: z.number(),
+  last_checked_at: z
+    .string()
+    .transform((value) => new Date(value).toISOString())
+    .pipe(z.iso.datetime())
+    .nullable(),
+  checking: lastCheckShape.checking,
+  /** Both null when the alert is withheld. */
+  check_failed: lastCheckShape.check_failed.nullable(),
+  check_retries: lastCheckShape.check_retries.nullable(),
 });
 export const teamShape = z.object({
   role: z.string(),
@@ -112,15 +144,18 @@ const LIST = `with members as materialized (select * from team_alert_people($2::
   teams as (select role,count(*)::int as member_count,
     coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) order by name,id) filter(where editor),'[]'::jsonb) as editors,
     bool_or(id=$1 and editor) as can_edit from members group by role),
+  k as materialized (${RUN_CHECKS}),
   alerts as (select r.role,r.created_at,r.id,jsonb_build_object('id',r.id,'name','team_'||replace(r.id::text,'-',''),'team',r.role,
-    'label',r.label,'metric',r.metric,'when',r.condition,'filters',r.filters,'by',r.breakdown,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
+    'label',r.label,'metric',r.metric,'when',r.condition,'filters',r.filters,'by',r.breakdown,'max_messages',r.max_messages,'grain',r.grain,'severity',r.severity,'enabled',r.enabled,'revision',r.revision,
     'muted',exists(select from team_alert_mute m where m.rule_id=r.id and m.user_id=$1),'can_edit',caller.editor,
     'created_by',jsonb_build_object('id',r.created_by,'name',(select name from "user" where id=r.created_by)),
     'latest_change',(select jsonb_build_object('actor',jsonb_build_object('id',h.actor,'name',u.name),'action',h.action,'at',h.at,'before',h.before,'after',h.after)
       from team_alert_change h left join "user" u on u.id=h.actor where h.rule_id=r.id order by h.id desc limit 1),
     'last_fired_at',(select max(created_at) from notification where team_rule_id=r.id and recipient_user_id=$1),
-    'recipient_count',(select count(*) from members m where m.role=r.role and not exists(select from team_alert_mute muted where muted.rule_id=r.id and muted.user_id=m.id))) as alert
-    from team_alert_rule r join members caller on caller.role=r.role and caller.id=$1 where ($3::uuid is null or r.id=$3))
+    'recipient_count',(select count(*) from members m where m.role=r.role and not exists(select from team_alert_mute muted where muted.rule_id=r.id and muted.user_id=m.id)),
+    'last_checked_at',${LAST_CHECKED},'checking',${CHECKING},'check_failed',${CHECK_FAILED},'check_retries',${CHECK_RETRIES}) as alert
+    from team_alert_rule r join members caller on caller.role=r.role and caller.id=$1
+      left join alert_check o on o.team_rule_id=r.id left join k on k.dataset=split_part(r.metric,'.',1) where ($3::uuid is null or r.id=$3))
   select jsonb_build_object('role',t.role,'member_count',t.member_count,'editors',t.editors,'can_edit',t.can_edit) as team,
     coalesce((select jsonb_agg(a.alert order by a.created_at,a.id) from alerts a where a.role=t.role),'[]'::jsonb) as alerts from teams t order by t.role`;
 
@@ -141,8 +176,19 @@ function writeSession(principal: Principal): string | null {
     : session(principal);
 }
 
+/** A person as this caller is told them: the name only where nameFor gives it. */
+const told = <T extends { name: string | null }>(
+  principal: Principal,
+  someone: T,
+): T => ({ ...someone, name: nameFor(principal, someone.name) });
+
 export function createTeamAlerts(deps: Deps) {
-  function editorRefusal(team: string, editors: { name: string }[]) {
+  function editorRefusal(
+    principal: Principal,
+    team: string,
+    editors: { name: string }[],
+  ) {
+    const names = editors.flatMap((e) => nameFor(principal, e.name) ?? []);
     return new ServiceError(
       403,
       "alerts.not_team_editor",
@@ -153,9 +199,11 @@ export function createTeamAlerts(deps: Deps) {
         field: "team",
         value: team,
         team,
-        suggestion: editors.length
-          ? `Ask ${editors.map((e) => e.name).join(" or ")}, the ${team} team's alert editors.`
-          : `Ask an admin to appoint alert editors for ${team}.`,
+        suggestion: names.length
+          ? `Ask ${names.join(" or ")}, the ${team} team's alert editors.`
+          : editors.length
+            ? `Ask one of the ${team} team's alert editors.`
+            : `Ask an admin to appoint alert editors for ${team}.`,
       },
     );
   }
@@ -259,7 +307,9 @@ export function createTeamAlerts(deps: Deps) {
               : (derived.rows[0]?.action ?? "update");
         }
       }
-      const [allowed] = await deps.authorizer.authorize(live, action, [
+      // A reset needs what an edit needs. The audit says which of the two it was.
+      const permission = action === "reset" ? "update" : action;
+      const [allowed] = await deps.authorizer.authorize(live, permission, [
         {
           kind: "team_alert",
           id: id ?? team,
@@ -268,7 +318,7 @@ export function createTeamAlerts(deps: Deps) {
       ]);
       if (!allowed) {
         if (action === "view" || action === "mute") throw notFound("not_found");
-        throw editorRefusal(team, editors.rows);
+        throw editorRefusal(live, team, editors.rows);
       }
       const result = await work(live, team);
       if (!decidedInTransaction)
@@ -290,7 +340,8 @@ export function createTeamAlerts(deps: Deps) {
   async function transaction<T>(
     dryRun: boolean,
     work: (client: pg.PoolClient) => Promise<T>,
-    team?: string,
+    /** Set where a lost editor appointment is answered with who can write. */
+    editorWrite?: { principal: Principal; team: string },
   ) {
     const client = await deps.pool.connect();
     let discard = false;
@@ -312,6 +363,8 @@ export function createTeamAlerts(deps: Deps) {
       } catch (cause) {
         await rollback();
         if (cause instanceof ServiceError) throw cause;
+        const refused = resetRefusal(cause);
+        if (refused) throw refused;
         const error = z
           .object({
             code: z.string(),
@@ -324,11 +377,12 @@ export function createTeamAlerts(deps: Deps) {
           error?.code === "P0002"
         )
           throw notFound("not_found");
-        if (error?.constraint === "team_alert_editor_required" && team) {
+        if (error?.constraint === "team_alert_editor_required" && editorWrite) {
+          const { principal, team } = editorWrite;
           const editors = await deps.pool.query<{ name: string }>(EDITORS, [
             team,
           ]);
-          throw editorRefusal(team, editors.rows);
+          throw editorRefusal(principal, team, editors.rows);
         }
         if (error?.constraint === "team_alert_no_change")
           throw new ServiceError(
@@ -385,7 +439,7 @@ export function createTeamAlerts(deps: Deps) {
               field: error.constraint,
               rule: "team alert constraints",
               suggestion:
-                "Use a label of 1-120 characters, a valid metric, condition, grain and severity, at most 5 filters of 1 to 20 values, and one model.field breakdown.",
+                "Use a label of 1-120 characters, a valid metric, condition, grain and severity, at most 5 filters of 1 to 20 values, one model.field breakdown, and max_messages with a count from 1 to 100 per day, week or month.",
             },
           );
         throw unavailable(cause);
@@ -439,11 +493,29 @@ export function createTeamAlerts(deps: Deps) {
       return {
         ...alert,
         withheld,
+        created_by: told(principal, alert.created_by),
         ...(withheld
-          ? { label: null, metric: null, when: null, filters: null, by: null }
+          ? {
+              label: null,
+              metric: null,
+              when: null,
+              filters: null,
+              by: null,
+              // The time of a data refresh can tell which dataset it is, and
+              // so can a failed check that a refresh of it made good.
+              last_checked_at: null,
+              check_failed: null,
+              check_retries: null,
+            }
           : {}),
         latest_change: alert.latest_change
-          ? redactHistory(alert.latest_change, hidden)
+          ? redactHistory(
+              {
+                ...alert.latest_change,
+                actor: told(principal, alert.latest_change.actor),
+              },
+              hidden,
+            )
           : null,
       };
     });
@@ -464,6 +536,26 @@ export function createTeamAlerts(deps: Deps) {
     );
     if (!alert) throw notFound("not_found");
     return alert;
+  }
+  /** The metric of a rule, for an editor who may read it; hidden otherwise. */
+  async function watched(live: Principal, team: string, body: TeamAlertInput) {
+    const rule = alertRule(
+      { ...body, condition: body.when, breakdown: body.by ?? null },
+      "team_alert_draft",
+      [team],
+    );
+    if (
+      !(await authorizedAlertSource(
+        deps.pool,
+        deps.datasets,
+        deps.gitSha,
+        rule,
+        deps.authorizer,
+        live,
+      ))
+    )
+      throw notFound("metric_not_found");
+    return deps.catalog.getMetric(live, { name: body.metric });
   }
   return {
     async list(principal: Principal, requestId: string) {
@@ -492,7 +584,10 @@ export function createTeamAlerts(deps: Deps) {
         );
         const visible = candidates.filter((_, index) => allowed[index]);
         const result = {
-          teams: visible.map((row) => row.team),
+          teams: visible.map(({ team }) => ({
+            ...team,
+            editors: team.editors.map((editor) => told(live, editor)),
+          })),
           team_alerts: await present(
             live,
             visible.flatMap((row) => row.alerts),
@@ -525,7 +620,9 @@ export function createTeamAlerts(deps: Deps) {
           ),
         );
         return {
-          history: history.map((h) => redactHistory(h, hidden)),
+          history: history.map((h) =>
+            redactHistory({ ...h, actor: told(live, h.actor) }, hidden),
+          ),
         };
       });
     },
@@ -579,7 +676,7 @@ export function createTeamAlerts(deps: Deps) {
             const prior = id
               ? (
                   await deps.pool.query<TeamAlertInput>(
-                    'select label,metric,condition as "when",grain,severity,filters,breakdown as "by" from team_alert_rule where id=$1',
+                    'select label,metric,condition as "when",grain,severity,filters,breakdown as "by",max_messages from team_alert_rule where id=$1',
                     [id],
                   )
                 ).rows[0]
@@ -595,25 +692,7 @@ export function createTeamAlerts(deps: Deps) {
             const body = teamAlertInput
               .strip()
               .parse({ ...prior, ...parsed.data });
-            const rule = alertRule(
-              { ...body, condition: body.when, breakdown: body.by ?? null },
-              "team_alert_draft",
-              [team],
-            );
-            if (
-              !(await authorizedAlertSource(
-                deps.pool,
-                deps.datasets,
-                deps.gitSha,
-                rule,
-                deps.authorizer,
-                live,
-              ))
-            )
-              throw notFound("metric_not_found");
-            const definition = await deps.catalog.getMetric(live, {
-              name: body.metric,
-            });
+            const definition = await watched(live, team, body);
             if (!definition.values?.date) {
               if (operation === "create")
                 throw new ServiceError(
@@ -661,10 +740,69 @@ export function createTeamAlerts(deps: Deps) {
                 alert: await readOne(client, live, target),
               };
             },
-            team,
+            { principal: live, team },
           );
         },
         input,
+        !dryRun,
+      );
+    },
+    /**
+     * Starts a team's alert over for everyone. The editor must be able to read
+     * the metric and every field of the alert in the clear, as for an edit: what
+     * the new check sends must not answer a question they may not ask.
+     */
+    reset(
+      principal: Principal,
+      requestId: string,
+      role: string,
+      id: string,
+      dryRun = false,
+    ) {
+      const target = isAlertId(id) ? id : null;
+      return decide(
+        principal,
+        requestId,
+        "reset",
+        role,
+        target,
+        async (live, team) => {
+          if (target === null) throw projectAlertRefusal();
+          const { rows } = await deps.pool.query<
+            TeamAlertInput & { revision: string }
+          >(
+            'select label,metric,condition as "when",grain,severity,filters,breakdown as "by",max_messages,revision from team_alert_rule where id=$1',
+            [target],
+          );
+          const rule = rows[0];
+          if (!rule) throw notFound("not_found");
+          const withheld = await alertWithholding(deps, live, [rule]);
+          if (withheld(rule)) throw notFound("metric_not_found");
+          const definition = await watched(live, team, rule);
+          if (!definition.values?.date) throw notFound("metric_not_found");
+          await checkAlertFields(
+            deps,
+            live,
+            definition,
+            rule.filters ?? [],
+            rule.by,
+          );
+          return transaction(
+            dryRun,
+            async (client) => ({
+              applied: !dryRun,
+              reset: !dryRun,
+              ...(await resetAlert(client, live, requestId, deps.weekStarts, {
+                id: target,
+                team,
+                revision: rule.revision,
+                grain: rule.grain,
+              })),
+            }),
+            { principal: live, team },
+          );
+        },
+        undefined,
         !dryRun,
       );
     },

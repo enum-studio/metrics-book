@@ -219,6 +219,7 @@ it("never keeps the admin screens or a query read as static", async () => {
   client.setQueryData(accessRolesQuery.queryKey, {
     datasets: 0,
     restricted_datasets: 0,
+    restricted_domain_datasets: {},
     truncated: false,
     roles: [],
   });

@@ -1,7 +1,12 @@
 import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 import { brandQuery } from "../shell/brand";
-import { optionsQuery, pageQuery, shellQuery } from "./data";
+import {
+  optionsQuery,
+  optionsSourceQuery,
+  pageQuery,
+  shellQuery,
+} from "./data";
 import { entityPagePath } from "./filters";
 import { FILTER_COMMAND, type FilterCommand } from "./filter-bar";
 import { close, openAt, PAGE, SHELL } from "./test-open";
@@ -47,13 +52,23 @@ const type = (input: HTMLInputElement, value: string) => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 };
+/** A dataset whose joins narrow nothing. */
+const NO_JOINS = {
+  dataset: "shop",
+  detail: { dimensions: [], models: [], relationships: [] },
+} as never;
 const seedCountries =
   (values: string[]) =>
   (client: Parameters<NonNullable<Parameters<typeof openAt>[1]>>[0]) => {
     client.setQueryData(
-      optionsQuery("partners.country", ["shop"]).queryKey,
-      values,
+      optionsSourceQuery("partners.country", ["shop"]).queryKey,
+      NO_JOINS,
     );
+    client.setQueryData(optionsQuery("partners.country", "shop").queryKey, {
+      values,
+      by: [],
+      whole: true,
+    });
   };
 
 it("shows period and comparison as chips at their defaults, and an unset dimension only under + Filter", async () => {

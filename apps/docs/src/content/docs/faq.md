@@ -63,7 +63,7 @@ If it is an error-level test, nothing publishes: the run stops before publish, a
 
 ### Who can change who sees what?
 
-Admins, in People or with `mb access`, signed in as themselves. From the CLI a change needs its own `access:write` grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access. See [Access policies](/docs/guides/access-policies/).
+Admins, in Access or with `mb access`, signed in as themselves. From the CLI a change needs its own `access:write` grant, for at most one hour with no refresh. A read login, a service account, an API key or an MCP token cannot change access. See [Access policies](/docs/guides/access-policies/).
 
 ### Do I redeploy when someone joins?
 
@@ -71,7 +71,7 @@ No. People's roles are kept in the app database and looked up on every request, 
 
 ### Can an admin check what someone else sees?
 
-Yes, with **Impersonate** beside their name in People. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record. See [Impersonate a person](/docs/guides/access-policies/#impersonate-a-person).
+Yes, with **Impersonate** beside their name in Access. It works only in the browser, is read only, never targets another admin and ends after 15 minutes. Both people are on record. See [Impersonate a person](/docs/guides/access-policies/#impersonate-a-person).
 
 ### Who can read the audit log?
 

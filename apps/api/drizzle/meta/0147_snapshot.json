@@ -1,5 +1,5 @@
 {
-  "id": "85a7a477-dc52-4c81-ac6b-f4ad4607bd6f",
+  "id": "063a6b98-230f-475f-8b38-32f7e3236940",
   "prevId": "94f09ece-91f6-40c1-bbac-a41a6b3e5763",
   "version": "7",
   "dialect": "postgresql",
@@ -1913,7 +1913,7 @@
       "checkConstraints": {
         "audit_event_principal_kind_check": {
           "name": "audit_event_principal_kind_check",
-          "value": "\"audit_event\".\"principal_kind\" in ('person', 'service_account', 'anonymous', 'system')"
+          "value": "\"audit_event\".\"principal_kind\" in ('person', 'service_account', 'anonymous', 'system', 'channel')"
         },
         "audit_event_via_check": {
           "name": "audit_event_via_check",
@@ -3269,51 +3269,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.chain_limit": {
-      "name": "chain_limit",
-      "schema": "",
-      "columns": {
-        "singleton": {
-          "name": "singleton",
-          "type": "boolean",
-          "primaryKey": true,
-          "notNull": true,
-          "default": true
-        },
-        "manual_runs": {
-          "name": "manual_runs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "setting": {
-          "name": "setting",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chain_limit_singleton_check": {
-          "name": "chain_limit_singleton_check",
-          "value": "\"chain_limit\".\"singleton\""
-        },
-        "chain_limit_manual_runs_check": {
-          "name": "chain_limit_manual_runs_check",
-          "value": "\"chain_limit\".\"manual_runs\" between 0 and 100"
-        },
-        "chain_limit_setting_check": {
-          "name": "chain_limit_setting_check",
-          "value": "\"chain_limit\".\"setting\" in ('manual_runs_per_day', 'max_chain_runs_per_day')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.change_horizon": {
       "name": "change_horizon",
       "schema": "",
@@ -4008,38 +3963,6 @@
           ],
           "isUnique": true,
           "where": "\"job_request\".\"job\" = 'chain' and \"job_request\".\"completed_at\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "job_request_chain_requested_idx": {
-          "name": "job_request_chain_requested_idx",
-          "columns": [
-            {
-              "expression": "requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_request\".\"job\" = 'chain'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "job_request_chain_run_idx": {
-          "name": "job_request_chain_run_idx",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_request\".\"job\" = 'chain'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6790,7 +6713,7 @@
       "checkConstraints": {
         "query_rate_bucket_check": {
           "name": "query_rate_bucket_check",
-          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview','chain_start')"
+          "value": "\"query_rate\".\"bucket\" in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview')"
         },
         "query_rate_count_check": {
           "name": "query_rate_count_check",
@@ -8062,38 +7985,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "run_chain_started_idx": {
-          "name": "run_chain_started_idx",
-          "columns": [
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"run\".\"job\" = 'chain'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "run_running_idx": {
-          "name": "run_running_idx",
-          "columns": [
-            {
-              "expression": "job",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"run\".\"status\" = 'running'",
           "concurrently": false,
           "method": "btree",
           "with": {}

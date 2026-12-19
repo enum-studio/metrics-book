@@ -14,8 +14,9 @@
     container: data-table / inline-size;
     overflow: hidden;
     border: 1px solid var(--mb-border);
-    border-radius: var(--mb-radius-control);
+    border-radius: var(--mb-radius-table, var(--mb-radius-control));
     background: var(--mb-surface);
+    box-shadow: var(--mb-shadow-table, none);
   }
 
   .data-matrix > .table-frame {
@@ -55,7 +56,7 @@
   }
 
   .data-matrix tbody tr {
-    height: var(--mb-density-row);
+    height: var(--mb-table-row, var(--mb-density-row));
     padding: 0;
     border: 0;
   }
@@ -78,6 +79,14 @@
       calc(var(--mb-density-pad) * 0.75);
     border-bottom: 1px solid var(--mb-border);
     font-weight: 400;
+  }
+
+  /* A card table's bold names and numbers, a number with a bar too. */
+  .data-matrix
+    tbody
+    tr
+    > :is(th, td):where(.mb-table-num, :first-child, :has([data-bar-amount])) {
+    font-weight: var(--mb-table-weight, 400);
   }
 
   .data-matrix tbody:last-child tr:last-child > :is(th, td) {

@@ -12,7 +12,7 @@ export async function teamAlertRows(
   target: string | null,
 ) {
   const result = await pool.query(
-    "select id,role,revision,metric,condition,grain,severity,filters,breakdown from team_alert_rule where enabled and split_part(metric,'.',1)=any($1) and ($2::uuid is null or id=$2) order by id",
+    "select id,role,revision,metric,condition,grain,severity,filters,breakdown,max_messages from team_alert_rule where enabled and split_part(metric,'.',1)=any($1) and ($2::uuid is null or id=$2) order by id",
     [datasets, target],
   );
   return row

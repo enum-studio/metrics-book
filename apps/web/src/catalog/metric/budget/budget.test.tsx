@@ -84,6 +84,7 @@ const record = (
   key: null,
   fields: { value },
   author: "ada",
+  author_name: null,
   version: 1,
   hidden: false,
   metric: "net_sales",

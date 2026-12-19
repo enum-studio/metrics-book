@@ -51,7 +51,13 @@ import {
 } from "../semantic/engine.js";
 import { RunnableSql } from "../semantic/runnable-sql.js";
 import type { QueryTransforms } from "../semantic/query-input.js";
-import { maskCell, maskingKey, tagPolicy, type TagPolicy } from "./masking.js";
+import {
+  maskCell,
+  maskingKey,
+  MASKS,
+  tagPolicy,
+  type TagPolicy,
+} from "./masking.js";
 import {
   createQueryService,
   openPrepaidRead,
@@ -792,6 +798,113 @@ describe("a query answer", () => {
         value: "pii",
       });
       expect(asked.rows).toBe(0);
+    }
+  });
+
+  // The web app's filter lists (docs/specs/2026-12-18-filters-narrow-each-other.md):
+  // one dimension, the other chosen filters as input filters.
+  it("narrows a filter's list by attributes of its rows, and never by a masked field", async () => {
+    const products = "dim_products_base__products";
+    const lines = "fct_orders_base__order_lines";
+    // Listed as the sync lists them: an unlisted field takes its model's tags.
+    const listed = [
+      `dimension:${lines}.product_id`,
+      `dimension:${products}.product_id`,
+      `dimension:${products}.product_category`,
+    ];
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       select id, 'dimension', 'semantic', split_part(id, '.', 2), '{}'::jsonb, array[$2]
+         from unnest($1::text[]) as id`,
+      [listed, dataset],
+    );
+    onTestFinished(async () => {
+      await migrator.query(
+        "delete from catalog_node where id = any($1::text[])",
+        [listed],
+      );
+    });
+    const { queries, asked } = services();
+    const list = (field: string, by: Record<string, string> = {}) => ({
+      dataset,
+      aql: `explore { dimensions { value: ${field} } sorts { value asc } }`,
+      limit: 1000,
+      page_size: 1000,
+      input: {
+        filters: Object.entries(by).map(([name, value]) => ({
+          field: name,
+          operator: "is",
+          values: [value],
+        })),
+        conditions: [],
+        sorts: [],
+        dateDrills: [],
+      },
+    });
+    const values = async (field: string, by?: Record<string, string>) =>
+      (
+        await queries.queryDataset(viewer(), list(field, by))
+      ).result.records.map((row) => row[0] as string);
+    const pairs = (
+      await queries.queryDataset(viewer(), {
+        dataset,
+        aql: `explore { dimensions { c: ${products}.product_category, id: ${products}.product_id } }`,
+        limit: 1000,
+        page_size: 1000,
+      })
+    ).result.records as [string | null, number][];
+    // From a child model, through a many-to-one join to its parent.
+    const sold = (await values(`${lines}.product_id`)).map(String);
+    // A category with a sold product.
+    const category =
+      pairs.find(
+        ([each, id]) => each !== null && sold.includes(String(id)),
+      )?.[0] ?? "";
+    const held = new Set(
+      pairs.filter(([each]) => each === category).map(([, id]) => String(id)),
+    );
+    const narrowed = (
+      await values(`${lines}.product_id`, {
+        [`${products}.product_category`]: category,
+      })
+    ).map(String);
+    expect(narrowed.length).toBeGreaterThan(0);
+    expect(narrowed.length).toBeLessThan(sold.length);
+    expect(narrowed).toEqual(sold.filter((id) => held.has(id)));
+
+    // A masked field cannot narrow: the values would tell its own.
+    const before = asked.rows;
+    const byCustomerId = list(`${orders}.shipping_country_code`, {
+      [`${orders}.customer_id`]: "c_1",
+    });
+    await expect(
+      queries.queryDataset(viewer(), byCustomerId),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "masked_field_filter",
+      field: `${orders}.customer_id`,
+    });
+    expect(asked.rows).toBe(before);
+    expect(
+      (await values(`${orders}.shipping_country_code`)).length,
+    ).toBeGreaterThan(0);
+    await expect(
+      queries.queryDataset(reader(), byCustomerId),
+    ).resolves.toBeDefined();
+    // No kind of mask lets the field filter a list.
+    for (const mask of MASKS) {
+      const masked = services(
+        pii({ mask, round_step: 10, aggregates: "count_only" }),
+      );
+      await expect(
+        masked.queries.queryDataset(viewer(), byCustomerId),
+        mask,
+      ).rejects.toMatchObject({
+        status: 403,
+        code: expect.stringMatching(/^masked_field_(filter|denied)$/) as string,
+        field: "fct_orders_base__orders.customer_id",
+      });
+      expect(masked.asked.rows, mask).toBe(0);
     }
   });
 });
@@ -1939,18 +2052,25 @@ describe("a metric limited by dates inside the query", () => {
       mask: "sha256",
       aggregates: "allowed",
     });
-    // Its own tag sits on no column the catalog links, or does not fit.
-    for (const attrs of [own, { ...own, policy_tags_unfit: ["fix_day"] }])
+    // Its own tag sits on no column the catalog links, or does not fit and so
+    // denies the dimension in any use.
+    const unfit = { ...own, policy_tags_unfit: ["fix_day"] };
+    for (const [attrs, code] of [
+      [own, "masked_field_filter"],
+      [unfit, "masked_field_denied"],
+    ] as const)
       await withNodes([metricNode(), dimensionNode(attrs)], [], async () => {
-        const { queries } = services(sha256, [day]);
-        await expect(ask(alone, viewer(), queries)).resolves.toBeDefined();
-        expect(
-          await refusal(ask(explore(one), viewer(), queries)),
-        ).toMatchObject({
-          status: 403,
-          code: "masked_field_use",
-          value: "pii",
-        });
+        const { queries, asked } = services(sha256, [day]);
+        for (const aql of [alone, explore(one)])
+          expect(await refusal(ask(aql, viewer(), queries)), aql).toMatchObject(
+            {
+              status: 403,
+              code,
+              field: date,
+              value: "fix_day",
+            },
+          );
+        expect(asked.rows).toBe(0);
       });
     // A date dimension the catalog does not list.
     const unlisted = "dim_ecommerce_high_level__dates.calendar_date";
@@ -2263,15 +2383,24 @@ describe("a metric limited to values of a field", () => {
       aggregates: "allowed",
     });
     const own = node(`dimension:${channel}`, { policy_tags: ["fix_channel"] });
-    for (const nodes of [[metricNode()], [metricNode(), own]])
-      await withNodes(nodes, [], async () => {
-        const { queries } = services(sha256, [tag]);
-        expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
-          status: 403,
-          code: "masked_field_use",
-          value: "pii",
-        });
+    await withNodes([metricNode()], [], async () => {
+      const { queries } = services(sha256, [tag]);
+      expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
+        status: 403,
+        code: "masked_field_use",
+        value: "pii",
       });
+    });
+    await withNodes([metricNode(), own], [], async () => {
+      const { queries, asked } = services(sha256, [tag]);
+      expect(await refusal(ask(unlisted, viewer(), queries))).toMatchObject({
+        status: 403,
+        code: "masked_field_filter",
+        field: channel,
+        value: "fix_channel",
+      });
+      expect(asked.rows).toBe(0);
+    });
     await withNodes(
       [metricNode(), node(`dimension:${channel}`)],
       [],

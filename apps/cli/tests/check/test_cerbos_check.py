@@ -789,3 +789,27 @@ def test_follow_up_type_requires_the_alerts_writer_policy(
     assert '"field": "follow_up.records"' in output
     assert '"value": "other_follow_up"' in output
     assert '"rule":' in output and '"suggestion":' in output
+
+
+def test_a_channel_alert_passes_while_every_viewer_reads_its_dataset(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project = testkit.project(tmp_path / "shop", "shop", template="ecommerce")
+    monkeypatch.chdir(project)
+    alert = project / "alerts/net_sales_down.yml"
+    document = yaml.safe_load(alert.read_text())
+    alert.write_text(yaml.safe_dump({**document, "notify": ["channel:leadership"]}))
+
+    assert check(capsys, "alerts/net_sales_down.yml") == (0, "")
+
+    domains = project / "access/domains.yml"
+    declared = yaml.safe_load(domains.read_text())
+    declared["domains"]["sales"]["restricted"] = True
+    domains.write_text(yaml.safe_dump(declared))
+
+    code, output = check(capsys, "alerts/net_sales_down.yml")
+    assert code == 1
+    assert '"code": "alerts.channel_closed"' in output
+    assert '"value": "channel:leadership"' in output

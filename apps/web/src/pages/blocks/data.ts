@@ -545,6 +545,8 @@ export type Annotation = {
   text: string;
   /** Who wrote the note, as the record states it: the id of the person who signed in. */
   author: string;
+  /** Who that is, to show a person; null where the api names nobody. */
+  author_name?: string | null | undefined;
   /** Every field the record holds, so an edit starts from them all. */
   fields: Record<string, unknown>;
 };
@@ -618,6 +620,7 @@ export const annotationsQuery = (
                 {
                   id: record.id,
                   author: record.author,
+                  author_name: record.author_name,
                   fields: { ...record.fields },
                   text,
                   date: record.from.slice(0, 10),

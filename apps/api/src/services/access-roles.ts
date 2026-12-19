@@ -44,6 +44,8 @@ const ROLE_SOURCES = [
   "assignment",
 ] as const;
 
+const domainCounts = z.record(z.string(), z.number().int());
+
 /** What a role, or a person's roles together, open. */
 const rightsShape = z.object({
   admin_actions: z
@@ -60,6 +62,9 @@ const rightsShape = z.object({
   restricted_datasets: z.number().int(),
   /** The restricted domains it reads a dataset of. */
   restricted_domains: z.array(z.string()),
+  restricted_domain_datasets: domainCounts.describe(
+    "How many datasets of each of those domains it queries. Against the domain's own count, it says whether the domain is open in full.",
+  ),
   /** Titles of the pages it opens; a sub page goes with its page. */
   pages: z.array(z.string()),
   reports: z.array(z.string()),
@@ -73,7 +78,7 @@ const rightsShape = z.object({
   target_folders: z
     .array(z.string())
     .describe(
-      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it. Empty for admin, who sets every target.",
+      "The metric folders whose targets it sets, each with the folders below it, such as sales.orders. One metric in the folder stands for it, as the policies decide: the write also refuses a metric whose value is withheld from them, or whose dataset they may not query. Empty for admin, who sets every target.",
     ),
   secrets: z
     .boolean()
@@ -127,6 +132,9 @@ export const accessRolesResult = z
     datasets: z.number().int(),
     /** How many of them belong to a restricted domain. */
     restricted_datasets: z.number().int(),
+    restricted_domain_datasets: domainCounts.describe(
+      "How many datasets each restricted domain has.",
+    ),
     /** True when the project names more roles than one answer describes. */
     truncated: z.boolean(),
   })
@@ -143,6 +151,11 @@ export const heldRightsShape = z.object({
   together: rightsShape.describe(
     "What the person can do now. A right no single role lists comes from several together.",
   ),
+  unread_target_folders: z
+    .array(z.string())
+    .describe(
+      "Those of together.target_folders where their roles together query none of the folder's datasets, so no write there passes yet.",
+    ),
   hidden_policy_tags: z
     .array(z.string())
     .describe("The policy tags whose real values stay hidden from them."),
@@ -162,6 +175,9 @@ export const heldRightsShape = z.object({
     .number()
     .int()
     .describe("How many of them belong to a restricted domain."),
+  restricted_domain_datasets: domainCounts.describe(
+    "How many datasets each restricted domain has.",
+  ),
   truncated: z
     .boolean()
     .describe("True when the person holds more roles than one answer lists."),
@@ -253,17 +269,23 @@ export function createAccessRoles(deps: {
       .map(({ dataset, metric }) => ({
         type: type.name,
         owners_from,
+        dataset,
         metric,
         id: `metric:${dataset}.${metric}`,
       }));
   });
 
-  /** The folders a role can own, each with one metric in it to ask about. */
+  type Folder = {
+    folder: string;
+    /** The write of one metric in it, which stands for the policies. */
+    write: AccessResource;
+    run: AccessResource;
+    /** The datasets of its metrics with targets. */
+    datasets: Set<string>;
+  };
+  /** The folders a role can own. */
   const readFolders = async () => {
-    const folders = new Map<
-      string,
-      { folder: string; write: AccessResource; run: AccessResource }
-    >();
+    const folders = new Map<string, Folder>();
     if (targets.length === 0) return folders;
     const { rows } = await pool.query<{ id: string; tags: unknown }>(
       "select id, attrs->'tags' as tags from catalog_node where kind = 'metric' and id = any($1::text[])",
@@ -275,15 +297,19 @@ export function createAccessRoles(deps: {
         return [id, parsed.success ? withoutLabelTags(parsed.data) : []];
       }),
     );
-    for (const { type, owners_from, metric, id } of targets) {
+    for (const { type, owners_from, dataset, metric, id } of targets) {
       const run = setting.get(type);
       if (run === undefined) continue;
       const metric_tags = [...(tagsOf.get(id) ?? [])].sort();
       for (const key of owners_from)
         for (const tag of metric_tags)
           if (tag.startsWith(`${key}:`))
-            for (const [role, folder] of folderRoles(tag.slice(key.length + 1)))
-              if (!folders.has(role))
+            for (const [role, folder] of folderRoles(
+              tag.slice(key.length + 1),
+            )) {
+              const found = folders.get(role);
+              if (found) found.datasets.add(dataset);
+              else
                 folders.set(role, {
                   folder,
                   run,
@@ -292,7 +318,9 @@ export function createAccessRoles(deps: {
                     metric,
                     metric_tags,
                   }),
+                  datasets: new Set([dataset]),
                 });
+            }
     }
     return folders;
   };
@@ -304,6 +332,13 @@ export function createAccessRoles(deps: {
     attr.domain !== ""
       ? [attr.domain]
       : [];
+
+  const countByDomain = (of: readonly AccessResource[]) => {
+    const counts = new Map<string, number>();
+    for (const domain of of.flatMap(domainOf))
+      counts.set(domain, (counts.get(domain) ?? 0) + 1);
+    return Object.fromEntries(counts);
+  };
 
   /** What the project has to give, read once for every role of an answer. */
   const readProject = async () => {
@@ -374,10 +409,7 @@ export function createAccessRoles(deps: {
    * itself is (decideWrite in record-store.ts): the allow must rest on a role
    * that owns it, and the action must be theirs to run.
    */
-  const setsTargets = async (
-    principal: Principal,
-    { write, run }: { write: AccessResource; run: AccessResource },
-  ) => {
+  const setsTargets = async (principal: Principal, { write, run }: Folder) => {
     const decision = (await authorizer.decide?.(principal, "write", write)) ?? {
       allowed: false,
       outputs: [],
@@ -460,6 +492,7 @@ export function createAccessRoles(deps: {
       restricted_datasets: open.filter(({ attr }) => attr.restricted === true)
         .length,
       restricted_domains: [...new Set(open.flatMap(domainOf))].sort(),
+      restricted_domain_datasets: countByDomain(open),
       pages: ownPages
         .filter((_, index) => viewed[index] === true)
         .map(({ title }) => title),
@@ -508,6 +541,7 @@ export function createAccessRoles(deps: {
     datasets: datasets.length,
     restricted_datasets: datasets.filter(({ attr }) => attr.restricted === true)
       .length,
+    restricted_domain_datasets: countByDomain(datasets),
   });
 
   const read = async (): Promise<AccessRoles> => {
@@ -580,9 +614,20 @@ export function createAccessRoles(deps: {
         (deps.datasets.rowRules?.(id) ?? []).map((rule) => rule.attribute),
       ))
         limits.set(attribute, [...(limits.get(attribute) ?? []), id]);
+    // The write also asks to query the metric's dataset. Asked of the roles
+    // together alone: a folder role by itself reads nothing.
+    const queried = new Set(open.map(({ id }) => id));
+    const unread = [...project.folders.values()]
+      .filter(
+        ({ folder, datasets }) =>
+          together.target_folders.includes(folder) &&
+          ![...datasets].some((dataset) => queried.has(dataset)),
+      )
+      .map(({ folder }) => folder);
     return {
       roles,
       together,
+      unread_target_folders: [...new Set(unread)].sort(),
       hidden_policy_tags: project.tags.filter(
         (tag) => !together.policy_tags.includes(tag),
       ),

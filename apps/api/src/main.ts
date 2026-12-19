@@ -620,6 +620,7 @@ const alertChecks = createAlertChecks({
   audit,
   records: createRecordStore(limiterPool, authorizer, pages),
   logger,
+  weekStarts: queries.weekStarts,
 });
 await alertChecks.start().catch(refuseToStart);
 const teamCuration = createTeamCuration({
@@ -841,6 +842,7 @@ const answerWarmUp = createAnswerWarmUp({
 warmUpRef.current = answerWarmUp;
 const teamAlerts = createTeamAlerts({
   teams,
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,
@@ -849,6 +851,7 @@ const teamAlerts = createTeamAlerts({
   authorizer,
 });
 const personalAlerts = createPersonalAlerts({
+  weekStarts: queries.weekStarts,
   pool: limiterPool,
   audit,
   catalog: catalogService,

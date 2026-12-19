@@ -2,7 +2,7 @@ import { withHeaderMetrics } from "./page-metric-names.js";
 import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import { pageResourceOf } from "../access/page-catalog.js";
 import type { Authorizer } from "../access/authorize.js";
-import type { Principal } from "../access/principal.js";
+import { mayCarryEmail, type Principal } from "../access/principal.js";
 import { areaShown, inArea } from "./area-rule.js";
 import { catalogTag } from "./catalog-tree.js";
 import type { ModelTestsAnswer } from "./model-tests.js";
@@ -55,30 +55,6 @@ export function treeEdgesOf(
 
 /** The team of a metric's `budget:<team>` tag, else null. */
 /**
- * Whether this channel may carry an email: only a person's own browser
- * session and `mb`, the first-party CLI. MCP, another OAuth client, an API
- * key, the public demo, an export renderer and an impersonating admin get a
- * person's name at most (docs/specs/2026-11-07-people-access.md).
- */
-function emailChannel(principal: Principal): boolean {
-  if (
-    principal.kind !== "person" ||
-    principal.impersonation !== undefined ||
-    principal.page_export !== undefined ||
-    principal.alert_test !== undefined
-  )
-    return false;
-  const connection = principal.connection;
-  if (principal.via === "browser") return connection?.kind === "session";
-  return (
-    (principal.via === "api" || principal.via === "cli") &&
-    principal.client_id === "mb-cli" &&
-    connection?.kind === "oauth" &&
-    connection.id === "mb-cli"
-  );
-}
-
-/**
  * The technical owner `access/domains.yml` declares for the metric's domain,
  * as this caller may read it: a team name crosses every channel, an email
  * only a person's own browser session and `mb`. Undefined leaves it out.
@@ -89,7 +65,20 @@ export function technicalOwnerFor(
 ): string | null | undefined {
   if (owner === undefined || owner === null || !owner.includes("@"))
     return owner;
-  return emailChannel(principal) ? owner : undefined;
+  return mayCarryEmail(principal) ? owner : undefined;
+}
+
+/**
+ * A source's `owner` is free text. One that holds an email address follows the
+ * same rule; a `@team` handle, which starts at its `@`, is no address.
+ * Undefined leaves it out.
+ */
+export function sourceOwnerFor(
+  principal: Principal,
+  owner: string | null | undefined,
+): string | null | undefined {
+  if (!owner || !/[^\s([{<,;:/]@/.test(owner)) return owner;
+  return mayCarryEmail(principal) ? owner : undefined;
 }
 
 export function budgetOwnerOf(tags: readonly string[]): string | null {

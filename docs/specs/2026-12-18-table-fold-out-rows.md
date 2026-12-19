@@ -160,7 +160,8 @@ orders the parts by what it shows.
 
 A read that reaches its limit (50,000 rows, or 2,000 on the public demo) shows no
 part and says so: "There are too many parts by sub category to read at once.
-Narrow the period or a filter." Which rows a cut read holds whole cannot be told.
+Narrow the period or a filter." A table with `period: false` says "Narrow a
+filter." Which rows a cut read holds whole cannot be told.
 
 One read serves the table, so a refusal or a failure covers the table too. No row
 is refused alone.
@@ -216,7 +217,8 @@ rows (`sameNumber`): what floating-point numbers lose to rounding, one part in
   answers still hold. A new version reads the table and its parts again. The
   public demo is told no version, so its rows follow at their next read.
 - **A row with a number and no parts** is a difference too. A row without a number
-  and without parts says "No parts by sub category in this period."
+  and without parts says "No parts by sub category in this period.", or "across
+  all dates" in a table with `period: false`.
 - **A part without a value** is one part named "No value", and adds up like any.
 
 ## Access
@@ -232,7 +234,7 @@ It adds no route, no action and no way around a mask or a row rule.
 | The row is masked another way | A refusal. Several rows share one shown value under such a mask, so parts would land under the wrong row. The service refuses the grouping, and `refuseSharedKeyMask` refuses the join in the browser. |
 | The reader has a row rule | Only parts of rows they may see. The row-plan checker accepts many-to-one joins only, so a `several` level is refused to every reader with a row rule. |
 | A metric is withheld | An empty column, as in the rows. The metric is in no part query and in no sentence. |
-| The public demo | The same, under its cap of 2,000 rows. |
+| The public demo | The same, under its cap of 2,000 rows. A refusal says only "Parts by sub category cannot be shown.", on the screen and in a file. |
 | An admin views as another person | What that person would see. |
 
 Each part read writes one `audit_event` row. It names no row value, because none

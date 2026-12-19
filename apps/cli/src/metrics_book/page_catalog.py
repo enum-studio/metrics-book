@@ -819,30 +819,39 @@ def page_catalog_json(project_root: Path) -> str:
 def named_fields(
     values: dict[str, Any], blocks: Sequence[AmlBlock]
 ) -> list[dict[str, Any]]:
-    """The dimensions whose values do not just read as a code in title case:
-    those metric_values.yml names, and primary keys, whose values may be ids,
-    shown as they are stored. A key called `_id`, `_key`, `_sk` or `_sku` is left
-    out: the reader's side knows it by its name. Each with the datasets that hold
-    it, so the api can keep the names from a reader who may not see every
-    value."""
+    """The dimensions whose values the reader's side cannot name or order by
+    itself: those metric_values.yml names or orders, and text primary keys, whose
+    values may be ids, shown as they are stored. A key called `_id`, `_key`,
+    `_sk` or `_sku` is left out: the reader's side knows it by its name. Each
+    with the datasets that hold it, so the api can keep the values from a reader
+    who may not see every one."""
     own = values.get("value_names", {})
+    orders = values.get("value_order", {})
     fields = {
         f"{block.name}.{field.name}": field
         for block in blocks
         for field in block.fields
-        if field.kind == "dimension" and field.type in ("text", "truefalse")
+        if field.kind == "dimension"
     }
-    return [
-        {
-            "field": name,
-            "datasets": sorted(datasets_holding(blocks, name)),
-            **({"key": True} if field.primary_key else {}),
-            **({"names": own[name]} if name in own else {}),
-        }
-        for name, field in sorted(fields.items())
-        if name in own
-        or (field.primary_key and not name.endswith(("_id", "_key", "_sk", "_sku")))
-    ]
+    named: list[dict[str, Any]] = []
+    for name, field in sorted(fields.items()):
+        key = field.type in ("text", "truefalse") and field.primary_key
+        if not (
+            name in own
+            or name in orders
+            or (key and not name.endswith(("_id", "_key", "_sk", "_sku")))
+        ):
+            continue
+        named.append(
+            {
+                "field": name,
+                "datasets": sorted(datasets_holding(blocks, name)),
+                **({"key": True} if key else {}),
+                **({"names": own[name]} if name in own else {}),
+                **({"order": orders[name]} if name in orders else {}),
+            }
+        )
+    return named
 
 
 def add_owner_roles(

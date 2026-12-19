@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { MetricAlertAction } from "../../settings/metric-alert-action";
+import { SaveInRow } from "../../shell/page-actions";
 import { ResourceMeta } from "../../shell/resource-meta";
 import type { Theme } from "../../shell/theme";
 import type { Page } from "../data";
@@ -25,6 +26,8 @@ export function ActionsPart({
   exportFilters,
   theme,
   present,
+  options,
+  saveStays = false,
 }: {
   /** The buttons end the filters' row; else they stand beside the title. */
   onBar: boolean;
@@ -43,10 +46,16 @@ export function ActionsPart({
   exportFilters: FilterSearch;
   theme: Theme;
   present: () => void;
+  /** The layout's actions part, on the page on screen. */
+  options?: Page["layout_definition"]["widths"]["desktop"]["parts"]["actions"];
+  /** The layout leaves Save out of the top bar at this width. */
+  saveStays?: boolean;
 }) {
   return (
     <div
       {...movable}
+      data-labels={options?.labels === "auto" ? undefined : options?.labels}
+      data-counts={options?.counts}
       className={
         onBar
           ? "filter-actions flex items-center gap-2"
@@ -54,12 +63,14 @@ export function ActionsPart({
       }
     >
       {named && (
-        <ResourceMeta
-          kind="page"
-          target={path}
-          label={page.title}
-          questions={questions}
-        />
+        <SaveInRow.Provider value={saveStays}>
+          <ResourceMeta
+            kind="page"
+            target={path}
+            label={page.title}
+            questions={questions}
+          />
+        </SaveInRow.Provider>
       )}
       {added}
       {live && (

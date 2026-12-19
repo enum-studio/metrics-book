@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { inboxLink, linkTo, resolveStored, storedTarget } from "./links.js";
+import {
+  alertLink,
+  inboxLink,
+  linkTo,
+  resolveStored,
+  storedTarget,
+} from "./links.js";
 import { DEFAULT_UI, type Ui } from "./ui.js";
 
 const off = (sections: Ui["sections"]["off"], links: Ui["links"] = {}): Ui => ({
@@ -8,6 +14,7 @@ const off = (sections: Ui["sections"]["off"], links: Ui["links"] = {}): Ui => ({
   links,
 });
 const QUESTION = "0b6f7c2e-8d1a-4c3b-9e5f-2a7d4c6b8e01";
+const METRIC_LINK = "/catalog/metrics/shop/sales";
 
 it("links to our screen while the kind's section is served", () => {
   expect(linkTo(DEFAULT_UI, "metric", { dataset: "shop", name: "sales" })).toBe(
@@ -120,4 +127,12 @@ it("resolves a stored notification link by its kind and key", () => {
     link_target: { kind: "inbox", key: {} },
   });
   expect(inboxLink(DEFAULT_UI)).toBe("/inbox");
+  expect(alertLink(DEFAULT_UI, "margin_low", METRIC_LINK)).toEqual({
+    link: "/settings/alerts?alert=margin_low",
+    link_target: { kind: "alert", key: { name: "margin_low" } },
+  });
+  expect(alertLink(off(["settings"]), "margin_low", METRIC_LINK)).toEqual({
+    link: METRIC_LINK,
+    link_target: { kind: "metric", key: { dataset: "shop", name: "sales" } },
+  });
 });

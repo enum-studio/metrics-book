@@ -12,7 +12,8 @@ the project's rules.
   Every `.html` file must be listed in the nearest `_meta.yaml` above it.
 - An entry gives the report a `name` and an `order`, plus three keys of ours:
   `audience`, the roles that may open it (the Cerbos action is `view`);
-  `owner`, an email address; and `template`, set on a report copied from a
+  `owner`, an email address that `list_reports` and `get_report` answer only to
+  a person's own browser session and `mb`; and `template`, set on a report copied from a
   template, which marks it as that template's: the template and its major
   version, like `ecommerce@1`.
 - `icon` is a lowercase Lucide name, like `chart-line`; `tags` is a list of
@@ -72,7 +73,10 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   the button of one that is not in it.
 - `await mb.records("product_note", keys)` answers `{records}`: the current
   records of a type declared in `records`, for one key or up to 200, newest
-  first. Each has `id`, `key`, `fields`, `author`, `version` and `updated_at`.
+  first. Each has `id`, `key`, `fields`, `author`, `author_name`, `version` and
+  `updated_at`. `author` is the account id. Show `author_name`, and "Someone"
+  where it is null. It is never an address. A person chose it, so draw it with
+  `textContent`, as any record text.
   A `draw:` script has no `records` of its own to declare.
 - `await mb.recordList("follow_up", {where: {status: "open"}, pageSize: 50})`
   answers `{records, next_cursor}`: one page of a declared type's records by
@@ -137,7 +141,7 @@ are the same and keep working.
 
 A page's `draw:` function reads a trend's notes in
 `Anfra.block.data[i].annotations`: each note's id, date (its first day), to
-(its last, or null for one day), text and narrow.
+(its last, or null for one day), text and narrow, and not who wrote it.
 
 A plain `trend` block needs no script to take a note: a reader who may run an
 action targeting the `annotation` record type gets Add note on it, and Edit and

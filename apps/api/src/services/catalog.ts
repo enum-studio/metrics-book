@@ -141,6 +141,7 @@ import {
   areaOfMetric,
   budgetOwnerOf,
   pagesNaming,
+  sourceOwnerFor,
   technicalOwnerFor,
   treeEdgesOf,
   trustOf,
@@ -2578,6 +2579,8 @@ function catalogService(
               ? await metricText(db, allowed)
               : (description: string | null) => description;
             const answer = groupSources(rows, text);
+            for (const source of answer.sources)
+              source.owner = sourceOwnerFor(principal, source.owner);
             const now = Date.now();
             const period = resolvePeriod(query, now);
             describeSchedules(answer, period.tz, now);

@@ -25,6 +25,7 @@ import { isGuidePage, pageQuery, shellQuery } from "./data";
 import { entityHead } from "./entity";
 import { ChooseEntity, EntitySwitcher } from "./entity-picker";
 import { ChooseNeeded, FilterBar } from "./filter-bar";
+import { chosenFilters } from "./narrowing";
 import {
   filtersOf,
   offeredBlockChoices,
@@ -365,6 +366,12 @@ export default function PageScreen() {
     page.data.layout_definition,
     format === undefined ? width : "desktop",
   );
+  // What the layout says of the rows and parts holds on the page on screen.
+  const onScreen = format === undefined;
+  const { rows, parts } = placed;
+  const filtersRow = onScreen ? rows.filters : undefined;
+  // The filters' row on its own, or a line of the title's header.
+  const tabsRow = onScreen && placed.tabs !== "beside" ? rows.tabs : undefined;
   // A block that fills the window has no page around it: what stands over a
   // block or under the sections moves into its bar.
   const fill = format === undefined && placed.fills;
@@ -411,6 +418,9 @@ export default function PageScreen() {
       signedIn={me.data?.kind === "person"}
       exportFilters={exportFilters}
       theme={theme}
+      // A guide keeps the words and the usage chip it has at every width.
+      options={live ? parts.actions : undefined}
+      saveStays={onScreen && width !== "desktop" && !placed.saveInTopBar}
       present={() => {
         if (document.fullscreenEnabled)
           void document.documentElement.requestFullscreen().then(
@@ -452,16 +462,40 @@ export default function PageScreen() {
         )
       }
       actions={onBar ? actionsNode : undefined}
+      // A slim bar's page does not scroll, so nothing sticks or unsticks there.
+      stick={
+        filtersRow === undefined || placed.bar
+          ? undefined
+          : !filtersRow.sticky
+            ? "never"
+            : width === "phone"
+              ? "always"
+              : undefined
+      }
       trailing={
         live && freshness !== undefined && freshness.inputs.length > 0 ? (
-          <FreshnessPill freshness={freshness} />
+          <FreshnessPill
+            freshness={freshness}
+            size={onScreen ? parts.freshness.size : undefined}
+          />
         ) : undefined
       }
     />
   );
-  // Below 640 the filters and the saved views are one sideways strip.
+  // Below 640 the filters and the saved views are one sideways strip, unless
+  // the layout wraps them; wider, they wrap unless it scrolls them.
+  const wraps = width === "phone" && filtersRow?.sideways === false;
   const controls = (
-    <div {...movable} className="page-controls edge-strip">
+    <div
+      {...movable}
+      className={["page-controls", !wraps && "edge-strip", filtersRow?.classes]
+        .filter(Boolean)
+        .join(" ")}
+      data-mb-row={filtersRow?.name}
+      data-scroll={
+        width !== "phone" && filtersRow?.sideways ? "sideways" : undefined
+      }
+    >
       {bar}
     </div>
   );
@@ -478,11 +512,27 @@ export default function PageScreen() {
               blocks={BLOCKS}
               exportFormat={format}
               controls={format === undefined ? controls : undefined}
-              waiting={open && <ChooseNeeded key={open.name} filter={open} />}
+              waiting={
+                open && (
+                  <ChooseNeeded
+                    key={open.name}
+                    filter={open}
+                    chosen={chosenFilters(
+                      declared,
+                      values.dimensions,
+                      shell.data.filters,
+                    )}
+                  />
+                )
+              }
               tabs={
                 format === undefined && page.data.family !== null ? (
                   // The opened address: an entity page's tab paths carry its key.
-                  <PageTabs family={page.data.family} open={path} />
+                  <PageTabs
+                    family={page.data.family}
+                    open={path}
+                    row={tabsRow}
+                  />
                 ) : undefined
               }
               actions={onBar ? undefined : actionsNode}

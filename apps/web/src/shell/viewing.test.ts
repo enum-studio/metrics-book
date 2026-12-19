@@ -43,8 +43,8 @@ it("keeps the shared values when the api refuses to start the view", async () =>
 
 it("forgets the values set while viewing when the view ends", async () => {
   writeShared({ channel: ["web"] }, "viewer");
-  const { assign } = answering({ return_to: "/admin/people" });
+  const { assign } = answering({ return_to: "/admin/access" });
   await returnToOwnAccount();
   expect(readShared("viewer")).toEqual({});
-  expect(assign).toHaveBeenCalledWith("/admin/people");
+  expect(assign).toHaveBeenCalledWith("/admin/access");
 });

@@ -107,8 +107,11 @@ function useMinuteClock(): number {
  */
 export function FreshnessPill({
   freshness,
+  size = "icon",
 }: {
   freshness: Page["data_freshness"];
+  /** The layout's freshness part. */
+  size?: "icon" | "chip";
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -166,6 +169,7 @@ export function FreshnessPill({
         type="button"
         className="fresh"
         data-fresh={late ? "behind" : summary.partial ? "partial" : "fresh"}
+        data-size={size === "chip" && !late ? "chip" : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={said}
@@ -203,6 +207,10 @@ export function FreshnessPill({
         }}
       >
         <Icon size={16} aria-hidden="true" />
+        {/* A chip says how old the numbers are; a late one warns, no more. */}
+        {size === "chip" && !late && summary.through !== null && (
+          <span className="fresh-word">{ago(summary.through, now)}</span>
+        )}
       </button>
       {showTip &&
         createPortal(

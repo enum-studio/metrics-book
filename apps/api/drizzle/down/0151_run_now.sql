@@ -15,7 +15,7 @@ drop index public.job_request_chain_run_idx;
 drop index public.run_chain_started_idx;
 drop index public.run_running_idx;
 --> statement-breakpoint
--- Starting a run has no bucket of its own before 0147.
+-- Starting a run has no bucket of its own before 0151.
 delete from public.query_rate where bucket='chain_start';
 alter table public.query_rate drop constraint query_rate_bucket_check;
 alter table public.query_rate add constraint query_rate_bucket_check check (bucket in ('query','ops_request','question','question_answer','question_verify','recent_visit','browser_read','alert_preview'));

@@ -519,6 +519,11 @@ ALERTS_NOT_TEAM_EDITOR: Final = "alerts.not_team_editor"
 ALERTS_STALE_REVISION: Final = "alerts.stale_revision"
 ALERTS_TEAM_LIMIT: Final = "alerts.team_limit"
 ALERTS_NO_CHANGE: Final = "alerts.no_change"
+ALERTS_PROJECT_ALERT: Final = "alerts.project_alert"
+ALERTS_PAUSED: Final = "alerts.paused"
+ALERTS_BEING_CHECKED: Final = "alerts.being_checked"
+ALERTS_BEING_SENT: Final = "alerts.being_sent"
+ALERTS_RESET_RECENTLY: Final = "alerts.reset_recently"
 ALERTS_INVALID_PERIOD: Final = "alerts.invalid_period"
 ALERT_EDITORS_NOT_MEMBER: Final = "alert_editors.not_member"
 ALERT_EDITORS_UNKNOWN_TEAM: Final = "alert_editors.unknown_team"
@@ -529,6 +534,14 @@ TEAM_ALERT_CODES: Final = (
     ALERTS_NO_CHANGE,
     ALERT_EDITORS_NOT_MEMBER,
     ALERT_EDITORS_UNKNOWN_TEAM,
+)
+# What alerts reset alone can answer.
+ALERT_RESET_CODES: Final = (
+    ALERTS_PROJECT_ALERT,
+    ALERTS_PAUSED,
+    ALERTS_BEING_CHECKED,
+    ALERTS_BEING_SENT,
+    ALERTS_RESET_RECENTLY,
 )
 
 
@@ -860,6 +873,11 @@ ACTIONS_UNKNOWN_CONNECTION: Final = "actions.unknown_connection"
 ACTIONS_UNKNOWN_DIMENSION: Final = "actions.unknown_dimension"
 ACTIONS_UNKNOWN_OPERATION: Final = "actions.unknown_operation"
 ACTIONS_UNKNOWN_RECORD_TYPE: Final = "actions.unknown_record_type"
+ALERTS_CHANNEL_CLOSED: Final = "alerts.channel_closed"
+ALERTS_CHANNEL_POLICY_TAG: Final = "alerts.channel_policy_tag"
+ALERTS_CHANNEL_ROW_RULE: Final = "alerts.channel_row_rule"
+ALERTS_CHANNEL_TWICE: Final = "alerts.channel_twice"
+ALERTS_CHANNEL_UNLISTED: Final = "alerts.channel_unlisted"
 ALERTS_DIMENSION_OTHER_DATASET: Final = "alerts.dimension_other_dataset"
 ALERTS_EXPECTED_RANGE_UNDECLARED: Final = "alerts.expected_range_undeclared"
 ALERTS_FOLLOW_UP_POLICY: Final = "alerts.follow_up_policy"
@@ -1137,6 +1155,7 @@ POLICY_TAGS_DECLASSIFY_UNCHANGED: Final = "policy_tags.declassify_unchanged"
 POLICY_TAGS_DECLASSIFIED: Final = "policy_tags.declassified"
 POLICY_TAGS_NARROW_BY_TAGGED: Final = "policy_tags.narrow_by_tagged"
 POLICY_TAGS_SPLIT_BY_TAGGED: Final = "policy_tags.split_by_tagged"
+POLICY_TAGS_UNPLACED_DIMENSION: Final = "policy_tags.unplaced_dimension"
 POLICY_TAGS_TARGET_UNTAGGED: Final = "policy_tags.target_untagged"
 POLICY_TAGS_LATER_RUN_UNREAD: Final = "policy_tags.later_run_unread"
 POLICY_TAGS_VALUE_NAMES_TAGGED: Final = "policy_tags.value_names_tagged"
