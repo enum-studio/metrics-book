@@ -192,8 +192,9 @@ it("ticks the listed decimal the filter holds in fewer digits", async () => {
   server.decimals = true;
   await openClasses("?category=4.5&subcategory=Pilates");
   await open("category");
-  expect(rows()).toEqual(["4.50", "5.00"]);
-  expect(option("4.50")?.checked).toBe(true);
+  // Its row reads as the chip does, and is the ticked one.
+  expect(rows()).toEqual(["4.5", "5.00"]);
+  expect(option("4.5")?.checked).toBe(true);
   expect(popover()?.textContent).not.toContain("no match");
 });
 
@@ -201,8 +202,8 @@ it("does the same in a needed filter's list", async () => {
   server.decimals = true;
   await openClasses("?category=Yoga&subcategory=4.5", { needed: "several" });
   await open("subcategory");
-  expect(rows()).toEqual(["4.50", "5.00"]);
-  expect(option("4.50")?.checked).toBe(true);
+  expect(rows()).toEqual(["4.5", "5.00"]);
+  expect(option("4.5")?.checked).toBe(true);
 });
 
 it("offers Show all while the narrowed list is still loading", async () => {
