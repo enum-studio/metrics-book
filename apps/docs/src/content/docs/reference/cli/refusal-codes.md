@@ -1151,6 +1151,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   pipeline may set `store: lake` in its `pipeline.yml`. `mb check` refuses a dbt
   source whose `database` is not the store its pipeline loads into, and a load
   refuses a package whose raw tables are already in the other store.
+- 2026-12-18: `pages.table_change` also refuses `change` on a table with
+  `period: false`, which reads every date and so has no period to compare.
+  `pages.table_period` no longer refuses `period: false` on a table whose metrics
+  have a date: the table is read without a period. It warns about such a table
+  without a metric column or a `dataset` when several datasets hold its rows.
 - 2026-12-18: `pages.table_breakdown_dataset`, `pages.table_breakdown_fan_out`,
   `pages.table_breakdown_same` and `pages.table_breakdown_unsupported` added for a
   table's `breakdown`. `mb check` refuses one whose metrics it cannot prove to

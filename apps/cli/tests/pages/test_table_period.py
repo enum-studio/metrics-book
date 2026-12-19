@@ -105,10 +105,84 @@ def test_no_warning_where_the_page_offers_no_period_or_the_author_means_it(
     assert period_findings(dated_project) == []
     # It silences the warning, never the words a reader needs.
     assert tables(built(dated_project)) == ["all"]
-    write(dated_project, {"table": {**DATED, "period": False}})
+
+
+@pytest.mark.parametrize("table", [NO_METRIC, HALF, DATED])
+def test_period_false_reads_the_whole_table_without_a_period(
+    dated_project: Path, table: dict[str, object]
+) -> None:
+    own = {"table": {**table, "period": False}}
+    write(dated_project, own, {"table": DATED})
+    assert period_findings(dated_project) == []
+    page = built(dated_project)
+    assert tables(page) == ["all", None]
+    assert page["filters"] == ["period", "compare"]
+    read = page["sections"][0]["blocks"][0]["table"]
+    assert read["period"] is False
+    assert not any("follows_period" in c for c in read["columns"] if "metric" in c)
+    # Alone on its page, nothing is left for the period to change.
+    write(dated_project, own)
+    assert built(dated_project)["filters"] == []
+    # A page without a period filter still hands the choice to the reads.
+    write(dated_project, own, filters=())
+    page = built(dated_project)
+    assert tables(page) == [None]
+    assert page["sections"][0]["blocks"][0]["table"]["period"] is False
+
+
+def test_a_drawn_table_without_a_period_leaves_the_filter_to_other_blocks(
+    dated_project: Path,
+) -> None:
+    (dated_project / "blocks").mkdir(exist_ok=True)
+    (dated_project / "blocks/own.js").write_text("Anfra.block;\n")
+    own = {"table": {**DATED, "draw": "own", "period": False}}
+    write(dated_project, own)
+    assert built(dated_project)["filters"] == []
+    write(dated_project, own, {"table": DATED})
+    assert built(dated_project)["filters"] == ["period", "compare"]
+
+
+def test_a_table_without_a_period_or_a_metric_names_its_dataset(
+    dated_project: Path,
+) -> None:
+    table = {"rows": "partners.partner", "columns": ["country"], "period": False}
+    write(dated_project, {"table": table}, filters=())
     [problem] = period_findings(dated_project)
-    assert problem.severity == "error"
+    assert problem.severity == "warning"
     assert problem.field.endswith(".table.period")
+    assert problem.suggestion == "Set dataset to one of profit, sales"
+    listed = {"rows": ["partners.partner", "partners.country"], "period": False}
+    write(dated_project, {"table": listed}, filters=())
+    assert {p.severity for p in period_findings(dated_project)} == {"warning"}
+    write(dated_project, {"table": {**table, "dataset": "sales"}}, filters=())
+    assert period_findings(dated_project) == []
+    (dated_project / "semantic/models/profit.aml").unlink()
+    write(dated_project, {"table": table}, filters=())
+    assert period_findings(dated_project) == []
+    [block] = built(dated_project)["sections"][0]["blocks"]
+    assert block["table"]["dataset"] == "sales"
+
+
+@pytest.mark.parametrize("filters", [(), ("period", "compare")])
+def test_a_change_on_a_table_without_a_period_is_refused(
+    dated_project: Path, filters: tuple[str, ...]
+) -> None:
+    column = {"metric": "number_of_partners", "change": "percent"}
+    table = {**DATED, "columns": [column]}
+
+    def changes() -> list[Problem]:
+        found = check_pages(
+            dated_project / "semantic", read_repo(dated_project / "semantic")
+        )
+        return [p for p in found if p.code == "pages.table_change"]
+
+    write(dated_project, {"table": table}, filters=filters)
+    assert changes() == []
+    write(dated_project, {"table": {**table, "period": False}}, filters=filters)
+    [problem] = changes()
+    assert problem.severity == "error"
+    assert problem.field.endswith(".table.columns.0.change")
+    assert problem.suggestion == "Remove change, or remove period: false"
 
 
 def test_the_page_offers_the_period_only_where_a_block_follows_it(

@@ -145,6 +145,12 @@ const shellAnswer = z.object({
    * shows the tier:north_star metrics.
    */
   home: z.object({ metrics: z.array(metric) }).optional(),
+  /**
+   * When the project names no key numbers: the tier:north_star metrics whose
+   * number this reader may not see, which a home drops before it takes its
+   * first eight. Left out when there is none.
+   */
+  home_hidden: z.array(metric).optional(),
   exports: exportsAnswer,
   csv: z.boolean(),
   /**
@@ -342,7 +348,11 @@ export function pageRoutes(
     validate("query", emptyQuery),
     (c) =>
       answer(c, async () =>
-        c.json(await pages.getShell(c.get("principal"), c.get("requestId"))),
+        c.json(
+          await pages.getShell(c.get("principal"), c.get("requestId"), {
+            home: true,
+          }),
+        ),
       ),
   );
   routes.get(

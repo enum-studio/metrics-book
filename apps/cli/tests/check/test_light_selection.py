@@ -284,6 +284,7 @@ def test_a_new_variable_anywhere_runs_the_guards_of_reserved_names(
 ) -> None:
     monkeypatch.chdir(CORE)
     # A renamed test would otherwise leave the light set without a word.
+    assert len(FAST_NODES) == 2
     assert [n for path, n in FAST_NODES if f"def {n}(" not in path.read_text()] == []
     planned, _ = light_invocations(select_tests([Path(changed)]))
     tokens = [token for invocation in planned for token in invocation.argv]
