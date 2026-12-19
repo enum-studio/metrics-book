@@ -241,6 +241,15 @@ def test_every_module_tested_in_a_folder_named_for_it_selects_those_tests(
     assert missing == []
 
 
+def test_a_module_tested_elsewhere_selects_those_tests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(CORE)
+    for module, tests in TESTS_ELSEWHERE.items():
+        chosen = {each.path for each in select_tests([module])}
+        assert set(tests) <= chosen, module
+
+
 def test_the_chain_its_macros_and_fixtures_select_the_short_incremental_test(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

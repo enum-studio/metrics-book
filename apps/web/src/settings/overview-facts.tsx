@@ -231,7 +231,7 @@ export const FACTS: Readonly<Record<string, () => Fact>> = {
   "/settings/alerts": useAlertRules,
   "/settings/connections": useOwnConnections,
   "/settings/following": useFollowing,
-  "/admin/people": usePeople,
+  "/admin/access": usePeople,
   "/admin/curation": useTeams,
   "/admin/service-accounts": useServiceAccounts,
   "/admin/connections": useWorkspaceApps,

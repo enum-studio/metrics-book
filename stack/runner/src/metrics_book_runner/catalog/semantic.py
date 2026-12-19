@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from metrics_book.conventions.load import load_conventions
@@ -204,6 +205,9 @@ def read_semantic(
         if block.kind == "dataset":
             for model in block.models:
                 memberships.setdefault(model, set()).add(block.name)
+    # The datasets whose file declares each dimension: only their queries can
+    # name it, though the node lists every dataset of its model.
+    declared_in: dict[str, set[str]] = {}
     for block in blocks:
         project_name(block.path, block.name)
         attrs = {
@@ -239,6 +243,8 @@ def read_semantic(
             if field.kind == "measure":
                 continue
             field_id = f"{field.kind}:{field.model or block.name}.{field.name}"
+            if block.kind == "dataset" and field.kind == "dimension":
+                declared_in.setdefault(field_id, set()).add(block.name)
             if field.model is not None and field_id in graph.nodes:
                 previous = graph.nodes[field_id]
                 if (
@@ -274,6 +280,11 @@ def read_semantic(
                     template=_template(block),
                 )
             )
+    for field_id, datasets in declared_in.items():
+        node = graph.nodes[field_id]
+        graph.nodes[field_id] = replace(
+            node, attrs={**node.attrs, "declared_in": sorted(datasets)}
+        )
     for block in blocks:
         if block.kind == "model":
             _model_edges(graph, block, transform is not None, mart_aliases or {})
@@ -388,15 +399,25 @@ def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:
     """The model pairs of the dataset's joins that are no catalog relationship,
     so a reader walking the relationships knows where its walk is incomplete.
     Always written, [] for none: the API reads a missing marker as a catalog
-    an older runner wrote, whose walk it cannot trust."""
-    pairs = sorted(
-        {
-            tuple(sorted((left, right)))
-            for left, _, right, _, _, _, operator in block.relationships
-            if operator not in (">", "-")
-        }
-    )
-    return {"uncatalogued_joins": [list(pair) for pair in pairs]}
+    an older runner wrote, whose walk it cannot trust.
+
+    interval_joins names the pairs among them that a many_to_many alone joins, each
+    with whether one is active: anfra ranks a way over one below every other."""
+    operators: dict[tuple[str, ...], set[str]] = {}
+    active: dict[tuple[str, ...], bool] = {}
+    for left, _, right, _, on, _, operator in block.relationships:
+        if operator not in (">", "-"):
+            pair = tuple(sorted((left, right)))
+            operators.setdefault(pair, set()).add(operator)
+            active[pair] = active.get(pair, False) or on
+    return {
+        "uncatalogued_joins": [list(pair) for pair in sorted(operators)],
+        "interval_joins": [
+            [*pair, active[pair]]
+            for pair in sorted(operators)
+            if operators[pair] == {"many_to_many"}
+        ],
+    }
 
 
 def match_columns(match: str | None, models: tuple[str, ...]) -> list[tuple[str, str]]:

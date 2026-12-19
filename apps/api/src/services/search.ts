@@ -438,12 +438,17 @@ export function createSearchService(deps: SearchDeps): SearchService {
         const answers =
           principal.kind === "anonymous" || principal.page_export
             ? []
-            : await verifiedAnswersMatching(client, input.query.trim(), {
-                datasets: allowed,
-                reports: resolvedReports.map((id) =>
-                  id.slice("report:".length),
-                ),
-              });
+            : await verifiedAnswersMatching(
+                client,
+                principal,
+                input.query.trim(),
+                {
+                  datasets: allowed,
+                  reports: resolvedReports.map((id) =>
+                    id.slice("report:".length),
+                  ),
+                },
+              );
         const catalogHits = searchAnswer.shape.anchors.parse(
           result.hits.map((row) => {
             const attrs = nodeAttrs.parse(row.attrs);

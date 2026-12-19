@@ -79,7 +79,7 @@ export function OwnerLine({
         <>
           {owners.owner_team !== null && " · "}
           <span title={person.email}>
-            {person.name ?? person.email}
+            {person.name ?? person.email ?? "Someone"}
             {person.title && `, ${person.title}`}
           </span>
           {followers &&
@@ -246,27 +246,29 @@ function SignedInOwnership({
                 `${data.can_assign && data.owner_team === null ? "" : " · "}${String(data.follower_count)} ${data.follower_count === 1 ? "follower" : "followers"}`}
             </span>
           </OwnershipRow>
-          {data.can_assign && (
-            <details className="group mt-2">
-              <summary className="link inline-flex list-none items-center gap-1 text-meta font-medium [&::-webkit-details-marker]:hidden">
-                {data.owner === null ? "Assign an owner" : "Change the owner"}
-                <ChevronDown
-                  size={13}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className="group-open:rotate-180"
-                />
-              </summary>
-              <div className="mt-2">
-                <AssignOwner
-                  key={data.owner?.email ?? "unassigned"}
-                  name={name}
-                  owners={data}
-                  directory={directory}
-                />
-              </div>
-            </details>
-          )}
+          {/* Without the owner's address there is nothing to change it from. */}
+          {data.can_assign &&
+            (data.owner === null || data.owner.email !== undefined) && (
+              <details className="group mt-2">
+                <summary className="link inline-flex list-none items-center gap-1 text-meta font-medium [&::-webkit-details-marker]:hidden">
+                  {data.owner === null ? "Assign an owner" : "Change the owner"}
+                  <ChevronDown
+                    size={13}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className="group-open:rotate-180"
+                  />
+                </summary>
+                <div className="mt-2">
+                  <AssignOwner
+                    key={data.owner?.email ?? "unassigned"}
+                    name={name}
+                    owners={data}
+                    directory={directory}
+                  />
+                </div>
+              </details>
+            )}
         </>
       )}
     </Result>
@@ -317,7 +319,7 @@ function AssignOwner({
             }}
           >
             <option value="">No owner</option>
-            {owners.owner &&
+            {owners.owner?.email !== undefined &&
               !people.data?.people.some(
                 (person) => person.email === owners.owner?.email,
               ) && (

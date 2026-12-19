@@ -34,6 +34,7 @@ const answer = (entities: Entity[], more = {}) => ({
   entities,
   cut: false,
   masked: false,
+  by: [],
   ...more,
 });
 
@@ -286,6 +287,7 @@ const run = (parameter = CHOOSING, search?: string) =>
   new QueryClient().query(entitiesQuery(parameter, search));
 const records = (list: (string | null)[][], masked: string[] = []) => ({
   total_rows: list.length,
+  columns: [],
   result: { fields: ["entity_key", "entity_name"], records: list },
   masked_fields: masked.map((field) => ({ field, tag: "pii", mask: "sha256" })),
 });

@@ -7,6 +7,10 @@ export type ShellFilter = {
   show?: "always" | undefined;
   /** The page reads nothing until this dimension has a value: one, or one or more. */
   needed?: "one" | "several" | undefined;
+  /** False where the filter's list is never narrowed by the other chosen filters. */
+  narrowed?: boolean | undefined;
+  /** The filter this one is under: it never narrows that one, nor anything above it. */
+  under?: string | undefined;
   /** Where a needed filter's values are listed, when the reader may query it. */
   choices?: { dataset: string } | undefined;
 };

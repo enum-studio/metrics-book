@@ -1,7 +1,7 @@
 import { sentence } from "@metrics-book/charts";
 import type pg from "pg";
 import type { Authorizer } from "../access/authorize.js";
-import type { Principal } from "../access/principal.js";
+import { nameFor, type Principal } from "../access/principal.js";
 import type { ReportCatalog } from "../access/report-catalog.js";
 import type { AuditLog } from "../audit/audit-log.js";
 import { QUESTIONS_WRITE_SCOPE } from "../auth/requested-scope.js";
@@ -401,18 +401,27 @@ export function createQuestions(deps: {
       ...hrefOf(linked(ui, "page", { path: key })),
     };
   }
-  function routedTo(row: QuestionRow) {
+  function routedTo(principal: Principal, row: QuestionRow) {
     if (row.assignee_kind === "person")
       return {
         kind: "person" as const,
-        label: stored(row.assignee_name ?? "a former member", "the assignee"),
+        label: stored(
+          row.assignee_name === null
+            ? "a former member"
+            : (nameFor(principal, row.assignee_name) ?? "one person"),
+          "the assignee",
+        ),
       };
     if (row.assignee_kind === "team")
       return { kind: "team" as const, label: row.assignee ?? "a team" };
     return { kind: "admins" as const, label: "the admins" };
   }
-  function routingReason(row: QuestionRow, label: string) {
-    const to = routedTo(row);
+  function routingReason(
+    principal: Principal,
+    row: QuestionRow,
+    label: string,
+  ) {
+    const to = routedTo(principal, row);
     if (to.kind === "person")
       return `Sent to ${to.label}, the business owner of ${label}.`;
     if (to.kind === "team")
@@ -433,16 +442,20 @@ export function createQuestions(deps: {
           : admin;
     return { admin, assignee, asker: person && row.asked_by === principal.id };
   }
-  function summary(row: QuestionRow, titles: Map<string, string>) {
+  function summary(
+    principal: Principal,
+    row: QuestionRow,
+    titles: Map<string, string>,
+  ) {
     return questionSummaryRow.parse({
       id: row.id,
       resource: resourceOf(row, titles),
       title: row.title,
       status: row.status,
-      asked_by: row.asked_by_name,
+      asked_by: nameFor(principal, row.asked_by_name),
       asked_via: row.asked_via,
       asked_client: row.asked_client,
-      routed_to: routedTo(row),
+      routed_to: routedTo(principal, row),
       answer_count: row.answer_count,
       docs_state: row.docs_state,
       created_at: row.created_at.toISOString(),
@@ -567,22 +580,22 @@ export function createQuestions(deps: {
     const can = writer(principal);
     const who = roles(principal, row);
     const steward = can && (who.assignee || who.asker || who.admin);
-    const base = summary(row, titles);
+    const base = summary(principal, row, titles);
     return questionShape.parse({
       ...base,
       body: row.body,
-      routing_reason: routingReason(row, base.resource.label),
+      routing_reason: routingReason(principal, row, base.resource.label),
       docs_closed_by: row.docs_closed_by,
       answers: rows.map((answer) =>
         answerShape.parse({
           id: answer.id,
           body: answer.body,
-          author: answer.author_name,
+          author: nameFor(principal, answer.author_name),
           created_at: answer.created_at.toISOString(),
           edited_at: iso(answer.edited_at),
           verified: answer.verified_at !== null,
           verified_at: iso(answer.verified_at),
-          verified_by: answer.verified_by_name,
+          verified_by: nameFor(principal, answer.verified_by_name),
           can_edit: can && answer.author === principal.id,
           can_verify:
             steward &&
@@ -817,7 +830,7 @@ export function createQuestions(deps: {
     titles: Map<string, string>,
   ) {
     if (recipients.length === 0) return;
-    const to = routedTo(row);
+    const to = routedTo(principal, row);
     await db.query("select notification_question($1,$2,$3,$4,$5,$6,$7,$8,$9)", [
       row.id,
       event,
@@ -827,7 +840,11 @@ export function createQuestions(deps: {
       to.kind === "team"
         ? stored(`the ${sentence(to.label)} team`, "a team")
         : to.kind === "person"
-          ? stored(to.label, "the assignee")
+          ? // Stored, and read later over any channel: never an address.
+            stored(
+              to.label.includes("@") ? "one person" : to.label,
+              "the assignee",
+            )
           : "the admins",
       deps.notificationChannels ?? ["inbox"],
       principal.via,
@@ -1019,7 +1036,7 @@ export function createQuestions(deps: {
           const page = rows.slice(0, input.limit);
           await allow(undefined, page.length);
           return {
-            questions: page.map((row) => summary(row, view.titles)),
+            questions: page.map((row) => summary(principal, row, view.titles)),
             next_cursor:
               rows.length > input.limit ? (page.at(-1)?.cursor ?? null) : null,
           };
@@ -1050,9 +1067,11 @@ export function createQuestions(deps: {
     verifiedOnMetric: (principal: Principal, key: string) =>
       principal.kind === "anonymous" || principal.page_export
         ? Promise.resolve([])
-        : verifiedAnswersOn(pool, "metric", key).catch((cause: unknown) => {
-            throw unavailable(cause);
-          }),
+        : verifiedAnswersOn(pool, principal, "metric", key).catch(
+            (cause: unknown) => {
+              throw unavailable(cause);
+            },
+          ),
     create: (principal: Principal, requestId: string, input: QuestionInput) =>
       create(principal, requestId, input),
     /** The MCP ask_question tool: the signed-in person asks, through their agent. */
@@ -1471,6 +1490,7 @@ export function createQuestions(deps: {
           await resource(view, input.resource_kind, input.resource_key);
           const answers = await verifiedAnswersOn(
             pool,
+            principal,
             input.resource_kind,
             input.resource_key,
             RESOURCE_ANSWER_LIMIT,

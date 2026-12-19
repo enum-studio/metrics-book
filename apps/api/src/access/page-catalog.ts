@@ -83,6 +83,10 @@ const filter = z
     kind: z.enum(["period", "compare", "currency", "dimension"]),
     dimension: name.optional(),
     default: z.json().optional(),
+    /** False where the filter's list is never narrowed by the other chosen filters. */
+    narrowed: z.boolean().optional(),
+    /** The filter this one is under: it never narrows that one, nor anything above it. */
+    under: name.optional(),
   })
   .refine(
     (entry) => entry.kind !== "dimension" || entry.dimension !== undefined,
@@ -770,17 +774,24 @@ export const catalogArea = z.object({
   metrics: z.array(metric).optional(),
   reading_minutes: readingMinutes.optional(),
 });
-/** A text dimension whose values metric_values.yml names, or a primary key, with the datasets that hold it. */
+/** A dimension whose values metric_values.yml names or orders, or a text primary key, with the datasets that hold it. */
 const namedField = z.strictObject({
   field: name,
   datasets: z.array(name),
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
+  order: z.array(z.string()).optional(),
 });
 const catalog = z
   .strictObject({
     shell,
     value_names: z.array(namedField).optional(),
+    /** The columns chosen for a model's rows, by the model (metric_values.yml). */
+    rows: z.record(name, z.array(name).min(1)).optional(),
+    /** The same for one metric's own lists, by the metric as dataset.metric. */
+    metric_rows: z
+      .record(name, z.record(name, z.array(name).min(1)))
+      .optional(),
     pages: z.array(page),
     /** Compiled references for inferred figure labels, keyed by page path. */
     figure_name_metrics: z.record(name, z.array(name)).optional(),

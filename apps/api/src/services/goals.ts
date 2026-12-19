@@ -630,6 +630,7 @@ export function createGoalsService(deps: {
                   metric: metric.name,
                   from: addDays(`${String(year)}-01-01`, -6),
                   to: period.end,
+                  names: false,
                 },
                 requestId,
               );

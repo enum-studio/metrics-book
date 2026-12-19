@@ -11,6 +11,9 @@ import {
   type RecordEntry,
 } from "./data";
 
+/** Who wrote it, as questions name their askers: the api names nobody to some readers. */
+const authorName = (record: RecordEntry) => record.author_name ?? "Someone";
+
 function History({
   type,
   id,
@@ -33,12 +36,12 @@ function History({
           .sort((left, right) => right.version - left.version)
           .map((version) => (
             <li key={version.version}>
-              <p>
+              <p className="break-words whitespace-pre-wrap">
                 {recordText(version.fields)}{" "}
                 {version.hidden && <strong>Hidden</strong>}
               </p>
               <small>
-                {version.author} ·{" "}
+                {authorName(version)} ·{" "}
                 <time dateTime={version.updated_at}>
                   {dateTime(version.updated_at)}
                 </time>{" "}
@@ -82,9 +85,11 @@ export function RecordList({
             key={record.id}
             className="space-y-2 border-b border-border pb-4"
           >
-            <p className="whitespace-pre-wrap">{recordText(record.fields)}</p>
+            <p className="break-words whitespace-pre-wrap">
+              {recordText(record.fields)}
+            </p>
             <div className="text-meta text-ink-secondary">
-              {record.author} ·{" "}
+              {authorName(record)} ·{" "}
               <time dateTime={record.updated_at}>
                 {dateTime(record.updated_at)}
               </time>

@@ -86,6 +86,7 @@ def test_a_one_to_one_inline_join_is_no_catalog_relationship(
     graph = downstream_datasets(read_semantic(tmp_path))
     assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []
     assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == [["a", "b"]]
+    assert graph.nodes["dataset:sales"].attrs["interval_joins"] == []
 
 
 def test_one_to_one_inactive_relationship(tmp_path: Path) -> None:
@@ -178,12 +179,13 @@ def test_a_composite_key_join_is_one_relationship_on_its_first_pair(
         assert Edge(node.id, f"dimension:{key}", "column", "joins") in graph.edges
 
 
+@pytest.mark.parametrize("active", [True, False])
 def test_an_interval_join_is_checked_but_is_no_catalog_relationship(
-    tmp_path: Path,
+    tmp_path: Path, active: bool
 ) -> None:
     """The API's relationship contract has no many_to_many cardinality, so the
     join's columns are checked and the join is left out of the catalog."""
-    standalone(tmp_path, "relationship(order_rate, true)")
+    standalone(tmp_path, f"relationship(order_rate, {str(active).lower()})")
     graph = downstream_datasets(read_semantic(tmp_path))
     assert [n for n in graph.nodes.values() if n.kind == "relationship"] == []
     # The dataset names the join's models, so the API's filter reach, which
@@ -191,6 +193,22 @@ def test_an_interval_join_is_checked_but_is_no_catalog_relationship(
     assert graph.nodes["dataset:sales"].attrs["uncatalogued_joins"] == [
         ["orders", "rates"]
     ]
+    assert graph.nodes["dataset:sales"].attrs["interval_joins"] == [
+        ["orders", "rates", active]
+    ]
+
+
+def test_a_pair_joined_by_more_than_an_interval_is_no_interval_join(
+    tmp_path: Path,
+) -> None:
+    standalone(
+        tmp_path,
+        "relationship(order_rate, true), "
+        "relationship(rates.rate_id = orders.order_id, false)",
+    )
+    attrs = downstream_datasets(read_semantic(tmp_path)).nodes["dataset:sales"].attrs
+    assert attrs["uncatalogued_joins"] == [["orders", "rates"]]
+    assert attrs["interval_joins"] == []
 
 
 def test_a_dataset_whose_joins_are_all_catalogued_names_none(

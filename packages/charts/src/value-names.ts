@@ -7,12 +7,17 @@ import { ACRONYM_WORDS } from "./acronyms.js";
 
 /**
  * What the api sends about those dimensions, by `model.field`: the project's
- * own names by stored value, and whether the field is a primary key.
+ * own names by stored value, the order of its values (`value_order`) and
+ * whether the field is a primary key.
  */
 export type ValueNames = Readonly<
   Record<
     string,
-    { readonly key?: true; readonly names?: Readonly<Record<string, string>> }
+    {
+      readonly key?: true;
+      readonly names?: Readonly<Record<string, string>>;
+      readonly order?: string[];
+    }
   >
 >;
 

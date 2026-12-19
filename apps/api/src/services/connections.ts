@@ -56,7 +56,7 @@ export interface Connections {
 const MAX_LISTED = 500;
 const ID = /^(consent|cli)_[A-Za-z0-9_-]{1,64}$/;
 const FORBIDDEN =
-  "Listing and revoking connections needs a person with the admin role (revoke_connection). Ask an admin to change your roles through People or mb access.";
+  "Listing and revoking connections needs a person with the admin role (revoke_connection). Ask an admin to change your roles through Access or mb access.";
 const notFound = (own: boolean) =>
   new ServiceError(
     404,

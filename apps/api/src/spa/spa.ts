@@ -10,7 +10,11 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { type Context, Hono } from "hono";
 import { sessionCookieName, type Auth } from "../auth/auth.js";
 import { sessionPerson } from "../auth/authenticate.js";
-import { asksForPage, signInRedirect } from "../http/gate.js";
+import {
+  asksForPage,
+  redirectLegacyAccess,
+  signInRedirect,
+} from "../http/gate.js";
 import { SECTIONS, type Section, type Ui } from "../services/ui.js";
 import {
   inEndedStaticLookup,
@@ -476,6 +480,8 @@ export function spaRoutes(
       const refused = await refusal(c, asksForPage(c));
       if ("response" in refused) return refused.response;
       if (spa.index === null) return c.json({ error: "not_found" }, 404);
+      const clean = redirectLegacyAccess(c, "access");
+      if (clean !== undefined) return clean;
       // Only a person's document is marked: an anonymous visitor's answers
       // hold no one's secret, and their HTML is shared and kept.
       const index =

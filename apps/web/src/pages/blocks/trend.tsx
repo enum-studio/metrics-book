@@ -352,6 +352,10 @@ export function TrendNotes({
             <span className="min-w-0 break-words max-sm:flex-1 max-sm:basis-40">
               <span className="text-ink-secondary">{noteDate(note)}:</span>{" "}
               {noteText(note, valueName)}
+              <span className="text-ink-secondary">
+                {" · "}
+                {note.author_name ?? "Someone"}
+              </span>
             </span>
             {tools !== undefined &&
               first !== undefined &&

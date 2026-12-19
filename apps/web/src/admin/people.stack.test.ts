@@ -19,7 +19,7 @@ let context: BrowserContext;
 let migrator: ReturnType<typeof deadlinedPool>;
 beforeAll(async () => {
   // The dev person is the deployment's first database admin, so access is
-  // read from the database, as People changes it.
+  // read from the database, as Access changes it.
   stack = await startStack(
     join(process.cwd(), "dist"),
     undefined,
@@ -60,7 +60,7 @@ async function signIn(email: string) {
 }
 
 /**
- * How long People may take to show its form. The admin screens render once
+ * How long Access may take to show its form. The admin screens render once
  * /api/v1/me answers (SettingsDetail). The api gives up on a database
  * connection or statement after 2 s each, and the SPA asks again after 1, 2
  * and 4 s (queryRetry), so on a busy machine the screen can still be loading
@@ -115,7 +115,7 @@ async function suspend(page: Page, email: string) {
 
 /** A person with a live viewer rule and a user row, made through the screen. */
 async function viewer(page: Page, email: string) {
-  await page.goto("/admin/people");
+  await page.goto("/admin/access");
   await give(page, email);
   await check(modal(page, `${email} is invited`)).toBeVisible();
   const { own, status } = await signIn(email);
@@ -126,7 +126,7 @@ async function viewer(page: Page, email: string) {
 
 it("invites a person, who signs in, then edits, refuses a stale edit and the last admin, and revokes", async () => {
   const page = await context.newPage();
-  await page.goto("/admin/people");
+  await page.goto("/admin/access");
   await give(page, "guest@example.com");
   const invited = modal(page, "guest@example.com is invited");
   await check(invited).toContainText("No email was sent");
@@ -140,8 +140,8 @@ it("invites a person, who signs in, then edits, refuses a stale edit and the las
 
   // A waiting invitation's roles can change; its attributes stay as they were.
   let panel = await openPerson(page, "guest@example.com");
-  await panel.getByRole("button", { name: "Change roles" }).click();
-  let form = modal(page, "Change roles of guest@example.com");
+  await panel.getByRole("button", { name: "Change access" }).click();
+  let form = modal(page, "Change access of guest@example.com");
   await form.getByRole("checkbox", { name: /^Ops reader/u }).check();
   await form.getByRole("button", { name: "Save" }).click();
   await check(form).toHaveCount(0);
@@ -150,18 +150,18 @@ it("invites a person, who signs in, then edits, refuses a stale edit and the las
   const { own: guest, status } = await signIn("guest@example.com");
   expect(status).toBe(200);
   await page.reload();
-  await check(row).toContainText("Active");
+  await check(row).toContainText("Today");
   await check(row).toContainText("Viewer");
   await check(row).toContainText("Ops reader");
 
   // A second tab edits first; this tab's revision is then stale.
   const other = await context.newPage();
-  await other.goto("/admin/people");
+  await other.goto("/admin/access");
   for (const tab of [page, other]) {
     panel = await openPerson(tab, "guest@example.com");
-    await panel.getByRole("button", { name: "Change roles" }).click();
+    await panel.getByRole("button", { name: "Change access" }).click();
   }
-  form = modal(other, "Change roles of guest@example.com");
+  form = modal(other, "Change access of guest@example.com");
   await form
     .getByRole("button", { name: "Use a role that is not listed" })
     .click();
@@ -172,18 +172,24 @@ it("invites a person, who signs in, then edits, refuses a stale edit and the las
     .getByRole("textbox", { name: /^One per line/u })
     .fill("region: eu, us");
   await form.getByRole("button", { name: "Save" }).click();
-  await check(modal(other, "guest@example.com")).toContainText(
-    "Region: eu, us",
-  );
-  form = modal(page, "Change roles of guest@example.com");
+  await check(
+    other.getByRole("row").filter({ hasText: "guest@example.com" }),
+  ).toContainText("Region: eu and us");
+  form = modal(page, "Change access of guest@example.com");
   await form.getByRole("checkbox", { name: /^Ops reader/u }).uncheck();
   await form.getByRole("button", { name: "Save" }).click();
   await check(form.getByRole("alert")).toContainText("access.stale_revision");
   await form.getByRole("button", { name: "Cancel" }).click();
   await page.reload();
   panel = await openPerson(page, "guest@example.com");
-  await check(panel).toContainText("Finance");
+  // What they can do, as the api answers it, and the role that gives it.
+  const rights = panel.getByRole("list", { name: "Rights" });
+  // The test project restricts no data, so a viewer reads all of it.
+  await check(rights).toContainText("All data");
+  await check(rights).toContainText("Viewer");
+  await check(rights).toContainText("Operations");
   await panel.getByRole("button", { name: "Close" }).click();
+  await check(row).toContainText("Finance");
 
   // The dev person is the only direct admin; the database keeps one.
   panel = await openPerson(page, "dev@metrics-book.test");
@@ -216,7 +222,7 @@ it("invites a person, who signs in, then edits, refuses a stale edit and the las
 
 it("lets a whole domain in, changes its roles and removes the rule after asking", async () => {
   const page = await context.newPage();
-  await page.goto("/admin/people?view=automatic");
+  await page.goto("/admin/access?tab=rules");
   await page
     .getByRole("button", { name: "Add rule" })
     .click({ timeout: SCREEN_LOADED_MS });
@@ -276,9 +282,9 @@ it("suspends a person from the screen, who is refused, and unsuspends them after
   form = modal(page, "Unsuspend held@example.com?");
   await check(form).toContainText("Their old sessions stay ended.");
   await form.getByRole("button", { name: "Unsuspend" }).click();
-  // Status says what holds now; the attempt while suspended is history.
-  await check(panel.getByRole("definition").first()).toHaveText("Active");
-  await check(panel.getByRole("definition").nth(1)).toContainText("refused");
+  // The panel says what holds now; the attempt while suspended is history.
+  await check(panel).toContainText(/Last sign-in .*, refused/u);
+  await check(panel).not.toContainText("Suspended");
   // Unsuspending restores eligibility, not the old session.
   expect((await own.request.get("/api/v1/me")).status()).toBeGreaterThanOrEqual(
     401,
@@ -288,10 +294,8 @@ it("suspends a person from the screen, who is refused, and unsuspends them after
   await again.own.close();
   await page.reload();
   panel = await openPerson(page, "held@example.com");
-  await check(panel.getByRole("definition").first()).toHaveText("Active");
-  await check(panel.getByRole("definition").nth(1)).not.toContainText(
-    "refused",
-  );
+  await check(panel).toContainText("Last sign-in");
+  await check(panel).not.toContainText("refused");
   await own.close();
 }, 90_000);
 
@@ -317,14 +321,14 @@ async function verifyReturnedAdmin(page: Page) {
     name: "Workspace",
     exact: true,
   });
-  await workspace.getByRole("link", { name: /^People\b/u }).click();
+  await workspace.getByRole("link", { name: /^Access\b/u }).click();
   await check(page.getByRole("table", { name: "People" })).toBeVisible();
 }
 
 it("impersonates a person from the list, read only on every screen and returns", async () => {
   const page = await context.newPage();
   const own = await viewer(page, "reader@example.com");
-  await page.goto("/admin/people");
+  await page.goto("/admin/access");
   // The admin's own row answers with the reason, and starts nothing.
   const self = page.getByRole("button", {
     name: "Impersonate dev@metrics-book.test",
@@ -361,7 +365,7 @@ it("impersonates a person from the list, read only on every screen and returns",
       .locator("a")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
   ).toEqual(["/settings/quality"]);
-  await check(settings.locator('a[href="/admin/people"]')).toHaveCount(0);
+  await check(settings.locator('a[href="/admin/access"]')).toHaveCount(0);
   await check(banner).toBeVisible();
   for (const path of ["/reports", "/search?q=net%20sales"]) {
     await page.goto(path);
@@ -423,7 +427,7 @@ it("keeps a typed suspension reason when the screen turns from cards to a table"
   await own.close();
 }, 60_000);
 
-it("shows People and the banner at every size, light and dark", async () => {
+it("shows Access and the banner at every size, light and dark", async () => {
   const output = join(process.cwd(), "test-results/people");
   mkdirSync(output, { recursive: true });
   const page = await context.newPage();
@@ -435,7 +439,7 @@ it("shows People and the banner at every size, light and dark", async () => {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of [375, 768, 1024, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/admin/people");
+      await page.goto("/admin/access");
       await check(page.getByRole("table", { name: "People" })).toBeVisible();
       // A phone or tablet gets cards; a wide screen gets the table.
       if (width <= 768) expect(await asCards(page, "People")).toBe(true);
@@ -451,6 +455,7 @@ it("shows People and the banner at every size, light and dark", async () => {
         fullPage: true,
       });
       const panel = await openPerson(page, "shown@example.com");
+      await check(panel.getByRole("list", { name: "Rights" })).toBeVisible();
       await page.screenshot({
         path: join(output, `person-${scheme}-${String(width)}.png`),
       });

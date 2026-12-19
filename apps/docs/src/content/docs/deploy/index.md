@@ -167,7 +167,7 @@ Bootstrap takes no `--url` or password flag. The operator runs it; an agent does
 
 Expect a pending admin claim, not a session. The claim expires after seven days.
 The named person must sign in through the same provider and prove ownership of the address to activate it.
-That first accepted admin initializes access; subsequent assignments are managed through People or `mb access`.
+That first accepted admin initializes access; subsequent assignments are managed through Access or `mb access`.
 If access is already initialized, bootstrap refuses. Local `mb access recover-admin` is the operator's recovery path, not a way to reset access state.
 
 ## Changes after the first deployment

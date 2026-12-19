@@ -221,7 +221,7 @@ const explainAction = { name: "explain_sales", label: "Explain and close" };
 
 const openFollowUp = (
   assignee: string,
-  action?: typeof explainAction,
+  action?: typeof explainAction & { min?: number; max?: number },
   status = "open",
 ) =>
   openAt("/inbox#record-record", (client) => {
@@ -261,6 +261,7 @@ const openFollowUp = (
           key: null,
           fields: { status, assignee },
           author: "alerts",
+          author_name: null,
           version: 1,
           hidden: false,
           metric: "sales",
@@ -274,6 +275,25 @@ const openFollowUp = (
       ],
     });
   });
+
+it("counts the explanation against the limit its action takes", async () => {
+  await openFollowUp("viewer", { ...explainAction, min: 1, max: 280 });
+  const box = document.querySelector("#record-record textarea");
+  if (!(box instanceof HTMLTextAreaElement))
+    throw new Error("Missing explanation form");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(box, "x".repeat(281));
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.querySelector("#record-record")?.textContent).toContain(
+    "1 character over the limit",
+  );
+  expect(box.getAttribute("aria-invalid")).toBe("true");
+  expect(box.validity.customError).toBe(true);
+});
 
 it("opens the linked follow-up through the records service", async () => {
   await openFollowUp("viewer");
