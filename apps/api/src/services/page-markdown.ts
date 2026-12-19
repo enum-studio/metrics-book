@@ -165,17 +165,46 @@ import {
 
 type AlertAnswer = Awaited<ReturnType<AlertService["evaluate"]>>[number];
 
+/** A cell this file sets in bold or italics: a class, so no data can be one. */
+class Emphasis {
+  readonly markdown: string;
+  constructor(mark: "*" | "**", text: string) {
+    this.markdown = `${mark}${cell(text)}${mark}`;
+  }
+}
+const oneLine = (text: string) => text.replaceAll(/[\r\n]+/g, " ");
+/**
+ * Text as Markdown that reads as exactly that text: no value of the data, a
+ * name or a label may format the file, hide an address behind a link or add a
+ * table column. A bare address stays as it is, and a viewer may link it.
+ * An underscore inside a word and a lone ampersand format nothing, so a column
+ * name stays the name a query takes.
+ */
 const cell = (value: unknown): string => {
   if (value === null || value === undefined) return "";
-  return (typeof value === "string" ? value : JSON.stringify(value))
-    .replaceAll("|", "\\|")
-    .replaceAll(/[\r\n]+/g, " ");
+  if (value instanceof Emphasis) return value.markdown;
+  return oneLine(
+    typeof value === "string" ? value : JSON.stringify(value),
+  ).replaceAll(
+    /[\\`*~[\]<>|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&(?=#?[\p{L}\p{N}]+;)|(?<=^|\s)#(?=#*\s*$)/gu,
+    "\\$&",
+  );
 };
-// Warehouse text in a heading or fact must never introduce Markdown or HTML.
-const headerValue = (value: unknown) =>
-  typeof value === "string"
-    ? value.replaceAll(/[\r\n]+/g, " ").replaceAll(/[\\`*_~[\]<>|&]/gu, "\\$&")
-    : cell(value);
+/** The same where the text opens a line, which a heading or a list also does. */
+const lineStart = (value: unknown): string =>
+  cell(value)
+    .trim()
+    .replace(/^(\d*)(?=[#+\-=.)])/u, "$1\\");
+/** A value in a code span, where a backslash is a character of the value. */
+const code = (value: string): string => {
+  const text = oneLine(value);
+  if (text === "") return "an empty value";
+  const runs = (text.match(/`+/gu) ?? []).map((run) => run.length);
+  const fence = "`".repeat(Math.max(0, ...runs) + 1);
+  // Markdown drops one space at each end, unless the text is spaces alone.
+  const pad = /^[` ]|[` ]$/u.test(text) && text.trim() !== "" ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
+};
 const recordKey = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
   if (
@@ -297,7 +326,7 @@ export function renderGuidesMarkdown(
         section.pages
           .map(
             (entry) =>
-              `- ${entry.title}: ${entry.subtitle}${entry.screens.length ? ` Screens: ${entry.screens.map((screen) => `\`${cell(screen)}\``).join(", ")}.` : ""} Read it with ${fetchPath(entry.path)}${minutes(entry.reading_minutes)}.`,
+              `- ${entry.title}: ${entry.subtitle}${entry.screens.length ? ` Screens: ${entry.screens.map((screen) => code(screen)).join(", ")}.` : ""} Read it with ${fetchPath(entry.path)}${minutes(entry.reading_minutes)}.`,
           )
           .join("\n"),
       ]),
@@ -410,9 +439,7 @@ export function renderPageMarkdown(
                 ([field, values]) =>
                   `- \`${field}\`: ${[...values]
                     .sort(byText)
-                    .map(
-                      ([value, name]) => `${cell(name)} is \`${cell(value)}\``,
-                    )
+                    .map(([value, name]) => `${cell(name)} is ${code(value)}`)
                     .join(", ")}`,
               )
               .join("\n"),
@@ -1325,14 +1352,19 @@ export function createPageMarkdown(deps: Deps) {
         if (line.kind === "section")
           return line.label === null || line.label === ""
             ? []
-            : [[`**${line.label}**`, ...Array<string>(width - 1).fill("")]];
+            : [
+                [
+                  new Emphasis("**", line.label),
+                  ...Array<string>(width - 1).fill(""),
+                ],
+              ];
         const write = (value: number | null) =>
           pivotText(value, formatOf(line.index), deps.brand);
         const name = `${"· ".repeat(line.depth)}${nameOf(line)}`;
         if (line.kind === "ratio")
           return [
             [
-              `*${name}*`,
+              new Emphasis("*", name),
               ...columns.map((column) => write(column[line.index] ?? null)),
               write(shown[line.index] ?? null),
               ...(base === undefined ? [] : [""]),
@@ -1358,7 +1390,9 @@ export function createPageMarkdown(deps: Deps) {
         );
         return [
           [
-            line.total || line.index === bottom ? `**${name}**` : name,
+            line.total || line.index === bottom
+              ? new Emphasis("**", name)
+              : name,
             ...columns.map((column) => write(column[line.index] ?? null)),
             write(shown[line.index] ?? null),
             ...(base === undefined
@@ -2378,7 +2412,7 @@ export function createPageMarkdown(deps: Deps) {
             const under = partsKey(row, joined.key);
             const own = found.parts.get(under) ?? [];
             const gaps = found.gaps.get(under) ?? [];
-            const name = headerValue(first) || "No value";
+            const name = lineStart(first) || "No value";
             const say = (words: string) => said.push(`${name}: ${words}`);
             if (own.length === 0 && gaps.length === 0)
               say(
@@ -3120,7 +3154,7 @@ export function createPageMarkdown(deps: Deps) {
         const { fields, records } = answer.result;
         const shown = (alias: string) => {
           const values = new Set(
-            records.map((row) => headerValue(row[fields.indexOf(alias)])),
+            records.map((row) => cell(row[fields.indexOf(alias)])),
           );
           const tag = answer.masked_fields?.find(
             ({ field }) => field === alias,
@@ -3129,7 +3163,7 @@ export function createPageMarkdown(deps: Deps) {
           const value = values.size > 1 ? "several" : first || "none";
           return tag === undefined
             ? value
-            : `${value} (masked for you by the policy tag ${headerValue(tag)})`;
+            : `${value} (masked for you by the policy tag ${cell(tag)})`;
         };
         // No row says nothing of the entity: the reader may not see it.
         const said = (dimension: string, words: string) =>
@@ -3138,7 +3172,7 @@ export function createPageMarkdown(deps: Deps) {
             : `${words}: ${shown(`value_${String(dimensions.indexOf(dimension))}`)}.`;
         const measured = async (fact: { metric: string; dataset: string }) => {
           try {
-            return headerValue(await value(fact, applied.range));
+            return cell(await value(fact, applied.range));
           } catch (error) {
             if (refusedBlock(error)) return "not visible to you";
             if (notShown(error)) return "not available right now";
@@ -3147,8 +3181,8 @@ export function createPageMarkdown(deps: Deps) {
         };
         const words = await mapReads(header.facts, async (fact) =>
           "dimension" in fact
-            ? said(fact.dimension, headerValue(fact.label))
-            : `${headerValue(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
+            ? said(fact.dimension, cell(fact.label))
+            : `${cell(fact.label ?? fact.metric)}: ${await measured(fact)}.`,
         );
         if (header.status !== undefined)
           words.unshift(said(header.status, "Status"));
@@ -3157,9 +3191,7 @@ export function createPageMarkdown(deps: Deps) {
           label === null ||
             answer.masked_fields?.some(({ field }) => field === "entity_name")
             ? []
-            : records.map((row) =>
-                headerValue(row[fields.indexOf("entity_name")]),
-              ),
+            : records.map((row) => cell(row[fields.indexOf("entity_name")])),
         );
         const [name = ""] = names.size === 1 ? names : [];
         return {
@@ -3222,16 +3254,18 @@ export function createPageMarkdown(deps: Deps) {
         `Period: ${applied.range.start} to ${applied.range.end}.`,
         `Compare: ${applied.compare.replaceAll("_", " ")}.`,
       ]),
-      ...(applied.currency ? [`Currency: ${applied.currency}.`] : []),
+      ...(applied.currency ? [`Currency: ${cell(applied.currency)}.`] : []),
       ...Object.entries(applied.dimensions)
         .filter(([, values]) => values.length)
         .map(([name, values]) => {
           const field = page.filter_definitions?.find(
             (entry) => entry.name === name,
           )?.dimension;
-          return `${name}: ${values.map((value) => (field === undefined ? value : shownAs(value, field))).join(", ")}.`;
+          return `${name}: ${values.map((value) => cell(field === undefined ? value : shownAs(value, field))).join(", ")}.`;
         }),
-      ...(entity ? [`${entity.name}: ${parameter ?? entity.value}.`] : []),
+      ...(entity
+        ? [`${entity.name}: ${cell(parameter ?? entity.value)}.`]
+        : []),
     ].join(" ");
     const markdown = renderPageMarkdown(
       {

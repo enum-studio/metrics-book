@@ -443,7 +443,7 @@ describe("the open rows of an export", () => {
     expect(text).not.toContain("query-results");
   });
 
-  it("lets no value of the data write Markdown of its own in a sentence", async () => {
+  it("lets no value of the data write Markdown of its own", async () => {
     const name = "[x](https://evil.example)";
     const { text } = await read(
       { "table.0.0.open": name },
@@ -459,8 +459,51 @@ describe("the open rows of an export", () => {
     );
     const quoted = text.split("\n").filter((line) => line.startsWith("> "));
     expect(quoted.join("\n")).toContain("overlap in customers");
-    // A table's cells hold the stored value, as in every table of the file.
     expect(quoted.join("\n")).toContain("evil.example");
-    expect(quoted.join("\n")).not.toContain(name);
+    expect(text).toContain("| \\[x\\](https://evil.example) |");
+    expect(text).not.toContain(name);
+  });
+
+  it("writes the values it is filtered by as text", async () => {
+    const value = "![x](//evil.example)\n\n# Heading";
+    const { text } = await read(
+      { currency: value, country: [value] },
+      {
+        page: {
+          filters: ["period", "compare", "currency", "country"],
+          filter_definitions: [
+            { name: "period", kind: "period", default: "last_month" },
+            { name: "compare", kind: "compare", default: "none" },
+            { name: "currency", kind: "currency", default: "EUR" },
+            { name: "country", kind: "dimension", dimension: CATEGORY },
+          ],
+        },
+      },
+    );
+    const written = "!\\[x\\](//evil.example) # Heading";
+    expect(text).toContain(`Currency: ${written}.`);
+    expect(text).toContain(`country: ${written}.`);
+    expect(text).not.toContain("![x]");
+  });
+
+  it.each([
+    ["# Heading", "> \\# Heading: "],
+    ["- item", "> \\- item: "],
+    ["1. item", "> 1\\. item: "],
+    ["    code", "> code: "],
+  ])("opens a quoted note with the row %s as text", async (name, opening) => {
+    const { text } = await read(
+      { "table.0.0.open": name },
+      {
+        rows: [[name, 30, 12]],
+        parts: () => ({
+          records: [
+            [name, "Boots", 20, 9],
+            [name, "Sandals", 10, 6],
+          ],
+        }),
+      },
+    );
+    expect(text).toContain(opening);
   });
 });

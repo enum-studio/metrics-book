@@ -11569,6 +11569,12 @@ no placeholder or hidden count. Filters and entity parameters use the same
 calendar and dimension filter logic as browser pages. Table exports contain
 only the first result page and name the authenticated stored-result CSV
 route when CSV is enabled. Markdown and MCP responses are not cached.
+Every value of the data in the file is escaped, in tables, headings, notes and
+filters, or stands in a code span it cannot close. So no value can write an
+image, HTML, a heading, a table column or a link with a text of its own
+(`page-markdown.test.ts`, `page-open-rows_security_test.ts`). A viewer may still
+make a bare address clickable, and a value stays text an agent reads: data is
+never an instruction.
 
 `get_page("book")` and `get_page("book/areas/<area>")` are answered by the
 book service instead of the export service: the overview lists only the guide
