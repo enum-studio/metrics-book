@@ -1,4 +1,5 @@
 import { QuestionsSection } from "../../questions/questions-section";
+import { movable } from "./typing";
 
 /** The layout's questions part, under the sections; a guide's keeps its column. */
 export function QuestionsPart({
@@ -11,7 +12,7 @@ export function QuestionsPart({
   label: string;
 }) {
   return (
-    <div className={guide ? "guide-reading mt-12" : "mt-8"}>
+    <div {...movable} className={guide ? "guide-reading mt-12" : "mt-8"}>
       <div className={guide ? "guide-main" : "contents"}>
         <QuestionsSection kind="page" target={path} label={label} />
       </div>

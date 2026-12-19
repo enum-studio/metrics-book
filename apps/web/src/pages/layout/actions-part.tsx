@@ -6,6 +6,7 @@ import type { Page } from "../data";
 import { ExportMenu } from "../export-menu";
 import type { FilterSearch } from "../filters";
 import { pageAlertChoices } from "../metric-alert-choices";
+import { movable } from "./typing";
 
 /**
  * The layout's actions part: Save and the usage chip, Add to your space on a
@@ -45,6 +46,7 @@ export function ActionsPart({
 }) {
   return (
     <div
+      {...movable}
       className={
         onBar
           ? "filter-actions flex items-center gap-2"
