@@ -8000,8 +8000,12 @@ Daily digests and question events stay on the queue above.
   its numbers, has told nobody a value, so a later check may queue it.
   `alert_message_finish` refuses a success for an event that was not released.
   After a restore, a pending or sending event counts as released.
-- A project alert may name a Slack channel listed in `stack.yml`. Its readers
-  are not known, guests and other companies included, so it is read as a
+- A project alert may name a Slack channel listed in `stack.yml`. It gets what
+  the role `viewer` sees, and anyone in the Slack channel can read it, with or
+  without an account. That includes guests of the workspace, who can come from
+  other companies. A channel shared with another organisation through Slack
+  Connect is refused below. Posted numbers stay in Slack after access closes, and
+  people who join the channel later read them too. So the alert is read as a
   principal of kind `channel` with the role `viewer` and no attribute. Cerbos
   decides every dataset of the metric, a row rule refuses before any query runs,
   and it unmasks no policy tag, whatever the project's policies say, so a
@@ -8012,13 +8016,26 @@ Daily digests and question events stay on the queue above.
   gives the channel nothing, since a line without the number still tells that a
   limit was crossed. Every decision and query is audited under
   `channel:<name>`.
+- Who may read a project alert also reads what became of its channels, in their
+  notification settings. The same decision as for the alert itself comes first, so
+  an alert they may not read shows neither its channel nor its state. They get the
+  channel's name, a state, a time and a sentence, and never a value, a group, a
+  setting or Slack's text. On a dataset with a row rule they get a check's refusal
+  only, because a message alone tells that a limit was passed.
 - A channel's messages have a queue of their own (`alert_channel_event`). No
   role writes it: `api_rw` queues and approves and `sync_grant_consumer` takes,
   releases and finishes, through security-definer functions. The queue refuses
   a withheld state, a value behind a policy tag and a personal or team alert.
   Before each send the api decides the channel's datasets again and audits it.
-  Release ends the event when the access revision or the catalog changed since,
-  or after ten seconds.
+  Release gives nothing to the lane when the access revision or the catalog
+  changed since, or after ten seconds.
+- A channel message goes again only when nothing can have reached Slack and the
+  cause can pass: it was not released, Slack limited the rate, its address was not
+  found, or Slack did not answer about the channel. `alert_channel_end` alone
+  decides that. It drops the handle and the approval, so the old sender can release
+  and finish nothing, and the next claim is decided afresh on the access of then.
+  It allows three more tries, and none when the catalog changed. A timeout or any
+  other answer after the post left is final.
 - The database names a channel as the project does. Only `stack.yml` in the
   image gives its Slack id, the lane accepts none of a direct message, and the
   alert's file there must still name the channel. A written row cannot send a
@@ -8027,14 +8044,15 @@ Daily digests and question events stay on the queue above.
   Slack about that channel. It sends nothing unless the app is a member, the
   channel is open and no other organisation shares it, and nothing without an
   answer. Guests of the own workspace are not seen: the reviewer of the pull
-  request answers for them. Slack could change the channel between the question
+  request answers for them. A new project's `CODEOWNERS` names one for `/alerts/`,
+  and `mb check` warns an existing project whose alert names a channel without. Slack could change the channel between the question
   and the post.
 - When a channel gets nothing it should have had, every admin gets an inbox
   notice with the alert, the channel and a reason from a closed list. A message
-  that a newer catalog overtook is told too. These have none: Slack turned off in
-  `stack.yml`, before the check or while a message waits; a metric that could not
-  be read during the check, which fails the check; a message with no new value
-  left; a value found while an earlier message is being sent, which the next check
+  that a newer catalog overtook is told too, and so is an alert that four tries of
+  its check could not read, or one with more than 1,000 groups. These have none:
+  Slack turned off in `stack.yml`, before the check or while a message waits; a
+  message with no new value left; a value found while an earlier message is being sent, which the next check
   of the same period says; and a new value of an alert with more than 500 over its
   limit, once the channel was told some. The notice holds no value, no group and
   none of Slack's text. One about a message that was not decided, refused or
@@ -11444,7 +11462,9 @@ One API worker holds a database advisory lock while draining. LISTEN wakes
 it; a periodic scan catches lost notifications. A data run's check waits until
 that run wrote its catalog or ended, and until the current catalog is that of
 the api's own version. The scan picks it up then. The queue pins its requested
-time, so retrying a check uses the same period. Recipient assignments and
+time, so retrying a check uses the same period. A check with a failure that can
+pass goes back to the queue at most three times. `alert_check.attempts` and
+`not_before` hold that, and no other check waits for it. Recipient assignments and
 roles come from current database access state and are resolved once per check.
 Notifications are saved before any follow-up is opened. Recipient, rule and
 follow-up failures are isolated and counted in `alert_check.failures`; a refused

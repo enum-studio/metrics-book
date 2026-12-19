@@ -9,6 +9,7 @@ from transport_security_test import listener, send
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.remote import JsonObject
 from metrics_book.remote.store import LoginToken, write_login
 
 Serve = Callable[
@@ -773,6 +774,30 @@ def test_filters_read_plainly_in_a_list() -> None:
         }
     )
     assert "orders.country in DK | SE; by orders.channel" in line
+
+
+def test_a_list_says_which_slack_channel_may_have_got_nothing() -> None:
+    from metrics_book.commands.alerts import alert_line
+
+    def state(channel: str, state: str) -> JsonObject:
+        return {"channel": channel, "state": state, "message": None, "at": None}
+
+    line = alert_line(
+        {
+            "name": "sales_down",
+            "metric": "shop.sales",
+            "when": {"below": 100},
+            "severity": "warning",
+            "slack_channels": [
+                state("leadership", "not_sent"),
+                state("sales", "not_confirmed"),
+                state("board", "sent"),
+            ],
+        }
+    )
+    assert "Slack channel leadership not delivered" in line
+    assert "Slack channel sales not confirmed" in line
+    assert "board" not in line
 
 
 PREVIEW_ID = "5b4f2c1e-8d3a-4f6b-9c2e-1a7d0e9b3f42"

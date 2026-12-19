@@ -97,6 +97,8 @@ SLACK_REFUSALS = {
     "account_inactive": "slack_token_refused",
     "token_revoked": "slack_token_refused",
     "token_expired": "slack_token_refused",
+    "ratelimited": "slack_busy",
+    "rate_limited": "slack_busy",
     "fatal_error": "callback",
     "internal_error": "callback",
     "request_timeout": "callback",
@@ -836,7 +838,8 @@ async def send_channel_message(
     if result.reason == "ok" and refused:
         return refused[0], {}
     if result.status == 429:
-        return "slack_refused", {}
+        # Slack took nothing: the database lets the message wait and go again.
+        return "slack_busy", {}
     if result.reason == "invalid":
         # Slack's answer did not fit the sender, after the message left.
         return "callback", {}
@@ -862,7 +865,7 @@ async def _slack_channel(channel: str, key: str, credential: str) -> str:
             reason = _slack_refusal(parsed)
             found.append(
                 "slack_channel_unchecked"
-                if reason in ("slack_refused", "callback")
+                if reason in ("slack_refused", "slack_busy", "callback")
                 else reason
             )
             return
@@ -916,7 +919,9 @@ def _deliver_one(
     send: Send,
 ) -> None:
     """Wait for the api's review of one claimed event, send what it released,
-    and finish it. Never retried: an uncertain send stays a failure."""
+    and finish it. Never sent twice here: an uncertain send stays a failure, and
+    the database alone lets a channel's message that surely never left go again,
+    under a new claim."""
     finish = f"select public.{queue}_finish(%s,%s,%s::jsonb)"
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:

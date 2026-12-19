@@ -69,7 +69,8 @@ function UndeliveredCells({ item }: { item: DeliveryNotice }) {
       </AnswerLink>
       <div className="col-start-1 row-start-2 min-w-0 space-y-1 text-ui lg:col-start-2 lg:row-start-1">
         <p className="text-meta text-ink-secondary">
-          Slack channel {item.channel}: not delivered
+          Slack channel {item.channel}: not{" "}
+          {item.uncertain ? "confirmed" : "delivered"}
         </p>
         <p>{item.message}</p>
       </div>

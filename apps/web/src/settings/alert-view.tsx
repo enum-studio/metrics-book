@@ -24,6 +24,8 @@ import {
   usePreview,
 } from "./alert-preview-pane";
 import type { RuleShape } from "./alert-row";
+import { ChannelStates } from "./channel-states";
+import type { ChannelState } from "./notification-data";
 import {
   counted,
   namedPeriod,
@@ -42,6 +44,8 @@ export type OpenRule = {
   /** What it is limited to, in words. */
   filtersText?: string;
   onEdit?: () => void;
+  /** What became of the message to each Slack channel it names. */
+  channels?: readonly ChannelState[];
   /** Opened from a notification's link on the period it was sent for. */
   period?: string;
 };
@@ -275,6 +279,7 @@ export function AlertView({
       }
     >
       <div className="grid gap-5">
+        <ChannelStates channels={rule.channels ?? []} />
         {rule.input === null ? (
           <p className="text-ink-secondary">
             This alert watches whether its metric leaves the expected range,

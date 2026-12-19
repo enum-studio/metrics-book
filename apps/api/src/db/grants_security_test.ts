@@ -3215,6 +3215,8 @@ const PAGE_DELIVERY_FUNCTIONS = [
     "pg_catalog, pg_temp",
     ["api_rw"],
   ],
+  ["alert_channel_current", ["jsonb"], true, "pg_catalog, pg_temp", []],
+  ["alert_channel_end", ["uuid", "text"], true, "pg_catalog, pg_temp", []],
   [
     "alert_channel_finish",
     ["uuid", "text", "jsonb"],
@@ -3541,6 +3543,13 @@ it.each([
   ],
   [
     "alert_channel_event",
+    [
+      ["api_rw", ["SELECT"]],
+      ["backup_reader", ["SELECT"]],
+    ],
+  ],
+  [
+    "alert_channel_refusal",
     [
       ["api_rw", ["SELECT"]],
       ["backup_reader", ["SELECT"]],

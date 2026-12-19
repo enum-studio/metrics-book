@@ -525,25 +525,43 @@ it("tells an admin which channel an alert did not reach, why and what to do", as
           metric: "shop.sales",
           reason: "slack_channel_not_member",
           message: "The app is not in the channel. Add it in Slack.",
-          link: "/catalog/metrics/shop/sales",
-          link_target: {
-            kind: "metric",
-            key: { dataset: "shop", name: "sales" },
-          },
+          uncertain: false,
+          link: "/settings/alerts?alert=sales_down",
+          link_target: { kind: "alert", key: { name: "sales_down" } },
           created_at: "2026-11-25T12:00:00Z",
           read_at: null,
         },
+        {
+          kind: "delivery",
+          id: "unconfirmed",
+          alert: "sales_down",
+          channel: "leadership",
+          metric: "shop.sales",
+          reason: "timeout",
+          message: "It is not known whether the message arrived.",
+          uncertain: true,
+          link: "/settings/alerts?alert=sales_down",
+          link_target: { kind: "alert", key: { name: "sales_down" } },
+          created_at: "2026-11-25T11:00:00Z",
+          read_at: null,
+        },
       ],
-      unread_count: 1,
+      unread_count: 2,
       next_cursor: null,
     });
   });
   const row = document.querySelector('[data-notification="undelivered"]');
   expect(row?.querySelector("a")?.textContent).toBe("Sales down");
   expect(row?.querySelector("a")?.getAttribute("href")).toBe(
-    "/catalog/metrics/shop/sales",
+    "/settings/alerts?alert=sales_down",
   );
   expect(row?.textContent).toContain("Slack channel leadership: not delivered");
+  // Nobody knows whether this one arrived, so it is never called not delivered.
+  const other = document.querySelector('[data-notification="unconfirmed"]');
+  expect(other?.textContent).toContain(
+    "Slack channel leadership: not confirmed",
+  );
+  expect(other?.textContent).not.toContain("not delivered");
   expect(row?.textContent).toContain(
     "The app is not in the channel. Add it in Slack.",
   );
