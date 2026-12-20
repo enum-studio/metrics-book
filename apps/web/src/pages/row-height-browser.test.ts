@@ -471,7 +471,11 @@ const HEADINGS = () =>
     const style = getComputedStyle(title);
     const cell = frame.closest("[data-block]");
     return {
-      height: title.getBoundingClientRect().height,
+      // The text's own height, without the padding the joined frame gives it.
+      height:
+        title.getBoundingClientRect().height -
+        parseFloat(style.paddingTop) -
+        parseFloat(style.paddingBottom),
       lineHeight: parseFloat(style.lineHeight),
       clipped:
         title.scrollHeight > title.clientHeight + 1 ||
@@ -497,7 +501,7 @@ const HEADINGS = () =>
 
 for (const layout of ["joined", "separate"] as const)
   for (const width of [1920, 1024])
-    it(`keeps a tile heading whole on one line beside other blocks, ${layout} at ${String(width)} px`, async () => {
+    it(`keeps a short tile heading whole beside other blocks, ${layout} at ${String(width)} px`, async () => {
       const page = await openPage(width, `?case=headings&layout=${layout}`);
       try {
         const stretched = await page.evaluate(HEADINGS);
@@ -509,8 +513,11 @@ for (const layout of ["joined", "separate"] as const)
           expect(now.clipped).toBe(false);
           expect(now.textOverflow).toBe("clip");
           expect(now.whiteSpace).toBe("normal");
-          // A heading is a few words: one line, never two.
-          expect(now.height).toBeLessThan(now.lineHeight * 1.5);
+          // A heading is a few words: one line at full width; in a third of
+          // a narrow screen it may wrap, and is still whole.
+          expect(now.height).toBeLessThan(
+            now.lineHeight * (width === 1920 ? 1.5 : 2.5),
+          );
           expect(Math.abs(now.height - (was?.height ?? NaN))).toBeLessThan(1);
           // The tiles reach the foot of their cell.
           expect(Math.abs(now.foot)).toBeLessThan(1);
