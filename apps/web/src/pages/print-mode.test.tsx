@@ -274,7 +274,7 @@ it("prints ordinary PDFs without controls, keeping the table's order, page size 
   );
   expect(document.querySelector("[data-pdf]")).toBeNull();
   expect(document.querySelector("[data-print]")).toBeNull();
-  expect(document.querySelector("a[download]")).not.toBeNull();
+  expect(document.querySelector("[data-download]")).not.toBeNull();
 });
 
 it("keeps the row count when an ordinary PDF table fits on one page", async () => {

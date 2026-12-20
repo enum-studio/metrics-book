@@ -95,6 +95,19 @@ export const PAGE: Page = {
 };
 
 let root: Root | undefined;
+/** The stored CSV a block's Download menu links to: opens the menu, reads the link and closes it. */
+export function csvLink(within: ParentNode = document) {
+  const trigger = within.querySelector<HTMLButtonElement>("[data-download]");
+  act(() => {
+    trigger?.click();
+  });
+  const href = document.querySelector("a[data-csv]")?.getAttribute("href");
+  act(() => {
+    trigger?.click();
+  });
+  return href ?? undefined;
+}
+
 export function close() {
   act(() => root?.unmount());
   document.body.replaceChildren();

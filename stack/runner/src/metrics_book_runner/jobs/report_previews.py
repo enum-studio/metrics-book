@@ -2834,7 +2834,10 @@ if __name__ == "__main__":
                 tuple(data["alert_rules"])
                 if data.get("alert_rules") is not None
                 else None,
-                block=data.get("block"),
+                # Positional, as every argument here: the child's public
+                # origin stays empty, and then the picture's block.
+                "",
+                data.get("block"),
             )
         )
     except Exception as error:

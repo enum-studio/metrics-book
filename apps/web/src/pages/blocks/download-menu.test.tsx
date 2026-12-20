@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PageDefinition } from "../definition-context";
 import type { Page } from "../data";
 import { BlockCsv, CsvLines } from "./block-csv";
-import { PictureScope } from "./block-image";
+import { PictureScope, picturable } from "./block-image";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -50,15 +50,15 @@ afterEach(() => {
 function show(scope: PictureScope | undefined, exports: Page["exports"]) {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   const page = { csv: true, exports } as Page;
+  // As the page's content offers it: only a block the page lets out as png.
+  const picture = picturable(page, {})
+    ? { place: "0.1", name: "Visits" }
+    : undefined;
   act(() => {
     root?.render(
       <PageDefinition.Provider value={page}>
         <PictureScope.Provider value={scope}>
-          <BlockCsv
-            name="Visits"
-            inputs={{}}
-            picture={{ place: "0.1", name: "Visits" }}
-          >
+          <BlockCsv name="Visits" inputs={{}} picture={picture}>
             <CsvLines headings={["metric", "value"]} lines={[["Visits", 3]]} />
           </BlockCsv>
         </PictureScope.Provider>
@@ -124,7 +124,7 @@ it("queues the block's picture with the page's filters and theme, then saves it"
           { export_id: "job-1", status: "pending" },
           { status: 202 },
         )
-      : new Response(new Blob(["png"], { type: "image/png" }));
+      : new Response("png", { headers: { "content-type": "image/png" } });
   });
   show(SCOPE, ["pdf", "png"]);
   open();
@@ -176,11 +176,8 @@ it("says why a picture could not be made, in the api's words", async () => {
   act(() => {
     document.querySelector<HTMLButtonElement>("[data-image]")?.click();
   });
-  await act(async () => {
-    await vi.waitFor(() => {
-      expect(document.querySelector('[role="alert"]')).not.toBeNull();
-    });
-  });
+  // State set while act runs shows once it ends, so wait out the request first.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     "cannot be downloaded as a picture",
   );

@@ -4,7 +4,7 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { close, csvLink, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { tableQuery } from "./data";
 import { record } from "../records/fixtures";
 import { recordsQuery } from "../records/data";
@@ -174,9 +174,7 @@ it("keeps anonymous table rows and links without private notes, history or actio
   });
   expect(titles()).toEqual(["Birch", "Amber"]);
   expect(document.querySelector("a[href='/pages/sales/b']")).not.toBeNull();
-  expect(document.querySelector("a[download]")?.getAttribute("href")).toBe(
-    "/api/v1/query-results/public-result.csv",
-  );
+  expect(csvLink()).toBe("/api/v1/query-results/public-result.csv");
   const body = document.querySelector("main");
   expect(body?.textContent).not.toMatch(
     /Private row|Private note|Notes and history|Actions|Record:note|Mine/,
@@ -220,9 +218,7 @@ it("pages rows, links by their key, scales bars, joins records by key and downlo
   expect(document.querySelectorAll(".data-row")[1]?.textContent).not.toContain(
     "Call again",
   );
-  expect(document.querySelector("a[download]")?.getAttribute("href")).toBe(
-    "/api/v1/query-results/result.csv",
-  );
+  expect(csvLink()).toBe("/api/v1/query-results/result.csv");
   await click("Next");
   expect(titles()).toEqual(["Cedar"]);
 });
@@ -269,7 +265,7 @@ it("sorts any column, searches dimensions and counts segments before paging", as
 it("turns CSV off at the page", async () => {
   await show(false);
   expect(titles()).toEqual(["Birch", "Amber"]);
-  expect(document.querySelector("a[download]")).toBeNull();
+  expect(document.querySelector("[data-download]")).toBeNull();
 });
 
 it("formats currency cells and aligns the metric header and values", async () => {
@@ -582,7 +578,7 @@ it("ends with the total of every metric column, which a search does not change",
     document.querySelector("tbody")?.lastElementChild?.className,
   ).toContain("table-total");
   // One file for the joined rows, written here: no stored result to link.
-  expect(document.querySelector("a[download]")).toBeNull();
+  expect(csvLink()).toBeUndefined();
   expect(
     document.querySelector("button[data-download]")?.getAttribute("aria-label"),
   ).toBe("Download");
