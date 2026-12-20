@@ -185,11 +185,16 @@ def test_a_load_on_the_next_day_holds_only_that_days_history(
             assert client.execute_sql(f"select count(*) from {name}") == [(count,)], (
                 name
             )
-        oldest = client.execute_sql(
-            "select min(snapshot_date) from inventory_snapshots"
-        )
-    previous = source(seed=42, scale=0.01, end_date=first).resources[
-        "inventory_snapshots"
-    ]
-    assert oldest is not None
-    assert oldest[0][0] > min(row["snapshot_date"] for row in previous)
+        dates = {
+            row[0]
+            for row in client.execute_sql("select distinct date from web_sessions")
+        }
+
+    def days(end_date: str) -> set[object]:
+        rows = source(seed=42, scale=0.01, end_date=end_date).resources["web_sessions"]
+        return {row["date"] for row in rows}
+
+    # The first run held a day the second does not, so a merge would have
+    # left it behind; the replace load holds the second run's days only.
+    assert days(first) - days(second)
+    assert dates == days(second)
