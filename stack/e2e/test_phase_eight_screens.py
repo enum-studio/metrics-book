@@ -322,10 +322,8 @@ def test_device_cli_block_picture_has_its_width_theme_and_header(
         assert read.status == 200, (
             read.status,
             read.text()[:500],
-            sorted(
-                str(file.relative_to(screens.root / "pages"))
-                for file in (screens.root / "pages").rglob("*.yml")
-            ),
+            sorted(file.name for file in screens.root.iterdir()),
+            context.request.get("/api/v1/shell").text()[:1500],
         )
         environment = login(page, screens, cli_home)
     saved = cli_home / f"table-{width}-{theme}.png"
