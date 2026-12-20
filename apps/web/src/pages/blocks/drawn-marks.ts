@@ -41,6 +41,8 @@ export const FIT_MOST = 2000;
  * took its picture.
  */
 export const FIT_SETTLES_MS = 1500;
+/** How soon after a choice the next click may make another. */
+export const CHOICE_SPACING_MS = 250;
 
 /** A choice a block offers its drawing: the values it takes, where they are a list. */
 export type Offered = {

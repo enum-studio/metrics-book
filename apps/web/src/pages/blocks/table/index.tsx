@@ -1224,6 +1224,7 @@ function SplitTable({
   const partsPending =
     breakdown !== undefined &&
     rows.some(isOpen) &&
+    folded.error === null &&
     (folded.data === undefined || folded.isPlaceholderData);
   const drawing =
     script === undefined
@@ -1390,6 +1391,11 @@ function SplitTable({
         {dates}
         {hiddenNote}
         {drawing}
+        {partsState !== null && (
+          <p className="text-meta text-ink-secondary" data-parts-state>
+            {partsState}
+          </p>
+        )}
         {leftOut !== undefined && (
           <p className="text-meta text-ink-secondary" data-parts-left>
             {leftOut}

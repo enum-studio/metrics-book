@@ -211,6 +211,10 @@ export function CustomFrame({
               choices: now.choices,
               pending: now.pending,
               stream: line,
+              // The block's frame holds the focus after a click or key in it.
+              inFrame: () =>
+                frame.current !== null &&
+                frame.current.contains(document.activeElement),
             },
           ),
         ],
@@ -226,7 +230,11 @@ export function CustomFrame({
           if (!drawn) setError(new Error("Custom block script failed"));
         },
         onSettled(state) {
-          if (state === "passed") drawn = true;
+          if (state === "passed") {
+            drawn = true;
+            // The window to fit opens when it has drawn, as the export waits.
+            line.settling = performance.now();
+          }
           frame.current?.setAttribute("data-custom-settled", state);
           // Loading until it has drawn, which an export checks (pages/settled.ts),
           // and in an export until it may no longer fit its height.

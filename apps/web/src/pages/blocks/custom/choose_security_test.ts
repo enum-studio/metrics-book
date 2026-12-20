@@ -139,6 +139,23 @@ it("takes a drawing's choice only from a click and only one the block offers, an
     expect(
       await page.evaluate((): unknown => Reflect.get(window, "picked")),
     ).toEqual([["split", "orders.campaign"]]);
+    // The reader's next click, a moment later, makes the next choice.
+    await page.waitForTimeout(500);
+    const second = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("drawn pick: "),
+    });
+    await page
+      .frameLocator("iframe")
+      .frameLocator("iframe")
+      .getByRole("button", { name: "Pick campaign" })
+      .click();
+    expect((await second).text()).toBe("drawn pick: true");
+    expect(
+      await page.evaluate((): unknown => Reflect.get(window, "picked")),
+    ).toEqual([
+      ["split", "orders.campaign"],
+      ["split", "orders.campaign"],
+    ]);
   } finally {
     await browser?.close();
     await vite.close();

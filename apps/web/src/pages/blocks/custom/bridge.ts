@@ -15,6 +15,7 @@ import {
   FIT_LEAST,
   FIT_MOST,
   FIT_SETTLES_MS,
+  CHOICE_SPACING_MS,
   offersChoice,
   type DrawingStream,
   type DrawnChoices,
@@ -85,6 +86,8 @@ export function blockPlugin(
     /** Carries later answers and choices to a drawing that listens. */
     stream?: DrawingStream;
     pending?: boolean;
+    /** Whether the reader's latest click or key landed in this drawing. */
+    inFrame?: () => boolean;
   } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
@@ -95,18 +98,17 @@ export function blockPlugin(
     fit,
     stream,
     pending = false,
+    inFrame = () => true,
   } = drawn;
+  // A click that counts is one in this drawing, not anywhere on the page.
+  const clicked = () => navigator.userActivation.isActive && inFrame();
   // The choices the drawing sees now, which a streamed update may have moved.
   const offeredNow = () => stream?.current.choices ?? choices;
   // When the drawing started, for one that streams no updates.
   const started = performance.now();
-  // One choice per click, as one save: the click is used up until the
-  // browser lets the gesture go.
+  // One choice per click: the calls of one handler make one, and the next
+  // click a moment later makes the next.
   let choosing = false;
-  const release = () => {
-    if (navigator.userActivation.isActive) requestAnimationFrame(release);
-    else choosing = false;
-  };
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
@@ -179,13 +181,15 @@ export function blockPlugin(
             const now = offeredNow();
             if (!offersChoice(now, request.name) || choose === undefined)
               throw forbidden(choiceRefusal(now, request.name));
-            if (!arrived() || !navigator.userActivation.isActive)
+            if (!arrived() || !clicked())
               throw forbidden(
                 "A choice requires transient user activation on the page",
               );
             if (choosing) throw forbidden("A click makes one choice");
             choosing = true;
-            requestAnimationFrame(release);
+            window.setTimeout(() => {
+              choosing = false;
+            }, CHOICE_SPACING_MS);
             const refused = choose(request.name, request.value);
             if (refused !== undefined) throw forbidden(refused);
             return true;
@@ -202,10 +206,7 @@ export function blockPlugin(
               throw forbidden("A fit needs a height in pixels");
             // While it settles, or from a click that changed what it shows.
             const since = stream?.settling ?? started;
-            if (
-              performance.now() - since > FIT_SETTLES_MS &&
-              !navigator.userActivation.isActive
-            )
+            if (performance.now() - since > FIT_SETTLES_MS && !clicked())
               throw forbidden(
                 "A drawing fits its height as it draws an answer, or after a click",
               );
