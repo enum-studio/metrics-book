@@ -89,7 +89,6 @@ import {
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
-import { revealFocusedSplit } from "./split-focus";
 import { ActionDrawer } from "../records/action-drawer";
 import {
   type Action,
@@ -350,12 +349,12 @@ function SplitTable({
   const [held, setHeld] = useState<number>();
   const buttons =
     splits.length > 1 && choose !== undefined ? (
-      <div className="edge-strip">
+      <div className="min-w-0 max-w-full">
         <div
           role="group"
           aria-label="Show by"
           data-table-splits
-          className="mb-segmented"
+          className="mb-segmented flex-wrap"
         >
           {splits.map(({ rows, button }) => {
             const name = button ?? label(rows);
@@ -364,7 +363,6 @@ function SplitTable({
                 key={rows}
                 type="button"
                 aria-pressed={rows === inputs.rows}
-                onFocus={revealFocusedSplit}
                 onClick={() => {
                   if (rows === inputs.rows) return;
                   setHeld(box.current?.offsetHeight);
@@ -1323,7 +1321,7 @@ function SplitTable({
         {splits.length > 0
           ? buttons
           : choices.length > 1 && (
-              <div className="edge-strip">
+              <div className="min-w-0 max-w-full">
                 <fieldset
                   className="mb-segmented flex-wrap"
                   aria-label="Segments"

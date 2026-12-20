@@ -25,6 +25,26 @@ Each release gets an entry here, newest first, with what it adds, what it change
   lists, lineage, report lists and the Markdown export. It used to show `[[metric_key]]`.
   The MCP `search` and `get_dataset` summaries read the same way; `get_metric` still
   gives the full description with its keys.
+- A pin or saved item whose target is removed from the project, or that the
+  person may no longer open, is no longer shown. Before, it showed a grey "No
+  longer available" card with Remove on the home, under Pinned and in the
+  space. Counts, the Pinned and Saved empty states and `mb saved --json`
+  follow. Both cases still look the same, and the item shows again if access
+  comes back.
+- Once the latest passed catalog sync is of the commit the api runs, the api
+  deletes the pins and saved items whose page, report, dataset, metric, model,
+  term or source is gone for everyone. A saved view's pin goes with its page,
+  and a saved block with its page. Folders stay, even when emptied. A failed,
+  running or older sync deletes nothing.
+
+**For custom frontends**
+
+- `GET /api/v1/me/pins` and `GET /api/v1/me/saved` no longer answer
+  `state: "moved_or_removed"`: a pin's state is `ok` or `hidden`, a saved
+  item's is `ok`. `position` is now an item's place among those the person may
+  open, from 0. The pins' `count` and `revision`, a folder's `count`,
+  `pinned_count`, a folder's undo and the state route leave such items out,
+  and removing, moving or renaming one answers 404 like a missing item.
 
 **Fixed**
 
@@ -37,6 +57,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/__init__.py` and its README among them, and their digests in `templates.lock.yml`. Where you edited either file, make the same change by hand. An open demo must hold both unedited: its `anonymous_access` check compares them byte for byte with the installed template.
 - The first chain after that replaces every raw sample table, which drops the rows earlier merges left behind. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, so it follows without `full_refresh`.
 - `raw_sample_ecommerce_staging`, which merges used, stays until `mb templates remove ecommerce --sample-only` drops it with the sample.
+
+**What changes without a choice**
+
+- On a phone, a pivot lists each row's values under its name, each beside its column's
+  name and in its colour, instead of scrolling sideways. A pivot narrower than 480 px
+  does the same wherever it stands, such as in a map's panel. A wider one keeps its grid.
+- On a phone, a set of choices drawn as one control, such as a pivot's metrics or a
+  table's groupings and segments, wraps onto a second line instead of scrolling
+  sideways. A table's groupings wrap at every width.
 
 ## 0.5.26 (2026-12-19)
 

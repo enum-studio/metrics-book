@@ -526,12 +526,12 @@ it("shows each section in order, each thing once", async () => {
         },
         {
           kind: "metric",
-          target: "shop.gone",
+          target: "shop.hidden",
           position: 2,
-          label: "shop.gone",
-          href: null,
+          label: "Hidden metric",
+          href: "/catalog/metrics/shop/hidden",
           link_target: null,
-          state: "moved_or_removed",
+          state: "hidden",
         },
       ],
       owners,
@@ -588,7 +588,7 @@ it("shows each section in order, each thing once", async () => {
     "/inbox",
   ]);
 
-  // The pinned metrics are the key numbers, the moved one as a tile with its
+  // The pinned metrics are the key numbers, the hidden one as a tile with its
   // menu; the page is pinned as a card like Recent's.
   const numbers = document.querySelector("[data-home-section=key-numbers]");
   expect(
@@ -599,8 +599,8 @@ it("shows each section in order, each thing once", async () => {
   expect(numbers?.querySelector("[data-key-number]")).toBeNull();
   expect(numbers?.textContent).toContain("Sales · Orders");
   expect(numbers?.textContent).toContain("What the shop sold.");
-  expect(numbers?.querySelector("[data-pin-gone]")?.textContent).toContain(
-    "No longer available",
+  expect(numbers?.querySelector("[data-pin-hidden]")?.textContent).toContain(
+    "Hidden for you",
   );
   expect(
     numbers?.querySelectorAll("li button[aria-haspopup=dialog]"),
@@ -1203,33 +1203,30 @@ describe("the pin menu", () => {
     );
   });
 
-  it("removes a pin the person may no longer open from its card, with no Undo", async () => {
-    const gone = {
+  it("removes a pinned metric whose number is hidden from its card, with no Undo", async () => {
+    const hidden = {
       kind: "metric" as const,
-      target: "shop.gone",
+      target: "shop.cost",
       position: 3,
-      label: "shop.gone",
-      href: null,
+      label: "Cost",
+      href: "/catalog/metrics/shop/cost",
       link_target: null,
-      state: "moved_or_removed" as const,
+      state: "hidden" as const,
     };
-    await open(asPerson({ pins: [...pins, gone] }));
-    const card = document.querySelector("[data-pin-gone]");
-    expect(card?.textContent).toContain("No longer availableshop.gone");
+    await open(asPerson({ pins: [...pins, hidden] }));
+    const card = document.querySelector("[data-pin-hidden]");
     await act(async () => {
       card
-        ?.querySelector<HTMLButtonElement>(
-          "button[aria-label='Remove shop.gone']",
-        )
+        ?.querySelector<HTMLButtonElement>("button[aria-label='Remove Cost']")
         ?.click();
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(calls[0]).toMatchObject({
       method: "DELETE",
       path: "/api/v1/me/pins",
-      query: "?kind=metric&target=shop.gone",
+      query: "?kind=metric&target=shop.cost",
     });
-    expect(document.body.textContent).toContain("Removed shop.gone");
+    expect(document.body.textContent).toContain("Removed Cost");
     expect(
       [...document.querySelectorAll("button")].some(
         (each) => each.textContent === "Undo",
@@ -1248,7 +1245,7 @@ describe("the pin menu", () => {
       state: "hidden" as const,
     };
     await open(asPerson({ pins: [...pins, hidden] }));
-    const card = document.querySelector("[data-pin-gone]");
+    const card = document.querySelector("[data-pin-hidden]");
     expect(card?.textContent).toContain("Hidden for youCost");
     expect(card?.querySelector("button")?.textContent).toBe("Remove");
   });
@@ -1816,7 +1813,7 @@ describe("Key numbers", () => {
     const section = document.querySelector("[data-home-section=key-numbers]");
     expect(section?.querySelectorAll("[data-pin]")).toHaveLength(1);
     expect(section?.querySelector("[data-key-number]")).toBeNull();
-    expect(section?.querySelector("[data-pin-gone]")).toBeNull();
+    expect(section?.querySelector("[data-pin-hidden]")).toBeNull();
     expect(section?.textContent).toContain("Metric m0");
     expect(section?.querySelector("[data-home-value]")).not.toBeNull();
   });

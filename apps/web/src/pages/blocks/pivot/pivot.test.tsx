@@ -124,9 +124,11 @@ describe("the pivot grid", () => {
       </PageDefinition.Provider>,
     );
     expect(
-      [...html.matchAll(/<th scope="(?:col|row)">([^<]*)<\/th>/g)].map(
-        ([, text]) => text,
-      ),
+      [
+        ...html.matchAll(
+          /<th role="(?:columnheader|rowheader)" scope="(?:col|row)">([^<]*)<\/th>/g,
+        ),
+      ].map(([, text]) => text),
     ).toEqual(["Retail", "Brand", "Sweden", "Denmark", "Norway"]);
   });
 
@@ -152,9 +154,9 @@ describe("the pivot grid", () => {
         </PageDefinition.Provider>,
       );
     const headings = (html: string) =>
-      [...html.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(
-        ([, text]) => text,
-      );
+      [
+        ...html.matchAll(/<th role="columnheader" scope="col">([^<]*)<\/th>/g),
+      ].map(([, text]) => text);
     expect(headings(grid())).toEqual(["Gift Card", "Running Shoes", "Tv"]);
     expect(
       headings(
@@ -179,11 +181,19 @@ describe("the pivot grid", () => {
         format={plain}
       />,
     );
-    const sweden = /<th scope="row">Sweden<\/th>(.*?)<\/tr>/.exec(html)?.[1];
-    expect(sweden).toBe('<td data-text="">Gold</td><td data-step="6">40</td>');
-    const norway = /<th scope="row">Norway<\/th>(.*?)<\/tr>/.exec(html)?.[1];
+    const sweden =
+      /<th role="rowheader" scope="row">Sweden<\/th>(.*?)<\/tr>/.exec(
+        html,
+      )?.[1];
+    expect(sweden).toBe(
+      '<td role="cell" data-label="Brand" data-text="">Gold</td><td role="cell" data-label="Retail" data-step="6">40</td>',
+    );
+    const norway =
+      /<th role="rowheader" scope="row">Norway<\/th>(.*?)<\/tr>/.exec(
+        html,
+      )?.[1];
     expect(norway).toBe(
-      '<td data-step="4">25.5</td><td data-empty="" aria-label="No value"><span aria-hidden="true">-</span></td>',
+      '<td role="cell" data-label="Brand" data-step="4">25.5</td><td role="cell" data-label="Retail" data-empty="" aria-label="No value"><span aria-hidden="true">-</span></td>',
     );
     expect(html).toContain('data-heat="on"');
     expect(html).toContain(
@@ -258,10 +268,10 @@ describe("the pivot grid", () => {
     );
     expect(html).toContain('data-heat="off"');
     expect(html).toMatch(
-      /<th scope="row">Denmark<\/th>.*?<td class="mb-pivot-total">7<\/td>/,
+      /<th role="rowheader" scope="row">Denmark<\/th>.*?<td role="cell" data-label="Total" class="mb-pivot-total">7<\/td>/,
     );
     expect(html).toMatch(
-      /<tfoot><tr><th scope="row">Total<\/th><td class="mb-pivot-total"><\/td><td class="mb-pivot-total">33<\/td><td class="mb-pivot-total">41<\/td>/,
+      /<tfoot role="rowgroup"><tr role="row"><th role="rowheader" scope="row">Total<\/th><td role="cell" data-label="Brand" class="mb-pivot-total"><\/td><td role="cell" data-label="Retail" class="mb-pivot-total">33<\/td><td role="cell" data-label="Total" class="mb-pivot-total">41<\/td>/,
     );
   });
 
@@ -287,8 +297,10 @@ describe("the pivot grid", () => {
     expect(html).toContain(
       "The grid shows the first 200 of 205 rows and the first 30 of 32 columns; the CSV has every cell.",
     );
-    expect(html.match(/<th scope="row">/g)).toHaveLength(200);
-    expect(html.match(/<th scope="col">/g)).toHaveLength(30);
+    expect(html.match(/<th role="rowheader" scope="row">/g)).toHaveLength(200);
+    expect(html.match(/<th role="columnheader" scope="col">/g)).toHaveLength(
+      30,
+    );
   });
 
   it("keeps the answer's row order on a partial read, not a label sort", () => {
@@ -335,7 +347,9 @@ describe("the pivot grid", () => {
     expect(withTotals).toContain(
       "the first 200 rows and the first 30 of 40 columns;",
     );
-    expect(withTotals.match(/<th scope="col">/g)).toHaveLength(30);
+    expect(
+      withTotals.match(/<th role="columnheader" scope="col">/g),
+    ).toHaveLength(30);
     // Five columns appear in the rows read and no total says more: no count.
     expect(render(false)).toContain("The grid shows the first 200 rows;");
     const manyColumns = renderToStaticMarkup(

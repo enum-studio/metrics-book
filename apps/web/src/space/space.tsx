@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Folder,
@@ -273,41 +272,6 @@ function SectionMenu({
   );
 }
 
-/**
- * Remove, on the card of an item the person may no longer open: one press,
- * and no Undo, since it could not be added back.
- */
-function RemoveItem({ item, notice }: { item: SavedItem; notice: Notice }) {
-  const { unfile } = useSavedActions();
-  return (
-    <>
-      {unfile.isError && (
-        <span role="alert" className="sv-sub-line">
-          {refusalText(unfile.error, "It could not be removed.")}
-        </span>
-      )}
-      <button
-        type="button"
-        className="mb-button mt-1"
-        aria-label={`Remove ${item.label}`}
-        disabled={unfile.isPending}
-        onClick={() => {
-          unfile.mutate(
-            { kind: item.kind, target: item.target },
-            {
-              onSuccess: () => {
-                notice(`Removed ${item.label}`);
-              },
-            },
-          );
-        }}
-      >
-        Remove
-      </button>
-    </>
-  );
-}
-
 /** Move up or down, rename, move to another section, or remove one item. */
 function ItemMenu({
   item,
@@ -363,11 +327,6 @@ function ItemMenu({
     unfile.mutate(ref, {
       onSuccess: () => {
         close();
-        // What the person may no longer open cannot be added back.
-        if (item.state !== "ok") {
-          notice(`Removed ${item.label}`);
-          return;
-        }
         notice(
           `Removed ${item.label} from ${placed?.name ?? SPACE_TITLE}`,
           // A block's id goes with it: Undo adds it again, as it was.
@@ -386,7 +345,6 @@ function ItemMenu({
     });
   };
   const failed = updateItem.error ?? unfile.error;
-  const live = item.state === "ok";
   return (
     <>
       <button
@@ -407,27 +365,25 @@ function ItemMenu({
         <MoreHorizontal size={15} aria-hidden="true" />
       </button>
       <Popover anchor={anchor} open={open} title={item.label} onClose={close}>
-        {live && (
-          <form className="sv-new" onSubmit={rename}>
-            <label className="sr-only" htmlFor={field}>
-              Name
-            </label>
-            <input
-              id={field}
-              className="field"
-              maxLength={60}
-              autoComplete="off"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-            />
-            <button type="submit" className="mb-button primary">
-              <Pencil size={14} aria-hidden="true" />
-              Rename
-            </button>
-          </form>
-        )}
+        <form className="sv-new" onSubmit={rename}>
+          <label className="sr-only" htmlFor={field}>
+            Name
+          </label>
+          <input
+            id={field}
+            className="field"
+            maxLength={60}
+            autoComplete="off"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          <button type="submit" className="mb-button primary">
+            <Pencil size={14} aria-hidden="true" />
+            Rename
+          </button>
+        </form>
         <button
           type="button"
           className="opt-row"
@@ -508,22 +464,6 @@ function SpaceItem(props: {
 }) {
   const { item } = props;
   const [kindLabel, Icon] = KINDS[item.kind];
-  if (item.state !== "ok")
-    return (
-      <li className="space-item" data-kind={item.kind} data-unavailable>
-        <div className="space-card-head">
-          <span className="sv-ico">
-            <AlertTriangle size={16} aria-hidden="true" />
-          </span>
-          <span className="sv-text">
-            <strong>No longer available</strong>
-            <span className="sv-sub-line">{item.label}</span>
-            <RemoveItem item={item} notice={props.notice} />
-          </span>
-          <ItemMenu {...props} />
-        </div>
-      </li>
-    );
   if (item.kind === "block" && item.block !== null)
     return (
       <li className="space-item" data-kind="block">

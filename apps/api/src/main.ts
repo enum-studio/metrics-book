@@ -136,6 +136,7 @@ import { createAlertPreview } from "./services/alert-preview.js";
 import { openReservedRead } from "./services/query.js";
 import { createPersonalAlerts } from "./services/personal-alerts.js";
 import { createPins, createTargetResolver } from "./services/pins.js";
+import { createSavedPrune } from "./services/saved-prune.js";
 import { createHome } from "./services/home.js";
 import { createHiddenNumbers } from "./services/hidden-numbers.js";
 import { createTeamNumbers } from "./services/team-numbers.js";
@@ -632,6 +633,19 @@ const teamCuration = createTeamCuration({
   reports,
   linkPages: pageService.linkPages,
   ui,
+});
+
+// Pins and saved items of what the project no longer has go once a catalog
+// sync of this commit has passed; readers never show them before.
+const savedPrune = createSavedPrune({
+  pool: limiterPool,
+  gitSha: config.gitSha,
+  served: {
+    datasets: () => catalog.names(),
+    reports: () => [...reports.keys()],
+    pages: () => pages.pages.map((page) => page.path),
+  },
+  logger,
 });
 
 const targetResolver = createTargetResolver({
@@ -1234,6 +1248,7 @@ const server = serve(
 // a catalog sync or a new UTC day changes what the kept answers hold.
 answerWarmUp.start();
 pagesAhead.start();
+savedPrune.start();
 // Tells the app database which of this container's secrets are set. A failure
 // is logged and tried again, and no request waits for it.
 const secretReporter = startSecretReport(pool, logger, () =>
@@ -1263,6 +1278,7 @@ function shutDown(signal: NodeJS.Signals): void {
       tagKeeper.stop(),
       proofWarm.stop(),
       alertChecks.stop(),
+      savedPrune.stop(),
       deliveryReconciliation.stop(),
       notificationDelivery.stop(),
     ])
