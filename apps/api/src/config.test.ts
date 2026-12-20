@@ -208,7 +208,12 @@ describe("loadConfig", () => {
     const config = loadConfig(VALID);
     expect(config).toEqual({
       anonymous: null,
-      anonymousReadBudget: { bodiesPerAddress: 2, requests: 120, queries: 180 },
+      anonymousReadBudget: {
+        bodiesPerAddress: 2,
+        requests: 120,
+        queries: 180,
+        minimumFreeRatio: 0.15,
+      },
       alertPreviewMultiple: 8,
       anonymousDiskPath: "/",
       docsDir: undefined,
