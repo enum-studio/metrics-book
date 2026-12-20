@@ -3,5 +3,10 @@
     "version": "0.5.25",
     "url": "https://github.com/enum-studio/metrics-book/releases/download/v0.5.25/metrics-book-docs-0.5.25.tar.gz",
     "sha256": "8d934536df9aa6d28cfe4bc43581e8c2d6dd223086730724e0404118594b110e"
+  },
+  {
+    "version": "0.5.26",
+    "url": "https://github.com/enum-studio/metrics-book/releases/download/v0.5.26/metrics-book-docs-0.5.26.tar.gz",
+    "sha256": "7ab45f7218ff0ccac262d82ce1cd9d149232ddc5cfa3b82e5be4c9cf20bed8bb"
   }
 ]
