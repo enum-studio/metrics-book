@@ -209,7 +209,9 @@ async function openPage(width = 1920, search = "") {
   if (!browser || !vite) throw new Error("Browser setup incomplete");
   const page = await browser.newPage({ viewport: { width, height: 1200 } });
   await page.goto(vite.origin + "/row-height-page" + search);
-  for (const selector of READY["/row-height-page"])
+  for (const selector of search === ""
+    ? READY["/row-height-page"]
+    : ["[data-block=trend] [data-line-chart] svg", "[data-kpi-tile] svg"])
     await page.locator(selector).first().waitFor({ timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   return page;
@@ -354,9 +356,9 @@ it("keeps a heading's own height and gap, and gives the tiles the rest", async (
     const plain = await page.evaluate(TITLED);
     // The heading stays where it was, as high as it was, as far from the tiles.
     expect(plain.titleHeight).toBeGreaterThan(8);
-    expect(Math.abs(stretched.titleHeight - plain.titleHeight)).toBeLessThan(1);
-    expect(Math.abs(stretched.titleTop - plain.titleTop)).toBeLessThan(1);
-    expect(Math.abs(stretched.gap - plain.gap)).toBeLessThan(1);
+    expect(stretched.titleHeight).toBeCloseTo(plain.titleHeight, 0);
+    expect(stretched.titleTop).toBeCloseTo(plain.titleTop, 0);
+    expect(stretched.gap).toBeCloseTo(plain.gap, 0);
     // The tiles took the room: they grew and reach the cell's foot.
     expect(stretched.tileHeight).toBeGreaterThan(plain.tileHeight + 40);
     expect(Math.abs(stretched.foot)).toBeLessThan(1);
@@ -515,7 +517,9 @@ it.skipIf(fixes === undefined)(
           await page.goto(vite.origin + subject.path);
           for (const selector of subject.path.startsWith("/row-height-blocks")
             ? READY["/row-height-blocks"]
-            : READY["/row-height-page"])
+            : subject.path.includes("unfolded")
+              ? ["[data-kpi-tile] svg"]
+              : READY["/row-height-page"])
             await page.locator(selector).first().waitFor({ timeout: 30_000 });
           if (subject.unfold) {
             await page.locator("[data-breakdown-toggle]").first().click();

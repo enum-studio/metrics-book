@@ -113,10 +113,17 @@
   .report-section-blocks:not([data-pdf] *, .guide-reading *)
     > [data-block]:not([data-width="full"])
     .mb-kpi-row:has(> :is([data-kpi-title], .kpi-hinted)):not(dialog *) {
+    --kpi-title-room: calc(var(--type-meta) * 1.45);
     position: relative;
     padding-top: calc(
-      var(--type-meta) * 1.45 + var(--mb-density-pad) - var(--mb-space-1)
+      var(--kpi-title-room) + var(--mb-density-pad) - var(--mb-space-1)
     );
+  }
+  /* With a (?) beside it, the line is as high as the button. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    .mb-kpi-row:has(> .kpi-hinted):not(dialog *) {
+    --kpi-title-room: max(var(--type-meta) * 1.45, var(--space-6));
   }
   .report-section-blocks:not([data-pdf] *, .guide-reading *)
     > [data-block]:not([data-width="full"])
@@ -142,7 +149,7 @@
     .mb-kpi-row[data-layout="joined"]:has(
       > :is([data-kpi-title], .kpi-hinted)
     ):not(dialog *) {
-    padding-top: calc(var(--type-meta) * 1.45);
+    padding-top: var(--kpi-title-room);
   }
 
   /* In a tile row that is taller than its tiles need, the label, number and
