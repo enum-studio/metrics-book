@@ -7,6 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- A table drawn by a script (`draw:`) keeps everything its table has: its switches, search, change columns, totals, open rows, notes and download stand around the drawing, and the script draws only the marks. The script reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices from a click in the drawing, `mb.fit` sizes the drawing to its rows, and `mb.onData` draws a new answer, choice or filter in place, without reloading. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. A drawing script that worked before keeps working unchanged.
 - A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
 
 ## 0.5.26 (2026-12-19)
