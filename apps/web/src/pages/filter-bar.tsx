@@ -302,7 +302,7 @@ function ValueList({
           <p className="pop-note">No value matches.</p>
         )}
       {shown.map((each) => (
-        <label key={each} className="opt-row">
+        <label key={each} title={each} className="opt-row">
           <input
             type="checkbox"
             checked={chosen.includes(each)}

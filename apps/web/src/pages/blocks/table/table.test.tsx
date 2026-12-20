@@ -1190,13 +1190,13 @@ it("says a short name's full one in the box once, with what the metric means", a
 
 it("draws a row's name as something to read when its value has a description", async () => {
   await showTables(
-    [PLAIN],
+    [{ ...PLAIN, label: "shop.title" }],
     () =>
       answerOf([
-        { "shop.name": "Amber", sales: 20 },
-        { "shop.name": "Birch", sales: 40 },
+        { "shop.name": "a", "shop.title": "Amber", sales: 20 },
+        { "shop.name": "b", "shop.title": "Birch", sales: 40 },
       ]),
-    { "shop.name": { descriptions: { Amber: "The first shop we opened." } } },
+    { "shop.title": { descriptions: { Amber: "The first shop we opened." } } },
   );
   const rows = [...document.querySelectorAll(".data-row")];
   expect(rows[0]?.querySelector(".explained")).not.toBeNull();
