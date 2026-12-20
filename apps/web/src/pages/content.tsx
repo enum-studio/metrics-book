@@ -31,7 +31,7 @@ import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
-import { BlockCsv } from "./blocks/block-csv";
+import { BlockCsv, CsvScope } from "./blocks/block-csv";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
@@ -630,183 +630,187 @@ function PageBody({
     />
   );
   return (
-    <PageDefinition.Provider value={page}>
-      <HintsDrawn.Provider
-        value={
-          exportFormat === undefined && print === null && only === undefined
-        }
-      >
-        <div
-          className={guide ? "guide-reading" : "contents"}
-          data-pdf={exportFormat === "pdf" ? "" : undefined}
-          data-print={print === null ? undefined : ""}
+    <CsvScope>
+      <PageDefinition.Provider value={page}>
+        <HintsDrawn.Provider
+          value={
+            exportFormat === undefined && print === null && only === undefined
+          }
         >
-          {guide && <OnThisPage entries={contents} folded={false} />}
           <div
-            className={guide ? "guide-main" : fill ? "fill-page" : "contents"}
+            className={guide ? "guide-reading" : "contents"}
+            data-pdf={exportFormat === "pdf" ? "" : undefined}
+            data-print={print === null ? undefined : ""}
           >
-            <span hidden data-export-filters>
-              {[
-                ...(dates ?? [
-                  `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
-                  filters.comparison === null
-                    ? "No comparison"
-                    : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
-                ]),
-                ...Object.entries(filters.dimensions)
-                  .filter(([, values]) => values.length > 0)
-                  .map(
-                    ([name, values]) =>
-                      `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
-                  ),
-                ...(filters.currency === null
-                  ? []
-                  : [`Currency: ${filters.currency}`]),
-              ].join("; ")}
-            </span>
-            {order.map((piece) => (
-              <Fragment key={piece}>
-                {piece === "filters" && !filtersInHead && controls}
-                {piece === "tabs" && !tabsInHead && tabs}
-                {piece === "head" && (
-                  <header
-                    data-dashboard-heading={dashboard && !bar ? "" : undefined}
-                    data-tabs-beside={
-                      tabsInHead && !bar && placed.tabs === "beside"
-                        ? ""
-                        : undefined
-                    }
-                    className={[
-                      bar
-                        ? "fill-bar"
-                        : controls === undefined
-                          ? "mb-(--density-gap)"
-                          : guide
-                            ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
-                            : "page-head",
-                      headRow?.classes,
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    data-mb-row={headRow?.name}
-                    data-title-size={headTitle?.size}
-                    data-crumb={headTitle?.crumb}
-                  >
-                    <div
-                      className={
+            {guide && <OnThisPage entries={contents} folded={false} />}
+            <div
+              className={guide ? "guide-main" : fill ? "fill-page" : "contents"}
+            >
+              <span hidden data-export-filters>
+                {[
+                  ...(dates ?? [
+                    `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+                    filters.comparison === null
+                      ? "No comparison"
+                      : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+                  ]),
+                  ...Object.entries(filters.dimensions)
+                    .filter(([, values]) => values.length > 0)
+                    .map(
+                      ([name, values]) =>
+                        `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
+                    ),
+                  ...(filters.currency === null
+                    ? []
+                    : [`Currency: ${filters.currency}`]),
+                ].join("; ")}
+              </span>
+              {order.map((piece) => (
+                <Fragment key={piece}>
+                  {piece === "filters" && !filtersInHead && controls}
+                  {piece === "tabs" && !tabsInHead && tabs}
+                  {piece === "head" && (
+                    <header
+                      data-dashboard-heading={
+                        dashboard && !bar ? "" : undefined
+                      }
+                      data-tabs-beside={
+                        tabsInHead && !bar && placed.tabs === "beside"
+                          ? ""
+                          : undefined
+                      }
+                      className={[
                         bar
-                          ? "fill-title"
-                          : guide
-                            ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
-                            : "page-head-title"
-                      }
+                          ? "fill-bar"
+                          : controls === undefined
+                            ? "mb-(--density-gap)"
+                            : guide
+                              ? "mb-(--density-gap) flex min-w-0 flex-wrap items-start justify-between gap-2"
+                              : "page-head",
+                        headRow?.classes,
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      data-mb-row={headRow?.name}
+                      data-title-size={headTitle?.size}
+                      data-crumb={headTitle?.crumb}
                     >
-                      {title}
-                    </div>
-                    {headerActions}
-                    {tabsInHead && tabs}
-                    {filtersInHead && controls}
-                  </header>
-                )}
-              </Fragment>
-            ))}
-            {waiting}
-            {waiting === undefined && selectedSections.length === 0 && (
-              <EmptyState title="This page has no sections">
-                Add a section to the page's file to show something here.
-              </EmptyState>
-            )}
-            {waiting === undefined && sections.length > 0 && (
-              <PageFailureNotices>
-                <div
-                  className={
-                    guide
-                      ? "block-stack prose flex flex-col"
-                      : "block-stack flex flex-col"
-                  }
-                >
-                  {sections.map((section) => (
-                    <ReportSection
-                      key={JSON.stringify([
-                        page.path,
-                        section.title,
-                        section.index,
-                      ])}
-                      id={`${page.path} ${String(section.index)}`}
-                      breakdowns={section.blocks.some(({ block }) =>
-                        tilesBreakDown(inputsOf(block.kpi_tiles)),
-                      )}
-                      title={section.title}
-                      hint={section.hint}
-                      anchor={anchors.get(section.index)}
-                      left={
-                        print !== null &&
-                        section.blocks.length > 0 &&
-                        section.blocks.every(({ index }) =>
-                          print.empty.has(
-                            `${String(section.index)}.${String(index)}`,
-                          ),
-                        )
-                      }
-                      dashboard={dashboard}
-                      guide={guide}
-                      interactive={
-                        !guide &&
-                        controls !== undefined &&
-                        exportFormat === undefined
-                      }
-                    >
-                      {sectionRows(section, dashboard).map((row) => {
-                        const rendered = row.blocks.map(
-                          ({ name, inputs, index }) => (
-                            <PageBlock
-                              key={`${name}${String(index)}`}
-                              blocks={blocks}
-                              name={name}
-                              inputs={inputs}
-                              place={{ section: section.index, block: index }}
-                              metricSearch={metricSearch}
-                              areas={page.areas}
-                              recordTypes={page.record_types}
-                              hasNaming={hasNaming}
-                              filters={filters}
-                              filtered={page.filters.length > 0}
-                              parameter={parameter}
-                              theme={theme}
-                              actions={actions}
-                            />
-                          ),
-                        );
-                        return row.metrics > 0 ? (
-                          // Tiles that share a grid share one download.
-                          <BlockCsv
-                            key={row.key}
-                            name={section.title ?? "Numbers"}
-                            inputs={NO_INPUTS}
-                            className="col-span-full -mb-2"
-                          >
-                            <div
-                              data-metric-count={row.metrics}
-                              className="dashboard-metrics col-span-full"
+                      <div
+                        className={
+                          bar
+                            ? "fill-title"
+                            : guide
+                              ? "min-w-0 grow basis-[min(100%,18rem)] [overflow-wrap:anywhere]"
+                              : "page-head-title"
+                        }
+                      >
+                        {title}
+                      </div>
+                      {headerActions}
+                      {tabsInHead && tabs}
+                      {filtersInHead && controls}
+                    </header>
+                  )}
+                </Fragment>
+              ))}
+              {waiting}
+              {waiting === undefined && selectedSections.length === 0 && (
+                <EmptyState title="This page has no sections">
+                  Add a section to the page's file to show something here.
+                </EmptyState>
+              )}
+              {waiting === undefined && sections.length > 0 && (
+                <PageFailureNotices>
+                  <div
+                    className={
+                      guide
+                        ? "block-stack prose flex flex-col"
+                        : "block-stack flex flex-col"
+                    }
+                  >
+                    {sections.map((section) => (
+                      <ReportSection
+                        key={JSON.stringify([
+                          page.path,
+                          section.title,
+                          section.index,
+                        ])}
+                        id={`${page.path} ${String(section.index)}`}
+                        breakdowns={section.blocks.some(({ block }) =>
+                          tilesBreakDown(inputsOf(block.kpi_tiles)),
+                        )}
+                        title={section.title}
+                        hint={section.hint}
+                        anchor={anchors.get(section.index)}
+                        left={
+                          print !== null &&
+                          section.blocks.length > 0 &&
+                          section.blocks.every(({ index }) =>
+                            print.empty.has(
+                              `${String(section.index)}.${String(index)}`,
+                            ),
+                          )
+                        }
+                        dashboard={dashboard}
+                        guide={guide}
+                        interactive={
+                          !guide &&
+                          controls !== undefined &&
+                          exportFormat === undefined
+                        }
+                      >
+                        {sectionRows(section, dashboard).map((row) => {
+                          const rendered = row.blocks.map(
+                            ({ name, inputs, index }) => (
+                              <PageBlock
+                                key={`${name}${String(index)}`}
+                                blocks={blocks}
+                                name={name}
+                                inputs={inputs}
+                                place={{ section: section.index, block: index }}
+                                metricSearch={metricSearch}
+                                areas={page.areas}
+                                recordTypes={page.record_types}
+                                hasNaming={hasNaming}
+                                filters={filters}
+                                filtered={page.filters.length > 0}
+                                parameter={parameter}
+                                theme={theme}
+                                actions={actions}
+                              />
+                            ),
+                          );
+                          return row.metrics > 0 ? (
+                            // Tiles that share a grid share one download.
+                            <BlockCsv
+                              key={row.key}
+                              name={section.title ?? "Numbers"}
+                              inputs={NO_INPUTS}
+                              className="col-span-full -mb-2"
                             >
-                              <DashboardTiles.Provider value={true}>
-                                {rendered}
-                              </DashboardTiles.Provider>
-                            </div>
-                          </BlockCsv>
-                        ) : (
-                          rendered
-                        );
-                      })}
-                    </ReportSection>
-                  ))}
-                </div>
-              </PageFailureNotices>
-            )}
+                              <div
+                                data-metric-count={row.metrics}
+                                className="dashboard-metrics col-span-full"
+                              >
+                                <DashboardTiles.Provider value={true}>
+                                  {rendered}
+                                </DashboardTiles.Provider>
+                              </div>
+                            </BlockCsv>
+                          ) : (
+                            rendered
+                          );
+                        })}
+                      </ReportSection>
+                    ))}
+                  </div>
+                </PageFailureNotices>
+              )}
+            </div>
           </div>
-        </div>
-      </HintsDrawn.Provider>
-    </PageDefinition.Provider>
+        </HintsDrawn.Provider>
+      </PageDefinition.Provider>
+    </CsvScope>
   );
 }
 

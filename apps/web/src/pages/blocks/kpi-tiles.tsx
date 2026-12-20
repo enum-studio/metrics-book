@@ -81,7 +81,7 @@ import {
 } from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
-import { useCsvLines } from "./block-csv";
+import { CsvInPlace, useCsvLines } from "./block-csv";
 import { SeeRowsButton } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -548,6 +548,9 @@ function TileView({
           target={pageTarget(metric, { label, filters, parameter })}
         />
       )}
+      <span className="tile-csv">
+        <CsvInPlace />
+      </span>
       {limited && about !== undefined && drawn && (
         <div className="tile-hint">
           <Hint about={label} description={about}>

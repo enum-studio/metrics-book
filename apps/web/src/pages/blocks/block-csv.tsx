@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -17,6 +18,40 @@ type Part = { order: number; headings: string; body: string };
 const Report = createContext<
   ((key: string, part: Part | null) => void) | undefined
 >(undefined);
+
+/** Where a figure offers its block's download in its own corner. */
+type Placed = {
+  name: string;
+  /** The file, once a figure has reported lines. */
+  text: (() => string) | undefined;
+  /** The first figure to claim shows it; returns the release. */
+  claim: (id: string) => () => void;
+  first: string | undefined;
+};
+const Place = createContext<Placed | undefined>(undefined);
+
+/**
+ * The block's download in a figure's own corner, such as a tile's, so it
+ * takes no row of its own. Only the first figure of the block that asks
+ * shows it; the block then draws no row above.
+ */
+export function CsvInPlace() {
+  const placed = useContext(Place);
+  const id = useId();
+  const claim = placed?.claim;
+  useEffect(() => claim?.(id), [claim, id]);
+  if (placed?.text === undefined || placed.first !== id) return null;
+  return <DownloadText name={`${placed.name}.csv`} text={placed.text} />;
+}
+
+/** A page drawn inside a block, such as a place opened on a map, keeps its own downloads. */
+export function CsvScope({ children }: { children: ReactNode }) {
+  return (
+    <Report.Provider value={undefined}>
+      <Place.Provider value={undefined}>{children}</Place.Provider>
+    </Report.Provider>
+  );
+}
 
 /**
  * Puts what a figure shows into its block's CSV for as long as it is drawn.
@@ -86,29 +121,48 @@ export function BlockCsv({
       return next;
     });
   }, []);
-  if (outer !== undefined) return children;
-  const drawn = [...parts.values()].sort(
-    (left, right) =>
-      left.order - right.order || left.body.localeCompare(right.body),
+  const [claims, setClaims] = useState<readonly string[]>([]);
+  const claim = useCallback((id: string) => {
+    setClaims((before) => [...before, id]);
+    return () => {
+      setClaims((before) => before.filter((one) => one !== id));
+    };
+  }, []);
+  const drawn = useMemo(
+    () =>
+      [...parts.values()].sort(
+        (left, right) =>
+          left.order - right.order || left.body.localeCompare(right.body),
+      ),
+    [parts],
   );
   const [first] = drawn;
+  const text = useMemo(
+    () =>
+      offered && first !== undefined
+        ? () => first.headings + drawn.map((part) => part.body).join("")
+        : undefined,
+    [offered, first, drawn],
+  );
+  const placed = useMemo(
+    () => ({ name, text, claim, first: claims[0] }),
+    [name, text, claim, claims],
+  );
+  if (outer !== undefined) return children;
   return (
     <Report.Provider value={report}>
-      {offered && first !== undefined && (
-        <div
-          data-block-csv=""
-          className={`flex justify-end ${className}`}
-          data-screen-only=""
-        >
-          <DownloadText
-            name={`${name}.csv`}
-            text={() =>
-              first.headings + drawn.map((part) => part.body).join("")
-            }
-          />
-        </div>
-      )}
-      {children}
+      <Place.Provider value={placed}>
+        {text !== undefined && claims.length === 0 && (
+          <div
+            data-block-csv=""
+            className={`flex justify-end ${className}`}
+            data-screen-only=""
+          >
+            <DownloadText name={`${name}.csv`} text={text} />
+          </div>
+        )}
+        {children}
+      </Place.Provider>
     </Report.Provider>
   );
 }
