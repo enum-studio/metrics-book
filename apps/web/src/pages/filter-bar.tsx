@@ -48,6 +48,7 @@ import {
 } from "./narrowing";
 import { periodText } from "./print-mode";
 import { useOutside } from "./use-outside";
+import { useLabelOf } from "./value-label";
 import { useNameOf, useValueNames } from "./value-names";
 import { valueMatches } from "@metrics-book/charts";
 
@@ -230,6 +231,7 @@ function ValueList({
   const [showsAll, setShowsAll] = useState(false);
   const others = useContext(ChosenContext);
   const nameOf = useNameOf();
+  const labelOf = useLabelOf();
   const field = filter.dimension ?? "";
   const tree = useQuery(treeQuery);
   const datasets = tree.data?.datasets.map((each) => each.name) ?? [];
@@ -313,7 +315,7 @@ function ValueList({
               );
             }}
           />
-          <span className="min-w-0 truncate">{nameOf(each, field)}</span>
+          <span className="min-w-0 truncate">{labelOf(each, field)}</span>
           {marked.includes(each) && <span className="opt-stale">no match</span>}
         </label>
       ))}
@@ -338,7 +340,7 @@ function NeededList({
   keepsOne?: boolean;
 }) {
   const { name, dimension = name, choices } = filter;
-  const nameOf = useNameOf();
+  const labelOf = useLabelOf();
   const others = useContext(ChosenContext).filter((each) => each.name !== name);
   const asks =
     others.length > 0 && choices !== undefined && filter.narrowed !== false;
@@ -384,7 +386,7 @@ function NeededList({
                 );
               }}
             />
-            <span className="min-w-0 truncate">{nameOf(key, dimension)}</span>
+            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
             {mark}
           </label>
         ) : (
@@ -398,7 +400,7 @@ function NeededList({
               choose([key]);
             }}
           >
-            <span className="min-w-0 truncate">{nameOf(key, dimension)}</span>
+            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
             {mark}
             {held && (
               <Check size={16} aria-hidden="true" className="opt-check" />

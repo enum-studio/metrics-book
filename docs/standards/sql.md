@@ -913,6 +913,20 @@ sentence; a status may need three.
 | `transaction_fee_excl_vat_eur` | Order payment-processing cost excluding VAT, in EUR; cash purchases in stores have zero cost. |
 | `landing_utm_campaign` | Campaign that brought the visit; unpaid visits have null, so most rows are empty; only populated values can join to ad spend. |
 
+Say what each value of a status or category means where it is worked out
+under the column's `meta`, in `value_descriptions`, so a reader can hover or tap a
+value on a page and read it: one or two sentences per stored value, at most 300
+characters, never over a column with a policy tag. The column description then
+names the values without repeating every meaning.
+
+```yaml
+- name: fulfillment_status
+  meta:
+    value_descriptions:
+      fulfilled: Every line of the order has shipped.
+      partial: Some lines have shipped and the rest are still to go.
+```
+
 - For a boolean, explain false as well as true.
 - For any nullable field, explain null.
 - For a status or category, enumerate all values and their meanings.

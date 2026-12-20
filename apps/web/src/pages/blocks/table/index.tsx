@@ -21,6 +21,7 @@ import {
   formatStatus,
   formatValue,
   isDecimal,
+  valueDescription,
   valueMatches,
 } from "@metrics-book/charts";
 import {
@@ -107,6 +108,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -219,6 +221,7 @@ function SplitTable({
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
   const nameOf = usePageNameOf();
+  const labelOf = usePageLabelOf();
   const valueNames = usePageValueNames();
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
@@ -712,9 +715,12 @@ function SplitTable({
     if (index === 0 && shownLabel !== undefined) {
       // The label reads in the first column; a row without one keeps its key.
       const name = text(row[shownLabel]);
+      // A row that opens a page has a link around it, which holds the keyboard
+      // and a held finger; any other row's name is a button of its own.
+      const alone = rowPage(row) === null;
       return name === ""
-        ? nameOf(text(row[column.name]), fieldOf(column.name))
-        : nameOf(name, fieldOf(shownLabel));
+        ? labelOf(text(row[column.name]), fieldOf(column.name), { alone })
+        : labelOf(name, fieldOf(shownLabel), { alone });
     }
     const refused = withheld(column);
     if (refused !== undefined) {
@@ -759,6 +765,18 @@ function SplitTable({
               },
             ),
           );
+    // A value the project described: its name, with its meaning on hover and tap.
+    if (
+      index === 0 &&
+      column.kind === "dimension" &&
+      !column.bar &&
+      (typeof value === "string" || typeof value === "boolean") &&
+      valueDescription(String(value), fieldOf(column.name), valueNames) !==
+        undefined
+    )
+      return labelOf(String(value), fieldOf(column.name), {
+        alone: rowPage(row) === null,
+      });
     if (column.bar && !asText) {
       const maximum = Math.max(
         0,

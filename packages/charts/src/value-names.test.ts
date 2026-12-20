@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 import cases from "./value-name-cases.json" with { type: "json" };
-import { valueMatches, valueName, valueNamerSource } from "./value-names.js";
+import {
+  valueDescription,
+  valueMatches,
+  valueName,
+  valueNamerSource,
+} from "./value-names.js";
 
 const CATEGORY = cases.field;
 const names = {
@@ -54,4 +59,22 @@ test("a frame's script names values with the same function", () => {
   expect(valueNamerSource({ a: { names: { b: "</script>" } } })).not.toContain(
     "</script>",
   );
+});
+
+test("a value's description is read by its stored value and field, never its name", () => {
+  const fields = {
+    "orders.status": {
+      names: { partial: "Part shipped" },
+      descriptions: { partial: "Some lines have shipped." },
+    },
+  } as const;
+  expect(valueDescription("partial", "orders.status", fields)).toBe(
+    "Some lines have shipped.",
+  );
+  expect(valueDescription("Part shipped", "orders.status", fields)).toBe(
+    undefined,
+  );
+  expect(valueDescription("partial", "orders.other", fields)).toBe(undefined);
+  expect(valueDescription("toString", "orders.status", fields)).toBe(undefined);
+  expect(valueDescription("partial", "__proto__", fields)).toBe(undefined);
 });

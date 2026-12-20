@@ -7,7 +7,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Added**
+
+- Value descriptions: a dbt column states what each of its stored values means under
+  `meta.value_descriptions`, and a reader can hover or tap the value on a page to read
+  it, in pivot headings, table rows, tile breakdowns and filter lists. A dimension that
+  passes the column through reads it, and one that is worked out declares its own in
+  `semantic/metric_values.yml` (`value_descriptions`). `get_page` lists them under "What
+  values mean" and `get_dataset` gives them for a field. `mb check` refuses
+  `value_descriptions.shape`, `.text`, `.unknown_field`, `.not_text`, `.two_sources` and
+  `policy_tags.value_descriptions_tagged`. The sample shop describes its fulfilment status.
 
 ## 0.5.26 (2026-12-19)
 

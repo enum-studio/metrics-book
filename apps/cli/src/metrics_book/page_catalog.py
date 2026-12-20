@@ -687,7 +687,9 @@ def page_catalog_json(project_root: Path) -> str:
         )
         if needed_names:
             figure_name_metrics[page.path] = sorted(needed_names)
-    value_names = named_fields(values, blocks)
+    value_names = named_fields(
+        values, blocks, value_descriptions(project_root, values, blocks)
+    )
     catalog: dict[str, Any] = {
         **({"value_names": value_names} if value_names else {}),
         **({"rows": rows} if (rows := chosen_rows(values)) else {}),
@@ -816,8 +818,32 @@ def page_catalog_json(project_root: Path) -> str:
     return json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
 
 
+def value_descriptions(
+    root: Path, values: dict[str, Any], blocks: Sequence[AmlBlock]
+) -> dict[str, dict[str, str]]:
+    """What each dimension's values mean, by `model.field`. Nothing when the
+    project's policy tags or dbt YAML cannot be read: a description is left out
+    rather than shown over a column that might carry a tag."""
+    from metrics_book.checks.policy_tags import tagged_fields
+    from metrics_book.project.policy_tags import dbt_columns, load_policy_tags
+    from metrics_book.semantic_rules.value_descriptions import described_fields
+
+    try:
+        tags = load_policy_tags(root)
+        columns = dbt_columns(root)[0]
+    except ProjectError:
+        return {}
+    fields = tagged_fields(tags, columns, blocks, None)
+    return {
+        name: each.descriptions
+        for name, each in described_fields(values, blocks, fields).items()
+    }
+
+
 def named_fields(
-    values: dict[str, Any], blocks: Sequence[AmlBlock]
+    values: dict[str, Any],
+    blocks: Sequence[AmlBlock],
+    descriptions: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """The dimensions whose values the reader's side cannot name or order by
     itself: those metric_values.yml names or orders, and text primary keys, whose
@@ -827,6 +853,7 @@ def named_fields(
     who may not see every one."""
     own = values.get("value_names", {})
     orders = values.get("value_order", {})
+    described = descriptions or {}
     fields = {
         f"{block.name}.{field.name}": field
         for block in blocks
@@ -839,6 +866,7 @@ def named_fields(
         if not (
             name in own
             or name in orders
+            or name in described
             or (key and not name.endswith(("_id", "_key", "_sk", "_sku")))
         ):
             continue
@@ -849,6 +877,7 @@ def named_fields(
                 **({"key": True} if key else {}),
                 **({"names": own[name]} if name in own else {}),
                 **({"order": orders[name]} if name in orders else {}),
+                **({"descriptions": described[name]} if name in described else {}),
             }
         )
     return named

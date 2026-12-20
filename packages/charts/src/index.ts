@@ -15,6 +15,7 @@ import { dateTimeFormat, numberFormat } from "./intl.js";
 
 export { dateTimeFormat, numberFormat } from "./intl.js";
 export {
+  valueDescription,
   valueMatches,
   valueName,
   valueNamerSource,

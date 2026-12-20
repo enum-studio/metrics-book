@@ -37,6 +37,24 @@
         }
       }
     },
+    "value_descriptions": {
+      "description": "What a stored value means, for a dimension that is worked out in the semantic layer, as model.field: {value: description}. A dimension that passes a dbt column through takes that column's meta.value_descriptions instead, and declaring both is refused. A description is one or two sentences of plain text, at most 300 characters. A reader sees it beside the value's name on hover or tap.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 200,
+        "propertyNames": { "minLength": 1 },
+        "additionalProperties": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      }
+    },
     "rows": {
       "description": "The columns the list of rows behind a number shows, in order, by the model one row stands for, as model: [model.field, ...]. A column may come from another model that each row finds one of. What the row adds follows on its own, and the CSV holds the key, the ids and the other columns too. mb metric columns shows what a model can take. metrics.<metric>.rows chooses for one metric alone. Without a choice the list shows the key, the date, the value and the model's own columns.",
       "$ref": "#/$defs/rows"

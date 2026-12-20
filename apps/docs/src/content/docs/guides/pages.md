@@ -89,6 +89,19 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       tv: TV
   ```
 
+- A reader can hover or tap a value and read what it means. Write the meaning once, on the dbt column where the value is made, and every dimension that passes the column through shows it. A text value takes one or two sentences of at most 300 characters, keyed by the stored value:
+
+  ```yaml
+  # transform/models/.../marts.yml
+  - name: fulfillment_status
+    meta:
+      value_descriptions:
+        fulfilled: Every line of the order has shipped.
+        partial: Some lines have shipped and the rest are still to go.
+  ```
+
+  A dimension that is worked out has no column to read, so it declares its own in `semantic/metric_values.yml` under `value_descriptions` as `model.field: {value: text}`. A dimension that reads a described column and also declares its own is refused with `value_descriptions.two_sources`, and a description over a field with a policy tag with `policy_tags.value_descriptions_tagged`. The text shows in pivot headings, table rows, tile breakdowns, filter lists, `get_page` ("What values mean") and `get_dataset`, never for a hidden field or one a reader's row rules limit.
+
 - To show one value of a field, limit the figure with `where`. A tile, a trend line or a table column takes it, so nobody adds a metric per value. Name a breakdown the metric offers in `semantic/metric_values.yml`, the same names `breakdown` takes, with one value or a list of up to 20 that means any of them. One to three names in a `where` must all hold. Write `true` or `false`, text or a number, as the field is; a date field is refused. `label` is required with `where`, because the number must never read as the whole metric, and it can rename a tile or a trend line on its own.
 
   ```yaml
