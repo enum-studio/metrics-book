@@ -88,7 +88,10 @@ free_port() {
 
 deploy() {
   local version=$1 dir port stamp
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION is a release such as 0.5.26, not $version"
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    say "VERSION is a release such as 0.5.26, not $version"
+    exit 2
+  }
   [ -n "$(docker image ls --quiet "$tools")" ] ||
     die "the tools image $tools is not on this host; build stack/dev/test.Dockerfile or set DEMO_TOOLS_IMAGE"
   [ -n "$(docker ps --quiet --filter "name=^${edge}$")" ] || die "the edge container $edge is not running"
@@ -100,9 +103,10 @@ deploy() {
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   dir=$root/$version-$stamp
   mkdir -p "$dir"
+  printf 'version=%s\nport=%s\n' "$version" "$port" > "$dir/stack.env"
   say "building $dir on port $port"
   in_tools -c "uv venv --quiet --python 3.13 $dir/venv && uv pip install --quiet --python $dir/venv/bin/python metrics-book==$version && $dir/venv/bin/python -I $here/demo_stack.py build $version $dir $port" > "$dir/deploy.log" 2>&1 ||
-    die "the stack in $dir did not start; $dir/deploy.log says why. The live demo is unchanged."
+    die "the stack in $dir did not start; $dir/deploy.log says why. The live demo is unchanged. Retire it with: $0 retire $dir"
   in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py check http://127.0.0.1:$port $version" ||
     die "the stack in $dir failed a visitor check; the live demo is unchanged. Retire it with: $0 retire $dir"
   switch "$dir" "$port" "$version"
@@ -123,7 +127,7 @@ switch() {
     --entrypoint sh "$image" -c \
     "caddy validate --adapter caddyfile --config /new > /tmp/validate 2>&1 || { cat /tmp/validate >&2; exit 1; }; cp -p /edge/$name /edge/$backup && cp /new /edge/$name" ||
     die "the new Caddyfile did not validate; nothing changed"
-  docker restart "$edge" > /dev/null
+  docker restart "$edge" > /dev/null || true
   local served='' tries=0
   while [ $tries -lt 20 ]; do
     served=$(curl --silent --insecure --max-time 5 --resolve "$host:443:127.0.0.1" "https://$host/health" || true)
@@ -135,7 +139,7 @@ switch() {
     *"\"version\":\"$version\""*) ;;
     *)
       docker run --rm --network none --volume "$folder:/edge" --entrypoint sh "$image" -c "cp -p /edge/$backup /edge/$name"
-      docker restart "$edge" > /dev/null
+      docker restart "$edge" > /dev/null || true
       die "the edge did not serve $version from $dir; the old Caddyfile is back"
       ;;
   esac
@@ -147,25 +151,33 @@ switch() {
   [ -z "$previous" ] || say "the previous stack $previous keeps running; once the new one is checked: $0 retire $previous"
 }
 
+# A stack folder under the root, resolved, or a refusal.
+stack_dir() {
+  local dir
+  dir=$(realpath -e -- "$1" 2> /dev/null) || die "$1 does not exist"
+  case $dir in "$root"/*/* | *[[:space:]]*) die "DIR must be a stack folder directly under $root, not $1" ;; "$root"/*) ;; *) die "DIR must be a stack under $root, not $1" ;; esac
+  [ -f "$dir/stack.env" ] || die "$dir holds no demo stack"
+  printf '%s\n' "$dir"
+}
+
 check() {
-  local dir=${1:-$(live_dir)} port version
-  [ -n "$dir" ] && [ -f "$dir/stack.env" ] || die "no stack to check: give a DIR under $root"
+  local dir port version
+  dir=$(stack_dir "${1:-$(live_dir)}")
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   version=$(sed -n 's/^version=//p' "$dir/stack.env")
   in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py check http://127.0.0.1:$port $version"
 }
 
 apply() {
-  local dir=${1:-$(live_dir)}
-  [ -n "$dir" ] && [ -f "$dir/stack.env" ] || die "no stack to apply to: give a DIR under $root"
+  local dir
+  dir=$(stack_dir "${1:-$(live_dir)}")
   in_tools -c "$dir/venv/bin/python -I $here/demo_stack.py apply $dir api anfra jobs"
   check "$dir"
 }
 
 switch_to() {
-  local dir=${1%/} port version
-  case $dir in "$root"/*) ;; *) die "DIR must be a stack under $root, not $dir" ;; esac
-  [ -f "$dir/stack.env" ] || die "$dir holds no demo stack"
+  local dir port version
+  dir=$(stack_dir "$1")
   check "$dir" || die "the stack in $dir failed a visitor check; the live demo is unchanged"
   port=$(sed -n 's/^port=//p' "$dir/stack.env")
   version=$(sed -n 's/^version=//p' "$dir/stack.env")
@@ -185,13 +197,17 @@ status() {
 }
 
 retire() {
-  local dir=${1%/}
-  case $dir in "$root"/*) ;; *) die "DIR must be a stack under $root, not $dir" ;; esac
-  [ -f "$dir/stack.env" ] || die "$dir holds no demo stack"
+  local dir port status=0
+  dir=$(stack_dir "$1")
   [ "$dir" != "$(live_dir)" ] || die "$dir is live; deploy another first"
-  grep -q "reverse_proxy 127.0.0.1:$(sed -n 's/^port=//p' "$dir/stack.env")\$" "$caddyfile" &&
-    die "the edge still points at $dir"
-  in_tools -c "cd $dir/project && MB_DEV_PORT=$(sed -n 's/^port=//p' "$dir/stack.env") $dir/venv/bin/mb dev reset --json"
+  port=$(sed -n 's/^port=//p' "$dir/stack.env")
+  [[ $port =~ ^[0-9]+$ ]] || die "$dir/stack.env names no port"
+  grep -q "reverse_proxy 127.0.0.1:$port\$" "$caddyfile" || status=$?
+  [ "$status" -eq 1 ] || die "the edge still points at $dir, or $caddyfile is unreadable"
+  # A build that failed before mb init or the wheel install has no stack to reset.
+  if [ -x "$dir/venv/bin/mb" ] && [ -f "$dir/project/stack.yml" ]; then
+    in_tools -c "cd $dir/project && MB_DEV_PORT=$port $dir/venv/bin/mb dev reset --json"
+  fi
   # Containers wrote some of the folder as their own users.
   docker run --rm --network none --user 0 --volume "$root:$root" --entrypoint rm "$tools" -rf "$dir"
   say "retired $dir"

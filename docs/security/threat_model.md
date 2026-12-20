@@ -10024,11 +10024,11 @@ as the `anonymous_access` check requires. It layers the demo's settings over
 origin, and `TRUSTED_PROXIES` naming only the edge network's gateway, through
 which Caddy's connections reach the api's loopback port. It shares a test host
 today, behind Caddy with `tls internal` and Cloudflare's Full mode.
-For go-live, the runbook's Harden the edge asks for a VM of its own, Cloudflare public TLS and a Traefik origin certificate with
+For go-live, the runbook's Harden the edge asks for a VM of its own, Cloudflare public TLS and a Cloudflare origin certificate in Caddy with
 Full (strict). Static assets may be cached; API, sign-in, HTML and cookie
 responses must bypass the cache. Persistent Docker-aware firewall rules must
-admit only Cloudflare's IPv4 and IPv6 ranges. Traefik must trust only those
-forwarders; api must trust only its actual Traefik peer. These controls prevent
+admit only Cloudflare's IPv4 and IPv6 ranges. Caddy must trust only those
+forwarders; api must trust only the edge network's gateway and those ranges. These controls prevent
 direct-origin bypass and preserve distinct client addresses for allowances.
 The api keeps an idle database connection five minutes, so one anonymous burst
 holds the connections it opened, at most each pool's maximum, for five minutes
@@ -10042,12 +10042,20 @@ reboot and direct-origin refusal checks, plus two independent networks proving
 one address's 429 leaves the other working. Go-live also requires
 a passing 1,800-second local flood in
 `docs/decisions/evidence/public_demo_flood.md`; the latest run failed.
-No flood is run through Cloudflare. The deploy needs only Docker on the demo
-host, and the demo holds no credential to anything outside its own stack.
+No flood is run through Cloudflare. Running `stack/dev/demo.sh` takes
+membership of the docker group on the demo host, which is root on that host:
+that membership is the deployment credential, maintainers hold it, and agents
+deploy only when a maintainer asks. The demo holds no credential to anything
+outside its own stack. Any process on the host that reaches the api's loopback
+port arrives from the trusted gateway and can set the client address that
+allowances and `audit_event` record, so the host runs only maintainers' and
+this repository's code. The deploy pins the wheel's own version from PyPI, but
+its transitive dependencies resolve at deploy time; installing them from the
+release's lock with hashes is open work.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
-per address, queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
+per address by default (the demo sets 360), queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
 files take from their own allowance instead, `ANONYMOUS_LIMITS.assets`, 1,200
 per minute per address: a cold visit to a rich page loads 108 of them, which
 spent the whole request allowance and refused the page's own `/report-frame`

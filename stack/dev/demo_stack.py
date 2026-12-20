@@ -6,9 +6,9 @@ an anonymous visitor.
     demo_stack.py check URL VERSION        the visitor checks on a stack's loopback port
 
 It runs in the tools container with the Python of the wheel's own environment,
-DIR/venv, so `build` uses that release's `mb` and its compose command. Every
-check goes over HTTP as a visitor with no credential; nothing runs inside a
-container. Prints one JSON line per stage.
+DIR/venv, so `build` uses that release's `mb` and its compose command, and
+`mb dev run` starts the chain as mb dev does. Every check goes over HTTP as a
+visitor with no credential. Prints one JSON line per stage.
 """
 
 import json
@@ -19,7 +19,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
+
+from metrics_book.commands.dev import executor, workspace_here
+from metrics_book.dev.monitoring import PREVIEW_ENV_FILE
+from metrics_book.dev.stack import existing_stack
 
 DATASET = "ecommerce_sales"
 ORDERS = "explore { measures { number_of_orders } }"
@@ -65,19 +70,15 @@ def prepare(project: Path) -> None:
     project secret declarations, viewer only, every template file as shipped."""
     stack = project / "stack.yml"
     search = re.compile(r"^search:\n(?:[ \t].*(?:\n|$))*", flags=re.M)
-    text = search.sub("", stack.read_text())
+    text, found = search.subn("", stack.read_text())
+    if found != 1:
+        raise SystemExit("stack.yml has no search mapping as mb init writes it")
     hourly = '  - job: chain\n    cron: "0 * * * *"\n'
     if text.count(hourly) != 1:
         raise SystemExit("stack.yml does not schedule the chain as mb init writes it")
     stack.write_text(
         text.replace(hourly, f'  - job: chain\n    cron: "{CHAIN_CRON}"\n')
     )
-    import yaml
-
-    secrets = project / "secrets.yml"
-    entries = yaml.safe_load(secrets.read_text()) or []
-    kept = [e for e in entries if e.get("name") != "REPORT_PREVIEW_PRIVATE_JWK"]
-    secrets.write_text(yaml.safe_dump(kept, sort_keys=False))
     (project / "access/anonymous.yml").write_text("version: 1\nroles: [viewer]\n")
     # Read by api's compose interpolation; gitignored, as mb init writes it.
     (project / ".env.local").write_text("ALLOW_ANONYMOUS_ACCESS=1\n")
@@ -88,14 +89,7 @@ def prepare(project: Path) -> None:
 def recreate(project: Path, override: Path, services: list[str]) -> None:
     """Recreates services with the demo's settings over the dev overlay, through
     the same compose command mb dev uses."""
-    from metrics_book.commands.dev import executor, workspace_here
-
     os.chdir(project)
-    from dataclasses import replace
-
-    from metrics_book.dev.monitoring import PREVIEW_ENV_FILE
-    from metrics_book.dev.stack import existing_stack
-
     stack = existing_stack(workspace_here(), executor)
     # mb dev up wrote the preview key for jobs; keep handing it over.
     if (project / PREVIEW_ENV_FILE).is_file():
@@ -145,7 +139,6 @@ def build(version: str, folder: str, port: str) -> None:
     mb = str(root / "venv/bin/mb")
     status("wheel", version=json.loads(run([mb, "--version", "--json"], root)))
     project = root / "project"
-    (root / "stack.env").write_text(f"version={version}\nport={port}\n")
     owner = os.environ.get("DEMO_CODE_OWNER", "@mbrummerstedt")
     init = [mb, "init", str(project), "--name", "metrics_book_demo"]
     run([*init, "--code-owner", owner, "--json"], root)
@@ -164,7 +157,7 @@ def chain(mb: str, project: Path) -> None:
     """One chain to its end, through mb dev run, waiting while the stopped one
     is still counted as running."""
     deadline = time.monotonic() + CHAIN_TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
+    while (left := int(deadline - time.monotonic())) > 0:
         done = subprocess.run(
             [
                 mb,
@@ -173,7 +166,7 @@ def chain(mb: str, project: Path) -> None:
                 "chain",
                 "--wait",
                 "--timeout",
-                str(CHAIN_TIMEOUT_SECONDS),
+                str(left),
                 "--json",
             ],
             cwd=project,
@@ -229,6 +222,16 @@ def request(
         return 0, {}, b""
 
 
+def as_json(body: bytes) -> dict:
+    """A response body as JSON, or empty when it is not, so a check reports
+    it rather than stopping."""
+    try:
+        value = json.loads(body or b"{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def order_count(url: str) -> int:
     code, _, body = request(
         url, "/api/v1/query", method="POST", body={"dataset": DATASET, "aql": ORDERS}
@@ -250,7 +253,7 @@ def check(url: str, version: str) -> None:
             failures.append(name)
 
     code, _, body = request(url, "/health")
-    health = json.loads(body or b"{}")
+    health = as_json(body)
     expect(
         "health",
         code == 200 and health.get("version") == version,
@@ -259,10 +262,10 @@ def check(url: str, version: str) -> None:
         git_sha=health.get("git_sha"),
     )
     code, _, body = request(url, "/api/v1/me")
-    me = json.loads(body or b"{}")
+    me = as_json(body)
     expect(
         "me_anonymous",
-        code == 200 and me.get("kind") == "anonymous",
+        code == 200 and me.get("kind") == "anonymous" and me.get("may_admin") is False,
         code=code,
         kind=me.get("kind"),
         may_admin=me.get("may_admin"),
@@ -272,7 +275,7 @@ def check(url: str, version: str) -> None:
     code, _, body = request(url, "/api/v1/shell")
     expect("shell", code == 200, code=code)
     code, _, body = request(url, PAGE)
-    page = json.loads(body or b"{}") if code == 200 else {}
+    page = as_json(body) if code == 200 else {}
     inputs = (page.get("data_freshness") or {}).get("inputs") or []
     # The sample holds no records, and a records type nobody wrote to has no
     # load time, so the page counts it as behind. It is named, not refused.
@@ -313,7 +316,7 @@ def check(url: str, version: str) -> None:
         code, _, _ = request(
             url, path, method=method, body={} if method == "POST" else None
         )
-        expect(f"refused {method} {path}", code in (401, 403, 404), code=code)
+        expect(f"refused {method} {path}", code in (401, 403), code=code)
     code, _, _ = request(
         url, "/api/v1/me", headers={"Authorization": "Bearer not-a-token"}
     )

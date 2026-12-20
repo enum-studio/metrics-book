@@ -44,12 +44,12 @@ A public deployment must qualify its configured rates under the flood run.
 
 `stack/dev/demo.sh` runs on the demo's Docker host as a user in the docker group, from any core checkout that has it.
 The host needs Docker, git, a Caddy container with host networking in front of the api, and a tools image with Python 3.13, uv, git and the docker CLI: the test image built from `stack/dev/test.Dockerfile` is one.
-Every `mb` command runs in a throwaway container of that image on the host's Docker; nothing runs inside a stack's containers.
+Every `mb` command runs in a throwaway container of that image on the host's Docker. Only `mb dev run`, which starts a chain, reaches into the stack's own containers, as it does on any dev stack.
 
 Each stack lives in its own folder under `DEMO_ROOT` (default `/srv/demo`), named for its version and start time, and holds:
 
 - `venv/`: `metrics-book==<version>` from PyPI, so the stack runs the released core images from `ghcr.io/enum-studio`.
-- `project/`: `mb init` with `--code-owner`, then `mb templates install ecommerce`, opened exactly as the `anonymous_access` check allows. `stack.yml` loses its `search` mapping, `secrets.yml` its `REPORT_PREVIEW_PRIVATE_JWK` entry, `access/anonymous.yml` names the viewer role, and `.env.local` sets `ALLOW_ANONYMOUS_ACCESS=1`. Every template file stays as shipped.
+- `project/`: `mb init` with `--code-owner`, then `mb templates install ecommerce`, opened exactly as the `anonymous_access` check allows. `stack.yml` loses its `search` mapping and runs the chain daily, `access/anonymous.yml` names the viewer role, and `.env.local` sets `ALLOW_ANONYMOUS_ACCESS=1`. Every template file stays as shipped.
 - `demo.override.json`: compose settings layered over `mb dev up`'s overlay. Dev sign-in off, `PUBLIC_BASE_URL` set to the public origin, `TRUSTED_PROXIES` set to the edge network's gateway (the address Caddy's connections arrive from through the published loopback port), the browsing allowance, and CPU caps for api (2) and anfra (4).
 - `stack.env` (version and port), `deploy.log` (one JSON line per stage) and the `Caddyfile` it serves.
 
@@ -69,8 +69,8 @@ stack/dev/demo.sh deploy 0.5.27
 ```
 
 It builds a new stack beside the live one on the next free loopback port from 18790 and recreates api, anfra and jobs with the demo's settings, which stops the chain `mb dev up` started seconds into its load.
-It then runs the first chain to its end with `mb dev run chain --wait` (up to 40 minutes) and requires it to pass, and runs the visitor checks below on the new stack's port.
-Only when every check passes does it write a new Caddyfile, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
+It then runs the first chain to its end with `mb dev run chain --wait` (40 minutes in all, retries included) and requires it to pass, and runs the visitor checks below on the new stack's port.
+Only when every check passes does it write a new Caddyfile, the whole file, serving the demo host alone, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
 It then asks the edge for `/health` and requires the new version. If the edge does not serve it, the old Caddyfile goes back.
 The old stack keeps running. Check the new one through the public address, then remove the old one:
 
@@ -114,9 +114,10 @@ To take the demo off the internet, remove its DNS record in Cloudflare; do not s
 
 These controls are what the threat model's B11 asks of a demo on a VM of its own. The demo today shares a test host and its Caddy edge uses `tls internal` with Cloudflare's Full mode, so they are open go-live work.
 Caddy sees Cloudflare's addresses, not the visitor's: until it trusts Cloudflare's ranges and forwards the visitor's address, visitors behind one Cloudflare location share one address's allowance.
+`stack/dev/demo.sh` writes the whole Caddyfile on every switch, so the certificate and trust settings below go into its `switch` function, not into the file by hand.
 
 1. In Cloudflare DNS, create the demo record pointing to this server and enable the proxied cloud.
-2. Install an origin certificate for that hostname in Traefik and select [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/).
+2. Install a Cloudflare origin certificate for that hostname in Caddy, in place of `tls internal`, and select [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/).
 3. Cache static CSS, JavaScript, fonts and icons using [Cloudflare's static caching](https://developers.cloudflare.com/cache/get-started/). Bypass `/api/`, sign-in, HTML and responses carrying cookies.
 4. Restrict origin HTTP and HTTPS to [Cloudflare's published IPv4 and IPv6 ranges](https://www.cloudflare.com/ips/). Refresh both lists when Cloudflare changes them.
 
@@ -124,12 +125,12 @@ Docker-published traffic bypasses ufw, so put the ingress rule in [`DOCKER-USER`
 For the public interface only, allow ESTABLISHED,RELATED traffic, allow new TCP traffic to the origin's original destination ports 80/443 from those ranges, then drop all remaining forwarded inbound traffic.
 Use conntrack's `--ctorigdstport`, since DNAT has already changed the destination port.
 Apply equivalent IPv6 rules or disable public IPv6 and omit AAAA records.
-Keep api loopback-only outside the proxy network; restrict host INPUT too if Traefik uses host networking.
+Keep the api on its loopback port; Caddy uses host networking, so restrict host INPUT to the same ranges too.
 Persist the reviewed rules in a root-owned systemd oneshot with `After=docker.service` and `PartOf=docker.service`, enabled at boot and reapplied after Docker starts.
 Verify the rules after reboot and from outside Cloudflare: direct-origin requests must fail while the proxied hostname works.
 
-Set Traefik's [`forwardedHeaders.trustedIPs`](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers) on its public entrypoints to only the same Cloudflare ranges; leave insecure trust disabled.
-Set api's `TRUSTED_PROXIES` to Traefik's actual peer address or narrow network, never all addresses.
+Set Caddy's [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies) server option to only the same Cloudflare ranges, so it keeps the visitor's address in `X-Forwarded-For`.
+Set the api's `TRUSTED_PROXIES` to the edge network's gateway and those ranges, never all addresses: the api walks `X-Forwarded-For` from the right past trusted hops.
 Otherwise every visitor counts as one address and per-address allowances collapse.
 Check from two independent networks: exhaust one address's allowance, confirm it gets 429 with `Retry-After`, and confirm the other still succeeds.
 Do not spoof forwarding headers as a substitute for this check.
