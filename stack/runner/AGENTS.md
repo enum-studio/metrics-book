@@ -144,8 +144,9 @@ Standards: `docs/standards/python.md`; `docs/standards/pipelines.md` and
 - Prune has warehouse-owner DROP power. Only reviewed warehouse_drops.yml
   entries permit a drop, with quoted RESTRICT statements and one transaction
   per entry. In the raw lake a whole schema goes with CASCADE, and only when
-  nothing but dlt's own tables is in it: a view or a macro holds the entry. Run history, tags and dlt metadata never authorize another schema.
-  Report a warehouse commit with uncertain app evidence honestly.
+  nothing but dlt's own tables is in it: a view or a macro holds the entry.
+  Run history, tags and dlt metadata never authorize another schema. Report a
+  warehouse commit with uncertain app evidence honestly.
 - Ops results are one bounded redacted ops/result step. Plans are sensitive;
   generic work reports hold no SQL. Bench uses sample only, one isolated role,
   scale at most 10, 900 seconds and no paid embeddings.

@@ -186,7 +186,7 @@ def destination(
             refused.code,
             field="raw_lake",
             value=str(place.folder),
-            rule=f"The raw lake could not be opened: {refused.message}.",
+            rule=f"The raw lake could not be opened: {refused.message.rstrip('.')}.",
             suggestion="Ask a person to check the raw lake's folder beside the "
             "build file; mb ops doctor says whether its last copy worked.",
         ) from None
@@ -219,7 +219,7 @@ def copy_is_due(context: "JobContext") -> bool:
     row = context.connection.execute(
         "select max(s.started_at) filter (where s.status = 'passed'), "
         "max(s.started_at) from run_step s join run r on r.id = s.run_id "
-        "where s.name = %s and r.trigger <> 'bench'",
+        "where s.name = %s and s.kind = 'dbt_build' and r.trigger <> 'bench'",
         (STEP,),
     ).fetchone()
     copied, tried = row if row else (None, None)

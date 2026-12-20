@@ -180,8 +180,7 @@ def held_statement(
 
 
 def measure_statement(alias: str, schema: str, table: str) -> str:
-    """Rows and a checksum of every column. `hash(t)` would hash a column named
-    t alone."""
+    """Rows and a checksum of every column."""
     where = f"{name(alias)}.{name(schema)}.{name(table)}"
     return f"select count(*), sum(hash(*COLUMNS(*))) from {where}"
 

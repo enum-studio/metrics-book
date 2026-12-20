@@ -46,10 +46,18 @@ def test_a_copy_is_due_a_week_after_the_last_and_a_day_after_a_try(
     with psycopg.connect(database.url("migrator"), autocommit=True) as owner:
         for trigger, status, days in steps:
             run = uuid4()
+            bench = trigger == "bench"
+            # The database holds a bench run to its own job and a scale.
             owner.execute(
-                "insert into run(id,job,trigger,git_sha,status) "
-                "values(%s,%s,%s,%s,'passed')",
-                (run, "bench" if trigger == "bench" else "transform", trigger, SHA),
+                "insert into run(id,job,trigger,git_sha,status,scale) "
+                "values(%s,%s,%s,%s,'passed',%s)",
+                (
+                    run,
+                    "bench" if bench else "transform",
+                    trigger,
+                    SHA,
+                    1 if bench else None,
+                ),
             )
             owner.execute(
                 "insert into run_step(run_id,name,kind,started_at,wall_ms,status) "
