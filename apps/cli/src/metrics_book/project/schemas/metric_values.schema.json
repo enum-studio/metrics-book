@@ -38,7 +38,7 @@
       }
     },
     "value_descriptions": {
-      "description": "What a stored value means, for a dimension that is worked out in the semantic layer, as model.field: {value: description}. A dimension that passes a dbt column through takes that column's meta.value_descriptions instead, and declaring both is refused. A description is one or two sentences of plain text, at most 300 characters. A reader sees it beside the value's name on on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice.",
+      "description": "What a stored value means, for a dimension that is worked out in the semantic layer, as model.field: {value: description}. A dimension that passes a dbt column through takes that column's meta.value_descriptions instead, and declaring both is refused. A description is one or two sentences of plain text, at most 300 characters. A reader sees it beside the value's name on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice.",
       "type": "object",
       "propertyNames": {
         "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
