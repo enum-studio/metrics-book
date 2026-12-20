@@ -21,6 +21,7 @@ export function CsvButton({
       type="button"
       className="icon-button disabled:cursor-default disabled:opacity-50"
       data-screen-only=""
+      data-csv=""
       aria-label={label}
       title={label}
       disabled={disabled || busy}
@@ -52,6 +53,7 @@ export function CsvLink({
       href={href}
       download={name}
       data-screen-only=""
+      data-csv=""
       aria-label={about ?? LABEL}
       title={LABEL}
     >
