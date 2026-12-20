@@ -25,7 +25,7 @@ from . import (
     planning,
     service,
 )
-from .history import ANCHOR, History, excl_vat, stream
+from .history import ANCHOR, MAX_SCALE, History, excl_vat, stream
 
 type Rows = list[dict[str, Any]]
 
@@ -126,8 +126,11 @@ def source(
 
     Each resource yields its rows in pages and can be read once: once dlt has
     extracted a table, nothing holds its rows any more."""
-    if scale <= 0:
-        raise ValueError(f"scale must be above 0, got {scale}")
+    if not 0 < scale <= MAX_SCALE:
+        raise ValueError(
+            f"scale must be above 0 and at most {MAX_SCALE}, got {scale}: an "
+            "order number holds up to 9,999 orders a day"
+        )
     if end_date is None:
         end = datetime.now(UTC).date() - timedelta(days=1)
     else:

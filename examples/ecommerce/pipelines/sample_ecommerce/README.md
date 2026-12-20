@@ -24,7 +24,7 @@ None. There are no secrets.
 | Argument | Default | Meaning |
 |---|---|---|
 | `seed` | `42` | Seeds every generator. |
-| `scale` | `1.0` | Multiplies orders and customers, and what follows from them: lines, refunds, returns, fulfillments, complaints. Spend and session counts scale with them, and so does the stock: units on hand and received follow the sales, and a small run stocks fewer variants. Products, variants, campaigns and the session grid keep their size. |
+| `scale` | `1.0` | Above 0 and at most 10, since an order's number holds 9,999 orders a day. Multiplies orders and customers, and what follows from them: lines, refunds, returns, fulfillments, complaints. Spend and session counts scale with them, and so does the stock: units on hand and received follow the sales, and a small run stocks fewer variants. Products, variants, campaigns and the session grid keep their size. |
 | `end_date` | yesterday in UTC | ISO date of the last day; the history is the 1,095 days up to and including it. |
 
 In a container they come from `SOURCES__SAMPLE_ECOMMERCE__SEED`,
@@ -87,6 +87,9 @@ keeps reaching yesterday while the past stays put:
   from 25% to 50% from 1 June until January's budget resets it. Structural
   ones happen once: footwear list prices rise 8% on 1 March 2025, and Meta's
   tracking change comes on 1 November 2025.
+- The catalog is fixed: products launch up to 30 June 2026 and are
+  discontinued up to 30 September 2026, so a window that ends later shows no
+  newer launches or discontinuations.
 - The window's first day still moves with `end_date`, so the sample replaces
   its tables where a real source merges: a merge never deletes, so the day
   that left the window would stay behind.
@@ -119,7 +122,8 @@ keeps reaching yesterday while the past stays put:
   never ship.
 - A returning customer's first order can lie before the window, so a customer
   whose first order has left the window counts as new on their next one. That
-  shows only in the window's first months.
+  next order comes within 120 days of the window's start, so new-customer
+  counts by day differ between runs only in the window's first 120 days.
 - Gift card lines carry the shipping country's VAT rate like any other line,
   and gift cards have no stock.
 - Stock follows the scale: a warehouse carries a variant expected to sell at

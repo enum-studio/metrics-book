@@ -23,6 +23,7 @@ from . import marketing
 from .catalog import CATEGORY_WEIGHTS, Catalog, Customer, Variant, new_customer
 from .history import (
     ANCHOR,
+    CLOCK_UNITS,
     CUSTOMER_LIFETIME_DAYS,
     ONLINE_CHANNEL_WEIGHTS,
     ONLINE_CHANNELS,
@@ -200,7 +201,8 @@ def _new_customers(
             index = (day - history.planned).days
             horizon = min(len(history.clock), index + CUSTOMER_LIFETIME_DAYS)
             while True:
-                target = history.clock[index] + rng.triangular(*GAP)
+                gap = round(rng.triangular(*GAP) * CLOCK_UNITS)
+                target = history.clock[index] + gap
                 index = bisect_left(history.clock, target, index + 1, horizon)
                 if index >= horizon:
                     break

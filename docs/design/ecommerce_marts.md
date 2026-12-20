@@ -210,7 +210,7 @@ cancelled orders included.
 | Column | Type | From | Meaning |
 |---|---|---|---|
 | `order_id` | varchar | `order_id` | Primary key. |
-| `order_number` | bigint | `order_number` | The number the customer sees, from 1001. |
+| `order_number` | bigint | `order_number` | The number the customer sees; in the sample the day as `yyyymmdd` and the order's number that day, such as `202611030057`. |
 | `customer_id` | varchar | `customer_id` | |
 | `order_created_timestamp` | ts | `created_at` | When the order was placed. |
 | `order_created_date` | date | `created_at` | The UTC day it was placed. |

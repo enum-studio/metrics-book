@@ -182,3 +182,27 @@ def test_orders_placed_and_refunds_paid_are_the_same_on_every_shared_day(
     assert sum(before[d] for d in settled) > 0
     for day in settled:
         assert before[day] == after[day], day
+
+
+def test_new_customers_by_first_order_in_the_window_hold_after_its_first_120_days(
+    runs: tuple[Rows, Rows, date],
+) -> None:
+    """The marts call a customer new on their first order inside the window, so
+    a customer whose first order has left it is new again at their next order.
+    That next order is one gap at most after the window's start, and the gap is
+    under 120 days, so from then on both runs count the same new customers."""
+    earlier, later, earlier_end = runs
+
+    def new_customers(rows: Rows) -> Counter[date]:
+        first: dict[str, date] = {}
+        for o in sorted(rows["orders"], key=lambda o: o["created_at"]):
+            if not o["is_test"] and o["customer_id"] is not None:
+                first.setdefault(o["customer_id"], o["created_at"].date())
+        return Counter(first.values())
+
+    before, after = new_customers(earlier), new_customers(later)
+    days = shared_days(earlier_end)
+    settled = [d for d in days if d >= days[0] + timedelta(SETTLE_DAYS)]
+    assert sum(before[d] for d in settled) > 0
+    for day in settled:
+        assert before[day] == after[day], day

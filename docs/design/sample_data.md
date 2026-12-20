@@ -44,9 +44,14 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
   date and the number within the day. Every pattern sits at a calendar date
   counted from a fixed anchor, Monday 2 January 2023. State that crosses days
   looks back a bounded number of days, so where the window starts changes no
-  day inside it: a returning customer comes from a cohort day up to two years
-  back, whose size depends on that day alone, and stock starts at each
-  variant's count, every two years, before the window. Restocks are planned
+  row of a day inside it: a returning customer comes from a cohort day up to
+  two years back, whose size depends on that day alone, and stock starts at
+  each variant's count, every two years, before the window. One count still
+  moves with the window's start: the marts call a customer new on their first
+  order inside the window, so a customer whose first order has left it counts
+  as new at their next one. That next order comes within 120 days of the
+  window's start, so new-customer counts by day can differ between runs only
+  in the window's first 120 days. Restocks are planned
   from the sales of the weeks ahead, so the generator makes orders for 56
   days after `end_date` that it never writes.
 - What "closed" means. Totals by event date (orders placed, refunds paid,
@@ -72,6 +77,13 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
   stocks fewer variants and warehouses: a warehouse carries a variant it
   expects to sell at least 1.2 units of a year at the run's scale, from its
   product's launch, and sells none it does not carry.
+- `scale` is above 0 and at most 10; `source()` refuses any other. An order's
+  number is its day and a four-digit number within the day, and the busiest
+  day holds about 400 orders at scale 1.
+- The catalog is fixed: products launch from 2 January 2023 to 30 June 2026
+  and are discontinued up to 30 September 2026. A window that ends later shows
+  no newer launches or discontinuations, so it holds fewer launches than the
+  default one; its closed days hold all the same.
 - No network access, no secrets.
 - Every resource is `write_disposition="replace"`, since every run makes
   the whole window again and its first day moves, with the primary key below and column
@@ -391,8 +403,10 @@ conversion rate base package. Same size at every scale.
 
 Patterns sit at calendar dates, so a day reads the same in every run.
 Seasonal ones repeat every year, so the last twelve months always show each;
-structural ones happen once, inside the window until late 2027. Each has a
-test that finds it.
+structural ones happen once: the footwear price rise of 1 March 2025 stays in
+the window until an end date of 27 February 2028, and Meta's tracking change
+of 1 November 2025 until one of 30 October 2028. Each has a test that finds
+it.
 
 - **Weekly**: online orders peak Sunday and Monday evening; store orders
   peak on Saturday.

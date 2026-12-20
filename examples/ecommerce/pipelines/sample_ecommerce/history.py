@@ -20,11 +20,15 @@ ANCHOR = date(2023, 1, 2)
 HISTORY_DAYS = 1095
 # Over 1,095 days on the curve.
 ORDERS_AT_SCALE_ONE = 85_300
+# An order number is the day and its ordinal, with room for 9,999 orders a day.
+# The busiest day holds about 390 orders at scale 1, so 10 keeps well clear.
+MAX_SCALE = 10.0
 # A customer's last order comes at most this long after their first.
 CUSTOMER_LIFETIME_DAYS = 730
-# Stock is counted from the yearly count before the window, and a discontinued
-# variant's leftover stays until the yearly count after its last day.
-STOCK_LOOKBACK_DAYS = 2 * 728 + 14
+# Stock is counted every two years (104 weeks) and a variant's chain starts at
+# its count at least two weeks before the window's first Monday, so at most 105
+# weeks before the window: its first week's sales are the earliest it reads.
+STOCK_LOOKBACK_DAYS = 105 * 7
 # Restocks are planned from the sales of the weeks ahead, so orders are made
 # for these days after end_date too; none of them is emitted.
 LOOKAHEAD_DAYS = 56
@@ -116,6 +120,18 @@ ONLINE_MEAN = _mean(ONLINE_WEEKDAY)
 STORE_MEAN = _mean(STORE_WEEKDAY)
 
 
+# Millionths of an average day: the unit of the demand clock.
+CLOCK_UNITS = 1_000_000
+
+
+def clock_weight(day: date) -> int:
+    """A day's share of an average day on the demand clock, in CLOCK_UNITS: a
+    function of the date alone, whatever the scale or the window."""
+    online = (1 - STORE_SHARE) * ONLINE_WEEKDAY[day.weekday()] / ONLINE_MEAN
+    store = STORE_SHARE * STORE_WEEKDAY[day.weekday()] / STORE_MEAN
+    return round(season(day) * (online + store) * CLOCK_UNITS)
+
+
 class History:
     """The window and the days around it the generator makes.
 
@@ -135,13 +151,15 @@ class History:
         per_day = ORDERS_AT_SCALE_ONE * scale / HISTORY_DAYS
         self.online_per_day = per_day * (1 - STORE_SHARE) / ONLINE_MEAN
         self.store_per_day = per_day * STORE_SHARE / STORE_MEAN
-        # The demand clock: a day's share of an average day, summed from
-        # `planned`. Customers come back a number of average days later.
+        # The demand clock: a day's share of an average day in millionths,
+        # summed from `planned`. Customers come back a number of average days
+        # later. The shares are whole numbers, so the clock between two days
+        # is the same whatever `planned` is.
         span = (self.last - self.planned).days + CUSTOMER_LIFETIME_DAYS + 1
-        self.clock: list[float] = []
-        total = 0.0
+        self.clock: list[int] = []
+        total = 0
         for n in range(span):
-            total += self.expected(self.planned + timedelta(days=n)) / per_day
+            total += clock_weight(self.planned + timedelta(days=n))
             self.clock.append(total)
 
     def online_expected(self, day: date) -> float:

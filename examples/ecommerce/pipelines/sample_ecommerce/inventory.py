@@ -61,7 +61,7 @@ CARRY_UNITS = 1.2
 COUNT_CYCLE_WEEKS = 104
 # The best seller's restocks cover its sales this many days ahead.
 HERO_COVER_DAYS = 42
-# The Monday of one of its yearly counts: in October, after the stock-out.
+# The Monday of one of its counts, every two years: in October, after the stock-out.
 HERO_COUNT = date(2024, 10, 14)
 WAREHOUSES = ("wh_cph", "wh_stores")  # by whether the stores sell it
 
@@ -168,7 +168,7 @@ def _monday(week: int) -> date:
 
 
 class _Chain:
-    """One variant in one warehouse, Monday by Monday, from its yearly count
+    """One variant in one warehouse, Monday by Monday, from its count
     before the window."""
 
     def __init__(
