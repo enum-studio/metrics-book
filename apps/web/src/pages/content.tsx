@@ -704,6 +704,9 @@ function PageBody({
             <div
               className={guide ? "guide-reading" : "contents"}
               data-pdf={exportFormat === "pdf" ? "" : undefined}
+              data-picture={
+                exportFormat === "png" && only !== undefined ? "" : undefined
+              }
               data-print={print === null ? undefined : ""}
             >
               {guide && <OnThisPage entries={contents} folded={false} />}

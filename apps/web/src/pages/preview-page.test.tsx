@@ -265,6 +265,8 @@ it("draws a block's picture alone with its title and the words of the page's fil
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
   // No download icon or other control in the picture.
   expect(block?.querySelector("[data-download]")).toBeNull();
+  // Any control that is left is hidden by the picture's rule.
+  expect(document.querySelector("[data-picture]")).not.toBeNull();
 });
 
 it("prints a statement page from the same single read: print mode asks the API for nothing more", async () => {

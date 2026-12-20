@@ -25,6 +25,11 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   width: calc(215.9mm - 32mm);
 }
 
+/* A block's picture is a screenshot: no control of the screen is in it. */
+[data-picture] [data-screen-only] {
+  display: none !important;
+}
+
 @media print {
   .print-only {
     display: block;
