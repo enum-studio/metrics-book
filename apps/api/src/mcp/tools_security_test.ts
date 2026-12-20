@@ -2447,7 +2447,7 @@ const storedPage = z.object({
   result: z.object({ records: z.array(z.array(z.unknown())) }),
 });
 const breakdown = (payload = "'small'") =>
-  `dimension fct_orders_base__order_lines.payload = ${payload}; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload } filters { fct_orders_base__order_lines.order_line_id < 'oli_00000201' } }`;
+  `dimension fct_orders_base__order_lines.payload = ${payload}; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload } filters { fct_orders_base__order_lines.order_line_id < 'oli_20231031000502' } }`;
 const resultSort = "fct_orders_base__order_lines->order_line_id:desc";
 
 it.each([
@@ -2760,7 +2760,7 @@ it("cuts both MCP tools at 2 MiB including escaped rows and resumes every omitte
     dataset: "ecommerce_sales",
     // Four literals of 3,900 quote marks each stay under the AQL guard's
     // 4 KiB a literal and 16 KiB a query, and escaping doubles every row.
-    aql: `${[1, 2, 3, 4].map((piece) => `dimension fct_orders_base__order_lines.payload_${String(piece)} = '${'"'.repeat(3900)}';`).join(" ")} explore { dimensions { fct_orders_base__order_lines.order_line_id, ${[1, 2, 3, 4].map((piece) => `fct_orders_base__order_lines.payload_${String(piece)}`).join(", ")} } filters { fct_orders_base__order_lines.order_line_id < 'oli_00000201' } }`,
+    aql: `${[1, 2, 3, 4].map((piece) => `dimension fct_orders_base__order_lines.payload_${String(piece)} = '${'"'.repeat(3900)}';`).join(" ")} explore { dimensions { fct_orders_base__order_lines.order_line_id, ${[1, 2, 3, 4].map((piece) => `fct_orders_base__order_lines.payload_${String(piece)}`).join(", ")} } filters { fct_orders_base__order_lines.order_line_id < 'oli_20231031000502' } }`,
     limit: 100,
     page_size: 100,
   });

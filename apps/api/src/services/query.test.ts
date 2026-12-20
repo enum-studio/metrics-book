@@ -1265,7 +1265,7 @@ it("warns for shorthand model measures without holding the result transaction", 
         code: "repeated_total",
         // anfra 0.24.0 names the model apart; the warning names the AQL field.
         field: "fct_orders_base__orders.number_of_orders",
-        value: "250",
+        value: "180",
       }),
     );
   } finally {

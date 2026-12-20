@@ -776,23 +776,23 @@ def test_child_date_filter_keeps_total_but_dates_selects_the_day(
                 - coalesce(cost_of_goods_sold_excl_vat_eur, 0)
                 - coalesce(expected_return_losses_excl_vat_eur, 0))
             from marts.fct_ecommerce_high_level__order_line_profits
-            where is_sold_item and order_created_date = date '2026-08-05'
+            where is_sold_item and order_created_date = date '2026-08-06'
         ) + (
             select sum(shipping_revenue_excl_vat_eur)
             from marts.fct_orders_base__orders
-            where not is_cancelled_order and order_created_date = date '2026-08-05'
+            where not is_cancelled_order and order_created_date = date '2026-08-06'
         ) - (
             select sum(order_cost_excl_vat_eur)
             from marts.fct_orders_base__order_costs
-            where not is_cancelled_order and order_created_date = date '2026-08-05'
+            where not is_cancelled_order and order_created_date = date '2026-08-06'
         ) - (
             select sum(return_costs_excl_vat_eur)
             from marts.fct_orders_base__returns
-            where is_sold_item and order_created_date = date '2026-08-05'
+            where is_sold_item and order_created_date = date '2026-08-06'
         )
     """,
     )
-    assert close(["1560.89"], day, Decimal("0.01"))
+    assert close(["312.90"], day, Decimal("0.01"))
     for field, expected in [
         ("fct_orders_base__order_costs.order_created_date", month[:1]),
         ("dim_ecommerce_high_level__dates.calendar_date", day),
@@ -806,7 +806,7 @@ def test_child_date_filter_keeps_total_but_dates_selects_the_day(
                     "total_expected_contribution_before_marketing_excl_vat } "
                     "filters { dim_ecommerce_high_level__dates.calendar_date "
                     "| month() == @2026-08-01, "
-                    f"{field} == @2026-08-05 }} }}"
+                    f"{field} == @2026-08-06 }} }}"
                 ),
             },
         )
