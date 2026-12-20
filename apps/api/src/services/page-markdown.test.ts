@@ -811,7 +811,7 @@ it("tells a capped map's total as a lower bound", async () => {
   expect(text).toContain("of more than 5,000 points by net_sales.");
 });
 
-it("writes a hint as a quote under the title or above the block it explains", async () => {
+it("writes a hint as a quote under the title or above the block it explains, its links as names", async () => {
   const { markdown } = reader();
   const text = await markdown(principal, {
     ...page,
@@ -829,8 +829,10 @@ it("writes a hint as a quote under the title or above the block it explains", as
   });
   expect(text).toMatch(/^# .+\n[^>]*\n> Read it monthly\.\n/u);
   expect(text).toContain(
-    "## Sales\n\n> First line.\n>\n> Second, on [[net_sales]].\n\nShown prose\n\n> Before VAT.\n\n|",
+    "## Sales\n\n> First line.\n>\n> Second, on Net sales.\n\nShown prose\n\n> Before VAT.\n\n|",
   );
+  expect(text).not.toContain("[[");
+  // The definitions below still give the key a name stands for.
   expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
 });
 

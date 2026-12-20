@@ -4,6 +4,7 @@
  */
 
 import { ACRONYM_WORDS } from "./acronyms.js";
+import { namedReferences } from "./index.js";
 
 /**
  * What the api sends about those dimensions, by `model.field`: the project's
@@ -102,7 +103,10 @@ export function valueDescription(
   fields: ValueNames = {},
 ): string | undefined {
   const about = Object.hasOwn(fields, field) ? fields[field] : undefined;
-  return about?.descriptions && Object.hasOwn(about.descriptions, value)
-    ? about.descriptions[value]
-    : undefined;
+  const text =
+    about?.descriptions && Object.hasOwn(about.descriptions, value)
+      ? about.descriptions[value]
+      : undefined;
+  // A `[[metric]]` link in a description reads as a name, as on any one line.
+  return text === undefined ? undefined : namedReferences(text);
 }

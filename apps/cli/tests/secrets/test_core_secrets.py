@@ -173,6 +173,7 @@ NOT_SECRETS = {
     "MB_DEMO_PAGE_READS": "the pages the public demo reads at once",
     "MB_DEMO_REQUESTS_PER_MINUTE": "one address's request cap on the public demo",
     "MB_DEMO_QUERIES_PER_MINUTE": "one address's query cap on the public demo",
+    "MB_DEMO_MIN_FREE_DISK_PERCENT": "the public demo's free disk floor",
     "HOME": "the container user's home directory",
     "TMPDIR": "the container's temporary directory",
 }

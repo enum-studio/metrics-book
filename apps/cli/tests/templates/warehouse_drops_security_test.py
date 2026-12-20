@@ -93,9 +93,14 @@ def test_template_drop_removes_both_dlt_datasets(
         dataset_name="raw_sample_ecommerce",
         pipelines_dir=str(tmp_path / "dlt"),
     )
-    pipeline.run(
-        source(seed=42, scale=0.01, end_date="2026-10-24")
-    ).raise_on_failed_jobs()
+    # The sample merged before 0.5.27, and a project that loaded it then still
+    # holds the staging dataset that merge left; the drop must remove it too.
+    # The sample replaces now, which leaves no staging dataset of its own: the
+    # staging_exists=False cases stand for a project that only ever replaced.
+    loaded = source(seed=42, scale=0.01, end_date="2026-10-24")
+    for resource in loaded.resources.values():
+        resource.apply_hints(write_disposition="merge")
+    pipeline.run(loaded).raise_on_failed_jobs()
     # The published budget record type's table, as the load job writes it.
     # Postgres cases share a server; dlt would trust an earlier case's schema.
     with warehouse.prune_session(write=True) as connection:

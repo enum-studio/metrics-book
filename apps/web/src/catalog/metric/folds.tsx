@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
+import { namedReferences } from "@metrics-book/charts";
 import { sentence } from "../../shell/text";
-import { words } from "../formula/formula";
 import type { Metric } from "./queries";
 import { sectionText, sortedMoves, type SectionMetric } from "./sections";
 
@@ -13,11 +13,7 @@ type Label = (key: string) => string | undefined;
  * Only paired emphasis and backticks go; a lone `_`, `>` or `#` stays.
  */
 export function firstSentence(text: string, label?: Label) {
-  const plain = text
-    .replace(
-      /\[\[([^\]]+)\]\]/gu,
-      (_, key: string) => label?.(key) ?? sentence(words(key)),
-    )
+  const plain = namedReferences(text, label)
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
     .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/gu, "$2")
     .replace(/\*(?=\S)([^*]+?)(?<=\S)\*/gu, "$1")

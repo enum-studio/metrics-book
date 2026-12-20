@@ -18,6 +18,26 @@ Each release gets an entry here, newest first, with what it adds, what it change
   `value_descriptions.shape`, `.text`, `.unknown_field`, `.not_text`, `.two_sources`, `.key_collision`, `.hidden`, `.unquoted_key` and
   `policy_tags.value_descriptions_tagged`. The sample shop describes its fulfilment status.
 
+**What changes without a choice**
+
+- A metric link in a description reads as the metric's name wherever the description is
+  shown as one line: the hover on a tile, chart or table name, search results, catalog
+  lists, lineage, report lists and the Markdown export. It used to show `[[metric_key]]`.
+  The MCP `search` and `get_dataset` summaries read the same way; `get_metric` still
+  gives the full description with its keys.
+
+**Fixed**
+
+- The sample shop's data stays right when its chain runs on another day. Each run regenerates the whole history up to yesterday, and the sample now replaces its raw tables instead of merging into them, so no rows of an earlier day's history stay behind. The history is placed by its distance from yesterday, so a run on another day is another history: the sample's past days, closed periods included, change from one run day to the next. It is sample data, not a ledger.
+- A record type nobody has written to no longer reads as behind. Records replace their tables on every load, so the freshness of a page or metric now counts a load of an empty type as current. An empty `budget` in the sample shop no longer holds the freshness pill at "budget is behind".
+- A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
+
+**After you upgrade**
+
+- If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/__init__.py` and its README among them, and their digests in `templates.lock.yml`. Where you edited either file, make the same change by hand. An open demo must hold both unedited: its `anonymous_access` check compares them byte for byte with the installed template.
+- The first chain after that replaces every raw sample table, which drops the rows earlier merges left behind. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, so it follows without `full_refresh`.
+- `raw_sample_ecommerce_staging`, which merges used, stays until `mb templates remove ecommerce --sample-only` drops it with the sample.
+
 ## 0.5.26 (2026-12-19)
 
 Project format 4. To upgrade: `mb upgrade 0.5.26`.

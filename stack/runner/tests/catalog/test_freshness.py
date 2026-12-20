@@ -58,6 +58,9 @@ def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
     load(2, "shop", 0)
     load(1, "other", 3)
     load(2, "other", 1, failed=True)
+    # Records replace their tables, so an empty record type's load counts.
+    load(1, "records", 2)
+    load(2, "records", 0)
     bench = new_run("bench", "bench")
     step(bench, 2, "shop", "dlt_pipeline")
     step(bench, 2, "shop.orders", "dlt_resource", detail={"tables": {"orders": 90}})
@@ -91,6 +94,8 @@ def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
                 "raw_table:raw_shop.orders__items", "raw_table", "raw", "orders__items"
             ),
             Node("raw_table:raw_other.orders", "raw_table", "raw", "orders"),
+            Node("source:records", "source", "source", "records"),
+            Node("raw_table:raw_records.orders", "raw_table", "raw", "orders"),
             Node(
                 "dbt_model:orders",
                 "dbt_model",
@@ -120,6 +125,10 @@ def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
             },
             "raw_table:raw_shop.orders": {
                 "ingested_at": "2026-11-17T01:00:01Z",
+                "freshness_run_id": original,
+            },
+            "raw_table:raw_records.orders": {
+                "ingested_at": "2026-11-17T02:00:01Z",
                 "freshness_run_id": original,
             },
         }

@@ -17,7 +17,7 @@ import {
   nodeAttrs,
 } from "./catalog-shapes.js";
 import { catalogSync, type Queryable } from "./freshness.js";
-import { firstSentence, metricText } from "./metric-text.js";
+import { shortTextFor } from "./metric-text.js";
 import type { ReverseEtlCatalog } from "./pipeline-catalog.js";
 import { type DatasetCatalog } from "./query.js";
 import { ServiceError } from "./service-error.js";
@@ -358,7 +358,7 @@ export async function getLabel(
   const shown = await visibleLabelled(db, allowed, deps, principal, name);
   // A description's metric links are rewritten as the catalog's anchors are,
   // so a summary never names a metric the caller may not see.
-  const text = await metricText(db, allowed);
+  const short = await shortTextFor(db, allowed);
   const resources = [
     ...rows.map((row) => {
       const attrs = nodeAttrs.parse(row.attrs);
@@ -370,7 +370,7 @@ export async function getLabel(
         id: row.id,
         name: row.name,
         label: row.label,
-        summary: firstSentence(text(prose, row.id)) || null,
+        summary: short(prose, row.id) || null,
       };
     }),
     ...shown.map(({ kind, id, name, label, summary }) => ({

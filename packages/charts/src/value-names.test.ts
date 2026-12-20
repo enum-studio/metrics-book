@@ -78,3 +78,12 @@ test("a value's description is read by its stored value and field, never its nam
   expect(valueDescription("toString", "orders.status", fields)).toBe(undefined);
   expect(valueDescription("partial", "__proto__", fields)).toBe(undefined);
 });
+
+test("reads a metric link in a description as a name", () => {
+  const fields = {
+    "orders.status": { descriptions: { open: "Counted in [[open_orders]]." } },
+  };
+  expect(valueDescription("open", "orders.status", fields)).toBe(
+    "Counted in Open Orders.",
+  );
+});

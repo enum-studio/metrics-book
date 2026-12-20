@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import {
+  namedReferences,
   percentFormat,
   valueDescription,
   valueName,
@@ -3114,17 +3115,22 @@ export function createPageMarkdown(deps: Deps) {
         throw error;
       }
     }
-    /** The text with the definition of every metric it names or links. */
+    /**
+     * The text with the definition of every metric it names or links, each
+     * link read as the metric's name: the definitions below give its key.
+     */
     async function defined(
       text: string,
       named: { dataset: string; metric: string }[],
     ): Promise<NonNullable<Rendered>> {
+      const labels = new Map<string, string>();
       for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
         const name = match[1];
         if (!name) continue;
         const detail = await read(() =>
           deps.catalog.getMetric(principal, { name }),
         );
+        if (detail.label) labels.set(name, detail.label);
         if (detail.dataset) {
           const ref = { dataset: detail.dataset, metric: detail.name };
           named.push(ref);
@@ -3135,7 +3141,10 @@ export function createPageMarkdown(deps: Deps) {
         ref,
         detail: await metric(ref),
       }));
-      return { text, definitions };
+      return {
+        text: namedReferences(text, (key) => labels.get(key)),
+        definitions,
+      };
     }
     /** A hint as a quote, or null when it links a metric this reader may not see. */
     async function readHint(hint: string | undefined): Promise<Rendered> {

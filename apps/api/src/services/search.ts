@@ -11,7 +11,7 @@ import {
 } from "../embedding/embedder.js";
 import { recordQueryUsage } from "../embedding/usage.js";
 import type { ReadPool } from "./catalog.js";
-import { aliasLookup, distinctionOf, firstSentence } from "./metric-text.js";
+import { aliasLookup, distinctionOf, shortTextFor } from "./metric-text.js";
 import { nodeAttrs, summaryOf } from "./catalog-shapes.js";
 import { LABEL_NAME } from "../access/labels.js";
 import { catalogSync } from "./freshness.js";
@@ -340,6 +340,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
           allowed,
           resolvedReports,
         ]);
+        const short = await shortTextFor(client, [allowed, resolvedReports]);
         // The shared word index and vector contain the raw aliases. Replace the
         // affected documents for this reader before scoring and limiting hits.
         const words: Record<string, string> = {};
@@ -456,7 +457,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
               kind: row.kind,
               id: row.id,
               name: row.name,
-              summary: firstSentence(text(summaryOf(row, attrs), row.id)),
+              summary: short(summaryOf(row, attrs), row.id),
               aliases: attrs.aliases.map((alias) => text(alias, row.id)),
               // A dimension's section can be one dataset's text, and every
               // dataset that lists its model finds the dimension.
