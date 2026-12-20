@@ -17,7 +17,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- The sample shop's data stays right when its chain runs on another day. Each run regenerates the whole history up to yesterday, and the sample now replaces its raw tables instead of merging into them, so no rows of an earlier day's history stay behind. The history is placed by its distance from yesterday, so a run on another day is another history: the sample's past days, closed periods included, change from one run day to the next. It is sample data, not a ledger.
 - A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
+
+**After you upgrade**
+
+- If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/__init__.py` and its README among them, and their digests in `templates.lock.yml`. Where you edited either file, make the same change by hand. An open demo must hold both unedited: its `anonymous_access` check compares them byte for byte with the installed template.
+- The first chain after that replaces every raw sample table, which drops the rows earlier merges left behind. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, so it follows without `full_refresh`.
+- `raw_sample_ecommerce_staging`, which merges used, stays until `mb templates remove ecommerce --sample-only` drops it with the sample.
 
 ## 0.5.26 (2026-12-19)
 
