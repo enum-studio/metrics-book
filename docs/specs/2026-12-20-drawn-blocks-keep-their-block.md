@@ -187,6 +187,59 @@ The contract carries these rules, and the contract tests measure them:
   for every block and cached by the browser; a script stays under its size
   limit and loads no other code at run time.
 
+## Headless: the same contract without our screen
+
+A project that builds its own frontend (`access/apps.yml`), an agent reading
+`get_page`, and an export all read the same thing a drawing reads, so a
+drawing works in each of them without a second copy:
+
+- **The contract is the page read's answer.** `POST /api/v1/pages/{path}/read`
+  gives each block its `data`, `chosen`, `choices` and `contract`, in exactly
+  the shape `Anfra.block` has, under the person's access, row rules and masks.
+  Nothing a drawing reads exists only inside the app.
+- **A choice is a filter.** Every name `mb.choose` takes is a filter the page
+  read, `get_page`, `mb page export` and `mb pages plan` already take
+  (`table.0.1.by`, `table.0.1.open`, `trend.net_sales.grain`). A headless
+  frontend makes a choice by reading again with that filter; the app does the
+  same and writes it in the address. One vocabulary, so a shared link, an
+  export and an agent's call all land on the same view.
+- **Templates are plain functions.** A template is `draw(root, block, mb)`
+  that reads only the contract, shipped as a package beside the web app. The
+  app runs it in the page, the frame runs a project's script, and a headless
+  frontend imports the same function and passes its own `mb` (its `choose`
+  reads again with the filter; its `open` routes in its own app). The core's
+  look comes with it through the theme tokens, or the frontend passes its own.
+- **Every drawing says how it reads as text.** A template declares its marks as
+  rows for Markdown, `get_page`, the CSV and a PowerPoint table, so a block
+  read headless or by an agent is never empty because it is drawn.
+
+## Help for people who draw
+
+Whoever writes a drawing, a person or an agent, learns the contract from the
+CLI and gets told at once when a script steps outside it:
+
+- `mb help drawing`: the whole contract, per block kind, with a worked
+  example each. It is generated from the same schema the web app's contract
+  types come from, so the help cannot drift from what a script receives.
+- `mb blocks list --json` adds per block: whether it can be drawn, the
+  contract version, its data keys, its choices and the filter name each maps
+  to. `mb blocks contract table --json` prints the shape and a real
+  `Anfra.block` from the sample shop to write against.
+- `mb blocks templates` lists the core's templates and
+  `mb blocks copy table/ranked_bars` copies one into `blocks/` as a starting
+  point, as `mb templates copy` does for metrics.
+- `mb blocks try blocks/own.js --page sales/overview --block 0.1` runs the
+  drawing on the development stack against the page's read, in a real browser,
+  at 375 and 1280 wide, light and dark, and writes the pictures with its draw
+  times and anything it did outside the contract: a key it read that the
+  contract does not have, a layout read inside a draw loop, a host call on
+  hover, a height it never fitted. That is the picture the QA rule asks for,
+  before anything is deployed.
+- `mb check` reads each script for the contract: an unknown key of
+  `Anfra.block` (`blocks.contract_unknown_key`), a choice the block does not
+  offer (`blocks.choice_not_offered`), a script over its size, and, as a
+  warning, a contract version newer than the core it runs on.
+
 ## Sizing
 
 The decision in `docs/decisions/pages.md` ("Custom drawing keeps the declared
@@ -247,7 +300,9 @@ script.
 Each stage is one pull request that leaves every drawn block working.
 
 1. **The shared piece and tables.** `DrawnMarks` inside a block; `mb.onData`
-   and `pending`; `chosen`,
+   and `pending`; `mb help drawing`, contract fields in `mb blocks list`,
+   the `mb check` contract checks; the contract shape worked out once, in a
+   module the page read's answer can also carry; `chosen`,
    `mb.choose`, `mb.fit`, `mb.format`, `mb.tone`, `mb.tip`, `mb.meaning`,
    `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; the table drawn through
    it with splits, change, totals, withheld columns, open rows, notices, the

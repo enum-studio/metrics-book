@@ -456,7 +456,11 @@ it("draws a table's marks by its script inside the table, which keeps its switch
     first.data.columns.filter((each) => each.kind === "change"),
   ).toHaveLength(2);
   expect(first.data.totals).toBeDefined();
-  expect(first.data.csv).toBe("/api/v1/query-results/result.csv");
+  // A table with a change and a total has no one stored result: the drawing
+  // gets the rows it shows, written out.
+  expect(decodeURIComponent(first.data.csv)).toMatch(
+    /^data:text\/csv;charset=utf-8,.*Denmark/su,
+  );
   // A choice made on the drawing is the table's own, in its address.
   act(() => {
     expect(first.choose("split", "orders.campaign")).toBeUndefined();
