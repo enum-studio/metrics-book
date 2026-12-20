@@ -127,6 +127,31 @@ accepts.
 A drawn block never runs a query of its own. What it reads is what the block
 reads, decided, masked and audited as before.
 
+### Light and dark
+
+Every drawing works in both, with no work from the script, by the same two
+classes the app uses:
+
+- The frame's head holds both sets of tokens: the light ones on `:root` and
+  what differs in dark under `.dark`, as a report's blocks write them. The
+  bridge puts `.dark` on the frame's root and `color-scheme` beside it at mount,
+  and again on every change of theme. A drawing that colours with
+  `var(--mb-…)`, in its CSS or in an SVG `fill` or `stroke`, follows a change
+  at once, without drawing again.
+- A drawing that turns a token into a value in script, for a canvas or a
+  colour scale, reads `Anfra.theme` (scheme and tokens), which is current. A
+  change of theme calls its `mb.onData` listeners with the block, as a new
+  answer does, and starts a drawing that does not listen again, as with data.
+  A drawing therefore never shows one theme's colours in the other.
+- `mb check` warns with `blocks.literal_colour` where a script under `blocks/`
+  writes a colour (`#hex`, `rgb()`, `hsl()`, `oklch()` or a CSS colour name)
+  and suggests the token. The kit's chart palette covers what a drawing needs:
+  sequential, categorical, better and worse, axis and grid.
+- `mb blocks preview` draws a script on its sample answer in light and in dark;
+  the contract tests draw one script of each kind in both and check that a
+  mark's colour is the token of the theme shown.
+- The guide's section says to look at a drawing in both before it ships.
+
 ## A drawing keeps working as the core grows
 
 A project's drawings are written once and live for years; the core changes
@@ -265,8 +290,8 @@ Shipped as a guide (`mb help drawing`, the docs site, the managed block) and as
 - What the block already does around the drawing, so the script never redraws
   a title, a hint, a switch, a notice, a pager or a CSV button.
 - The data of each block, with an example answer.
-- Draw with the kit's tokens (`--anfra-*`), never literal colours or sizes;
-  check light and dark.
+- Draw with the kit's tokens (`--mb-*`), never literal colours or sizes, and
+  light and dark come free (see Light and dark).
 - Every mark gives its numbers on hover, tap and keyboard focus.
 - Quiet charts: a label on the last point of a line, the rest on hover.
 - Compare sizes fairly: beside a count, a share, a rate or a change.
@@ -304,7 +329,8 @@ Each stage is one pull request that leaves every drawn block working.
    the `mb check` contract checks; the contract shape worked out once, in a
    module the page read's answer can also carry; `chosen`,
    `mb.choose`, `mb.fit`, `mb.format`, `mb.tone`, `mb.tip`, `mb.meaning`,
-   `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; the table drawn through
+   `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; a theme change reaching
+   listening and non-listening drawings, and `blocks.literal_colour`; the table drawn through
    it with splits, change, totals, withheld columns, open rows, notices, the
    (?), CSV, large view and its height; the guide with the table section; the
    contract tests with the sample shop's table script.
