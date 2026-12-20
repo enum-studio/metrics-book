@@ -107,7 +107,7 @@ it("makes the headings of a pivot buttons only where a value has a meaning", () 
     </PageDefinition.Provider>,
   );
   expect(html).toMatch(
-    /<th scope="col"><span class="explained"><button[^>]*>Partial<\/button><\/span><\/th>/,
+    /<th role="columnheader" scope="col"><span class="explained"><button[^>]*>Partial<\/button><\/span><\/th>/,
   );
-  expect(html).toContain('<th scope="col">Fulfilled</th>');
+  expect(html).toContain('<th role="columnheader" scope="col">Fulfilled</th>');
 });
