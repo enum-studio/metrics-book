@@ -190,10 +190,9 @@
 }
 
 /* Inside the joined frame the heading starts where the tiles' labels do,
-   not at the frame's edge. */
+   not at the frame's edge, with the same room above and below it. */
 .kpi-titled[data-layout="joined"] > :is([data-kpi-title], .kpi-hinted) {
-  padding: calc(var(--mb-density-pad) * 0.75) calc(var(--mb-density-pad) * 0.75)
-    0;
+  padding: calc(var(--mb-density-pad) * 0.75);
 }
 
 .kpi-titled[data-layout="joined"] > .mb-kpi-row {
