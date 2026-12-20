@@ -50,6 +50,41 @@ export type DrawnChoices = {
   choose?: (name: string, value: unknown) => string | undefined;
 };
 
+/** What a running drawing gets when its block has a new answer or choice. */
+export type DrawingUpdate = {
+  data: unknown;
+  chosen: Readonly<Record<string, unknown>>;
+  choices: Readonly<Record<string, Offered>>;
+  /** A newer answer is being read; `data` is the last one. */
+  pending: boolean;
+};
+
+/**
+ * The line from a block to the drawing in its frame. A script that listens
+ * with `mb.onData` draws each update in place; one that does not is drawn
+ * again from the start, as before, so an older script keeps working.
+ */
+export class DrawingStream {
+  listening = false;
+  private emit: ((update: DrawingUpdate) => void) | undefined;
+  constructor(public current: DrawingUpdate) {}
+  attach(emit: (update: DrawingUpdate) => void) {
+    this.emit = emit;
+    this.listening = false;
+    return () => {
+      this.emit = undefined;
+      this.listening = false;
+    };
+  }
+  /** Sends the update; false when the drawing must start again to see it. */
+  send(update: DrawingUpdate) {
+    this.current = update;
+    if (!this.listening || this.emit === undefined) return false;
+    this.emit(update);
+    return true;
+  }
+}
+
 /** Whether a value is one a block offers for a choice. */
 export function offeredValue(offered: Offered | undefined, value: unknown) {
   return (

@@ -163,6 +163,13 @@ a title, a switch, a search box or a CSV button.
   `mb.choose("sort", "net_sales")`. The table writes the address and draws
   again with the new answer. A name or value the table does not offer is
   refused with the ones it does.
+- `mb.onData(draw)` draws each later answer or choice in place: the table
+  calls `draw(block)` with the new `data`, `chosen` and `choices`, in the same
+  document, so nothing reloads and the page does not move. Draw once at load,
+  then pass the same function: `draw(Anfra.block); mb.onData(draw)`. A script
+  that does not listen is started again for each answer, as before.
+- `Anfra.block.pending` is true while a newer answer is read; `data` is still
+  the last one. Dim the marks rather than clearing them.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
   to 2000 pixels, so it grows with its rows. Do not set `height: 100vh` on
   what you measure. A block with `height` keeps that height.

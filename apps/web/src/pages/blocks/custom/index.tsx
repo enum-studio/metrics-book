@@ -19,7 +19,7 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
-import { scriptText } from "../drawn-marks";
+import { DrawingStream, scriptText } from "../drawn-marks";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { usePageValueNames } from "../../value-names";
@@ -44,6 +44,8 @@ const frameHeight = (height: unknown) =>
 
 const NO_FONTS: OwnFonts = {};
 const NO_ACTIONS: never[] = [];
+const NO_CHOSEN: Readonly<Record<string, unknown>> = {};
+const NO_CHOICES: DrawnChoices["choices"] & object = {};
 const NO_DATASETS: Datasets = {};
 const NO_RECORDS: string[] = [];
 
@@ -73,14 +75,17 @@ export function CustomFrame({
   fonts = NO_FONTS,
   dateConditions,
   records = NO_RECORDS,
-  chosen,
-  choices,
+  chosen = NO_CHOSEN,
+  choices = NO_CHOICES,
   choose,
+  pending = false,
   ...props
 }: BlockProps &
   DrawnChoices & {
     script: string;
     data: unknown;
+    /** A newer answer is being read; `data` is the last one. */
+    pending?: boolean;
     datasets: Datasets;
     actions: readonly string[];
     /** The record types the script may read, for a signed-in person. */
@@ -125,14 +130,24 @@ export function CustomFrame({
   // sets one keeps it. Each new answer draws again and asks again.
   const [fitted, setFitted] = useState<number>();
   const fixed = typeof props.inputs.height === "number";
+  // A new answer or choice reaches a drawing that listens in place; the
+  // frame starts again only for one that does not.
+  const update = useMemo(
+    () => ({ data, chosen, choices, pending }),
+    [data, chosen, choices, pending],
+  );
+  const latest = useRef(update);
+  latest.current = update;
+  const stream = useRef<DrawingStream>(undefined);
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    const line = stream.current;
+    if (line === undefined || line.current === update) return;
+    if (!line.send(update)) setGeneration((count) => count + 1);
+  }, [update]);
   const drawnChoices = useMemo(
-    () => ({
-      chosen,
-      choices,
-      choose,
-      fit: fixed ? undefined : setFitted,
-    }),
-    [chosen, choices, choose, fixed],
+    () => ({ choose, fit: fixed ? undefined : setFitted }),
+    [choose, fixed],
   );
   useEffect(() => {
     if (!loaded) return;
@@ -152,6 +167,9 @@ export function CustomFrame({
       setError(refused instanceof Error ? refused : new Error(String(refused)));
       return;
     }
+    const given = latest.current;
+    const line = new DrawingStream(given);
+    stream.current = line;
     mounted.current = mountReport(
       body,
       definition,
@@ -164,13 +182,19 @@ export function CustomFrame({
         plugins: [
           blockPlugin(
             shared,
-            data,
+            given.data,
             actions,
             Object.keys(datasets),
             open,
             confirm,
             { records, offered },
-            drawnChoices,
+            {
+              ...drawnChoices,
+              chosen: given.chosen,
+              choices: given.choices,
+              pending: given.pending,
+              stream: line,
+            },
           ),
         ],
         queryInput: (dataset) => ({
@@ -202,16 +226,17 @@ export function CustomFrame({
     return () => {
       mounted.current?.unmount();
       mounted.current = undefined;
+      stream.current = undefined;
     };
   }, [
     loaded,
+    generation,
     name,
     script,
     look,
     fonts,
     datasets,
     shared,
-    data,
     actions,
     brand,
     dateConditions,
@@ -282,6 +307,7 @@ export function DrawnMarks({
   DrawnChoices & {
     script: string;
     data: unknown;
+    pending?: boolean;
   }) {
   const { brand, brandError, look, fonts } = useFrameLook();
   const viewer = usePageViewer(true);

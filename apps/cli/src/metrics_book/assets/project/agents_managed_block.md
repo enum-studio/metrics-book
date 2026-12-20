@@ -1580,8 +1580,8 @@ Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw 
 `blocks/step_chart.js`. A drawn `table` keeps its own switches, search, notes,
 CSV, (?) and large view, and its script draws only the rows: it reads the
 reader's choices in `Anfra.block.chosen`, makes one from a click with
-`mb.choose(name, value)` and fits its height with `mb.fit()`
-(`mb help reports`). Use `custom: {script: step_chart, datasets: [sales]}`
+`mb.choose(name, value)`, fits its height with `mb.fit()` and draws
+each new answer in place with `mb.onData(draw)` (`mb help reports`). Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`

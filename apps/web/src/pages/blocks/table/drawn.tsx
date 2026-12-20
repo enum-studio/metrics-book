@@ -15,11 +15,14 @@ export function DrawnTable({
   choices,
   choose,
   inputs,
+  pending,
   ...props
 }: BlockProps &
   Required<DrawnChoices> & {
     script: string;
     data: unknown;
+    /** A newer answer is being read; the drawing keeps the last one. */
+    pending: boolean;
   }) {
   // The frame draws again for a new answer or choice, not for every render of
   // the table, which builds these anew each time.
@@ -50,6 +53,7 @@ export function DrawnTable({
         chosen={given.chosen}
         choices={given.choices}
         choose={stable}
+        pending={pending}
       />
     </Suspense>
   );

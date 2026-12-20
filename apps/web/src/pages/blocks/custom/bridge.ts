@@ -14,6 +14,7 @@ import {
   DRAWING_CONTRACT,
   FIT_LEAST,
   FIT_MOST,
+  type DrawingStream,
   type DrawnChoices,
 } from "../drawn-marks";
 
@@ -79,10 +80,22 @@ export function blockPlugin(
   drawn: DrawnChoices & {
     /** Takes the height the drawing asks for; absent, the frame keeps its own. */
     fit?: (height: number) => void;
+    /** Carries later answers and choices to a drawing that listens. */
+    stream?: DrawingStream;
+    pending?: boolean;
   } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
-  const { chosen = {}, choices = {}, choose, fit } = drawn;
+  const {
+    chosen = {},
+    choices = {},
+    choose,
+    fit,
+    stream,
+    pending = false,
+  } = drawn;
+  // The choices the drawing sees now, which a streamed update may have moved.
+  const offeredNow = () => stream?.current.choices ?? choices;
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
@@ -92,6 +105,7 @@ export function blockPlugin(
     contract: DRAWING_CONTRACT,
     chosen,
     choices,
+    pending,
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
@@ -100,7 +114,22 @@ export function blockPlugin(
     host: {
       events: {
         failure: (value: unknown) => (value === true ? true : undefined),
+        listening: (value: unknown) => (value === true ? true : undefined),
       },
+      ...(stream !== undefined && {
+        mount(context) {
+          const detach = stream.attach((update) => {
+            context.emit("block.data", update);
+          });
+          const stop = context.on("block.listening", () => {
+            stream.listening = true;
+          });
+          return () => {
+            stop();
+            detach();
+          };
+        },
+      }),
       calls: {
         action: {
           frame: true,
@@ -136,8 +165,9 @@ export function blockPlugin(
           handler: (request: unknown) => {
             if (!record(request) || typeof request.name !== "string")
               throw forbidden("A choice needs a name and a value");
-            if (!(request.name in choices) || choose === undefined)
-              throw forbidden(choiceRefusal(choices, request.name));
+            const now = offeredNow();
+            if (!(request.name in now) || choose === undefined)
+              throw forbidden(choiceRefusal(now, request.name));
             if (!arrived() || !navigator.userActivation.isActive)
               throw forbidden(
                 "A choice requires transient user activation on the page",
@@ -195,8 +225,22 @@ export function blockPlugin(
       // The drawing's own height, unless it names one: the body holds what it drew.
       const fit = height => context.call("block.fit", {height: typeof height === "number" ? height : context.window.document.body.scrollHeight});
       const data = ${settings};
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, contract: data.contract });
-      context.provide({ ...data, action, open });
+      const block = { ...data, action, open };
+      // A drawing that listens draws each later answer in place, in the same
+      // document, so nothing reloads and the page does not move.
+      const listeners = [];
+      const onData = draw => {
+        if (typeof draw !== "function") throw new TypeError("mb.onData takes the function that draws");
+        listeners.push(draw);
+        if (listeners.length === 1) context.emit("listening", true);
+        return () => { const at = listeners.indexOf(draw); if (at >= 0) listeners.splice(at, 1); };
+      };
+      context.on("data", update => {
+        Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
+        for (const draw of [...listeners]) draw(block);
+      });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, contract: data.contract });
+      context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");

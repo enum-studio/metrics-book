@@ -1312,6 +1312,7 @@ function SplitTable({
               chosen={chosen}
               choices={offered}
               choose={pick}
+              pending={answer.isPlaceholderData}
             />
           );
         })();
