@@ -330,6 +330,34 @@ def test_exchanges_peak_with_the_footwear_size_returns(rows: Rows) -> None:
     assert spike >= 1.2 * baseline
 
 
+def test_every_whole_month_of_a_small_run_splits_its_returns_by_reason(
+    generate_rows: Callable[..., Rows],
+) -> None:
+    """At scale 0.01 the draws leave many months without a size return; the
+    kept returns give every whole month of the window an accepted
+    size_too_small return and an accepted return for another reason."""
+    small = generate_rows(seed=42, scale=0.01, end_date=END_DATE)
+    reasons: defaultdict[str, set[str]] = defaultdict(set)
+    for ret in small["returns"]:
+        if ret["status"] != "rejected":
+            reasons[ret["order_id"][4:10]].add(ret["reason"])
+    first = END_DATE - timedelta(days=1094)
+    month = date(first.year + first.month // 12, first.month % 12 + 1, 1)
+    months = []
+    while (
+        end := date(month.year + month.month // 12, month.month % 12 + 1, 1)
+    ) <= END_DATE:
+        months.append(month.strftime("%Y%m"))
+        month = end
+    assert len(months) == 35
+    lacking = [
+        (m, sorted(reasons[m]))
+        for m in months
+        if "size_too_small" not in reasons[m] or not reasons[m] - {"size_too_small"}
+    ]
+    assert lacking == []
+
+
 def test_stores_convert_about_a_fifth_of_their_visits_and_most_on_saturday(
     rows: Rows,
 ) -> None:

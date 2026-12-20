@@ -115,10 +115,10 @@ keeps reaching yesterday while the past stays put:
   though a customer record exists for each buyer.
 - Only a received return resolved as `refund` has a refund; an exchange or
   store credit leaves the order `paid`.
-- Every calendar month has an accepted `size_too_small` return and one for
-  another reason, so a small run's months split by return reason too. Where
-  the draws leave one out, the month's first delivered order with no return
-  sends a line back for it. Scales 0.1 and 1 draw both every month already.
+- Every whole calendar month in the window has an accepted `size_too_small`
+  return and one for another reason, so a small run's months split by return
+  reason too. Where the draws leave one out, the month's first delivered order
+  with no return sends a line back for it. Scales 0.1 and 1 draw both every month already.
 - Test orders come from four staff customers, `cus_000001` to `cus_000004`,
   and never ship. Every other customer's id is the day of their first order
   and its number that day, such as `cus_202611030057`; orders and their lines

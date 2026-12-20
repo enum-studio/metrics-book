@@ -458,9 +458,9 @@ window, and Meta's tracking change of 1 November 2025 up to one of 29 October
 - **Exchanges**: a footwear size return is exchanged about a third of the
   time, an apparel one a fifth, other returns rarely, so exchanges peak with
   the footwear size returns from 1 July.
-- **Kept returns**: every calendar month has an accepted `size_too_small`
-  return and an accepted return for another reason, so a month's returns
-  split by reason at any scale. Where the draws leave one out, the month's
+- **Kept returns**: every whole calendar month in the window has an accepted
+  `size_too_small` return and an accepted return for another reason, so a
+  month's returns split by reason at any scale. Where the draws leave one out, the month's
   first delivered order with no return and a line that can come back for it
   sends that line back, for `size_too_small` or else `changed_mind`. Scales
   0.1 and 1 draw both in every month already, so only smaller runs change.

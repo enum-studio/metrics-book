@@ -38,7 +38,7 @@ templates:
       pages/products/merchandising.yml: c4af39a479b519bc3cca1cf40cb2ad8231fd4ac8906286ae8488c9c3c85c64e4
       pages/products/overview.yml: afee240c9cee8e372e0376d1fa86c290e17bb861bad5dde86b10601bc07c1d41
       pages/products/reorder.yml: 8a9f5600746a930e43db650be40c9f033633d348f0c5db4aabd4972eeac70e7a
-      pipelines/sample_ecommerce/README.md: c01f6e6f1d80741e70c6bd7529eaf1318c3702a69e0432c4107142d3c02f3824
+      pipelines/sample_ecommerce/README.md: e99b928e15675400398c775a982ec1f6475d7e9d467ec97744d98888c0dbae2b
       pipelines/sample_ecommerce/__init__.py: 38496388b4b3b7f6c5d24bbbd41103489480183e8d6d50e94587e129e6f0b1b0
       pipelines/sample_ecommerce/after_sale.py: 41f990043188684234555e5f556da09d7b52131b358830db56003ddabb3246fd
       pipelines/sample_ecommerce/catalog.json: 2115d0608dffe82deeaf81ff17d90ccb5569ea14b3f7c037d4717ebcb2b6d0e0

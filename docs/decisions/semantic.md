@@ -1007,6 +1007,9 @@ the baseline. No new does-not-reach warning is added. The relationship walk adds
 451 shared-key warnings per warehouse: 48 keep the tested number and 403 change
 it. Both warehouses agree on every warning decision. All 2,374 silent unchanged
 pairs per warehouse have an asserted explanation in the generated list below.
+These counts and the list were measured on the sample before it was anchored to
+the calendar. The list has no row for `equal_shares`, which the anchored sample
+needs for `share_of_returns_exchanged` by `fct_orders_base__order_lines.vat_rate`.
 
 <!-- filter-oracle:begin -->
 
