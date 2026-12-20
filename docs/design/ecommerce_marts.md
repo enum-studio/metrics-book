@@ -1024,8 +1024,8 @@ September 2026 has 195 orders that went ahead, net sales before refunds of
 **24,984.96** EUR. The same total from `fct_orders_base__order_lines`, sum
 `net_sales_excl_vat_eur` less sum `refunds_excl_vat_eur` where `is_sold_item`
 and `order_created_date` in September, must match it on both warehouses.
-Rerun on 26 October 2026 on the three-year history, the raw tables and the
-duckdb marts agree on the sold lines and the total.
+On the three-year history at those settings, the raw tables and the duckdb
+marts agree on the sold lines and the total.
 
 The same month splits the way the template's metric tree needs, each part
 summed from the sold lines in the marts and, for the money, from the raw

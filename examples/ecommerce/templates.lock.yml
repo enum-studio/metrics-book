@@ -197,7 +197,7 @@ templates:
       transform/models/templates/ecommerce/base_packages/orders_base/marts/fct_orders_base__returns.sql: 1f2757326ac4cc72f0090e9731d93f596165bad25ac8cfe9fa3387d28970e73e
       transform/models/templates/ecommerce/base_packages/orders_base/marts/marts.yml: 66ecca79cf359e030bd1a996b13cba7a9a267505478b51cba25ca485875724c9
       transform/models/templates/ecommerce/base_packages/orders_base/staging/README.md: 6bef7251be10cec662f350ff2080909db50731766789c0c55ff233420c43811b
-      transform/models/templates/ecommerce/base_packages/orders_base/staging/sample_ecommerce.yml: eac32105913e95f45a5bb089dd3ad0122635e00aa823cb861f17b24cf341ea0f
+      transform/models/templates/ecommerce/base_packages/orders_base/staging/sample_ecommerce.yml: 66c2041b4c1ae6ac341f6c9c82cd5c9ad03887290a42ba9f919f627ca19ace74
       transform/models/templates/ecommerce/base_packages/orders_base/staging/staging.yml: 610cd8067d42804d23953052fe8ef80a0de9d1aa00e12f040be83033dca42bf1
       transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__fulfillments.sql: 05dbfcb1c541ecb7dc9e73a3d7ae5eb6562d717b9869f2ec3063ce18999ca382
       transform/models/templates/ecommerce/base_packages/orders_base/staging/stg_orders_base__order_discount_codes.sql: 05dbfcb1c541ecb7dc9e73a3d7ae5eb6562d717b9869f2ec3063ce18999ca382
@@ -303,7 +303,7 @@ templates:
       : 1b1552a0469536ee556781d3acba50c21822eae396e6b084e3cb4f53b98315c5
       transform/models/templates/ecommerce/high_level_packages/ecommerce_high_level/marts/marts.yml: 3abce01bbf0bf518fb5ffa2b1281a4e169bb49e44ce8d21af9f52304e875b8ff
       transform/models/templates/ecommerce/sources/records/sources.yml: 2c7b4d2b2514f0a4b17cdfebea16717a940220d2b46cf120991a64c98eb205c6
-      transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: 82212ecda46c3b3ff6dd65a4f6286ff4a8ca5b9dff31d597e6dd000d21ef1cbe
+      transform/models/templates/ecommerce/sources/sample_ecommerce/sources.yml: 2f63227107857999cc1c6beef7aac993ac5aa483dd7b125866ea8c1e03e918bf
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__macros_convert_known_amounts.sql: ed69d23d83e506be5789918aa294dd7904a777c8bd0d45aef991c07590be6dd9
       transform/tests/templates/ecommerce/conversion_rates_base/assert_conversion_rates_base__no_day_without_a_rate.sql: 756f07c90176c934523e8124393b52d5b24cf1e32817b78097e06e1eada74ed3
       transform/tests/templates/ecommerce/ecommerce_high_level/assert_ecommerce_high_level__complaint_orders_exist.sql: e757081ac78d14d1a880e4fde4f6ada74e65a480a5429b9d18df8303186bba97

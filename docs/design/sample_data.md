@@ -403,10 +403,11 @@ conversion rate base package. Same size at every scale.
 
 Patterns sit at calendar dates, so a day reads the same in every run.
 Seasonal ones repeat every year, so the last twelve months always show each;
-structural ones happen once: the footwear price rise of 1 March 2025 stays in
-the window until an end date of 27 February 2028, and Meta's tracking change
-of 1 November 2025 until one of 30 October 2028. Each has a test that finds
-it.
+structural ones happen once. A structural change shows while the 1,095-day
+window still holds the day before it: the footwear price rise of 1 March 2025
+shows up to an end date of 27 February 2028, while 28 February 2025 is in the
+window, and Meta's tracking change of 1 November 2025 up to one of 29 October
+2028, while 31 October 2025 is. Each has a test that finds it.
 
 - **Weekly**: online orders peak Sunday and Monday evening; store orders
   peak on Saturday.
