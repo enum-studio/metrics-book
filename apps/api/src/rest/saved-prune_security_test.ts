@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import type pg from "pg";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { build, migrator, pool, signIn } from "../../test/service-account.js";
+import type { Logger } from "../log.js";
 import { createSavedPrune } from "../services/saved-prune.js";
 
 // The cleanup deletes a pin or saved item only when its target is gone for
@@ -54,16 +56,29 @@ async function node(kind: string, name: string, attrs = "{}") {
     ],
   );
 }
+/** The passed syncs of other files this one set aside, put back after each test. */
+let setAside: unknown[] = [];
+/**
+ * A sync started after every other in this worker's database, fixtures set
+ * in 2100 included, so the latest passed one is the test's own.
+ */
 async function sync(gitSha: string, status: string) {
   const { rows } = await migrator.query<{ id: string }>(
-    "insert into catalog_sync(git_sha,status,finished_at) values($1,$2,now()) returning id",
-    [gitSha, status],
+    `insert into catalog_sync(git_sha,status,started_at,finished_at)
+       values($1,$2,timestamptz '2200-01-01' + $3 * interval '1 second',now()) returning id`,
+    [gitSha, status, syncs.length],
   );
   syncs.push(rows[0]?.id ?? "");
 }
 afterEach(async () => {
   await migrator.query("delete from catalog_sync where id = any($1)", [syncs]);
   syncs.length = 0;
+  if (setAside.length > 0)
+    await migrator.query(
+      "insert into catalog_sync select * from json_populate_recordset(null::catalog_sync, $1)",
+      [JSON.stringify(setAside)],
+    );
+  setAside = [];
 });
 afterAll(async () => {
   await migrator.query("delete from catalog_node where id = any($1)", [nodes]);
@@ -144,8 +159,8 @@ async function keepEverything() {
       );
       const id = view.rows[0]?.id ?? "";
       await migrator.query(
-        "insert into pin(user_id,kind,target,saved_view_id,position) values($1,'view',$2::text,$2::uuid,99)",
-        [user, id],
+        "insert into pin(user_id,kind,target,saved_view_id,position) values($1,'view',$2::text,$2::uuid,$3)",
+        [user, id, page.endsWith("kept") ? 100 : 101],
       );
     }
     // A block of a page that is still there keeps, whatever its key: the key
@@ -222,21 +237,52 @@ it.each([
   await keepEverything();
   for (const [gitSha = "", status = ""] of before) await sync(gitSha, status);
   // CURRENT_CATALOG reads the latest passed sync of any commit, so none
-  // passed must mean none at all in this test's database.
+  // passed must mean none at all in this test's database: the others are
+  // set aside and put back after the test.
   if (before.length === 0)
-    await migrator.query(
-      "delete from catalog_sync where status = 'passed' and not (id = any($1))",
-      [syncs],
-    );
+    setAside = (
+      await migrator.query(
+        "delete from catalog_sync where status = 'passed' and not (id = any($1)) returning *",
+        [syncs],
+      )
+    ).rows;
   expect(await prune()).toEqual({ status: "skipped", reason });
   for (const user of people) expect(await kept(user)).toEqual(everything());
 });
 
-it("deletes nothing when a read fails, and keeps every row", async () => {
+it("deletes nothing when any statement fails, and keeps every row", async () => {
   await keepEverything();
   await sync(sha, "passed");
-  // Text Postgres cannot hold fails the statements that read it.
-  await expect(prune(() => ["\u0000"])).rejects.toThrow();
+  // The pins are deleted first; the saved items' delete then fails, and the
+  // pins' delete rolls back with it.
+  const failing = {
+    connect: async () => {
+      const client = await pool.connect();
+      const query = client.query.bind(client) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      return Object.assign(Object.create(client) as pg.PoolClient, {
+        query: (...args: unknown[]) =>
+          String(args[0]).trimStart().startsWith("delete from saved_item")
+            ? Promise.reject(new Error("read failed"))
+            : query(...args),
+        release: (destroy?: boolean) => {
+          client.release(destroy);
+        },
+      });
+    },
+  } as unknown as pg.Pool;
+  await expect(
+    createSavedPrune({
+      pool: failing,
+      gitSha: sha,
+      served: {
+        datasets: () => served.datasets,
+        reports: () => served.reports,
+        pages: () => served.pages,
+      },
+    }).prune(),
+  ).rejects.toThrow("read failed");
   for (const user of people) expect(await kept(user)).toEqual(everything());
 });
 
@@ -253,11 +299,11 @@ it("deletes for everyone only what is gone, once the catalog is of this commit",
       items: [...named, `block on pr/${tag}/kept`].sort(),
       folders: 1,
     });
-  // GONE, a view and a block, for each of the two people.
-  expect(result).toMatchObject({
-    pins: (GONE.length + 1) * 2,
-    items: (GONE.length + 1) * 2,
-  });
+  // GONE, a view and a block, for each of the two people, and whatever
+  // else this worker's database held that is not served here.
+  if (result.status !== "pruned") throw new Error("not pruned");
+  expect(result.pins).toBeGreaterThanOrEqual((GONE.length + 1) * 2);
+  expect(result.items).toBeGreaterThanOrEqual((GONE.length + 1) * 2);
   // A second run finds nothing more.
   expect(await prune()).toMatchObject({ pins: 0, items: 0 });
 });
@@ -280,4 +326,36 @@ it("keeps a folder that held only what is gone", async () => {
     [folder],
   );
   expect(left.rows[0]).toEqual({ items: 0, folders: 1 });
+});
+
+it("runs once per catalog sync, and again after a new one", async () => {
+  await sync(sha, "passed");
+  const info = vi.fn();
+  const job = createSavedPrune({
+    pool,
+    gitSha: sha,
+    served: {
+      datasets: () => served.datasets,
+      reports: () => served.reports,
+      pages: () => served.pages,
+    },
+    logger: { info, warn: vi.fn() } as unknown as Logger,
+  });
+  job.start(3_600_000);
+  await job.stop();
+  // Rows of removed targets kept after that sync's run stay until the next.
+  await keepEverything();
+  job.start(3_600_000);
+  await job.stop();
+  for (const user of people) expect(await kept(user)).toEqual(everything());
+  await sync(sha, "passed");
+  job.start(3_600_000);
+  await job.stop();
+  const named = KEPT.map(([kind, target]) => `${kind} ${target}`);
+  for (const user of people)
+    expect((await kept(user)).pins).toEqual(
+      [...named, `view on pr/${tag}/kept`].sort(),
+    );
+  // Counts only, never a target.
+  expect(JSON.stringify(info.mock.calls)).not.toContain(tag);
 });

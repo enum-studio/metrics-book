@@ -627,6 +627,80 @@ it("deletes a folder into its parent and restores it, or refuses cleanly", async
   ).toBe(y);
 });
 
+it("moves an item among those the person may open, a hidden one keeping its slot, and leaves it out of a folder's undo", async () => {
+  const me = await person();
+  const box = await folder(me, "Box", null);
+  for (const [kind, target] of [
+    ["metric", metric],
+    ["page", "sales/overview"],
+    ["dataset", visible],
+  ])
+    await ok(
+      await call(me, "PUT", "saved/items", { kind, target, folder_id: box }),
+    );
+  // A hidden item between the first two, as access lost after saving leaves it.
+  await migrator.query(
+    "update saved_item set position = position * 2 where user_id=$1",
+    [me.id],
+  );
+  await migrator.query(
+    "insert into saved_item(user_id,kind,target,folder_id,position) values($1,'metric',$2,$3,1)",
+    [me.id, secret, box],
+  );
+  const stored = async () =>
+    (
+      await migrator.query<{ target: string; folder_id: string | null }>(
+        "select target, folder_id from saved_item where user_id=$1 order by folder_id nulls first, position, created_at",
+        [me.id],
+      )
+    ).rows;
+  const shown = async () =>
+    (await readSaved(me)).items.map(({ target, position }) => [
+      target,
+      position,
+    ]);
+  expect(await shown()).toEqual([
+    [metric, 0],
+    ["sales/overview", 1],
+    [visible, 2],
+  ]);
+  const moved = await ok(
+    await call(me, "PATCH", "saved/items", {
+      kind: "dataset",
+      target: visible,
+      index: 0,
+    }),
+  );
+  expect(moved).toMatchObject({ position: 0 });
+  expect(await shown()).toEqual([
+    [visible, 0],
+    [metric, 1],
+    ["sales/overview", 2],
+  ]);
+  // The hidden item kept the second slot of the folder.
+  expect((await stored()).map(({ target }) => target)).toEqual([
+    visible,
+    secret,
+    metric,
+    "sales/overview",
+  ]);
+
+  // The undo names only what the person may open; the hidden item moves up
+  // with the others and stays there on restore.
+  const removed = z
+    .object({ undo: z.object({ items: z.array(z.unknown()) }).loose() })
+    .parse(await ok(await call(me, "DELETE", `saved/folders/${box}`)));
+  expect(removed.undo.items).toHaveLength(3);
+  expect(JSON.stringify(removed)).not.toContain(secret);
+  const restored = await ok(
+    await call(me, "POST", "saved/folders/restore", { undo: removed.undo }),
+  );
+  expect(restored).toMatchObject({ folder: { name: "Box", count: 3 } });
+  const after = await stored();
+  expect(after.find(({ target }) => target === secret)?.folder_id).toBeNull();
+  expect(after.filter(({ folder_id }) => folder_id !== null)).toHaveLength(3);
+});
+
 it("keeps one person's folders and items out of reach of another", async () => {
   const owner = await person();
   const other = await person();

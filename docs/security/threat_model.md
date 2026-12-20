@@ -12396,10 +12396,23 @@ the cross-site origin check; every answer is `no-store`.
   deletes nothing. It never judges by one reader's access, so a row someone
   lost access to stays and shows again if access returns. A block whose page
   still exists stays: its key was taken from the page as its reader saw it.
-  Folders stay. The limits (50 pins, 500 items) count stored rows, so a
-  person who lost access to some can reach a limit with fewer shown; at the
-  limit, a later cleanup that frees a slot is the one thing they could notice
-  (`saved-prune_security_test.ts`).
+  Folders stay (`saved-prune_security_test.ts`).
+- **Residual risk: the limits count stored rows.** The limits (50 pins, 500
+  items) are enforced by the database on every stored row, the ones the
+  person may not open included. So the limit is the one answer that does
+  depend on them. A person can fill their own slots on purpose, with pins of
+  their own views or saved blocks, until `pins.limit` or
+  `saved.item_limit`, and so count the rows they cannot see. Counting again
+  after a deploy's catalog sync tells them how many of the targets they lost
+  were removed for everyone: those were deleted, the hidden ones stay. With
+  one lost target, they learn which case it is. They learn nothing of what a
+  target is, only that it left the project. The same person also cannot
+  free a slot a hidden row holds, since a write that names it answers like a
+  missing item; a block that left a page that still exists keeps its slot
+  for good. Accepted: making room by deleting the rows a person may not open
+  would delete because one reader lost access, which the cleanup must never
+  do. Counting only what the person may open would need the limit out of the
+  database, which is the authority on what is valid.
 - **Writes are audited before commit.** Each change runs under a
   per-person advisory lock and records one allow row (resource kind `pin` or
   `saved`) through the audit writer's own connection before it commits; if

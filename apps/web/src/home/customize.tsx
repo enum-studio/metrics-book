@@ -23,7 +23,7 @@ export type Choice = {
   label: string;
   area: string | null;
   /** Pinned, with its number hidden for the person: it draws no number. */
-  gone?: boolean;
+  hidden?: boolean;
 };
 
 const SEARCH_WAIT_MS = 150;
@@ -127,13 +127,13 @@ export function CustomizeKeyNumbers({
   }, [shown, listId]);
 
   const named = new Map(metrics.map((each) => [each.target, each]));
-  const gone = new Map(
+  const hidden = new Map(
     held
       .filter((pin) => pin.state !== "ok")
       .map((pin): [string, Pin] => [pin.target, pin]),
   );
   const choiceOf = (target: string): Choice => {
-    const pin = gone.get(target);
+    const pin = hidden.get(target);
     const known = named.get(target);
     if (pin === undefined && known !== undefined) return known;
     return {
@@ -143,10 +143,10 @@ export function CustomizeKeyNumbers({
         held.find((each) => each.target === target)?.label ??
         target,
       area: pin === undefined ? null : "Hidden for you",
-      gone: pin !== undefined,
+      hidden: pin !== undefined,
     };
   };
-  const drawn = chosen.filter((target) => !gone.has(target)).length;
+  const drawn = chosen.filter((target) => !hidden.has(target)).length;
   const full = drawn >= VALUE_TILES;
   // While it saves, the choice stays as sent and the panel stays open, so
   // two saves never mix and a refusal has somewhere to show.
@@ -422,7 +422,7 @@ function Chosen({
     else controls[Math.min(at, controls.length - 1)]?.focus();
   });
   // The rows after the last one the home draws a number for.
-  const bare = choices.filter((each) => each.gone !== true)[VALUE_TILES];
+  const bare = choices.filter((each) => each.hidden !== true)[VALUE_TILES];
   useEffect(() => {
     if (drag === null) return;
     // The window hears the pointer: the row itself moves in the page under it.

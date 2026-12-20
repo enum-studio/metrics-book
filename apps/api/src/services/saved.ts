@@ -873,10 +873,27 @@ export function createSaved(deps: {
         "restore_folder",
         undo.folder.id,
         async (allow) => {
-          // An item the person may not open now is left where it is, hidden
-          // or gone alike: the undo checks and moves the others.
-          const { open } = await opened(principal, requestId);
-          const wanted = undo.items.filter(open);
+          // The undo checks and moves what is still stored, and refuses when
+          // the person moved or removed one of them since. An item no longer
+          // stored that the person may not open now is left out, as if it
+          // were hidden: one deleted for everyone (saved-prune.ts) and one
+          // hidden from them answer alike. A block no longer stored is left
+          // out too: the undo does not name its page.
+          const items = await readItems(pool, principal.id);
+          const { open } = await resolveOpen(
+            principal,
+            requestId,
+            items,
+            undo.items.filter((item) => item.kind !== "block"),
+          );
+          const stored = new Set(
+            items.map((row) => targetKey(row.kind, row.target)),
+          );
+          const wanted = undo.items.filter(
+            (item) =>
+              stored.has(targetKey(item.kind, item.target)) ||
+              (item.kind !== "block" && open(item)),
+          );
           return transaction(lock(principal), async (client) => {
             const all = await folders(client, principal.id);
             const parent = undo.folder.parent_id;

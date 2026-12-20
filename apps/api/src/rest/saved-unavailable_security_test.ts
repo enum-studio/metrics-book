@@ -57,7 +57,11 @@ const resolve = createTargetResolver({
   linkPages: () =>
     Promise.resolve([{ path: "sales/overview", title: "Sales overview" }]),
 });
-/** The commit the api serves, and a passed catalog sync of it. */
+/**
+ * The commit the api serves, and a passed catalog sync of it, started after
+ * every other in this worker's database (fixtures set 2100) so it is the
+ * latest.
+ */
 const sha = "c".repeat(40);
 const prune = createSavedPrune({
   pool,
@@ -71,7 +75,7 @@ const prune = createSavedPrune({
 let sync = "";
 beforeAll(async () => {
   const { rows } = await migrator.query<{ id: string }>(
-    "insert into catalog_sync(git_sha,status,finished_at) values($1,'passed',now()) returning id",
+    "insert into catalog_sync(git_sha,status,started_at,finished_at) values($1,'passed','2200-01-01',now()) returning id",
     [sha],
   );
   sync = rows[0]?.id ?? "";

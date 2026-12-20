@@ -466,7 +466,7 @@ it("will not make a section inside one that is three deep", async () => {
   expect(inside?.disabled).toBe(true);
 });
 
-it("lists the pins under Pinned, with the removed one named", async () => {
+it("lists the pins under Pinned, a metric whose number is hidden named so", async () => {
   mockReads(NONE, SAVED, {
     items: [
       {

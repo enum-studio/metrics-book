@@ -27,8 +27,8 @@ import { visibleSections } from "../services/pages.js";
 // A person's space (docs/specs/2026-12-10-your-space.md): blocks of pages
 // filed in their saved folders. A block is found again by what it reads when
 // its page is edited; a block whose page or dataset the person may no longer
-// see, or that was deleted, shows as one and the same "No longer available"
-// card, so the answer never tells the two apart; nobody else can list,
+// see, or that was deleted, is left out of every answer alike, so the answer
+// never tells the two apart; nobody else can list,
 // move, rename or remove it; and every read and change is audited.
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });

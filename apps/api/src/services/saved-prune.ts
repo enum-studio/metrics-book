@@ -55,6 +55,7 @@ export function createSavedPrune(deps: {
 
   async function prune(): Promise<PruneResult> {
     const client = await pool.connect();
+    let broken = false;
     try {
       // One snapshot: the sync that passed and the graph it wrote commit
       // together (stack/runner catalog/store.py), so both are read as one.
@@ -132,10 +133,14 @@ export function createSavedPrune(deps: {
         items: items.rowCount ?? 0,
       };
     } catch (cause) {
-      await client.query("rollback").catch(() => undefined);
+      // A connection whose rollback failed is not handed back to the pool.
+      broken = await client.query("rollback").then(
+        () => false,
+        () => true,
+      );
       throw cause;
     } finally {
-      client.release();
+      client.release(broken);
     }
   }
 
@@ -143,11 +148,24 @@ export function createSavedPrune(deps: {
   let running: Promise<void> | undefined;
   /** The catalog sync the last cleanup ran against: each runs once per sync. */
   let done: string | undefined;
+  /** The catalog sync the last skip was logged for. */
+  let skipped: string | undefined;
   async function tick(): Promise<void> {
     const { rows } = await pool.query<{ id: string }>(CURRENT_CATALOG);
     if (rows[0] === undefined || rows[0].id === done) return;
     const result = await prune();
-    if (result.status !== "pruned") return;
+    if (result.status !== "pruned") {
+      // Once per sync: a catalog that never matches this commit is visible.
+      if (rows[0].id !== skipped)
+        deps.logger?.info(
+          "saved items cleanup waits for a catalog of this commit",
+          {
+            reason: result.reason,
+          },
+        );
+      skipped = rows[0].id;
+      return;
+    }
     done = result.catalog_sync;
     if (result.pins + result.items > 0)
       deps.logger?.info("removed pins and saved items of removed targets", {

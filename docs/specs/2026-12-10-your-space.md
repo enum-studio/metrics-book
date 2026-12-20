@@ -106,13 +106,12 @@ The space's read (`GET /api/v1/me/saved`) resolves each block item through
 the reader's own visible pages (`linkPages`, Cerbos decided, audited):
 
 1. The page is not visible to the reader, or the project no longer has it:
-   the item is **no longer available** and left out (below).
+   the item is **left out** (below).
 2. The block at `block_place` has `block_key`: it is the block.
 3. Otherwise the first block on the visible page with `block_key`: it moved;
    the answer carries its new place.
 4. No visible block has the key, whether its metric or dataset is now
-   refused to the reader or the block is gone from the page: **no longer
-   available** and left out.
+   refused to the reader or the block is gone from the page: **left out**.
 
 An item the person may no longer open, of any kind, block or not, hidden or
 deleted, is left out (changed 20 December 2026; before, it showed as a "No
@@ -120,12 +119,16 @@ longer available" card with Remove). It is in no list, count, position,
 undo or state answer of theirs, and a write that names it answers like a
 missing item. Both cases answer byte for byte the same, so a person cannot
 watch whether a page, block or metric they lost still exists. The row stays,
-and the item shows again if it comes back. Only once the target is gone for
+and the item shows again if it comes back (a pin after the ones the person
+reordered meanwhile). Only once the target is gone for
 everyone does the api delete the row: its page, report, dataset or catalog
 entry is not served at a commit whose catalog sync has passed
 (`apps/api/src/services/saved-prune.ts`). A block is deleted with its page
 only, since its key was taken from the page as its reader saw it. Folders
-stay, empty or not.
+stay, empty or not. The one exception is the limit: the 50 pins and 500
+items count every stored row, so a person who fills their slots on purpose
+can count the rows they cannot see, and so notice when a cleanup deleted
+some. That residual is accepted in `docs/security/threat_model.md`.
 
 Every item in the answer carries `block: {page, place, filters} | null`; the
 web reads `place`, never the stored one.
