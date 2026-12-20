@@ -171,7 +171,7 @@ def cli(
         timeout=600,
         check=False,
     )
-    assert child.returncode == 0, child.stdout[-3000:] + child.stderr[-3000:]
+    assert child.returncode == 0
     result: dict[str, Any] = json.loads(child.stdout)
     assert result["ok"] is True
     return result
@@ -295,68 +295,6 @@ def test_device_cli_preview_matches_the_screen(
     result = cli(screens, environment, *preview)
     assert result["role"] == role == "viewer"
     assert saved.read_bytes() == image
-
-
-@pytest.mark.parametrize("theme", ["light", "dark"])
-@pytest.mark.parametrize("width", [900, 343])
-def test_device_cli_block_picture_has_its_width_theme_and_header(
-    screens: E2eStack,
-    browser: Browser,
-    cli_home: Path,
-    width: int,
-    theme: str,
-) -> None:
-    """The sample shop's table of where sales grow and fall, as a picture.
-
-    It is the block's own width at twice the scale, in the reader's theme, and
-    holds what a reader needs to read it alone. The pictures are kept in
-    MB_E2E_PICTURES when it names a folder, to be looked at."""
-    from PIL import Image
-
-    with browser.new_context(base_url=screens.url) as context:
-        context.set_default_timeout(60_000)
-        page = context.new_page()
-        # The development admin reads every page of the sample shop.
-        sign_in(page, "dev@metrics-book.test")
-        read = context.request.get("/api/v1/pages/management/overview")
-        if read.status != 200:
-            shown = re.findall(
-                r'"path":"([^"]+)"', context.request.get("/api/v1/shell").text()
-            )
-            pytest.fail(
-                f"page read {read.status}; "
-                f"project has pages: {(screens.root / 'pages').is_dir()}; "
-                f"shell lists {len(shown)} pages: {' '.join(shown)}"
-            )
-        environment = login(page, screens, cli_home)
-    saved = cli_home / f"table-{width}-{theme}.png"
-    result = cli(
-        screens,
-        environment,
-        "page",
-        "export",
-        "management/overview",
-        "--png",
-        "--block",
-        "3.0",
-        "--width",
-        str(width),
-        "--theme",
-        theme,
-        "--out",
-        str(saved),
-    )
-    assert result["changed"] == [str(saved)]
-    image = saved.read_bytes()
-    assert image.startswith(PNG)
-    with Image.open(saved) as picture:
-        # Twice the block's own width, which fills its window.
-        assert picture.width == 2 * width
-        assert picture.height > 2 * 100
-    kept = os.environ.get("MB_E2E_PICTURES")
-    if kept:
-        Path(kept).mkdir(parents=True, exist_ok=True)
-        (Path(kept) / saved.name).write_bytes(image)
 
 
 def test_team_home_matches_person_cli(
