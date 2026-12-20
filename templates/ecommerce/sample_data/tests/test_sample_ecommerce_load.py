@@ -156,7 +156,8 @@ def test_a_load_on_the_next_day_holds_only_that_days_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A daily chain moves end_date by a day. Each table then holds exactly the
-    newest run's rows: none of the earlier history stays behind."""
+    newest run's rows: none of the earlier history stays behind, even where the
+    earlier run merged, as the sample did before it replaced."""
     from sample_ecommerce import source
 
     monkeypatch.chdir(tmp_path)
@@ -168,7 +169,10 @@ def test_a_load_on_the_next_day_holds_only_that_days_history(
         pipelines_dir=str(tmp_path / "pipelines"),
     )
     first, second = "2026-10-24", "2026-10-25"
-    pipeline.run(source(seed=42, scale=0.01, end_date=first))
+    merged = source(seed=42, scale=0.01, end_date=first)
+    for resource in merged.resources.values():
+        resource.apply_hints(write_disposition="merge")
+    pipeline.run(merged)
     pipeline.run(source(seed=42, scale=0.01, end_date=second))
     expected = {
         name: len(list(resource))
