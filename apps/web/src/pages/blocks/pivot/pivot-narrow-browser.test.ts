@@ -78,6 +78,11 @@ it.each([
           getComputedStyle(cells[0], "::before").content.includes(
             `"${cells[0].dataset.label ?? ""}"`,
           ),
+        // The column's name is a size under its value, so it reads as a label.
+        smaller:
+          cells[0] !== undefined &&
+          parseFloat(getComputedStyle(cells[0], "::before").fontSize) <
+            parseFloat(getComputedStyle(cells[0]).fontSize),
         // The row's name runs the full width, with no rule beside it.
         edge: name && getComputedStyle(name).borderRightWidth,
         // The header stays for a screen reader, out of sight.
@@ -92,6 +97,7 @@ it.each([
       cells: 13,
       column: expect.stringMatching(/^[A-Z][a-z]+$/) as unknown,
       named: true,
+      smaller: true,
       edge: "0px",
       header: 1,
     });

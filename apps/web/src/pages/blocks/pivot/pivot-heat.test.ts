@@ -92,7 +92,10 @@ const stepPercents = [...Array(7).keys()].map((step) => {
 /** The role a narrow pivot draws each value's column name in, read from the sheet. */
 const labelRole = (() => {
   const rule = /td\[data-label\]::before \{([^}]*)\}/u.exec(css)?.[1] ?? "";
-  const found = /(?:^|\s)color:\s*var\(--mb-([a-z0-9-]+)\)/u.exec(rule);
+  // The last colour the rule names is the one drawn.
+  const colours = [...rule.matchAll(/(?:^|\s)color:\s*([^;]+);/gu)];
+  const last = colours.at(-1)?.[1]?.trim() ?? "";
+  const found = /^var\(--mb-([a-z0-9-]+)\)$/u.exec(last);
   if (!found?.[1]) throw new Error("The column name's colour is not a role");
   return found[1];
 })();
