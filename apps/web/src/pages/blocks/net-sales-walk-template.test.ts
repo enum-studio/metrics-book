@@ -109,15 +109,16 @@ it.each([240, 375, 768, 1920])(
   },
 );
 
-it("draws what moved net sales in better and worse colours", () => {
+it("draws what moved net sales as gains and losses between two figures", () => {
   width = 375;
   draw(moved());
   expect(rows()).toHaveLength(5);
   const fills = rows().map((row) =>
     row.querySelector("rect")?.getAttribute("fill"),
   );
-  expect(fills[0]).toBe("var(--mb-current)");
-  expect(fills[4]).toBe("var(--mb-current)");
+  // The two totals are figures; the three moves are bars.
+  expect(fills[0]).toBeUndefined();
+  expect(fills[4]).toBeUndefined();
   for (const fill of fills.slice(1, 4))
     expect(["var(--mb-better)", "var(--mb-worse)"]).toContain(fill);
 });

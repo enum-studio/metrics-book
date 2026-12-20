@@ -166,20 +166,33 @@ function draw() {
   }
 
   const { rows } = walk;
-  const ends = rows.flatMap((each) => [each.from, each.to, each.then ?? 0]);
+  // What moved sales is drawn as gains and losses either side of zero, the
+  // two totals as figures: against a whole year's sales a month's move is a sliver.
+  const moved = entries.length === 4;
+  const ends = moved
+    ? rows
+        .filter((each) => each.kind === "move")
+        .flatMap((each) => [0, each.to - each.from])
+    : rows.flatMap((each) => [each.from, each.to, each.then ?? 0]);
   const low = Math.min(0, ...ends);
   const high = Math.max(...ends, 1);
   const left = 16;
-  const right = width - 16 - 54;
+  const right = width - 16 - 64;
   const x = (value) => left + ((value - low) / (high - low)) * (right - left);
   const rowHeight = Math.max(30, Math.min(52, (height - 12) / rows.length));
   const barHeight = Math.min(18, rowHeight - 18);
 
   rows.forEach((each, index) => {
     const top = 6 + index * rowHeight;
-    const start = Math.min(each.from, each.to);
-    const stop = Math.max(each.from, each.to);
     const total = each.kind === "total";
+    const start =
+      moved && !total
+        ? Math.min(0, each.to - each.from)
+        : Math.min(each.from, each.to);
+    const stop =
+      moved && !total
+        ? Math.max(0, each.to - each.from)
+        : Math.max(each.from, each.to);
     const fill = total
       ? "var(--mb-current)"
       : each.kind === "move"
@@ -204,30 +217,42 @@ function draw() {
         { x: left, y: top + 12, class: "mb-chart-label" },
         each.name,
       ),
-      node("rect", {
-        x: x(start),
-        y: top + 16,
-        width: Math.max(2, x(stop) - x(start)),
-        height: barHeight,
-        rx: 3,
-        fill,
-      }),
+      moved && total
+        ? node(
+            "text",
+            {
+              x: left,
+              y: top + 16 + barHeight / 2,
+              dy: ".35em",
+              class: "mb-chart-headline",
+            },
+            numbers.format(each.to),
+          )
+        : node("rect", {
+            x: x(start),
+            y: top + 16,
+            width: Math.max(2, x(stop) - x(start)),
+            height: barHeight,
+            rx: 3,
+            fill,
+          }),
     );
-    group.append(
-      node(
-        "text",
-        {
-          x: Math.min(width - 4, x(stop) + 6),
-          y: top + 16 + barHeight / 2,
-          dy: ".35em",
-          "text-anchor": x(stop) + 6 + 54 > width ? "end" : "start",
-          class: "mb-chart-value",
-        },
-        total
-          ? compact.format(each.to)
-          : `${signed < 0 ? "−" : "+"}${compact.format(Math.abs(signed))}`,
-      ),
-    );
+    if (!(moved && total))
+      group.append(
+        node(
+          "text",
+          {
+            x: Math.min(width - 4, x(stop) + 6),
+            y: top + 16 + barHeight / 2,
+            dy: ".35em",
+            "text-anchor": x(stop) + 6 + 64 > width ? "end" : "start",
+            class: "mb-chart-value",
+          },
+          total
+            ? compact.format(each.to)
+            : `${signed < 0 ? "−" : "+"}${compact.format(Math.abs(signed))}`,
+        ),
+      );
     plot.append(group);
   });
 
