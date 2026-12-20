@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRouter,
@@ -21,8 +25,12 @@ import { STANDARD_LAYOUT } from "./test-layouts";
 /*
  * A page of the app's own blocks side by side, drawn by its own router from
  * answers already in the cache: tiles beside a chart, and a one-line notice
- * beside tiles. Only row-height-browser.test.ts serves it.
+ * beside tiles, tiles with a heading beside a chart, and (with
+ * `?case=unfolded`) tiles with their breakdowns open, one of them not split.
+ * Only row-height-browser.test.ts serves it.
  */
+const UNFOLDED =
+  new URLSearchParams(location.search).get("case") === "unfolded";
 const TODAY = new Date().toISOString().slice(0, 10);
 const SHELL: Shell = {
   guides: [],
@@ -76,48 +84,98 @@ const PAGE: Page = {
   layout_definition: STANDARD_LAYOUT,
   filters: ["period", "compare"],
   parameter: null,
-  sections: [
-    {
-      title: "Tiles beside a chart",
-      blocks: [
+  sections: UNFOLDED
+    ? [
         {
-          kpi_tiles: {
-            metrics: [TILES[0], TILES[1]],
-            width: "half",
-            sparkline: true,
-          },
+          title: "Unfolded tiles beside a chart",
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [TILES[0], TILES[1]].map((metric) => ({
+                  ...metric,
+                  breakdown: { by: "shop.channel" },
+                })),
+                width: "half",
+                sparkline: true,
+              },
+            },
+            {
+              trend: {
+                metrics: [SALES],
+                grain: "week",
+                annotations: false,
+                width: "half",
+                sparkline: true,
+              },
+            },
+          ],
+        },
+      ]
+    : [
+        {
+          title: "Tiles beside a chart",
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [TILES[0], TILES[1]],
+                width: "half",
+                sparkline: true,
+              },
+            },
+            {
+              trend: {
+                metrics: [SALES],
+                grain: "week",
+                annotations: false,
+                width: "half",
+                sparkline: true,
+              },
+            },
+          ],
         },
         {
-          trend: {
-            metrics: [SALES],
-            grain: "week",
-            annotations: false,
-            width: "half",
-            sparkline: true,
-          },
+          title: "A notice beside tiles",
+          blocks: [
+            {
+              notice: {
+                metric: TILES[4],
+                text: "{value} orders are late.",
+                width: "half",
+              },
+            },
+            {
+              kpi_tiles: {
+                metrics: [TILES[0], TILES[1], TILES[2], TILES[3]],
+                sparkline: true,
+                width: "half",
+              },
+            },
+          ],
+        },
+        {
+          title: "Tiles with a heading beside a chart",
+          blocks: [
+            {
+              kpi_tiles: {
+                metrics: [TILES[0], TILES[1]],
+                title: "Sales this period",
+                hint: "How the shops sold.",
+                width: "half",
+                sparkline: true,
+              },
+            },
+            {
+              trend: {
+                metrics: [SALES],
+                grain: "week",
+                annotations: false,
+                width: "half",
+                sparkline: true,
+              },
+            },
+          ],
         },
       ],
-    },
-    {
-      title: "A notice beside tiles",
-      blocks: [
-        {
-          notice: {
-            metric: TILES[4],
-            text: "{value} orders are late.",
-            width: "half",
-          },
-        },
-        {
-          kpi_tiles: {
-            metrics: [TILES[0], TILES[1], TILES[2], TILES[3]],
-            sparkline: true,
-            width: "half",
-          },
-        },
-      ],
-    },
-  ],
   exports: [],
   csv: true,
 };
@@ -198,7 +256,38 @@ function seed(client: QueryClient) {
   } as never);
 }
 
+// The breakdowns the query service would answer: the first tile is not split
+// by the dimension (a line of words), the second has its parts (a list).
+const BREAKDOWNS = new Map([
+  [0, { splits: false, cut: false, values: new Map<string, number>() }],
+  [
+    1,
+    {
+      splits: true,
+      cut: false,
+      values: new Map([
+        ["Web", 52],
+        ["Stores", 31],
+        ["App", 17],
+      ]),
+    },
+  ],
+]);
+class SeededCache extends QueryCache {
+  override build: QueryCache["build"] = (queryClient, options, state) => {
+    const query = super.build(queryClient, options, state);
+    if (
+      query.state.data === undefined &&
+      options.queryKey[0] === "pages" &&
+      options.queryKey[1] === "breakdown"
+    )
+      query.setData(BREAKDOWNS as never);
+    return query;
+  };
+}
+
 const client = new QueryClient({
+  queryCache: new SeededCache(),
   defaultOptions: {
     queries: { enabled: false, staleTime: Number.POSITIVE_INFINITY },
   },

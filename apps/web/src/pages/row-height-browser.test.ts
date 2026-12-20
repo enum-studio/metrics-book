@@ -60,7 +60,7 @@ const heights = (width: number) =>
     }
   };
 
-it("draws side by side cards at one height from 1024 px", async () => {
+it("draws side by side cards at one height from 64rem", async () => {
   const { short, tall, frame, other } = await heights(1920)();
   expect(tall).toBeGreaterThan(200);
   expect(Math.abs(short - tall)).toBeLessThan(1);
@@ -135,7 +135,11 @@ const READY = {
     "[data-kpi-tile] svg",
     "[data-notice]",
   ],
-  "/row-height-blocks": ["[data-block=waterfall] .mb-card", ".mb-pivot-frame"],
+  "/row-height-blocks": [
+    "[data-block=waterfall] .mb-card",
+    ".mb-pivot-frame",
+    ".mb-pl-frame",
+  ],
 } as const;
 for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
   it(`changes no box inside a card, and no wrapper of a row or grid, on ${path}`, async () => {
@@ -191,7 +195,7 @@ for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
                 0) - card.getBoundingClientRect().bottom,
           ),
         );
-        expect(gaps).toHaveLength(2);
+        expect(gaps).toHaveLength(3);
         for (const gap of gaps) expect(Math.abs(gap)).toBeLessThan(1);
       }
     } finally {
@@ -201,16 +205,17 @@ for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
 }
 
 /** Opens the page of real blocks, ready, at 1920 px. */
-async function openPage(width = 1920) {
+async function openPage(width = 1920, search = "") {
   if (!browser || !vite) throw new Error("Browser setup incomplete");
   const page = await browser.newPage({ viewport: { width, height: 1200 } });
-  await page.goto(vite.origin + "/row-height-page");
+  await page.goto(vite.origin + "/row-height-page" + search);
   for (const selector of READY["/row-height-page"])
     await page.locator(selector).first().waitFor({ timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   return page;
 }
-const sheets = (page: Awaited<ReturnType<typeof openPage>>, off: boolean) =>
+type Opened = Awaited<ReturnType<typeof openPage>>;
+const sheets = (page: Opened, off: boolean) =>
   page.evaluate((disable) => {
     for (const sheet of document.querySelectorAll("style"))
       sheet.disabled =
@@ -320,6 +325,134 @@ it("leaves the tallest tile of a row as it was, and the others at the foot", asy
   }
 }, 90_000);
 
+/** The heading of a row of tiles, its first tile and the cell round them. */
+const TITLED = () => {
+  const section = document.querySelectorAll(".report-section-blocks")[2];
+  const row = section?.querySelector("[data-block] > .mb-kpi-row");
+  const title = row?.querySelector("[data-kpi-title]");
+  const tile = row?.querySelector(".mb-kpi");
+  const cell = row?.closest("[data-block]");
+  if (!row || !title || !tile || !cell) throw new Error("No titled tiles");
+  const [rowBox, titleBox, tileBox, cellBox] = [row, title, tile, cell].map(
+    (element) => element.getBoundingClientRect(),
+  );
+  if (!rowBox || !titleBox || !tileBox || !cellBox) throw new Error("No boxes");
+  return {
+    titleHeight: titleBox.height,
+    titleTop: titleBox.top - rowBox.top,
+    gap: tileBox.top - titleBox.bottom,
+    tileHeight: tileBox.height,
+    foot: cellBox.bottom - tileBox.bottom,
+  };
+};
+
+it("keeps a heading's own height and gap, and gives the tiles the rest", async () => {
+  const page = await openPage();
+  try {
+    const stretched = await page.evaluate(TITLED);
+    await sheets(page, true);
+    const plain = await page.evaluate(TITLED);
+    // The heading stays where it was, as high as it was, as far from the tiles.
+    expect(plain.titleHeight).toBeGreaterThan(8);
+    expect(Math.abs(stretched.titleHeight - plain.titleHeight)).toBeLessThan(1);
+    expect(Math.abs(stretched.titleTop - plain.titleTop)).toBeLessThan(1);
+    expect(Math.abs(stretched.gap - plain.gap)).toBeLessThan(1);
+    // The tiles took the room: they grew and reach the cell's foot.
+    expect(stretched.tileHeight).toBeGreaterThan(plain.tileHeight + 40);
+    expect(Math.abs(stretched.foot)).toBeLessThan(1);
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
+/** Per tile: where its figures, line and breakdown lie. */
+const UNFOLDED_TILES = () =>
+  [...document.querySelectorAll(".mb-kpi")].map((tile) => {
+    const top = tile.getBoundingClientRect().top;
+    const at = (selector: string) =>
+      (tile.querySelector(selector)?.getBoundingClientRect().top ?? NaN) - top;
+    return {
+      height: tile.getBoundingClientRect().height,
+      label: at("[data-kpi-label]"),
+      line: at("[data-line-chart]"),
+      breakdown: at("[data-kpi-breakdown]"),
+      open:
+        tile
+          .querySelector("[data-kpi-breakdown] > div")
+          ?.getBoundingClientRect().height ?? 0,
+    };
+  });
+
+it("pushes nothing to the foot of a tile whose breakdown is open", async () => {
+  const page = await openPage(1920, "?case=unfolded");
+  try {
+    await page.locator("[data-breakdown-toggle]").first().click();
+    await page
+      .locator("[data-kpi-breakdown][data-open] .kpi-parts")
+      .first()
+      .waitFor();
+    await page.waitForTimeout(600);
+    const tiles = await page.evaluate(UNFOLDED_TILES);
+    await sheets(page, true);
+    const plain = await page.evaluate(UNFOLDED_TILES);
+    expect(tiles).toHaveLength(2);
+    // The lists differ in length: a line of words and a list of parts.
+    const [first, second] = plain;
+    expect((second?.open ?? 0) - (first?.open ?? 0)).toBeGreaterThan(20);
+    for (const [index, tile] of tiles.entries()) {
+      const was = plain[index];
+      expect(Math.abs(tile.label - (was?.label ?? NaN))).toBeLessThan(1);
+      expect(Math.abs(tile.line - (was?.line ?? NaN))).toBeLessThan(1);
+      expect(Math.abs(tile.breakdown - (was?.breakdown ?? NaN))).toBeLessThan(
+        1,
+      );
+    }
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
+it("keeps a statement a grid and stretches its frame to the row's foot", async () => {
+  if (!browser || !vite) throw new Error("Browser setup incomplete");
+  const page = await browser.newPage({
+    viewport: { width: 1920, height: 1200 },
+  });
+  try {
+    await page.goto(vite.origin + "/row-height-blocks");
+    for (const selector of READY["/row-height-blocks"])
+      await page.locator(selector).first().waitFor({ timeout: 30_000 });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const read = () =>
+      page.evaluate(() => {
+        const block = document.querySelector(".mb-pl-block");
+        const frame = block?.querySelector(".mb-pl-frame");
+        const tools = block?.querySelector(".mb-pl-tools");
+        const cell = block?.closest("[data-block]");
+        if (!block || !frame || !tools || !cell)
+          throw new Error("No statement");
+        return {
+          display: getComputedStyle(block).display,
+          frame: frame.getBoundingClientRect().height,
+          tools: tools.getBoundingClientRect().height,
+          foot:
+            cell.getBoundingClientRect().bottom -
+            frame.getBoundingClientRect().bottom,
+        };
+      });
+    const stretched = await read();
+    await sheets(page, true);
+    const plain = await read();
+    expect(stretched.display).toBe("grid");
+    expect(plain.display).toBe("grid");
+    // The frame grew to the cell's foot; the tools kept their height.
+    expect(stretched.frame).toBeGreaterThan(plain.frame + 100);
+    expect(Math.abs(stretched.foot)).toBeLessThan(1);
+    expect(Math.abs(stretched.tools - plain.tools)).toBeLessThan(1);
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
 // Pictures of the real blocks, taken when ROW_HEIGHT_PICTURES names a folder.
 const pictures = process.env.ROW_HEIGHT_PICTURES;
 it.skipIf(pictures === undefined)(
@@ -350,6 +483,62 @@ it.skipIf(pictures === undefined)(
             await page.close();
           }
         }
+  },
+  240_000,
+);
+
+// Pictures of the rows this round changed, before (no stylesheet) and after,
+// taken when ROW_HEIGHT_FIX_PICTURES names a folder.
+const fixes = process.env.ROW_HEIGHT_FIX_PICTURES;
+it.skipIf(fixes === undefined)(
+  "draws the titled, unfolded and statement rows before and after",
+  async () => {
+    if (!browser || !vite || fixes === undefined)
+      throw new Error("Browser setup incomplete");
+    mkdirSync(fixes, { recursive: true });
+    const subjects = [
+      { name: "titled", path: "/row-height-page", row: 2, unfold: false },
+      {
+        name: "unfolded",
+        path: "/row-height-page?case=unfolded",
+        row: 0,
+        unfold: true,
+      },
+      { name: "pl", path: "/row-height-blocks", row: 2, unfold: false },
+    ];
+    for (const subject of subjects)
+      for (const width of [1920, 375]) {
+        const page = await browser.newPage({
+          viewport: { width, height: 900 },
+        });
+        try {
+          await page.goto(vite.origin + subject.path);
+          for (const selector of subject.path.startsWith("/row-height-blocks")
+            ? READY["/row-height-blocks"]
+            : READY["/row-height-page"])
+            await page.locator(selector).first().waitFor({ timeout: 30_000 });
+          if (subject.unfold) {
+            await page.locator("[data-breakdown-toggle]").first().click();
+            await page
+              .locator("[data-kpi-breakdown][data-open] .kpi-parts")
+              .first()
+              .waitFor();
+          }
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          await page.waitForTimeout(600);
+          const row = page.locator(".report-section-blocks").nth(subject.row);
+          await sheets(page, true);
+          await row.screenshot({
+            path: `${fixes}/before-${subject.name}-${String(width)}-light.png`,
+          });
+          await sheets(page, false);
+          await row.screenshot({
+            path: `${fixes}/after-${subject.name}-${String(width)}-light.png`,
+          });
+        } finally {
+          await page.close();
+        }
+      }
   },
   240_000,
 );

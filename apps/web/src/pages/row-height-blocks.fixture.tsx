@@ -1,4 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { statementLines } from "@metrics-book/charts/profit-and-loss";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { meQuery } from "../api/account";
 import { metricQuery } from "../catalog/values/queries";
@@ -21,6 +29,8 @@ import type { ReactNode } from "react";
 import { DataRow, DataTable } from "../shell/data-table";
 import { pivotText } from "@metrics-book/charts/page-queries";
 import { PivotGrid } from "./blocks/pivot/index";
+import type { StatementData } from "./blocks/profit-and-loss/data";
+import { Statement } from "./blocks/profit-and-loss/index";
 
 const ref = (metric: string) => ({ dataset: "inventory", metric });
 const steps = [
@@ -156,34 +166,116 @@ const pivot = (
 const drawing = (
   <iframe
     aria-label="drawing"
-    data-custom-settled="settled"
+    data-custom-settled="passed"
     className="block w-full border-0"
     style={{ height: 160 }}
     srcDoc="<body style='margin:0;background:#dff3ee'><p style='font:14px sans-serif;padding:8px'>A drawing</p></body>"
   />
 );
+const statementLine = (metric: string) => ({ metric, dataset: "shop" });
+const lines = statementLines({
+  lines: [
+    { section: "Sales" },
+    { metric: statementLine("net_sales"), base: true },
+    { metric: statementLine("cost_of_goods"), sign: -1 },
+    {
+      label: "Fulfilment",
+      sign: -1,
+      lines: [
+        { metric: statementLine("order_costs") },
+        { metric: statementLine("return_costs") },
+      ],
+    },
+    { metric: statementLine("profit"), total: true },
+    { metric: statementLine("margin"), ratio: true },
+  ],
+});
+const NAMES = [
+  "Sales",
+  "Net sales",
+  "Cost of goods",
+  "Fulfilment",
+  "Order costs",
+  "Return costs",
+  "Profit",
+  "Margin",
+];
+const STATEMENT: StatementData = {
+  lines: lines.map((line, index) => ({
+    ...line,
+    name: NAMES[index] ?? "",
+    format:
+      line.kind === "ratio" ? "0.0%" : line.ref === null ? null : "[$€]#,##0",
+    lowerIsBetter: false,
+  })),
+  grain: "month",
+  steps: ["2026-11-01", "2026-12-01"],
+  current: [null, 1000, 600, null, 50, 30, 320, 0.32],
+  comparison: [null, 800, 500, null, 50, 20, 230, 0.2875],
+  cells: [
+    [null, null],
+    [600, 400],
+    [360, 240],
+    [null, null],
+    [30, 20],
+    [20, 10],
+    [190, 130],
+    [0.3167, 0.325],
+  ],
+  withheld: [],
+};
+function Folding() {
+  const [folded, fold] = useState<ReadonlySet<number>>(() => new Set());
+  return (
+    <Statement
+      data={STATEMENT}
+      brand={{ locale: "en-GB", currency: "EUR" }}
+      filters={{
+        compare: "prior_year",
+        range: { start: "2026-11-01", end: "2026-12-10" },
+      }}
+      folded={folded}
+      fold={fold}
+    />
+  );
+}
+const tall = (
+  <div className="mb-card" data-card style={{ minHeight: 640 }}>
+    <p>A tall card beside a statement</p>
+  </div>
+);
+function Page() {
+  return (
+    <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
+      {row(
+        cell("table", table),
+        cell(
+          "waterfall",
+          <Waterfall
+            inputs={inputs}
+            filters={filters}
+            parameter={null}
+            width="half"
+            theme="light"
+          />,
+        ),
+      )}
+      {row(cell("custom", drawing), cell("pivot", pivot))}
+      {row(cell("profit_and_loss", <Folding />), cell("pivot", tall))}
+    </main>
+  );
+}
+const router = createRouter({
+  routeTree: createRootRoute({ component: Page }),
+  history: createMemoryHistory({ initialEntries: ["/"] }),
+});
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={client}>
       <PageReadContext value={read}>
         <BlockIdContext value="0.0">
-          <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
-            {row(
-              cell("table", table),
-              cell(
-                "waterfall",
-                <Waterfall
-                  inputs={inputs}
-                  filters={filters}
-                  parameter={null}
-                  width="half"
-                  theme="light"
-                />,
-              ),
-            )}
-            {row(cell("custom", drawing), cell("pivot", pivot))}
-          </main>
+          <RouterProvider router={router} />
         </BlockIdContext>
       </PageReadContext>
     </QueryClientProvider>,

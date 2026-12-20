@@ -27,7 +27,7 @@ root.innerHTML = `<section class="dashboard-section">${row(
 )}${row(
   cell(
     "custom",
-    `<iframe data-custom-settled="settled" aria-label="drawing" class="block w-full border-0" style="height:160px"></iframe>`,
+    `<iframe data-custom-settled="passed" aria-label="drawing" class="block w-full border-0" style="height:160px"></iframe>`,
   ),
   cell("pivot", card(14)),
 )}${row(cell("notice", nested), cell("pivot", card(14)))}</section>`;
