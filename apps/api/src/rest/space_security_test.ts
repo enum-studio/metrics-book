@@ -432,6 +432,9 @@ it("orders, moves and renames items, and no one else can list, move, rename or r
       name: "Weekly revenue",
     }),
   );
+  // A write decides on every figure: a read that cannot have them all
+  // answers 503 rather than taking the blocks for gone.
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   space = await readSpace(me);
   expect(
     space.items.map((one) => [
@@ -505,6 +508,15 @@ it("orders, moves and renames items, and no one else can list, move, rename or r
     404,
     "saved.folder_unavailable",
   );
+  // Deleting and restoring a section with the block read exactly too.
+  const removed = z
+    .object({ undo: z.unknown() })
+    .parse(await ok(await call(me, "DELETE", `saved/folders/${second}`)));
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
+  await ok(
+    await call(me, "POST", "saved/folders/restore", { undo: removed.undo }),
+  );
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   await ok(
     await call(
       me,
@@ -512,6 +524,7 @@ it("orders, moves and renames items, and no one else can list, move, rename or r
       `saved/items?kind=block&target=${encodeURIComponent(a)}`,
     ),
   );
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   expect((await readSpace(me)).items.map((one) => one.kind)).toEqual(["page"]);
 });
 
