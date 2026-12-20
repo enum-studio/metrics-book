@@ -1,3 +1,4 @@
+import { CsvLines } from "../block-csv";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useContext, useState } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
@@ -108,6 +109,24 @@ export function MetricCardContent({
   // quieter, with who owns it and who may see it.
   return (
     <article className="@container min-w-0 rounded-card border border-border bg-surface p-4 text-body text-ink md:p-6">
+      <CsvLines
+        headings={["Section", "Text"]}
+        lines={[
+          ["Metric", metric.label ?? sentence(metric.name)],
+          ...present([
+            ["Summary", summary],
+            ["Why it matters", why],
+            ["Formula", formula],
+            ["Caveats", caveats],
+          ]),
+          ...usage,
+          ...moves.map((move) => [
+            "Moves with it",
+            `${move.label ?? sentence(move.metric)}: ${move.reason}`,
+          ]),
+          ...reference,
+        ]}
+      />
       <h3 className="mb-type-title tracking-tight text-ink" title={metric.name}>
         {metric.label ?? sentence(metric.name)}
       </h3>

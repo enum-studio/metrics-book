@@ -1,3 +1,4 @@
+import { CsvLines } from "../block-csv";
 import {
   allMetrics,
   buildingBlock,
@@ -69,6 +70,14 @@ export default function Naming() {
         const values = example === undefined ? [] : nameParts(example.name);
         return (
           <div className="space-y-4">
+            <CsvLines
+              headings={["Part", "Rule", "Example"]}
+              lines={PARTS.map(([label, explanation], index) => [
+                label,
+                explanation,
+                values[index],
+              ])}
+            />
             <ol className="not-content grid gap-3 lg:grid-cols-5">
               {PARTS.map(([label, explanation], index) => (
                 <li key={label} className="panel min-w-0 bg-surface">

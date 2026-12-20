@@ -223,7 +223,10 @@ export function CustomFrame({
       {error && <BlockFailure error={error} />}
       {dialog}
       {/* A drawing has no row of controls of its own. */}
-      <div className="flex items-center justify-end gap-2 empty:hidden">
+      <div
+        data-block-csv=""
+        className="flex items-center justify-end gap-2 empty:hidden"
+      >
         {error === undefined &&
           file !== null &&
           ("href" in file ? (

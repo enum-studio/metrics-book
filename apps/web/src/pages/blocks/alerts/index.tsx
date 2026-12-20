@@ -7,6 +7,7 @@ import { brandQuery } from "../../../shell/brand";
 import { periodLabel } from "../../../shell/dates";
 import { Loading } from "../../../shell/states";
 import { readable, sentence } from "../../../shell/text";
+import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import { useBlockRead } from "../../page-read";
 import { usePageViewer, type SignedInPageViewer } from "../../viewer";
@@ -134,6 +135,38 @@ function Evaluated({
     read === null ? { ...query, enabled: false } : query,
   );
   const { data: brand, error: brandError } = useQuery(brandQuery);
+  const nameOf = usePageNameOf();
+  useCsvLines(
+    [
+      "severity",
+      "metric",
+      "breakdown",
+      "value",
+      "change",
+      "condition",
+      "period",
+    ],
+    data === undefined || brand === undefined
+      ? null
+      : data.alerts.flatMap((alert) =>
+          alert.groups
+            .filter((group) => group.triggered || group.value === null)
+            .map((group) => [
+              group.triggered ? alert.severity : "no value",
+              readable(alert.metric.metric),
+              Object.entries(group.by)
+                .map(
+                  ([dimension, value]) =>
+                    `${readable(dimension)}: ${value === null ? "(blank)" : nameOf(String(value), dimension)}`,
+                )
+                .join("; "),
+              group.value,
+              group.change,
+              condition(alert, brand),
+              periodLabel(alert.period),
+            ]),
+        ),
+  );
   if (error !== null) return <BlockFailure error={error} />;
   if (brandError !== null) return <BlockFailure error={brandError} />;
   if (data === undefined || brand === undefined)

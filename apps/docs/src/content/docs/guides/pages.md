@@ -279,7 +279,7 @@ A table column takes a printed heading with `label`, for example `{metric: numbe
 
 A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
 
-Present mode, Markdown, PDF, PowerPoint and CSV downloads are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables, pivots and maps have their own `csv` switch; trends, waterfalls, statements and drawn blocks follow the page's. The reader's permissions apply to exported data.
+Present mode, Markdown, PDF, PowerPoint and CSV downloads are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables, pivots and maps have their own `csv` switch; every other block follows the page's. The reader's permissions apply to exported data.
 
 ## Add tabs with sub pages
 
@@ -719,6 +719,6 @@ A `custom` block reads its own data, so it says what its download holds. `await 
 await mb.csv([["market", "visits"], ...rows]);
 ```
 
-Tables, trends, pivots, maps and statements have the icon on their own, drawn or not.
+Every other block with numbers or rows has the icon on its own, drawn or not. Tiles that share a row share one icon.
 
 Write record text with `textContent`, because people typed it. A `custom` block takes `records:` too. A saved record changes a metric only after a chain run loads it.

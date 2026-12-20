@@ -31,6 +31,7 @@ import { useSectionInView } from "../guides/scroll-spy";
 import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
+import { BlockCsv } from "./blocks/block-csv";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
@@ -58,6 +59,7 @@ import "./guide.css";
 import "./print.css";
 import "./fill-page.css";
 
+const NO_INPUTS = {};
 const SPAN = {
   full: "lg:col-span-6",
   half: "lg:col-span-3",
@@ -252,9 +254,14 @@ function PageBlock({
       ) : (
         <BlockIdContext.Provider value={id}>
           <ReportRenderer what={readable(name)}>
-            <ToolsHint.Provider value={inTools ? { about, hint } : undefined}>
-              <Block {...shared} inputs={blockInputs} width={width} />
-            </ToolsHint.Provider>
+            <BlockCsv
+              name={typeof title === "string" ? title : readable(name)}
+              inputs={blockInputs}
+            >
+              <ToolsHint.Provider value={inTools ? { about, hint } : undefined}>
+                <Block {...shared} inputs={blockInputs} width={width} />
+              </ToolsHint.Provider>
+            </BlockCsv>
           </ReportRenderer>
         </BlockIdContext.Provider>
       )}
@@ -771,15 +778,22 @@ function PageBody({
                           ),
                         );
                         return row.metrics > 0 ? (
-                          <div
+                          // Tiles that share a grid share one download.
+                          <BlockCsv
                             key={row.key}
-                            data-metric-count={row.metrics}
-                            className="dashboard-metrics col-span-full"
+                            name={section.title ?? "Numbers"}
+                            inputs={NO_INPUTS}
+                            className="col-span-full -mb-2"
                           >
-                            <DashboardTiles.Provider value={true}>
-                              {rendered}
-                            </DashboardTiles.Provider>
-                          </div>
+                            <div
+                              data-metric-count={row.metrics}
+                              className="dashboard-metrics col-span-full"
+                            >
+                              <DashboardTiles.Provider value={true}>
+                                {rendered}
+                              </DashboardTiles.Provider>
+                            </div>
+                          </BlockCsv>
                         ) : (
                           rendered
                         );

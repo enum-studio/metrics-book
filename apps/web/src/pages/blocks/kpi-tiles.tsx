@@ -81,6 +81,7 @@ import {
 } from "./breakdown";
 import { BlockEmpty, BlockFailure, FilteredNoData } from "./state";
 import "./tiles.css";
+import { useCsvLines } from "./block-csv";
 import { SeeRowsButton } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
@@ -175,11 +176,14 @@ function Tile({
   source,
   waiting = false,
   unfold,
+  order,
 }: {
   metric: MetricRef;
   props: BlockProps;
   brand: TileBrand;
   viewer: PageViewer | null | undefined;
+  /** The tile's place in its block. */
+  order: number;
   /** The tile's parts in the page read, when the page has one. */
   source?: PartSource;
   /** The page read has not started: nothing to read yet. */
@@ -214,6 +218,7 @@ function Tile({
       error={descriptor === null ? null : error}
       brand={brand}
       unfold={unfold}
+      order={order}
     />
   );
 }
@@ -245,7 +250,9 @@ function TileView({
   brand,
   comparisonRead,
   unfold: { breakdown, shown },
+  order,
 }: {
+  order: number;
   metric: MetricRef;
   filters: PageFilters;
   parameter: Parameter;
@@ -256,6 +263,22 @@ function TileView({
   unfold: Unfold;
 }) {
   const nameOf = usePageNameOf();
+  useCsvLines(
+    ["metric", "value", "comparison"],
+    data === undefined || error !== null
+      ? null
+      : [
+          [data.label, data.value, data.comparison],
+          ...(shown && breakdown?.state === "parts"
+            ? breakdown.parts.map((part) => [
+                `${data.label}: ${nameOf(part.category, breakdown.by)}`,
+                part.value,
+                null,
+              ])
+            : []),
+        ],
+    order,
+  );
   const key = morphKey(metric.dataset, metric.metric);
   // Nobody points at a week of an export or a preview.
   const previewed = useContext(PreviewIdentity) !== undefined;
@@ -767,6 +790,7 @@ function GroupedTiles({
       error={tiles.data?.[index]?.error ?? tiles.error}
       brand={brand}
       unfold={unfold(index)}
+      order={index}
     />
   ));
 }
@@ -825,6 +849,7 @@ export default function KpiTiles(props: BlockProps) {
             source={partSource(read ?? undefined, partNames.tile(index))}
             waiting={read === null}
             unfold={unfold(index)}
+            order={index}
           />
         ))
       ) : previewIdentity === undefined &&
@@ -846,6 +871,7 @@ export default function KpiTiles(props: BlockProps) {
             brand={brand}
             viewer={viewer}
             unfold={unfold(index)}
+            order={index}
           />
         ))
       )}

@@ -4,6 +4,7 @@ import type { Tree } from "../../../api/catalog";
 import { title } from "../../../catalog/terms/data";
 import { DataRow, DataTable } from "../../../shell/data-table";
 import { sentence } from "../../../shell/text";
+import { useCsvLines } from "../block-csv";
 import type { BlockProps } from "../types";
 import { BlockEmpty } from "../state";
 import {
@@ -71,7 +72,10 @@ export function GlossaryTerms({
   tree,
   group,
   skipNamePatterns = false,
+  download = false,
 }: {
+  /** The terms are the block's file. */
+  download?: boolean;
   tree: Tree;
   group?: unknown;
   skipNamePatterns?: boolean;
@@ -96,6 +100,21 @@ export function GlossaryTerms({
     ([left], [right]) =>
       Number(left === "other_terms") - Number(right === "other_terms") ||
       left.localeCompare(right),
+  );
+  useCsvLines(
+    ["Term", "Definition", "Related metrics"],
+    download
+      ? terms.map((term) => [
+          title(term),
+          term.summary,
+          (term.related_metrics ?? [])
+            .flatMap((name) => {
+              const metric = byName.get(name);
+              return metric === undefined ? [] : [metricLabel(metric)];
+            })
+            .join("; "),
+        ])
+      : null,
   );
   if (terms.length === 0)
     return <BlockEmpty>No terms are visible in this group.</BlockEmpty>;
@@ -170,6 +189,7 @@ export default function Glossary({ inputs, hasNaming }: BlockProps) {
           tree={tree}
           group={inputs.group}
           skipNamePatterns={hasNaming}
+          download
         />
       )}
     </ReadingCatalog>

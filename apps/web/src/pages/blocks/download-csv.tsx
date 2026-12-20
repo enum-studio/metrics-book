@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { CsvButton, CsvLink } from "../../shell/csv-button";
 import { materializePageCsv, type PageCsv } from "../page-csv";
-import { usePageDefinition } from "./records/data";
+import { PageDefinition } from "../definition-context";
 
 /** A block offers its CSV unless it or its page says `csv: false`. */
 export function useCsvOffered(inputs: Readonly<Record<string, unknown>>) {
-  const page = usePageDefinition();
+  // The context alone: every block asks, and not every host has a router.
+  const page = useContext(PageDefinition);
   return typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
 }
 
@@ -30,7 +31,8 @@ export function DownloadText({
         );
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = name;
+        // A title may hold what no file name does.
+        anchor.download = name.replace(/[\\/:*?"<>|]+/g, " ");
         anchor.click();
         URL.revokeObjectURL(url);
       }}

@@ -37,6 +37,7 @@ function held(answer: unknown): BlockFile | null {
 }
 
 const MAX_CELLS = 1_000_000;
+const MAX_CHARACTERS = 50_000_000;
 
 const scalar = (value: unknown) =>
   value === null || ["string", "number", "boolean"].includes(typeof value);
@@ -48,13 +49,16 @@ export function scriptCsv(request: unknown): string {
     request.every((row) => Array.isArray(row) && row.every(scalar))
       ? (request as unknown[][])
       : null;
+  const cells = rows?.flat();
   if (
-    rows === null ||
-    rows.reduce((cells, row) => cells + row.length, 0) > MAX_CELLS
+    cells === undefined ||
+    cells.length > MAX_CELLS ||
+    cells.reduce<number>((total, value) => total + String(value).length, 0) >
+      MAX_CHARACTERS
   )
     // The SDK hands a script the message of this error alone.
     throw forbidden(
-      "mb.csv takes up to a million cells: an array of rows, the first the headings, each cell text, a number, true, false or null",
+      "mb.csv takes up to a million cells and 50 million characters: an array of rows, the first the headings, each cell text, a number, true, false or null",
     );
-  return csvText(rows);
+  return csvText(rows ?? []);
 }
