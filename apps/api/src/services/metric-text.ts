@@ -156,14 +156,9 @@ function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
       string,
       { dataset: string | null; label: string }[]
     >();
-    // Every metric key of each dataset this visibility shows, AML hidden too.
-    const keys = new Set<string>();
     for (const node of graph.visible(allowed)) {
-      if (node.kind !== "metric") continue;
-      keys.add(
-        `${scopeOf(node.id)}\u0000${node.dataset ?? ""}\u0000${node.name.toLowerCase()}`,
-      );
-      if (node.hidden || node.label === null) continue;
+      if (node.kind !== "metric" || node.hidden || node.label === null)
+        continue;
       const key = `${scopeOf(node.id)}\u0000${node.name.toLowerCase()}`;
       named.set(key, [
         ...(named.get(key) ?? []),
@@ -183,16 +178,9 @@ function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
           (each) =>
             each.dataset?.toLowerCase() === key.slice(0, dot).toLowerCase(),
         )?.label;
-      // Another dataset's metric of that key names it only when the text's
-      // own dataset has none: one AML hides there reads as its key in words.
       const dataset = graph.byId.get(id)?.dataset;
-      const own = keys.has(
-        `${scopeOf(id)}\u0000${dataset ?? ""}\u0000${key.toLowerCase()}`,
-      );
-      return (
-        found?.find((each) => each.dataset === dataset) ??
-        (own ? undefined : found?.[0])
-      )?.label;
+      return (found?.find((each) => each.dataset === dataset) ?? found?.[0])
+        ?.label;
     };
   });
 }
