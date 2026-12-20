@@ -24,27 +24,24 @@ sections:
             - acquisition_marketing_efficiency_ratio
             - customer_acquisition_cost_excl_vat
             - marketing_efficiency_ratio
-  - title: Attributed returns by platform
+            - cost_per_thousand_impressions_excl_vat
+  - title: Returns and traffic cost by source
     hint: Platform-reported returns use each ad platform's attribution. Compare them with the shop's last-click returns before judging where to increase spend.
     blocks:
       - table:
-          rows: fct_marketing_base__ad_spend.platform
+          rows:
+            - dimension: fct_marketing_base__ad_spend.platform
+              button: Platform
+            - dimension: fct_marketing_base__ad_spend.channel
+              button: Channel
           columns:
             - metric: total_marketing_spend_excl_vat
               bar: true
             - return_on_ad_spend
             - platform_return_on_ad_spend
             - platform_over_attribution_ratio
-  - title: Traffic economics by marketing channel
-    blocks:
-      - table:
-          rows: fct_marketing_base__ad_spend.channel
-          columns:
-            - metric: total_marketing_spend_excl_vat
-              bar: true
             - average_cost_per_click_excl_vat
             - click_through_rate
-            - cost_per_thousand_impressions_excl_vat
   - title: Acquisition payback
     hint: First-year value uses cohorts with 365 days of history. Payback counts cohorts that have recovered their acquisition spend. Select Last year to see older cohorts.
     blocks:
@@ -60,5 +57,6 @@ sections:
           grain: month
           annotations: false
           metrics:
-            - plan_variance_of_total_marketing_spend_excl_vat
+            - total_marketing_spend_excl_vat
             - plan_total_marketing_spend_excl_vat
+            - plan_variance_of_total_marketing_spend_excl_vat

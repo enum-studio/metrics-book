@@ -37,7 +37,7 @@ def test_every_report_metric_has_a_builtin_page_home(repo_root: Path) -> None:
         for section in document["sections"]:
             for block in section["blocks"]:
                 for kind, options in block.items():
-                    if kind in {"kpi_tiles", "trend"}:
+                    if kind in {"kpi_tiles", "trend", "pivot"}:
                         shown.update(options["metrics"])
                     if kind == "profit_and_loss":
                         shown.update(statement_metrics(options["lines"]))
@@ -89,6 +89,14 @@ def test_custom_trend_drawing_is_installed_locked_and_removed(tmp_path: Path) ->
         for section in overview["sections"]
         for block in section["blocks"]
     )
+    # The other drawings are installed, labelled and locked the same way.
+    for name in ("bullet", "net_sales_walk"):
+        script = f"blocks/{name}.js"
+        assert script in template.files()
+        assert (root / script).read_text().startswith("// template: ecommerce@1\n")
+        assert read_lock(root)[template.id].files[script] == file_digest(
+            script, (root / script).read_bytes()
+        )
     assert check_template(project, template) == []
     remove_template(project, template, False, [template], keep_data=True)
     assert not drawing.exists()
@@ -101,7 +109,12 @@ def test_product_detail_identifies_the_product_and_list_shows_its_latest_note(
 ) -> None:
     pages = repo_root / "templates/ecommerce/pages/products"
     overview = yaml.safe_load((pages / "overview.yml").read_text())
-    table = overview["sections"][0]["blocks"][0]["table"]
+    table = next(
+        block["table"]
+        for section in overview["sections"]
+        for block in section["blocks"]
+        if block.get("table", {}).get("link")
+    )
     assert table["link"] == "products/[product]"
     # The list names each product, so the detail page's picker does too.
     loaded = {page.path: page for page in load_pages(pages.parents[1])}

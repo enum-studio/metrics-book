@@ -210,6 +210,38 @@ Dataset ecommerce_operations {
   }
 
   @tag('label:operations')
+  @tag('domain:operations.delivery')
+  @tag('unit:count')
+  @tag('tier:diagnostic')
+  @tag('direction:neutral')
+  @tag('rollup:sum')
+  @tag('template:ecommerce@1')
+  @tag('importance:medium')
+  @tag('owner:operations')
+  metric number_of_delivered_orders {
+    label: 'Number of delivered orders'
+    type: 'number'
+    format: '#,##0'
+    description: '''
+      **Definition:** The orders whose every parcel has arrived.
+
+      **When to use:** To read a delivery rate with its base, such as how many orders a city's late rate rests on.
+      - For the share that arrived late, use [[late_delivery_rate]].
+      - For every order the shop took, use [[number_of_orders]].
+
+      **Formula:** Orders with every parcel delivered, counted on the day they were placed.
+      - One order per row.
+      - Incomplete and failed deliveries and test orders left out.
+
+      **Why it matters:** A late rate means little without the orders behind it: one late parcel is half of a city with two orders.
+      **Not the same as:** [[number_of_orders]] counts every order placed, delivered or not.
+      **Caveats:** Orders still travelling are left out, so recent days read low until slower parcels arrive.
+      **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_orders_base__shipping_cities.shipping_city, fct_orders_base__orders.shipping_country_code
+    '''
+    definition: @aql fct_orders_base__orders.number_of_delivered_orders ;;
+  }
+
+  @tag('label:operations')
   @tag('domain:operations.customer_service')
   @tag('unit:rate')
   @tag('tier:guardrail')

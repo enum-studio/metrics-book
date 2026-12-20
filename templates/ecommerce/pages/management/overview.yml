@@ -28,6 +28,18 @@ sections:
             - total_net_sales_excl_vat
           grain: month
           draw: step_chart
+  - title: What moved net sales
+    hint: From net sales in the comparison period to this period, through orders, what each order was worth, and refunds. The better colour adds sales and the worse colour takes them away.
+    blocks:
+      - trend:
+          grain: month
+          annotations: false
+          draw: net_sales_walk
+          metrics:
+            - total_net_sales_excl_vat
+            - number_of_orders
+            - total_net_sales_before_refunds_excl_vat
+            - total_refunds_excl_vat
   - title: Where sales grow and fall
     blocks:
       - table:
@@ -48,12 +60,16 @@ sections:
             - share_of_total_net_sales_excl_vat
           totals: true
   - title: Sales and orders against plan
+    hint: A bar is the month's figure, in the better colour when it reaches the plan tick and in the worse colour when it does not.
     blocks:
       - trend:
           grain: month
           annotations: false
+          draw: bullet
           metrics:
-            - plan_variance_of_total_net_sales_excl_vat
+            - total_net_sales_excl_vat
             - plan_total_net_sales_excl_vat
-            - plan_variance_of_number_of_orders
+            - plan_variance_of_total_net_sales_excl_vat
+            - number_of_orders
             - plan_number_of_orders
+            - plan_variance_of_number_of_orders

@@ -25,27 +25,24 @@ sections:
             - add_to_cart_rate
             - reached_checkout_rate
             - checkout_completion_rate
-  - title: Checkout by device
+  - title: Steps to purchase
+    hint: Each rate is the share of sessions that reach the next step. The row buttons switch between devices and traffic channels.
     blocks:
       - table:
-          rows: fct_web_analytics_base__daily_sessions.device
+          rows:
+            - dimension: fct_web_analytics_base__daily_sessions.device
+              button: Device
+            - dimension: fct_web_analytics_base__daily_sessions.channel
+              button: Channel
           columns:
             - metric: number_of_sessions
               bar: true
             - add_to_cart_rate
             - reached_checkout_rate
-            - conversion_rate
             - checkout_completion_rate
-  - title: Site traffic by channel
-    blocks:
-      - table:
-          rows: fct_web_analytics_base__daily_sessions.channel
-          columns:
-            - metric: number_of_sessions
-              bar: true
-            - engagement_rate
-            - cart_abandonment_rate
             - conversion_rate
+            - cart_abandonment_rate
+            - engagement_rate
   - title: Store visits and conversion
     hint: Store conversion compares completed store orders with visits on the same dates. The site funnel counts sessions with a purchase.
     blocks:
