@@ -1,0 +1,236 @@
+# A drawn block keeps everything its block has, 20 December 2026
+
+A project draws a built-in block its own way with `draw: <script>`. Today the
+drawing replaces the whole block: the page swaps it for the `custom` component,
+which shows a 320 px frame and nothing else. The reader loses the block's
+switches, its change on the comparison period, its notices, its row features and
+its large view, and `mb check` refuses several of them outright. An agent that
+wants a better chart has to give up features a reader relies on, or rebuild
+them inside the frame, where they do not reach the address, exports or `get_page`.
+
+The maintainer's guiding principle, 20 December 2026: the agent drawing a block
+has real visual creative freedom, knowing that every core feature of the block
+works around its drawing, and that a core feature added later never breaks a
+drawing a project already has. A drawn block is as easy to use as the built-in
+one and has every feature it has, out of the box.
+
+## The principle
+
+**The block draws its frame; the script draws its marks.**
+
+A block drawn by a script is still that block. Its own component renders as it
+always does (title, hint, switches, notices, Download CSV, large view, empty and
+refused states, pager), and only the area where it would draw its marks is
+handed to the script's frame. The script gets the same answer the block drew
+from, the reader's choices, and a way to change them.
+
+Three things follow:
+
+1. **Parity by construction.** No feature is copied into a drawn path, so none
+   can be missing from it, and a feature added to a block later reaches its
+   drawings the same day. One source of truth.
+2. **The reader's choices stay the host's.** A split, a step, a chosen metric or
+   an open row lives in the address as it does for the built-in block, so a
+   link, a saved view, an export, Present and `get_page` show the same thing.
+3. **The script is free inside its area.** It chooses the marks, the layout,
+   the motion and the interactions on the marks, within a contract that says
+   what it gets and what it can ask for.
+
+## What changes for a reader
+
+- Every switch the block has (a table's row splits, a trend's step and metric,
+  a map's metric and view, a pivot's metric, the tiles' breakdowns) shows above
+  a drawing as it shows above the built-in one.
+- A change column, a Total row, a comparison line and a date notice work in a
+  drawing.
+- A number withheld from the reader blanks its column or series, as in the
+  block; the drawing is no longer refused whole for it.
+- A drawing of rows grows with its rows, as the block does.
+- The large view, Download CSV, the (?) and Present work on a drawing.
+
+## The script contract
+
+`Anfra.block` keeps its shape: `data`, `filters`, `parameter`, `width`,
+`inputs`. Added:
+
+- `Anfra.block.chosen`: the reader's choices this block holds, by name (for a
+  table `{split: "orders.country", open: ["Footwear"]}`, for a trend
+  `{step: "week", metric: 0}`), and the choices it offers, so a script that
+  draws its own control for one knows the options.
+- `mb.choose(name, value)`: asks the host to make a choice the block offers,
+  from a reader's click on a mark (a bar opens its parts, a legend entry picks
+  the metric). The host checks the value against what the block offers, writes
+  the address and reads again; the script is drawn again with the new answer.
+  It needs a recent click, as `mb.open` does.
+- `mb.fit()`: the frame takes the height of the drawing's document, between
+  160 and 2000 px. See Sizing.
+- `data.withheld`: the columns or series withheld from this reader, so a
+  drawing says so instead of reading the rest as the whole.
+- `mb.rows(target)`: opens the rows behind a number (a row's cell, a point, a
+  tile, a pivot cell) in the block's own rows panel, as a click on the built-in
+  block does. The target names the metric and the row key or point; the host
+  builds the request from the block's own inputs and filters.
+- `mb.openMetric(name)`: opens a metric's page, as a metric's name does in the
+  block.
+- What the block works out, added to its data so no script works it out
+  again: a trend's step, its ranges and which step is to date; a tile's
+  to-date week; profit and loss lines signed, with their shares; a pivot's heat
+  steps; a table's date notice.
+
+### What the frame gives a drawing
+
+The script should spend its lines on the drawing, not on what every drawing
+needs. The frame provides, each optional:
+
+- `mb.format(value, metric)`: a number in the metric's own format, short or in
+  full, and its change in percent or points, as the block writes them.
+- `mb.tone(metric, change)`: better, worse or neither, from the metric's
+  direction, and the token that colours it.
+- `mb.tip(element, read)`: the block's own hover, tap and focus box, so every
+  drawing's numbers open the same way and a project keeps no copy of the code.
+- `mb.meaning(name)`: the governed name and first sentence of a metric or
+  dimension, as the block shows them on hover.
+- `mb.valueName(value, field)`: as now.
+- The theme tokens: surfaces, ink, the chart palette (sequential, categorical,
+  better and worse), radii, spacing and the kit's fonts, in light and dark.
+
+What stays open: the marks, the layout inside the area, motion (respecting
+reduced motion), interactions on the marks, and any library the report check
+accepts.
+
+A drawn block never runs a query of its own. What it reads is what the block
+reads, decided, masked and audited as before.
+
+## A drawing keeps working as the core grows
+
+A project's drawings are written once and live for years; the core changes
+every week. So the contract between them only grows:
+
+- **Additive only.** A key of `Anfra.block`, its `data` or `mb` is never
+  renamed, removed or given another meaning. A new feature adds a key; a script
+  that does not know it keeps drawing what it drew.
+- **New features land in the frame, not the drawing.** A new switch, notice,
+  export or button is the block's, so it reaches every drawing without the
+  script changing. Where a feature changes the answer (a new choice narrows the
+  rows), the script is drawn again with the narrower answer, in the shape it
+  already reads.
+- **A choice the script does not know is still the host's.** `Anfra.block.chosen`
+  gains names over time; `mb.choose` refuses a name the block does not offer,
+  with the names it does, and never throws a drawing away.
+- **Versioned and tested.** The contract is a written document with a version
+  (`Anfra.block.contract`). The core's tests draw each block kind with a pinned
+  set of older scripts (the sample shop's and fixtures written against each
+  released contract) and fail when one draws differently or throws. A change
+  that would break them needs a new contract version and a migration note, and
+  the old version keeps being served.
+- **A drawing never reads the block's DOM or styles.** It reads only its data,
+  its inputs, its choices and the theme tokens, so a redesign of the block's
+  frame cannot break it.
+
+## Sizing
+
+The decision in `docs/decisions/pages.md` ("Custom drawing keeps the declared
+data") kept the frame from sizing itself, and named the case that ends it: a
+drawing whose height depends on how many rows it reads. A drawn table is that
+case.
+
+- A block with `height` keeps that height, as now.
+- A drawn block without `height` that holds rows (table, pivot, profit and
+  loss, records, alerts) starts at 320 px and may call `mb.fit()`: the host
+  measures the document once the drawing settles, clamps it to 160..2000, and
+  sets the frame. After that the frame changes only when the answer changes, on
+  a width change, or within a recent click, so a drawing cannot move the page
+  under a reader. An export waits for the settled height, as it already waits
+  for the settled drawing.
+- `height` is accepted on every drawn block, not only `custom`.
+
+## Guidelines for the agent that draws
+
+Shipped as a guide (`mb help drawing`, the docs site, the managed block) and as
+`mb blocks list --json` entries per block:
+
+- What the block already does around the drawing, so the script never redraws
+  a title, a hint, a switch, a notice, a pager or a CSV button.
+- The data of each block, with an example answer.
+- Draw with the kit's tokens (`--anfra-*`), never literal colours or sizes;
+  check light and dark.
+- Every mark gives its numbers on hover, tap and keyboard focus.
+- Quiet charts: a label on the last point of a line, the rest on hover.
+- Compare sizes fairly: beside a count, a share, a rate or a change.
+- One measure at a time beats many small scales: let the block's switch, or
+  `mb.choose`, change it.
+- No pie charts.
+- Fit the width you are given down to 320 px; never scroll sideways.
+- A worked example per block kind, from the sample shop.
+
+## Blocks that need more than the frame
+
+- `bridge` and `drivers` accept `draw` but have no data for a drawing and throw
+  on the page. They get their block's data like every other.
+- `equation`, `areas` and `metrics` read no figures when drawn; they read the
+  figures the block shows.
+- PowerPoint takes a drawing as a picture; the block's title, Total line and
+  notes are now outside the frame and stay text on the slide.
+- `pivot`, `trend` and `kpi_tiles` refuse one part at a time as the block does,
+  so one withheld metric no longer fails the drawing.
+
+## Rules that go
+
+`mb check` refusals that exist only because a drawing lost the block's features
+go: `pages.table_splits` for `draw`, `pages.table_change` for `draw`,
+`pages.table_breakdown_unsupported` for `draw`, `pages.map_heat_views` for
+`draw`, and the trend's single step when drawn. Their data already reaches the
+script.
+
+## Delivery
+
+Each stage is one pull request that leaves every drawn block working.
+
+1. **The shared piece and tables.** `DrawnMarks` inside a block; `chosen`,
+   `mb.choose`, `mb.fit`, `mb.format`, `mb.tone`, `mb.tip`, `mb.meaning`,
+   `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; the table drawn through
+   it with splits, change, totals, withheld columns, open rows, notices, the
+   (?), CSV, large view and its height; the guide with the table section; the
+   contract tests with the sample shop's table script.
+2. **Trends, tiles, notices.** Step and metric switches, chart or table view,
+   comparison name, covered days, Add note, Show breakdowns, to-date marks,
+   per-part refusal; a notice that hides at 0 hides its drawing.
+3. **Maps, pivots, profit and loss, statements.** Metric, category, view and
+   place pickers, heat, notes; pivot heat and per-metric refusal; signed lines
+   and shares; the statement's print lines.
+4. **Guide and list blocks.** Bridge and drivers data, figures for equation,
+   areas and metrics, links and meanings for the rest; alerts and records with
+   their empty states and the action form.
+
+5. **The sample shop shows what a drawing can be.** Once the stages above are in, the demo
+   holds, for each block kind, at least one drawing a
+   person would not expect from a BI tool, built only on the contract and the
+   guide, so it doubles as their worked example. Each answers its page's
+   question better than the built-in drawing would, uses the block's switches
+   and its marks' interactions (`mb.choose`, `mb.rows`), and passes the same
+   tests as the built-in. No pie charts.
+
+Every stage: page rule tests, a web test per feature on a drawn block, one
+drawn block of each kind in the sample shop, pictures at 1920 and 375 in light
+and dark, the guide's section for that block, and the contract tests.
+
+Each wave: page rule tests, a web test per feature on a drawn block, a page in
+the sample shop drawn for every kind, pictures at 1920 and 375 in light and
+dark, and the guide's section for that block.
+
+## Acceptance
+
+- Every feature the inventory lists for a block works on its drawing, or the
+  spec names why not.
+- No drawn path builds its own query, switch or notice.
+- A drawn block in an export, Present and a person's space shows what the
+  screen shows.
+- The sample shop has one drawn block of each kind, passing the same tests as
+  its built-in twin.
+- The contract tests draw every kind with scripts written against the previous
+  contract, and pass.
+
+## Inventory
+
+`2026-12-20-drawn-blocks-inventory.md` lists, per block, what the built-in
+block does and what its drawing gets today. Each stage closes its blocks' rows.
