@@ -416,9 +416,10 @@ it.
   Relationships and definitions still use them. Raw anfra `show` retains
   hidden fields with `hidden: true`; `engine.show` omits hidden dimensions
   and the catalog does not offer them. Hiding is presentation, not access
-  control: hand-written AQL can still name them. August `return_rate_items`
-  by `fct_orders_base__returns.order_created_date` gives 0.00447 on 1 August,
-  while the Dates field gives 0.136. Read the date from Dates and keys from
+  control: hand-written AQL can still name them. On the sample as it was
+  before it was anchored to the calendar, August `return_rate_items` by
+  `fct_orders_base__returns.order_created_date` gave 0.00447 on 1 August,
+  while the Dates field gave 0.136. Read the date from Dates and keys from
   the parent rather than building a rate on a child's copy.
 - **Disconnected fields are refused as anfra decides.** Return and
   order-cost fields have no fact-to-fact relationship. All 114 audited pairs
