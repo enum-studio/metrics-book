@@ -183,19 +183,15 @@ for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
       if (path === "/row-height-blocks")
         expect(changed.length).toBeGreaterThan(0);
       else {
-        // A card reaches the foot of its cell, beside a taller block.
+        // A card of tiles reaches the foot of its cell, beside a taller block.
         const gaps = await page.evaluate(() =>
-          [
-            ...document.querySelectorAll(
-              "[data-block] > .mb-notice, [data-block] > .mb-kpi-row",
-            ),
-          ].map(
+          [...document.querySelectorAll("[data-block] > .mb-kpi-row")].map(
             (card) =>
               (card.closest("[data-block]")?.getBoundingClientRect().bottom ??
                 0) - card.getBoundingClientRect().bottom,
           ),
         );
-        expect(gaps).toHaveLength(3);
+        expect(gaps).toHaveLength(2);
         for (const gap of gaps) expect(Math.abs(gap)).toBeLessThan(1);
       }
     } finally {
@@ -203,6 +199,110 @@ for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
     }
   }, 90_000);
 }
+
+/** Opens the page of real blocks, ready, at 1920 px. */
+async function openPage(width = 1920) {
+  if (!browser || !vite) throw new Error("Browser setup incomplete");
+  const page = await browser.newPage({ viewport: { width, height: 1200 } });
+  await page.goto(vite.origin + "/row-height-page");
+  for (const selector of READY["/row-height-page"])
+    await page.locator(selector).first().waitFor({ timeout: 30_000 });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  return page;
+}
+const sheets = (page: Awaited<ReturnType<typeof openPage>>, off: boolean) =>
+  page.evaluate((disable) => {
+    for (const sheet of document.querySelectorAll("style"))
+      sheet.disabled =
+        disable &&
+        (sheet.getAttribute("data-vite-dev-id") ?? "").endsWith(
+          "row-height.css",
+        );
+  }, off);
+/** Per tile of a section: its box and where its figures and line lie. */
+const TILES = (section: number) => () =>
+  [
+    ...(document
+      .querySelectorAll(".report-section-blocks")
+      [section]?.querySelectorAll(".mb-kpi") ?? []),
+  ].map((tile) => {
+    const box = tile.getBoundingClientRect();
+    const style = getComputedStyle(tile);
+    const line = tile
+      .querySelector("[data-line-chart]")
+      ?.getBoundingClientRect();
+    const label = tile
+      .querySelector("[data-kpi-label]")
+      ?.getBoundingClientRect();
+    return {
+      top: box.top,
+      height: box.height,
+      inner:
+        box.bottom -
+        parseFloat(style.paddingBottom) -
+        parseFloat(style.borderBottomWidth),
+      labelTop: label === undefined ? null : label.top - box.top,
+      lineTop: line === undefined ? null : line.top - box.top,
+      lineBottom: line?.bottom ?? null,
+    };
+  });
+
+it("keeps a notice at its own height beside taller tiles", async () => {
+  const page = await openPage();
+  try {
+    const read = await page.evaluate(() => {
+      const section = document.querySelectorAll(".report-section-blocks")[1];
+      const notice = section?.querySelector("[data-block] .mb-notice");
+      const cell = notice?.closest("[data-block]");
+      const tiles = section?.querySelector("[data-block] .mb-kpi-row");
+      if (!notice || !cell || !tiles) throw new Error("No notice or tiles");
+      return {
+        notice: notice.getBoundingClientRect().height,
+        cell: cell.getBoundingClientRect().height,
+        tiles: tiles.getBoundingClientRect().height,
+      };
+    });
+    expect(read.tiles).toBeGreaterThan(read.notice + 40);
+    expect(read.cell).toBeGreaterThan(read.notice + 40);
+    expect(read.notice).toBeLessThan(80);
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
+it("anchors each sparkline to the foot of a stretched tile", async () => {
+  const page = await openPage();
+  try {
+    const tiles = await page.evaluate(TILES(0));
+    expect(tiles.length).toBeGreaterThan(1);
+    await sheets(page, true);
+    const plain = await page.evaluate(TILES(0));
+    for (const [index, tile] of tiles.entries()) {
+      const was = plain[index];
+      // The row is stretched: the tile grew, and the line moved to its foot.
+      expect(tile.height).toBeGreaterThan((was?.height ?? 0) + 40);
+      expect(Math.abs((tile.lineBottom ?? 0) - tile.inner)).toBeLessThan(4);
+      // The figures keep the top.
+      expect(tile.labelTop).toBe(was?.labelTop);
+      expect(tile.lineTop ?? 0).toBeGreaterThan((was?.lineTop ?? 0) + 40);
+    }
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
+it("leaves a sparkline where it was in the tallest row", async () => {
+  const page = await openPage();
+  try {
+    const tiles = await page.evaluate(TILES(1));
+    expect(tiles.length).toBeGreaterThan(1);
+    await sheets(page, true);
+    const plain = await page.evaluate(TILES(1));
+    expect(tiles).toEqual(plain);
+  } finally {
+    await page.close();
+  }
+}, 90_000);
 
 // Pictures of the real blocks, taken when ROW_HEIGHT_PICTURES names a folder.
 const pictures = process.env.ROW_HEIGHT_PICTURES;

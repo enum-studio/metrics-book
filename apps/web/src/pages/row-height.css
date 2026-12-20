@@ -3,7 +3,8 @@
    follows it. The cell becomes a column, and each box on the way down to the
    outermost card, and that card itself, takes the room left over, so the
    card reaches the cell's foot while its content keeps the top (extra height
-   falls below a block's last line). Nothing inside a card is touched: a
+   falls below a block's last line). A notice is no card here: it keeps its
+   own height beside taller blocks. Nothing inside a card is touched: a
    card's own boxes keep the display they have, so a grid or a row of tiles
    in it stays one. A drawing's frame keeps
    its own height as its least and grows beside it. Where blocks stack (under
@@ -17,7 +18,6 @@
         .mb-kpi-row,
         .mb-pivot-frame,
         .mb-pl-frame,
-        .mb-notice,
         iframe[data-custom-settled]
       ):not(dialog *)
     ) {
@@ -46,7 +46,6 @@
             .mb-kpi-row,
             .mb-pivot-frame,
             .mb-pl-frame,
-            .mb-notice,
             iframe[data-custom-settled]
           ):not(dialog *)
         ),
@@ -55,19 +54,10 @@
       .mb-kpi-row,
       .mb-pivot-frame,
       .mb-pl-frame,
-      .mb-notice,
       iframe[data-custom-settled]
     ):not(
       dialog *,
-      :is(
-          .mb-card,
-          .mb-table,
-          .mb-kpi-row,
-          .mb-pivot-frame,
-          .mb-pl-frame,
-          .mb-notice
-        )
-        *
+      :is(.mb-card, .mb-table, .mb-kpi-row, .mb-pivot-frame, .mb-pl-frame) *
     ) {
     flex: 1 0 auto;
   }
@@ -83,7 +73,6 @@
         .mb-kpi-row,
         .mb-pivot-frame,
         .mb-pl-frame,
-        .mb-notice,
         iframe[data-custom-settled]
       ):not(dialog *)
     ):not(
@@ -93,18 +82,20 @@
       .mb-kpi-row,
       .mb-pivot-frame,
       .mb-pl-frame,
-      .mb-notice,
-      :is(
-          .mb-card,
-          .mb-table,
-          .mb-kpi-row,
-          .mb-pivot-frame,
-          .mb-pl-frame,
-          .mb-notice
-        )
-        *
+      :is(.mb-card, .mb-table, .mb-kpi-row, .mb-pivot-frame, .mb-pl-frame) *
     ) {
     display: flex;
     flex-direction: column;
+  }
+
+  /* In a tile row that is taller than its tiles need, the label, number and
+     change keep the top and the weekly line sits at each tile's foot. The
+     first of the week's caption and the line takes the free room; where the
+     row is no taller than its tiles there is none to take. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    .mb-kpi
+    > :is([data-kpi-week], [data-line-chart]):not([data-kpi-week] ~ *) {
+    margin-top: auto;
   }
 }
