@@ -421,7 +421,13 @@ and null when the catalog has no path. The query uses the same visibility
 filter as the metric read. The executable `aql` returned for display is
 not a query input. `metricText` decides what of it a reader may see.
 Unreadable structured metric references become "another metric". Prose also
-redacts bare hidden keys. AQL preserves string literals, functions, named
+redacts bare hidden keys. Short text people read as words, such as a summary,
+an anchor, a lineage or page hover sentence and report answers, goes through
+`shortTextFor`: redacted first, then each `[[key]]` left reads as the label of
+the metric this reader's visibility shows and AML does not hide, else as its
+key in words (`namedReferences` in `@metrics-book/charts`, which the SPA uses
+too). Full descriptions keep their links for a renderer that draws them, and
+`not_the_same_as` keeps its keys for agents. AQL preserves string literals, functions, named
 arguments, syntax words, visible models and their readable fields and measures.
 A hidden key that names a visible field of the definition's own model stays.
 Prose and AQL both preserve readable `model.word` references, so this display

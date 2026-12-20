@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { shortText } from "./short-text";
+import type { Tree } from "../api/catalog";
+import { shortText, treeLabels } from "./short-text";
 
 const names: Record<string, string> = { orders_sold: "Number of orders sold" };
 const named = (key: string) => names[key];
@@ -18,6 +19,22 @@ it("reads a link a list's cut left open", () => {
     "Every sale in Number of orders sold",
   );
   expect(shortText("Every sale in [[orders_sold]", named)).toBe(
-    "Every sale in [[orders_sold]",
+    "Every sale in Number of orders sold",
   );
+});
+
+it("names a link by its key or by its dataset and key", () => {
+  const tree = {
+    domains: [
+      {
+        name: null,
+        metrics: [
+          { name: "net_sales", dataset: "sales", label: "Net revenue" },
+        ],
+      },
+    ],
+  } as unknown as Tree;
+  expect(
+    shortText("[[net_sales]] and [[sales.net_sales]].", treeLabels(tree)),
+  ).toBe("Net revenue and Net revenue.");
 });

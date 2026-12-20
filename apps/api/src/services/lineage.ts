@@ -18,7 +18,7 @@ import {
   policyTagState,
   type TagCaller,
 } from "./policy-tags.js";
-import { firstSentence, metricText } from "./metric-text.js";
+import { metricText, shortTextFor } from "./metric-text.js";
 import { unavailable } from "./query.js";
 
 /**
@@ -266,7 +266,8 @@ export const asNode = (row: NodeRow, depth: number): LineageNode => ({
   name: row.name,
   ...(row.dataset === null ? {} : { dataset: row.dataset }),
   label: row.label,
-  description: firstSentence(row.description),
+  // The caller cut it to its first sentence, references read as names.
+  description: row.description,
   materialization: nodeAttrs.parse(row.attrs).materialization,
   labels: nodeAttrs.parse(row.attrs).labels,
   depth,
@@ -498,6 +499,7 @@ export async function walk(
         ).rows
       : undefined;
   const text = await metricText(db, allowed);
+  const short = await shortTextFor(db, allowed);
   const notes = await columnNotes(db, columns, caller, rows);
   const names = await flagNames(db, allowed, [...rows, ...(columns ?? [])]);
   return {
@@ -505,7 +507,10 @@ export async function walk(
       ...asNode(
         {
           ...row,
-          description: text(summaryOf(row, nodeAttrs.parse(row.attrs)), row.id),
+          description: short(
+            summaryOf(row, nodeAttrs.parse(row.attrs)),
+            row.id,
+          ),
         },
         row.depth,
       ),
@@ -687,6 +692,7 @@ async function projectedWalk(
     label: string | null;
   }>(LINEAGE_STATEMENTS.usage, [...allowed, ids]);
   const text = await metricText(db, allowed);
+  const short = await shortTextFor(db, allowed);
   const notes = await columnNotes(db, columns, caller, rows);
   const names = await flagNames(db, allowed, [
     row,
@@ -698,7 +704,7 @@ async function projectedWalk(
     ...asNode(
       {
         ...node,
-        description: text(
+        description: short(
           summaryOf(node, nodeAttrs.parse(node.attrs)),
           node.id,
         ),

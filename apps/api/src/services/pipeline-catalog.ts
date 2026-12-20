@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { Queryable } from "./freshness.js";
-import { firstSentence } from "./metric-text.js";
 import { loadSyncCatalog } from "./sync-project.js";
 
 const sourceNode = z.object({
@@ -242,17 +241,18 @@ export const SOURCES_STATEMENT = `with recursive visible as materialized (
      order by source.name collate "C", source.id, resource.name collate "C", resource.id, raw.name collate "C", raw.id
      limit $3`;
 
-type VisibleText = (text: string | null, id: string) => string | null;
-function displayNode(node: SourceNode, text: VisibleText): SourceNode {
+/** A description as one reader's short text: shortTextFor in metric-text.ts. */
+type ShortText = (text: string | null, id: string) => string;
+function displayNode(node: SourceNode, text: ShortText): SourceNode {
   return {
     ...node,
-    description: firstSentence(text(node.description, node.id)) || null,
+    description: text(node.description, node.id) || null,
   };
 }
 
 export function groupSources(
   rows: SourceRow[],
-  text: VisibleText,
+  text: ShortText,
 ): SourceCatalog {
   const sources = new Map<string, z.infer<typeof source>>();
   const resources = new Map<string, z.infer<typeof resourceNode>>();

@@ -104,6 +104,28 @@ describe("placeModels", () => {
     });
   });
 
+  it("searches a model's whole text and sums it up from its stored description", () => {
+    const stored = "First on [[net_sales]]. Second sentence names margins.";
+    const [placed] = placeModels(
+      [row("described", "models/described.sql", { description: stored })],
+      {
+        builds: new Map(),
+        fileOf: fileOf(true),
+        text: (value) => value,
+        summary: (value, id) =>
+          value === stored && id === "dbt_model:described"
+            ? "First on Net sales."
+            : "",
+        metrics: new Map(),
+      },
+    ).models;
+    expect(placed).toMatchObject({
+      description: "First on Net sales.",
+      text: stored,
+      undocumented: false,
+    });
+  });
+
   it("calls a model not built when a run failed or never reached it, not when the last run left it alone", () => {
     const left = { built_in_last_run: false };
     const listed = [
