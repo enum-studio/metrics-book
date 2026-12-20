@@ -41,6 +41,11 @@ export const FIT_MOST = 2000;
  * took its picture.
  */
 export const FIT_SETTLES_MS = 1500;
+/**
+ * How long a drawing has to draw first and still open its window to fit: a
+ * first draw later than this fits only from a click or a new answer.
+ */
+export const FIRST_DRAW_MS = 60_000;
 /** How soon after a choice the next click may make another. */
 export const CHOICE_SPACING_MS = 250;
 
@@ -91,6 +96,8 @@ export class DrawingStream {
   }
   /** When the drawing last started or got an update: it may fit until a while after. */
   settling = performance.now();
+  /** When the drawing started. */
+  readonly started = this.settling;
   /** Sends the update; false when the drawing must start again to see it. */
   send(update: DrawingUpdate) {
     this.current = update;

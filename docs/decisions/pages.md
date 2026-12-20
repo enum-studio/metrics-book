@@ -491,7 +491,9 @@ reader's pointer, or change after an export took its picture. A block with
 `height` keeps it. `mb.choose` takes a choice from a recent click or key in the drawing, one a
 quarter second at most; a click elsewhere on the page counts for neither. A
 reader who tabs into a drawing gives it a recent key: the drawing still offers
-only the table's own choices.
+only the table's own choices. The first window opens when the frame says it
+has drawn, which a script can say itself: within a minute of the start it can
+move the page once that way, while the page is still loading, and never after.
 Its `link` names the one entity page it may open. `mb.open(key)` gives
 the host a key, and the host builds the page's path and navigates, as a table's
 row does, so the address is the page's own. A frame cannot change the address

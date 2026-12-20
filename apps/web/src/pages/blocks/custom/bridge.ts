@@ -185,7 +185,7 @@ export function blockPlugin(
               throw forbidden(
                 "A choice requires transient user activation on the page",
               );
-            if (choosing) throw forbidden("A click makes one choice");
+            if (choosing) throw forbidden("One choice at a time");
             choosing = true;
             window.setTimeout(() => {
               choosing = false;

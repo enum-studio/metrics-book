@@ -19,7 +19,12 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
-import { DrawingStream, FIT_SETTLES_MS, scriptText } from "../drawn-marks";
+import {
+  DrawingStream,
+  FIRST_DRAW_MS,
+  FIT_SETTLES_MS,
+  scriptText,
+} from "../drawn-marks";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { usePageValueNames } from "../../value-names";
@@ -233,7 +238,12 @@ export function CustomFrame({
           // The window to fit opens when it first draws, as the export waits.
           // Only the first: the frame sends this signal itself, so a later one
           // could reopen the window at will.
-          if (state === "passed" && !drawn) line.settling = performance.now();
+          if (
+            state === "passed" &&
+            !drawn &&
+            performance.now() - line.started < FIRST_DRAW_MS
+          )
+            line.settling = performance.now();
           if (state === "passed") drawn = true;
           frame.current?.setAttribute("data-custom-settled", state);
           // Loading until it has drawn, which an export checks (pages/settled.ts),

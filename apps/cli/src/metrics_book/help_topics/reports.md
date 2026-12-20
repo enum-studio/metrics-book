@@ -179,8 +179,10 @@ a title, a switch, a search box or a CSV button.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
   to 2000 pixels, so it grows with its rows. Call it when you have drawn an
   answer, or from a click that changed what you show: the table takes it for
-  1.5 seconds after the drawing has drawn or got an answer, or right after a
-  click in the drawing, so a drawing never moves the page under the reader. Do not set
+  1.5 seconds after the drawing first draws or is sent a new answer, or right
+  after a click in the drawing, so a drawing never moves the page under the
+  reader. The window runs from when the answer is sent, not from when a
+  script's own queries finish: fit again from a click after a slow query. Do not set
   `height: 100vh` on what you measure. A block with `height` keeps that height.
 - `mb.contract` and `Anfra.block.contract` name the version of all this. It
   only grows: a key is never renamed, removed or given another meaning.

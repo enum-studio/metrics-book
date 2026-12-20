@@ -146,7 +146,7 @@ it("takes a drawing's choice only from a click and only one the block offers, an
     expect((await inherited).text()).toBe(
       'drawn inherited: This block offers no choice "__proto__"; it offers split.',
     );
-    expect((await again).text()).toBe("drawn again: A click makes one choice");
+    expect((await again).text()).toBe("drawn again: One choice at a time");
     expect(
       await page.evaluate((): unknown => Reflect.get(window, "picked")),
     ).toEqual([["split", "orders.campaign"]]);
