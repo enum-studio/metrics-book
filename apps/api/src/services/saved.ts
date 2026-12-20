@@ -292,7 +292,7 @@ const REFUSALS: Record<string, () => ServiceError> = {
       {
         field: "items",
         value: ITEM_LIMIT,
-        rule: "at most 500 saved items per person",
+        rule: "at most 500 saved items per person, the ones they can no longer open included",
         suggestion:
           "Remove an item with DELETE /api/v1/me/saved/items?kind=&target=.",
       },
@@ -443,6 +443,8 @@ export function createSaved(deps: {
     principal: Principal,
     rows: readonly ItemRow[],
     requestId: string,
+    /** A write decides on every figure or answers 503, never on fewer. */
+    exact = false,
   ) {
     const found = new Map<
       string,
@@ -457,7 +459,7 @@ export function createSaved(deps: {
     const pages = deps.pages;
     if (rows.length === 0 || pages === undefined) return found;
     const visible = new Map(
-      (await pages.linkPages(principal, requestId, false, "authored")).map(
+      (await pages.linkPages(principal, requestId, exact, "authored")).map(
         (page) => [page.path, page],
       ),
     );
@@ -512,6 +514,7 @@ export function createSaved(deps: {
     requestId: string,
     items: readonly ItemRow[],
     pins: readonly { kind: string; target: string }[] = [],
+    exact = false,
   ) {
     const [found, blocks] = await Promise.all([
       resolve(
@@ -525,6 +528,7 @@ export function createSaved(deps: {
         principal,
         items.filter((row) => row.kind === "block"),
         requestId,
+        exact,
       ),
     ]);
     const answer = (row: { kind: string; target: string }) => {
@@ -538,12 +542,16 @@ export function createSaved(deps: {
       answer(row) !== undefined;
     return { answer, open };
   }
-  /** The person's items, and which of them they may open now. */
+  /**
+   * The person's items, and which of them they may open now. A write reads
+   * them exactly: a figure that cannot be read answers 503 rather than
+   * deciding as if its blocks were gone.
+   */
   const opened = async (principal: Principal, requestId: string) => {
     const items = await readItems(pool, principal.id);
     return {
       items,
-      ...(await resolveOpen(principal, requestId, items)),
+      ...(await resolveOpen(principal, requestId, items, [], true)),
     };
   };
   /** The place after the last item of a folder. */
@@ -885,6 +893,7 @@ export function createSaved(deps: {
             requestId,
             items,
             undo.items.filter((item) => item.kind !== "block"),
+            true,
           );
           const wanted = undo.items.filter(open);
           return transaction(lock(principal), async (client) => {

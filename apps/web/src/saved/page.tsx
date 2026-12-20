@@ -188,8 +188,8 @@ export default function SavedPage() {
 }
 
 /**
- * Remove, on a pin the person may no longer open: one press, and no Undo,
- * since it could not be pinned back.
+ * Remove, on a pinned metric whose number is hidden for the person: one
+ * press, and no Undo.
  */
 function RemovePin({
   pin,

@@ -43,6 +43,8 @@ const pin = (target: string, position: number, hidden = false): Pin => ({
 let pins: Pin[];
 let writes: unknown[];
 let refuse: string | null;
+/** Pins the api keeps that the person may not open: they count to the limit. */
+let unseen: number;
 /** Holds every write until it settles. */
 let held: Promise<void> | undefined;
 let found: string[];
@@ -53,6 +55,7 @@ beforeEach(() => {
   pins = [];
   writes = [];
   refuse = null;
+  unseen = 0;
   held = undefined;
   found = [];
   closed.mockReset();
@@ -87,6 +90,18 @@ beforeEach(() => {
     if (refuse === request.method)
       return Response.json(
         { code: "saved.pin_limit", message: "You can pin 50 things." },
+        { status: 409 },
+      );
+    if (request.method === "POST" && pins.length + unseen >= 50)
+      return Response.json(
+        {
+          error: "pins.limit",
+          message: "You can keep up to 50 pins.",
+          field: null,
+          value: 50,
+          rule: null,
+          suggestion: null,
+        },
         { status: 409 },
       );
     writes.push([request.method, body]);
@@ -334,6 +349,21 @@ const pages = (count: number): Pin[] =>
 
 it("swaps a metric at the pin limit by removing first", async () => {
   open([pin("shop.sales", 0), ...pages(49)]);
+  click("Remove Net sales");
+  type("stock");
+  key("Enter");
+  click("Save");
+  await saved();
+  expect(writes).toEqual([
+    ["DELETE", { kind: "metric", target: "shop.sales" }],
+    ["POST", { kind: "metric", target: "shop.stock" }],
+  ]);
+});
+
+it("makes room first when pins the person cannot see fill the limit", async () => {
+  // 46 shown and 4 the person may no longer open: the api holds 50.
+  open([pin("shop.sales", 0), ...pages(45)]);
+  unseen = 4;
   click("Remove Net sales");
   type("stock");
   key("Enter");

@@ -479,7 +479,7 @@ const REFUSALS: Record<string, () => ServiceError> = {
       {
         field: "pins",
         value: PIN_LIMIT,
-        rule: "at most 50 pins per person",
+        rule: "at most 50 pins per person, the ones they can no longer open included",
         suggestion: "Remove a pin with DELETE /api/v1/me/pins?kind=&target=.",
       },
     ),

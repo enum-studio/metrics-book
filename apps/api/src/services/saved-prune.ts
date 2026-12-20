@@ -180,10 +180,14 @@ export function createSavedPrune(deps: {
         // Nothing was deleted; the next tick tries again.
         deps.logger?.warn("saved items cleanup failed", {
           code: "saved.prune_failed",
+          // The database's code, or the error's class: never its text,
+          // which could name a target.
           error:
             typeof error === "object" && error !== null && "code" in error
               ? String(error.code)
-              : "unknown",
+              : error instanceof Error
+                ? error.name
+                : "unknown",
         });
       })
       .finally(() => {
