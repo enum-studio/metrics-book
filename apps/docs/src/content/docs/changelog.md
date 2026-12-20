@@ -14,6 +14,26 @@ Each release gets an entry here, newest first, with what it adds, what it change
   lists, lineage, report lists and the Markdown export. It used to show `[[metric_key]]`.
   The MCP `search` and `get_dataset` summaries read the same way; `get_metric` still
   gives the full description with its keys.
+- A pin or saved item whose target is removed from the project, or that the
+  person may no longer open, is no longer shown. Before, it showed a grey "No
+  longer available" card with Remove on the home, under Pinned and in the
+  space. Counts, the Pinned and Saved empty states and `mb saved --json`
+  follow. Both cases still look the same, and the item shows again if access
+  comes back.
+- Once the latest passed catalog sync is of the commit the api runs, the api
+  deletes the pins and saved items whose page, report, dataset, metric, model,
+  term or source is gone for everyone. A saved view's pin goes with its page,
+  and a saved block with its page. Folders stay, even when emptied. A failed,
+  running or older sync deletes nothing.
+
+**For custom frontends**
+
+- `GET /api/v1/me/pins` and `GET /api/v1/me/saved` no longer answer
+  `state: "moved_or_removed"`: a pin's state is `ok` or `hidden`, a saved
+  item's is `ok`. `position` is now an item's place among those the person may
+  open, from 0. The pins' `count` and `revision`, a folder's `count`,
+  `pinned_count`, a folder's undo and the state route leave such items out,
+  and removing, moving or renaming one answers 404 like a missing item.
 
 **Fixed**
 

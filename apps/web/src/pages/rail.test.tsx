@@ -462,7 +462,7 @@ it("puts a person's own space first, with the pages for everyone, and keeps team
         ["Board pack", "/saved?folder=f2"],
       ],
     ],
-    ["To read", [["gone.html", "/saved?folder=f3"]]],
+    ["To read", [["Q4 report", "/reports/q4.html"]]],
   ]);
   expect(
     space?.querySelector("button[aria-haspopup=dialog]")?.textContent,
