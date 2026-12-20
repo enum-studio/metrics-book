@@ -14,6 +14,8 @@ import {
   DRAWING_CONTRACT,
   FIT_LEAST,
   FIT_MOST,
+  FIT_SETTLES_MS,
+  offersChoice,
   type DrawingStream,
   type DrawnChoices,
 } from "../drawn-marks";
@@ -96,6 +98,15 @@ export function blockPlugin(
   } = drawn;
   // The choices the drawing sees now, which a streamed update may have moved.
   const offeredNow = () => stream?.current.choices ?? choices;
+  // When the drawing started, for one that streams no updates.
+  const started = performance.now();
+  // One choice per click, as one save: the click is used up until the
+  // browser lets the gesture go.
+  let choosing = false;
+  const release = () => {
+    if (navigator.userActivation.isActive) requestAnimationFrame(release);
+    else choosing = false;
+  };
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
@@ -166,12 +177,15 @@ export function blockPlugin(
             if (!record(request) || typeof request.name !== "string")
               throw forbidden("A choice needs a name and a value");
             const now = offeredNow();
-            if (!(request.name in now) || choose === undefined)
+            if (!offersChoice(now, request.name) || choose === undefined)
               throw forbidden(choiceRefusal(now, request.name));
             if (!arrived() || !navigator.userActivation.isActive)
               throw forbidden(
                 "A choice requires transient user activation on the page",
               );
+            if (choosing) throw forbidden("A click makes one choice");
+            choosing = true;
+            requestAnimationFrame(release);
             const refused = choose(request.name, request.value);
             if (refused !== undefined) throw forbidden(refused);
             return true;
@@ -186,6 +200,15 @@ export function blockPlugin(
               !Number.isFinite(request.height)
             )
               throw forbidden("A fit needs a height in pixels");
+            // While it settles, or from a click that changed what it shows.
+            const since = stream?.settling ?? started;
+            if (
+              performance.now() - since > FIT_SETTLES_MS &&
+              !navigator.userActivation.isActive
+            )
+              throw forbidden(
+                "A drawing fits its height as it draws an answer, or after a click",
+              );
             const height = Math.min(
               FIT_MOST,
               Math.max(FIT_LEAST, Math.ceil(request.height)),

@@ -19,7 +19,7 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
-import { DrawingStream, scriptText } from "../drawn-marks";
+import { DrawingStream, FIT_SETTLES_MS, scriptText } from "../drawn-marks";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { usePageValueNames } from "../../value-names";
@@ -167,6 +167,7 @@ export function CustomFrame({
       setError(refused instanceof Error ? refused : new Error(String(refused)));
       return;
     }
+    let settling: number | undefined;
     const given = latest.current;
     const line = new DrawingStream(given);
     stream.current = line;
@@ -211,8 +212,19 @@ export function CustomFrame({
         onSettled(state) {
           if (state === "passed") drawn = true;
           frame.current?.setAttribute("data-custom-settled", state);
-          // Loading until it has drawn, which an export checks (pages/settled.ts).
-          frame.current?.toggleAttribute("data-loading", state === "pending");
+          // Loading until it has drawn, which an export checks (pages/settled.ts),
+          // and in an export until it may no longer fit its height.
+          const fitting = state === "passed" && shared.snapshot && !fixed;
+          frame.current?.toggleAttribute(
+            "data-loading",
+            state === "pending" || fitting,
+          );
+          if (fitting) {
+            window.clearTimeout(settling);
+            settling = window.setTimeout(() => {
+              frame.current?.removeAttribute("data-loading");
+            }, FIT_SETTLES_MS);
+          }
         },
       },
       undefined,
@@ -224,6 +236,7 @@ export function CustomFrame({
     drawing.setAttribute("aria-label", name);
     drawing.removeAttribute("title");
     return () => {
+      window.clearTimeout(settling);
       mounted.current?.unmount();
       mounted.current = undefined;
       stream.current = undefined;

@@ -34,6 +34,13 @@ export const DRAWING_CONTRACT = "1.1";
 /** The least and most height a drawing may fit itself to, in pixels. */
 export const FIT_LEAST = 160;
 export const FIT_MOST = 2000;
+/**
+ * How long after it starts, or after a new answer reaches it, a drawing may
+ * set its height. A drawing that could resize itself at any time could move
+ * another block's button under the reader's pointer, or change after an export
+ * took its picture.
+ */
+export const FIT_SETTLES_MS = 1500;
 
 /** A choice a block offers its drawing: the values it takes, where they are a list. */
 export type Offered = {
@@ -76,9 +83,12 @@ export class DrawingStream {
       this.listening = false;
     };
   }
+  /** When the drawing last started or got an update: it may fit until a while after. */
+  settling = performance.now();
   /** Sends the update; false when the drawing must start again to see it. */
   send(update: DrawingUpdate) {
     this.current = update;
+    this.settling = performance.now();
     if (!this.listening || this.emit === undefined) return false;
     this.emit(update);
     return true;
@@ -94,6 +104,14 @@ export function offeredValue(offered: Offered | undefined, value: unknown) {
 }
 
 /** Why a block does not take a choice, naming those it does. */
+/** Whether a block offers this choice, by its own name, never an inherited one. */
+export function offersChoice(
+  choices: Readonly<Record<string, Offered>>,
+  name: string,
+) {
+  return Object.hasOwn(choices, name);
+}
+
 export function choiceRefusal(
   choices: Readonly<Record<string, Offered>>,
   name: unknown,

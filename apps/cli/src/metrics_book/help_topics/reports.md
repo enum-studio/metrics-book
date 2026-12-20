@@ -145,7 +145,8 @@ script only the space where it would list its rows. Draw the marks; never draw
 a title, a switch, a search box or a CSV button.
 
 - `Anfra.block.data.rows` is every row the table would list, searched and in
-  its order, not one page of them. `columns` gives each column's `name`,
+  its order, not one page of them. `csv` links the table's whole answer, as
+  its own download does, before the search. `columns` gives each column's `name`,
   `kind` (`dimension`, `metric`, `change` or `record`) and `heading`, the
   words the table writes above it. `totals`, `formats`, `tags` and `key` are
   as the table reads them.
@@ -160,8 +161,8 @@ a title, a switch, a search box or a CSV button.
 - `mb.choose(name, value)` makes one of those choices from a click on the
   drawing, as the table's own button would: `mb.choose("split",
   "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
-  `mb.choose("sort", "net_sales")`. The table writes the address and draws
-  again with the new answer. A name or value the table does not offer is
+  `mb.choose("sort", "net_sales")`. One click makes one choice. The table
+  writes the address and draws again with the new answer. A name or value the table does not offer is
   refused with the ones it does.
 - `mb.onData(draw)` draws each later answer or choice in place: the table
   calls `draw(block)` with the new `data`, `chosen` and `choices`, in the same
@@ -171,8 +172,11 @@ a title, a switch, a search box or a CSV button.
 - `Anfra.block.pending` is true while a newer answer is read; `data` is still
   the last one. Dim the marks rather than clearing them.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
-  to 2000 pixels, so it grows with its rows. Do not set `height: 100vh` on
-  what you measure. A block with `height` keeps that height.
+  to 2000 pixels, so it grows with its rows. Call it when you have drawn an
+  answer, or from a click that changed what you show: the table takes it for
+  1.5 seconds after the drawing starts or gets an answer, or right after a
+  click, so a drawing never moves the page under the reader. Do not set
+  `height: 100vh` on what you measure. A block with `height` keeps that height.
 - `mb.contract` and `Anfra.block.contract` name the version of all this. It
   only grows: a key is never renamed, removed or given another meaning.
 

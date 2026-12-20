@@ -111,6 +111,7 @@ import { usePageNameOf, usePageValueNames } from "../../value-names";
 import {
   choiceRefusal,
   drawingScript,
+  offersChoice,
   offeredValue,
   type Offered,
 } from "../drawn-marks";
@@ -1224,8 +1225,9 @@ function SplitTable({
           }
           if (inputs.search === true) chosen.search = term;
           const pick = (name: string, value: unknown): string | undefined => {
+            if (!offersChoice(offered, name))
+              return choiceRefusal(offered, name);
             const given = offered[name];
-            if (given === undefined) return choiceRefusal(offered, name);
             if (name === "open") {
               const row = byRecord.find((each) => text(each[key]) === value);
               if (row === undefined)
@@ -1241,7 +1243,7 @@ function SplitTable({
             else if (name === "segment") set({ segment: at, page: undefined });
             else if (name === "sort") set({ sort: at, page: undefined });
             else if (name === "direction") set({ direction: at });
-            else {
+            else if (name === "openAll") {
               setBlankToggled(false);
               set({
                 open: undefined,

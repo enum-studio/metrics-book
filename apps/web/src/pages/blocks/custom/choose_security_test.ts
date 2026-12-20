@@ -19,10 +19,14 @@ const SCRIPT = `
   button.onclick = () => {
     void call("pick", () => mb.choose("split", "orders.campaign"));
     void call("unknown", () => mb.choose("colour", "red"));
+    void call("inherited", () => mb.choose("__proto__", "x"));
+    void call("again", () => mb.choose("split", "orders.country"));
   };
   document.body.append(button);
   void call("load", () => mb.choose("split", "orders.campaign"));
   void call("fit", () => mb.fit(5000));
+  // Long after it drew, with no click: the page must not move.
+  setTimeout(() => void call("late", () => mb.fit(400)), 2500);
 `;
 
 it("takes a drawing's choice only from a click and only one the block offers, and bounds the height it fits to", async () => {
@@ -99,6 +103,18 @@ it("takes a drawing's choice only from a click and only one the block offers, an
       await page.evaluate((): unknown => Reflect.get(window, "picked")),
     ).toEqual([]);
 
+    const late = await page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("drawn late: "),
+    });
+    expect(late.text()).toBe(
+      "drawn late: A drawing fits its height as it draws an answer, or after a click",
+    );
+    const next = (name: string) =>
+      page.waitForEvent("console", {
+        predicate: (message) => message.text().startsWith(`drawn ${name}: `),
+      });
+    const inherited = next("inherited");
+    const again = next("again");
     const picked = page.waitForEvent("console", {
       predicate: (message) => message.text().startsWith("drawn pick: "),
     });
@@ -114,6 +130,10 @@ it("takes a drawing's choice only from a click and only one the block offers, an
     expect((await unknown).text()).toBe(
       'drawn unknown: This block offers no choice "colour"; it offers split.',
     );
+    expect((await inherited).text()).toBe(
+      'drawn inherited: This block offers no choice "__proto__"; it offers split.',
+    );
+    expect((await again).text()).toBe("drawn again: A click makes one choice");
     expect(
       await page.evaluate((): unknown => Reflect.get(window, "picked")),
     ).toEqual([["split", "orders.campaign"]]);
