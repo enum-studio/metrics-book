@@ -8,12 +8,13 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi, onTestFinished } from "vitest";
 import type * as apiClient from "../../api/client";
 import { ApiError } from "../../api/client";
 import { treeQuery, type Tree } from "../../api/catalog";
 import { meQuery } from "../../shell/theme";
 import { ownersQuery } from "./ownership";
+import { resourceQuestionsQuery } from "../../questions/data";
 import MetricAbout, { formatName } from "./page";
 import { metricQuery, operands, type Metric } from "./queries";
 
@@ -332,6 +333,62 @@ it.each([403, 503])("shows the API's %i refusal", async (status) => {
     "Metric unavailable",
   );
 });
+it("opens a hidden metric's page without the parts the api keeps to listed metrics", async () => {
+  const refused = new ApiError(
+    404,
+    "metric_not_found",
+    "No metric by that name",
+  );
+  // What the api answers the owners read, which is asked again as each part
+  // that needs it is drawn.
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json(
+        { error: "metric_not_found", message: "No metric by that name" },
+        { status: 404 },
+      ),
+    ),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  await show(metric, undefined, (client) => {
+    client.setQueryData(meQuery.queryKey, {
+      kind: "person",
+      id: "reader",
+      email: "reader@example.com",
+      name: "Reader",
+      theme: "system",
+      may_admin: false,
+      access_version: "v1",
+    });
+    for (const queryKey of [
+      ownersQuery("shop.net_sales").queryKey,
+      resourceQuestionsQuery("metric", "shop.net_sales").queryKey,
+    ])
+      client
+        .getQueryCache()
+        .build(client, {
+          queryKey,
+        })
+        .setState({ status: "error", error: refused });
+  });
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+    });
+  });
+  expect(document.querySelector("h1")?.textContent).toBe("Net sales");
+  expect(document.body.textContent).toContain("Each day");
+  expect(
+    [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent),
+  ).toEqual([]);
+  expect(document.body.textContent).not.toContain("No metric by that name");
+  expect(document.querySelector("[data-questions-section]")).toBeNull();
+  expect(document.body.textContent).not.toContain("Set up alert");
+  expect(document.body.textContent).not.toContain("Business owner");
+});
+
 it("makes hidden and missing metrics indistinguishable", async () => {
   await show(undefined, new ApiError(404, "not_found", "No such metric"));
   expect(document.querySelector("h1")?.textContent).toBe("Metric not found");

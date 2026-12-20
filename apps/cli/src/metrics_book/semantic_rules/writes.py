@@ -915,6 +915,21 @@ def check_writes(
         doc, metric = d.document, d.document["metric"]
         missing = unknown(d, "metric", metric, metrics, "metric")
         dataset = datasets[metrics[metric]] if not missing else None
+        if dataset and any(
+            f.kind == "metric" and f.name == metric.rsplit(".", 1)[-1] and f.hidden
+            for f in dataset.fields
+        ):
+            # A warning: a project that passed before still passes.
+            refuse(
+                d,
+                "hidden_metric",
+                "metric",
+                metric,
+                "The catalog lists no hidden metric, so this alert is refused "
+                "when it runs",
+                "Watch a listed metric, or remove hidden: true from this one.",
+                severity="warning",
+            )
         available = {
             name
             for name, f in dimensions.items()

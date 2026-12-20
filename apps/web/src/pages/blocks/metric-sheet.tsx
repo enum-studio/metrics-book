@@ -17,7 +17,7 @@ import {
   metricParams,
   qualifiedMetricName,
 } from "../../catalog/metric/identity";
-import { OwnerFact } from "../../catalog/metric/owner-fact";
+import { OwnerFact, useUnlisted } from "../../catalog/metric/owner-fact";
 import { TreeFormula } from "../../catalog/metric/tree-formula";
 import { linked, metricQuery, operands } from "../../catalog/metric/queries";
 import {
@@ -405,20 +405,30 @@ function MetricSheet({
             </h3>
             <p>{metric.who_may_see ?? "Not written yet."}</p>
           </section>
-          <section aria-label="Business owner">
-            <h3 className="text-meta text-ink-secondary mb-2">
-              Business owner
-            </h3>
-            <p>
-              <OwnerFact
-                name={qualifiedMetricName(reference.dataset, reference.metric)}
-                team={tag(metric.tags, "owner")}
-                sampleOwner={metric.demo_business_owner}
-              />
-            </p>
-          </section>
+          <SheetOwner
+            name={qualifiedMetricName(reference.dataset, reference.metric)}
+            team={tag(metric.tags, "owner")}
+            sampleOwner={metric.demo_business_owner}
+          />
         </div>
       )}
     </SideSheet>
+  );
+}
+
+/** The sheet's owner, left out for a metric the api keeps no owners for. */
+function SheetOwner(props: {
+  name: string;
+  team?: string;
+  sampleOwner?: string;
+}) {
+  if (useUnlisted(props.name)) return null;
+  return (
+    <section aria-label="Business owner">
+      <h3 className="text-meta text-ink-secondary mb-2">Business owner</h3>
+      <p>
+        <OwnerFact {...props} />
+      </p>
+    </section>
   );
 }

@@ -206,6 +206,28 @@ it("names an owned metric behind for the home only when an input it reads is, an
   ).toEqual([]);
 });
 
+it("reads a hidden metric's evidence for a page under the same access, and never names it", async () => {
+  await publish(hours(INPUT_BEHIND_HOURS + 1));
+  const { catalogService, pageService } = services();
+  const viewer = caller(["viewer"]);
+  const both = [fixture.id.netSales, fixture.id.margin].map(metricName);
+  const listed = (await pageService.getPage(viewer, "fresh")).data_freshness;
+  expect(listed?.inputs).toHaveLength(1);
+  await fixture.db.query(
+    `update catalog_node set attrs = attrs || '{"hidden": true}'::jsonb where id = any($1::text[])`,
+    [[fixture.id.netSales, fixture.id.margin]],
+  );
+
+  const page = await pageService.getPage(viewer, "fresh");
+  expect(page.data_freshness).toEqual(listed);
+  expect(
+    (await catalogService.pageDataFreshness(viewer, [both[1] ?? ""])) ?? null,
+  ).toBeNull();
+  expect(await catalogService.metricsBehind(caller(["admin"]), both)).toEqual(
+    [],
+  );
+});
+
 it("names no metric behind while every input it reads is within the rule", async () => {
   await publish(hours(1));
   const { catalogService } = services();

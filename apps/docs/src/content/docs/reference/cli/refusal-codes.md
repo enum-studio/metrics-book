@@ -216,6 +216,7 @@ and add a line under Changes. Do not delete the row.
 | `alerts.follow_up_status` | renamed to `alerts.follow_up_type` |
 | `alerts.follow_up_policy` | current |
 | `alerts.follow_up_type` | current |
+| `alerts.hidden_metric` | current |
 | `alerts.invalid` | current |
 | `alerts.no_expected_range` | renamed to alerts.expected_range_undeclared |
 | `alerts.unknown_dimension` | current |

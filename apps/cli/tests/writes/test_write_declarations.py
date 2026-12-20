@@ -216,6 +216,21 @@ def test_refusals_name_the_rule_and_a_passing_suggestion(
         assert problem.suggestion == "max: 2000"
 
 
+def test_an_alert_on_a_hidden_metric_is_warned_about(declared: Path) -> None:
+    declaration = f"metric {METRIC} {{\n"
+    hidden = [
+        path
+        for path in (declared / "semantic").rglob("*.dataset.aml")
+        if declaration in path.read_text()
+    ]
+    assert len(hidden) == 1
+    text = hidden[0].read_text()
+    hidden[0].write_text(text.replace(declaration, declaration + "    hidden: true\n"))
+    warned = [p for p in findings(declared) if p.code == "alerts.hidden_metric"]
+    assert warned
+    assert {(p.value, p.severity) for p in warned} == {(METRIC, "warning")}
+
+
 @pytest.mark.parametrize("relative", [p for p in declarations() if p != "secrets.yml"])
 def test_project_checks_select_each_definition(declared: Path, relative: str) -> None:
     path = declared / relative

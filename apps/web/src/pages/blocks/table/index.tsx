@@ -519,7 +519,6 @@ function SplitTable({
     orderTableRows(list, value, {
       key,
       descending,
-      emptyLast: sortColumn?.kind === "change",
       order,
     });
   const sorted = ordered(selected, (row) => row[sortColumn?.name ?? sort]);
@@ -990,7 +989,6 @@ function SplitTable({
       orderTableRows(own, (part) => part[bySort], {
         key: by,
         descending,
-        emptyLast: sortColumn?.kind === "change",
       }),
     );
     return [

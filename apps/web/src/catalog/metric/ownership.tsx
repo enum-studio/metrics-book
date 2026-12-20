@@ -15,6 +15,7 @@ import { ConfirmButton, Refused, Result } from "../../admin/ui";
 import { meQuery } from "../../shell/theme";
 import { sentence } from "../../shell/text";
 import { isTemplateLibraryId } from "./identity";
+import { isUnlisted } from "./unlisted";
 
 type OwnersRead = components["schemas"]["MetricOwnerRead"];
 /** The owners answer; the budget block is read by the Budget tab alone, so other readers may hold it without. */
@@ -149,14 +150,17 @@ export function MetricOwnership({
   sampleOwner,
   facts,
   actions,
+  alert,
 }: {
   name: string;
   team?: string;
   sampleOwner?: string;
   /** The metric's own facts, shown first on the line. */
   facts?: ReactNode;
-  /** Buttons beside Follow, such as setting up an alert. */
+  /** Buttons beside Follow. */
   actions?: ReactNode;
+  /** The way to set up an alert, which a hidden metric has none of. */
+  alert?: ReactNode;
 }) {
   const library = isTemplateLibraryId(name);
   const me = useQuery({ ...meQuery, enabled: !library });
@@ -172,7 +176,15 @@ export function MetricOwnership({
     <Result query={me} what="your account">
       {(person) =>
         person.kind === "anonymous" ? (
-          <OwnershipRow facts={facts} actions={actions}>
+          <OwnershipRow
+            facts={facts}
+            actions={
+              <>
+                {actions}
+                {alert}
+              </>
+            }
+          >
             {sampleOwner ? (
               <span>
                 <span className="text-ink-muted">Business owner</span> ·{" "}
@@ -187,8 +199,10 @@ export function MetricOwnership({
             key={name}
             name={name}
             directory={person.may_admin}
+            team={declaredTeam}
             facts={facts}
             actions={actions}
+            alert={alert}
           />
         )
       }
@@ -198,16 +212,26 @@ export function MetricOwnership({
 function SignedInOwnership({
   name,
   directory,
+  team,
   facts,
   actions,
+  alert,
 }: {
   name: string;
   directory: boolean;
+  team: ReactNode;
   facts?: ReactNode;
   actions?: ReactNode;
+  alert?: ReactNode;
 }) {
   const owners = useQuery(ownersQuery(name));
   const follow = useFollow();
+  if (isUnlisted(owners.error))
+    return (
+      <OwnershipRow facts={facts} actions={actions}>
+        {team}
+      </OwnershipRow>
+    );
   return (
     <Result query={owners} what="metric ownership">
       {(data) => (
@@ -225,6 +249,7 @@ function SignedInOwnership({
                   }}
                 />
                 {actions}
+                {alert}
               </>
             }
           >
