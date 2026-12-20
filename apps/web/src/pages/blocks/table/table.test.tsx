@@ -1190,16 +1190,20 @@ it("says a short name's full one in the box once, with what the metric means", a
 
 it("draws a row's name as something to read when its value has a description", async () => {
   await showTables(
-    [{ ...PLAIN, label: "shop.title" }],
-    () =>
-      answerOf([
-        { "shop.name": "a", "shop.title": "Amber", sales: 20 },
-        { "shop.name": "b", "shop.title": "Birch", sales: 40 },
+    [{ ...PLAIN, rows: "shop.id", label: "shop.trading_name" }],
+    () => ({
+      ...answerOf([
+        { "shop.id": "p-1", "shop.trading_name": "Amber", sales: 20 },
+        { "shop.id": "p-2", "shop.trading_name": "Birch", sales: 40 },
       ]),
-    { "shop.title": { descriptions: { Amber: "The first shop we opened." } } },
+      key: "shop.id",
+    }),
+    {
+      "shop.trading_name": {
+        descriptions: { Amber: "The first shop we opened." },
+      },
+    },
   );
-  const rows = [...document.querySelectorAll(".data-row")];
-  expect(rows[0]?.querySelector(".explained")).not.toBeNull();
-  expect(rows[1]?.querySelector(".explained")).toBeNull();
-  expect(cells(0)[0]).toContain("Amber");
+  const described = [...document.querySelectorAll(".data-title .explained")];
+  expect(described.map((each) => each.textContent)).toEqual(["Amber"]);
 });
