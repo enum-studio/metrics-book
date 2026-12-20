@@ -318,6 +318,15 @@ def test_device_cli_block_picture_has_its_width_theme_and_header(
         page = context.new_page()
         # The development admin reads every page of the sample shop.
         sign_in(page, "dev@metrics-book.test")
+        read = context.request.get("/api/v1/pages/management/overview")
+        assert read.status == 200, (
+            read.status,
+            read.text()[:500],
+            sorted(
+                str(file.relative_to(screens.root / "pages"))
+                for file in (screens.root / "pages").rglob("*.yml")
+            ),
+        )
         environment = login(page, screens, cli_home)
     saved = cli_home / f"table-{width}-{theme}.png"
     result = cli(
