@@ -203,7 +203,7 @@ def test_removal_refuses_project_references(
         )
         own_page.write_text(
             "page: Operations\nfilters: [period]\nsections:\n  - blocks:\n"
-            "      - table: {rows: region, link: management/overview}\n"
+            "      - table: {rows: region, link: management/overview, period: false}\n"
         )
         field, value = (
             "pages/ops/overview.yml.sections[0].blocks[0].table.link",
