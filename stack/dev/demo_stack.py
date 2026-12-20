@@ -37,6 +37,10 @@ CHAIN_CRON = "30 0 * * *"
 REQUESTS_PER_MINUTE = 360
 QUERIES_PER_MINUTE = 180
 CHAIN_TIMEOUT_SECONDS = 2400
+# The demo shares a large disk with test runs, whose Docker swings by tens of
+# GB; the default 15% floor shut the demo with 70 GB still free. 8% of the
+# test host's 503 GB leaves 40 GB. A release before 0.5.27 ignores it.
+MIN_FREE_DISK_PERCENT = 8
 
 
 def status(stage: str, **details: object) -> None:
@@ -115,6 +119,7 @@ def recreate(project: Path, override: Path, services: list[str]) -> None:
                             "TRUSTED_PROXIES": f"{prefix}.1",
                             "MB_DEMO_REQUESTS_PER_MINUTE": str(REQUESTS_PER_MINUTE),
                             "MB_DEMO_QUERIES_PER_MINUTE": str(QUERIES_PER_MINUTE),
+                            "MB_DEMO_MIN_FREE_DISK_PERCENT": str(MIN_FREE_DISK_PERCENT),
                         },
                     },
                     "anfra": {"deploy": {"resources": {"limits": {"cpus": "4"}}}},

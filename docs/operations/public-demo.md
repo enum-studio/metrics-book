@@ -50,14 +50,15 @@ Each stack lives in its own folder under `DEMO_ROOT` (default `/srv/demo`), name
 
 - `venv/`: `metrics-book==<version>` from PyPI, so the stack runs the released core images from `ghcr.io/enum-studio`.
 - `project/`: `mb init` with `--code-owner`, then `mb templates install ecommerce`, opened exactly as the `anonymous_access` check allows. `stack.yml` loses its `search` mapping and runs the chain daily, `access/anonymous.yml` names the viewer role, and `.env.local` sets `ALLOW_ANONYMOUS_ACCESS=1`. Every template file stays as shipped.
-- `demo.override.json`: compose settings layered over `mb dev up`'s overlay. Dev sign-in off, `PUBLIC_BASE_URL` set to the public origin, `TRUSTED_PROXIES` set to the edge network's gateway (the address Caddy's connections arrive from through the published loopback port), the browsing allowance, and CPU caps for api (2) and anfra (4).
+- `demo.override.json`: compose settings layered over `mb dev up`'s overlay. Dev sign-in off, `PUBLIC_BASE_URL` set to the public origin, `TRUSTED_PROXIES` set to the edge network's gateway (the address Caddy's connections arrive from through the published loopback port), the browsing allowance, the 8% free disk floor, and CPU caps for api (2) and anfra (4).
 - `stack.env` (version and port), `deploy.log` (one JSON line per stage) and the `Caddyfile` it serves.
 
 The chain runs once when the stack starts and then daily at 00:30 UTC (`schedules` in `stack.yml`).
 The sample regenerates its history up to yesterday in UTC on every load, so the numbers reach yesterday and the freshness chip reads current.
 A page counts an input as behind after 36 hours without a load, so one missed run still reads as fresh.
-The api refuses anonymous requests with `demo_disk_low` while less than 15% of the host's disk is free.
-On a host shared with test runs, check `df` when visitors see "Demo temporarily busy", and let `stack/dev/test-vm.sh clean` free test objects.
+The api refuses anonymous requests with `demo_disk_low` while the host's free disk is under its floor.
+The demo sets that floor to 8% (`MB_DEMO_MIN_FREE_DISK_PERCENT`), not the default 15%, because it shares a large disk with test runs whose Docker grows and shrinks by tens of gigabytes.
+When visitors see "Demo temporarily busy", check `df`, and let `stack/dev/test-vm.sh clean` free test objects.
 `DEMO_ROOT/live` names the folder the edge serves.
 
 ## Deploy a release
