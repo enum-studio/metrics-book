@@ -1,6 +1,7 @@
 """Each pattern in docs/design/sample_data.md, found in the rows at scale 1.
 
-Days are offsets from the end date, day 0, as the design names them.
+Patterns sit at calendar dates: the structural ones happen once, the seasonal
+ones every year. The end date is 24 October 2026.
 """
 
 from collections import Counter, defaultdict
@@ -19,10 +20,6 @@ def day(offset: int) -> date:
     return END_DATE + timedelta(days=offset)
 
 
-def offset(moment: date) -> int:
-    return (moment - END_DATE).days
-
-
 def orders_per_day(rows: Rows) -> Counter[date]:
     return Counter(o["created_at"].date() for o in rows["orders"] if not o["is_test"])
 
@@ -32,7 +29,7 @@ def mean_per_day(per_day: Counter[date], days: list[date]) -> float:
 
 
 def last_two_years() -> list[date]:
-    """The 730 days reports read; the year before them is the launch."""
+    """The 730 days reports read."""
     return [day(-i) for i in range(730)]
 
 
@@ -128,14 +125,14 @@ def test_black_friday_weekend_sells_three_and_a_half_normal_days_with_codes(
     assert coded[False] / placed[False] <= 0.2
 
 
-def test_footwear_list_prices_rise_eight_percent_from_day_minus_425(
+def test_footwear_list_prices_rise_eight_percent_from_1_march_2025(
     rows: Rows,
 ) -> None:
     dates = order_dates(rows)
     category = {p["product_id"]: p["category"] for p in rows["products"]}
     prices: dict[tuple[str, bool], set[Any]] = defaultdict(set)
     for line in rows["order_lines"]:
-        after = offset(dates[line["order_id"]]) >= -425
+        after = dates[line["order_id"]] >= date(2025, 3, 1)
         prices[line["variant_id"], after].add(line["original_unit_price"])
     product = {v["variant_id"]: v["product_id"] for v in rows["variants"]}
     footwear_compared = 0
@@ -152,17 +149,20 @@ def test_footwear_list_prices_rise_eight_percent_from_day_minus_425(
     assert footwear_compared >= 100
 
 
-def test_paid_social_takes_half_of_paid_spend_after_day_minus_180(
+def test_paid_social_takes_half_of_paid_spend_from_september_to_december(
     rows: Rows,
 ) -> None:
+    """A quarter until 1 June, climbing to half by the end of August, and back
+    to a quarter with January's budget."""
     spend: dict[tuple[bool, str], Any] = defaultdict(int)
+    days = set(last_two_years())
     for row in rows["ad_spend"]:
         if row["platform"] not in ("google_ads", "meta_ads", "tiktok_ads"):
             continue
-        when = offset(row["date"])
-        if -360 <= when < -180 or when > -90:
+        month = row["date"].month
+        if row["date"] in days and (month <= 5 or month >= 9):
             social = row["platform"] != "google_ads"
-            spend[when > -90, "social" if social else "search"] += row["spend"]
+            spend[month >= 9, "social" if social else "search"] += row["spend"]
 
     def social_share(late: bool) -> float:
         social, search = spend[late, "social"], spend[late, "search"]
@@ -172,7 +172,7 @@ def test_paid_social_takes_half_of_paid_spend_after_day_minus_180(
     assert 0.47 <= social_share(True) <= 0.53
 
 
-def test_footwear_returns_for_size_too_small_double_from_day_minus_120(
+def test_footwear_returns_for_size_too_small_double_from_1_july(
     rows: Rows,
 ) -> None:
     dates = order_dates(rows)
@@ -185,11 +185,11 @@ def test_footwear_returns_for_size_too_small_double_from_day_minus_120(
     sold: Counter[str] = Counter()
     for line in rows["order_lines"]:
         if line["order_line_id"] in footwear:
-            sold[_period(offset(dates[line["order_id"]]))] += 1
+            sold[_period(dates[line["order_id"]])] += 1
     returned: Counter[tuple[str, str]] = Counter()
     for ret in rows["returns"]:
         if ret["order_line_id"] in footwear:
-            returned[_period(offset(ret["requested_at"].date())), ret["reason"]] += 1
+            returned[_period(ret["requested_at"].date()), ret["reason"]] += 1
 
     def change(reasons: list[str]) -> float:
         def rate(period: str) -> float:
@@ -206,14 +206,15 @@ def test_footwear_returns_for_size_too_small_double_from_day_minus_120(
     assert change(["size_too_large"]) <= 1.6
 
 
-def _period(when: int) -> str:
-    """The spike, days -120 to -60, and the 300-day baseline right before it."""
-    if -120 <= when < -60:
+def _period(when: date) -> str:
+    """This year's spike, 60 days from 1 July, and the 300 days right before it."""
+    spike = date(2026, 7, 1)
+    if spike <= when < spike + timedelta(days=60):
         return "spike"
-    return "baseline" if -420 <= when < -120 else "other"
+    return "baseline" if spike - timedelta(days=300) <= when < spike else "other"
 
 
-def test_the_best_seller_is_out_of_stock_for_21_days_from_day_minus_75(
+def test_the_best_seller_is_out_of_stock_for_21_days_from_10_september(
     rows: Rows,
 ) -> None:
     dates = order_dates(rows)
@@ -221,7 +222,7 @@ def test_the_best_seller_is_out_of_stock_for_21_days_from_day_minus_75(
     for line in rows["order_lines"]:
         units[line["variant_id"]] += line["quantity"]
     best = units.most_common(1)[0][0]
-    window = {day(-75 + i) for i in range(21)}
+    window = {date(2026, 9, 10) + timedelta(days=i) for i in range(21)}
     sold_in_window = [
         line
         for line in rows["order_lines"]
@@ -273,7 +274,7 @@ def test_a_third_of_customers_come_back_20_to_60_days_after_their_last_order(
     assert sum(20 <= gap <= 60 for gap in gaps) / len(gaps) >= 0.6
 
 
-def test_meta_claims_more_after_its_tracking_change_at_day_minus_200(
+def test_meta_claims_more_after_its_tracking_change_on_1_november_2025(
     rows: Rows,
 ) -> None:
     last_click: Counter[tuple[date, str]] = Counter()
@@ -284,8 +285,10 @@ def test_meta_claims_more_after_its_tracking_change_at_day_minus_200(
     claimed: Counter[tuple[str, str]] = Counter()
     clicked: Counter[tuple[str, str]] = Counter()
     for row in rows["ad_spend"]:
-        when = offset(row["date"])
-        period = "before" if when < -200 else "after" if when >= -140 else "ramp"
+        when = row["date"]
+        change = date(2025, 11, 1)
+        ramped = change + timedelta(days=60)
+        period = "before" if when < change else "after" if when >= ramped else "ramp"
         claimed[row["platform"], period] += row["platform_conversions"]
         clicked[row["platform"], period] += last_click[row["date"], row["campaign_id"]]
 
@@ -312,13 +315,13 @@ def test_exchanges_peak_with_the_footwear_size_returns(rows: Rows) -> None:
     sold: Counter[str] = Counter()
     for line in rows["order_lines"]:
         if line["order_line_id"] in footwear:
-            sold[_period(offset(dates[line["order_id"]]))] += 1
+            sold[_period(dates[line["order_id"]])] += 1
     exchanged: Counter[str | tuple[bool, bool]] = Counter()
     for ret in rows["returns"]:
         exchange = ret["resolution"] == "exchange"
         exchanged[ret["reason"].startswith("size_"), exchange] += 1
         if exchange and ret["order_line_id"] in footwear:
-            exchanged[_period(offset(ret["requested_at"].date()))] += 1
+            exchanged[_period(ret["requested_at"].date())] += 1
     size, other = (exchanged[s, True] / exchanged[s, False] for s in (True, False))
     assert size >= 4 * other
     # Size returns rise by half in the spike; about 60 footwear exchanges fall
@@ -374,14 +377,9 @@ def first_orders(rows: Rows) -> list[dict[str, Any]]:
     return first
 
 
-def test_the_store_opens_small_and_its_second_year_has_no_flood_of_new_customers(
+def test_the_repeat_base_brings_no_flood_of_new_customers_in_q4(
     rows: Rows,
 ) -> None:
-    per_day = orders_per_day(rows)
-    launch = [day(-1094 + i) for i in range(120)]
-    a_year_later = [d + timedelta(days=365) for d in launch]
-    opening = mean_per_day(per_day, launch)
-    assert 0 < opening < 0.7 * mean_per_day(per_day, a_year_later)
     new = Counter(o["created_at"].date() for o in first_orders(rows))
     second_year = [day(-729 + i) for i in range(365)]
     q4 = mean_per_day(new, [d for d in second_year if d.month >= 10])

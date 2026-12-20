@@ -4,7 +4,6 @@ docs/design/sample_data.md is the contract: the resources, their columns, the
 sizes at scale 1 and the patterns the template's metrics look for.
 """
 
-import random
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -26,7 +25,7 @@ from . import (
     planning,
     service,
 )
-from .history import HISTORY_DAYS, ONLINE_CHANNEL_WEIGHTS, History, excl_vat
+from .history import ANCHOR, History, excl_vat, stream
 
 type Rows = list[dict[str, Any]]
 
@@ -120,7 +119,10 @@ def source(
     seed: int = 42, scale: float = 1.0, end_date: str | None = None
 ) -> Iterable[DltResource]:
     """The history of the 1,095 days up to `end_date` (an ISO date, default yesterday
-    in UTC). The same arguments give the same rows in the same order.
+    in UTC). The same arguments give the same rows in the same order, and a day
+    reads the same whatever the end date: an order's day settles 120 days after
+    it, and every count by its own date (orders placed, spend, sessions, stock)
+    holds from the start.
 
     Each resource yields its rows in pages and can be read once: once dlt has
     extracted a table, nothing holds its rows any more."""
@@ -134,9 +136,8 @@ def source(
         dlt.resource(
             _pages(rows),
             name=name,
-            # Every run regenerates the whole history up to its end date, so
-            # each table is replaced: merge would keep the rows of an earlier
-            # day's history that the new one no longer has.
+            # Every run regenerates the 1,095 days up to its end date, so each
+            # table is replaced: merge would keep the day that left the window.
             write_disposition="replace",
             primary_key=PRIMARY_KEYS[name],
             columns=_columns(name),
@@ -146,65 +147,61 @@ def source(
 
 
 def generate(seed: int, scale: float, end: date) -> dict[str, Rows]:
+    """Every table up to the end date. Each day's rows come from that day's own
+    generators, so a day reads the same in every run whose window holds it."""
     history = History(end, scale)
-
-    def stream(area: str) -> random.Random:
-        """Each area draws from its own generator, so one area's draws never
-        shift another's."""
-        return random.Random(f"{seed}:{area}")
-
-    shop = catalog.build_catalog(history, stream("catalog"))
-    placed, customers = orders.generate_orders(history, shop, stream("orders"))
-    orders.in_stores(stream("stores"), placed)
-    shipped = service.ship(history, stream("shipping"), placed)
-    cities.destinations(stream("cities"), placed, shipped)
-    complaints = service.complain(history, stream("complaints"), placed, shipped)
-    service.respond(history, stream("responses"), complaints)
-    refunds, returns = after_sale.refund_and_return(
-        history, stream("returns"), stream("resolutions"), placed, shipped, complaints
-    )
-    snapshots, receipts = inventory.stock(history, stream("inventory"), shop, placed)
-    web_orders: Counter[tuple[int, str]] = Counter()
-    affiliate_sales = [0] * HISTORY_DAYS
-    last_click: dict[tuple[date, str], tuple[int, int]] = {}
-    for order in placed:
-        if order.channel in ("web", "app"):
+    shop = catalog.build_catalog(stream(seed, "catalog", ANCHOR))
+    plans = inventory.carry(shop, scale)
+    made, staff = orders.generate_orders(history, shop, seed)
+    # The days before and after the window serve stock and sessions only, so
+    # their orders are let go before the window's rows are written.
+    snapshots, receipts = inventory.stock(history, seed, shop, plans, made)
+    web_orders: Counter[tuple[date, str]] = Counter()
+    for order in made:
+        if order.channel in ("web", "app") and order.day <= end:
             web_orders[order.day, marketing.SESSION_CHANNEL[order.utm[1]]] += 1
+    placed = [order for order in made if history.in_window(order.day)]
+    del made
+    orders.in_stores(seed, placed)
+    shipped = service.ship(seed, placed)
+    cities.destinations(seed, placed, shipped)
+    complaints = service.complain(seed, placed, shipped)
+    refunds, returns = after_sale.refund_and_return(seed, placed, shipped, complaints)
+    affiliate_sales: Counter[date] = Counter()
+    last_click: dict[tuple[date, str], tuple[int, int]] = {}
+    # The staff accounts are customers whether or not they ordered in the window.
+    customers = {tester: tester.created_at for tester in staff}
+    for order in placed:
+        customers[order.customer] = order.created_at
         value = excl_vat(order.subtotal, order.vat_rate)
         if order.utm[1] == "affiliate" and order.counts:
             affiliate_sales[order.day] += value
         if order.utm[2] is not None and order.counts:
-            key = history.dates[order.day], order.utm[2]
+            key = order.day, order.utm[2]
             orders_so_far, value_so_far = last_click.get(key, (0, 0))
             last_click[key] = orders_so_far + 1, value_so_far + value
-    web_share = sum(ONLINE_CHANNEL_WEIGHTS[:2]) / sum(ONLINE_CHANNEL_WEIGHTS)
-    expected_web = [e * web_share for e in history.online_expected]
-    sessions = marketing.web_sessions(
-        history, stream("sessions"), web_orders, expected_web, stream("devices")
-    )
-    marketing.purchases_and_engagement(
-        history, stream("engagement"), sessions, web_orders
-    )
-    spend = marketing.ad_spend(history, stream("spend"), affiliate_sales, sessions)
-    marketing.platform_conversions(history, stream("attribution"), spend, last_click)
+    sessions = marketing.web_sessions(history, seed, web_orders)
+    spend = marketing.ad_spend(history, seed, affiliate_sales, sessions)
+    marketing.platform_conversions(seed, spend, last_click)
+    end_at = history.end_at
     tables = {
         "customers": catalog.customer_rows(customers),
-        "products": catalog.product_rows(shop),
-        "variants": catalog.variant_rows(shop),
-        "orders": orders.order_rows(placed),
+        "products": catalog.product_rows(shop, end),
+        "variants": catalog.variant_rows(shop, end),
+        "orders": orders.order_rows(placed, end_at),
         "order_lines": orders.line_rows(placed),
-        "refunds": after_sale.refund_rows(refunds),
-        "returns": after_sale.return_rows(returns),
-        "fulfillments": service.fulfillment_rows(shipped),
+        "refunds": after_sale.refund_rows(refunds, end_at),
+        "returns": after_sale.return_rows(returns, end_at),
+        "fulfillments": service.fulfillment_rows(shipped, end_at),
         "ad_spend": spend,
         "web_sessions": sessions,
         "inventory_snapshots": snapshots,
         "stock_receipts": receipts,
-        "complaints": service.complaint_rows(complaints),
-        "store_visits": orders.store_visits(history, stream("store_visits"), placed),
+        "complaints": service.complaint_rows(complaints, end_at),
+        "store_visits": orders.store_visits(history, seed, placed),
     }
-    tables["budget"] = planning.budget(history, stream("budget"), tables)
-    tables["rates"] = exchange_rates.daily_rates(history, stream("exchange_rates"))
+    tables["budget"] = planning.budget(history, seed, tables)
+    tables["rates"] = exchange_rates.daily_rates(history, seed)
     return tables
 
 

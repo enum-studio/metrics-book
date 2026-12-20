@@ -1,4 +1,8 @@
-"""After the sale: lines cancelled for want of stock, goodwill, returns, refunds."""
+"""After the sale: lines cancelled for want of stock, goodwill, returns, refunds.
+
+Each is drawn whole from the order's day, whatever the run's end date; the
+rows show what has happened by the end of the end date.
+"""
 
 import random
 from collections import defaultdict
@@ -6,11 +10,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from .history import RETURNS_SPIKE_DAYS, RETURNS_SPIKE_OFFSET, History, money
+from .history import RETURNS_SPIKE, RETURNS_SPIKE_DAYS, money, stream, yearly
 from .orders import Line, Order
-from .service import CARRIER_COST, Complaint, Fulfillment
+from .service import CARRIER_COST, Complaint, Fulfillment, by_day
 
-INVENTORY_CANCEL_SHARE = 0.012
 GOODWILL_CATEGORIES = ("damaged_item", "quality", "wrong_item")
 # The share of orders with any return, by sales channel.
 RETURNING_ORDERS = {"web": 0.27, "app": 0.25, "marketplace": 0.37, "store": 0.085}
@@ -55,19 +58,24 @@ OTHER_EXCHANGE_SHARE = 0.02
 
 @dataclass(slots=True, eq=False)
 class Return:
+    return_id: str
     line: Line
     requested_at: datetime
-    received_at: datetime | None
+    received_at: datetime  # when it arrives, or would
     quantity: int
     reason: str
-    status: str
+    rejected: bool
     resolution: str
-    label: int = 0  # the parcel's prepaid label, its share on this line
+    # The parcel's prepaid label, this line's share: before it arrives the label
+    # covers every line in it, after it the lines not rejected.
+    label_sent: int = 0
+    label: int = 0
     handling: int = 0
 
 
 @dataclass(slots=True, eq=False)
 class Refund:
+    refund_id: str
     order: Order
     created_at: datetime
     reason: str
@@ -76,9 +84,7 @@ class Refund:
 
 
 def refund_and_return(
-    history: History,
-    rng: random.Random,
-    settle: random.Random,
+    seed: int,
     orders: list[Order],
     shipped: dict[Order, list[Fulfillment]],
     complaints: list[Complaint],
@@ -89,46 +95,40 @@ def refund_and_return(
     refunds: list[Refund] = []
     returns: list[Return] = []
 
-    def record(refund: Refund | None) -> None:
-        if refund is None or refund.created_at > history.end_at:
+    def record(order: Order, refund: Refund | None) -> None:
+        if refund is None:
             return
+        refund.refund_id = f"ref_{order.order_number}{len(order.refunds) + 1:02d}"
         refunds.append(refund)
         for line, quantity in refund.lines:
             line.refunded += quantity
-        refund.order.updated_at = max(refund.order.updated_at, refund.created_at)
-        whole = all(line.refunded == line.quantity for line in refund.order.lines)
-        refund.order.financial_status = "refunded" if whole else "partially_refunded"
+        order.refunds.append((refund.created_at, refund.lines))
 
-    for order in orders:
-        fulfillments = shipped.get(order, [])
-        if fulfillments and rng.random() < INVENTORY_CANCEL_SHARE:
-            record(_out_of_stock(rng, order, fulfillments[0]))
-        for complaint in complained[order]:
-            record(_goodwill(rng, complaint))
-        if order.channel == "store" and order.counts:
-            handed_over: datetime | None = order.created_at
-        else:
-            handed_over = fulfillments[0].delivered_at if fulfillments else None
-        if handed_over is not None and rng.random() < RETURNING_ORDERS[order.channel]:
-            record(_return(history, rng, settle, order, handed_over, returns))
+    for day, placed in by_day(orders).items():
+        rng = stream(seed, "returns", day)
+        settle = stream(seed, "resolutions", day)
+        for order in placed:
+            fulfillments = shipped.get(order, [])
+            if fulfillments and not all(line.fulfillable for line in order.lines):
+                record(order, _out_of_stock(order, fulfillments[0]))
+            for complaint in complained[order]:
+                record(order, _goodwill(rng, complaint))
+            if order.channel == "store" and order.counts:
+                handed_over: datetime | None = order.created_at
+            else:
+                handed_over = fulfillments[0].delivered_at if fulfillments else None
+            chance = RETURNING_ORDERS[order.channel]
+            if handed_over is not None and rng.random() < chance:
+                record(order, _return(rng, settle, order, handed_over, returns))
     refunds.sort(key=lambda r: r.created_at)
     returns.sort(key=lambda r: r.requested_at)
     return refunds, returns
 
 
-def _out_of_stock(
-    rng: random.Random, order: Order, first: Fulfillment
-) -> Refund | None:
-    """One line of a larger order could not be picked, so it is refunded unsent."""
-    lines = [line for line in order.lines if not line.is_gift_card]
-    if len(order.lines) < 2 or not lines:
-        return None
-    line = rng.choice(lines)
-    line.fulfillable = False
-    order.fulfillment_status = "partial"
-    return Refund(
-        order, first.created_at, "cancellation", lines=[(line, line.quantity)]
-    )
+def _out_of_stock(order: Order, first: Fulfillment) -> Refund:
+    """The line that could not be picked is refunded unsent at the first parcel."""
+    lines = [(line, line.quantity) for line in order.lines if not line.fulfillable]
+    return Refund("", order, first.created_at, "cancellation", lines=lines)
 
 
 def _goodwill(rng: random.Random, complaint: Complaint) -> Refund | None:
@@ -144,14 +144,13 @@ def _goodwill(rng: random.Random, complaint: Complaint) -> Refund | None:
             and line.refunded < line.quantity
         ]
         if lines:
-            return Refund(order, at, "goodwill", lines=[(rng.choice(lines), 1)])
+            return Refund("", order, at, "goodwill", lines=[(rng.choice(lines), 1)])
     if complaint.category == "late_delivery" and order.shipping and rng.random() < 0.4:
-        return Refund(order, at, "goodwill", shipping=order.shipping)
+        return Refund("", order, at, "goodwill", shipping=order.shipping)
     return None
 
 
 def _return(
-    history: History,
     rng: random.Random,
     settle: random.Random,
     order: Order,
@@ -162,13 +161,11 @@ def _return(
     customer chose one. `settle` draws the resolutions and the costs."""
     in_store = order.channel == "store"
     requested = handed_over + timedelta(days=rng.uniform(1, 21 if in_store else 14))
-    if requested > history.end_at:
-        return None
-    offset = history.offset(history.day_index(requested))
-    spike = 0 <= offset - RETURNS_SPIKE_OFFSET < RETURNS_SPIKE_DAYS
+    spike = yearly(requested.date(), RETURNS_SPIKE, RETURNS_SPIKE_DAYS)
     received = requested if in_store else requested + timedelta(days=rng.uniform(3, 8))
-    refund = Refund(order, received + timedelta(hours=rng.uniform(2, 48)), "return")
+    refund = Refund("", order, received + timedelta(hours=rng.uniform(2, 48)), "return")
     parcel: list[Return] = []
+    sent: list[Return] = []
     for line in order.lines:
         left = line.quantity - line.refunded
         if line.is_gift_card or not line.fulfillable or left == 0:
@@ -177,13 +174,7 @@ def _return(
         if reason is None:
             continue
         quantity = left if left == 1 or rng.random() < 0.7 else 1
-        if received <= history.end_at:
-            status = "rejected" if rng.random() < REJECTED_SHARE else "received"
-        elif requested + timedelta(days=1) <= history.end_at:
-            status = "in_transit"
-        else:
-            status = "requested"
-        arrived = received if status in ("received", "rejected") else None
+        rejected = rng.random() < REJECTED_SHARE
         exchange = OTHER_EXCHANGE_SHARE
         if reason.startswith("size_"):
             exchange = SIZE_EXCHANGE_SHARE[line.variant.product.category]
@@ -191,19 +182,32 @@ def _return(
             ("refund", "exchange", "store_credit"),
             (1 - exchange - STORE_CREDIT_SHARE, exchange, STORE_CREDIT_SHARE),
         )[0]
-        ret = Return(line, requested, arrived, quantity, reason, status, resolution)
+        ret = Return(
+            f"ret_{line.line_id.removeprefix('oli_')}",
+            line,
+            requested,
+            received,
+            quantity,
+            reason,
+            rejected,
+            resolution,
+        )
         returns.append(ret)
-        if status != "rejected":
+        sent.append(ret)
+        if not rejected:
             parcel.append(ret)
-        if status == "received":
             ret.handling = settle.randint(150, 250) + 40 * (quantity - 1)
             if resolution == "refund":
                 refund.lines.append((line, quantity))
-    if parcel and not in_store:
+    if sent and not in_store:
         label = CARRIER_COST[order.country] + settle.randint(-30, 60)
-        for ret in parcel:
-            ret.label = label // len(parcel)
-        parcel[0].label += label % len(parcel)
+        if parcel:
+            for ret in parcel:
+                ret.label = label // len(parcel)
+            parcel[0].label += label % len(parcel)
+        for ret in sent:
+            ret.label_sent = label // len(sent)
+        sent[0].label_sent += label % len(sent)
     return refund if refund.lines else None
 
 
@@ -219,9 +223,11 @@ def _reason(rng: random.Random, category: str, spike: bool) -> str | None:
     return None
 
 
-def refund_rows(refunds: list[Refund]) -> list[dict[str, Any]]:
+def refund_rows(refunds: list[Refund], end_at: datetime) -> list[dict[str, Any]]:
     rows = []
-    for number, refund in enumerate(refunds, 1):
+    for refund in refunds:
+        if refund.created_at > end_at:
+            continue
         rate = refund.order.vat_rate
         lines = []
         for line, quantity in refund.lines:
@@ -237,7 +243,7 @@ def refund_rows(refunds: list[Refund]) -> list[dict[str, Any]]:
             )
         rows.append(
             {
-                "refund_id": f"ref_{number:06d}",
+                "refund_id": refund.refund_id,
                 "order_id": refund.order.order_id,
                 "created_at": refund.created_at,
                 "reason": refund.reason,
@@ -248,20 +254,31 @@ def refund_rows(refunds: list[Refund]) -> list[dict[str, Any]]:
     return rows
 
 
-def return_rows(returns: list[Return]) -> list[dict[str, Any]]:
-    return [
-        {
-            "return_id": f"ret_{number:06d}",
-            "order_id": r.line.order.order_id,
-            "order_line_id": r.line.line_id,
-            "requested_at": r.requested_at,
-            "received_at": r.received_at,
-            "quantity": r.quantity,
-            "reason": r.reason,
-            "status": r.status,
-            "resolution": r.resolution,
-            "return_shipping_cost": money(r.label),
-            "handling_cost": money(r.handling),
-        }
-        for number, r in enumerate(returns, 1)
-    ]
+def return_rows(returns: list[Return], end_at: datetime) -> list[dict[str, Any]]:
+    rows = []
+    for r in returns:
+        if r.requested_at > end_at:
+            continue
+        arrived = r.received_at <= end_at
+        if arrived:
+            status = "rejected" if r.rejected else "received"
+        elif r.requested_at + timedelta(days=1) <= end_at:
+            status = "in_transit"
+        else:
+            status = "requested"
+        rows.append(
+            {
+                "return_id": r.return_id,
+                "order_id": r.line.order.order_id,
+                "order_line_id": r.line.line_id,
+                "requested_at": r.requested_at,
+                "received_at": r.received_at if arrived else None,
+                "quantity": r.quantity,
+                "reason": r.reason,
+                "status": status,
+                "resolution": r.resolution,
+                "return_shipping_cost": money(r.label if arrived else r.label_sent),
+                "handling_cost": money(r.handling if status == "received" else 0),
+            }
+        )
+    return rows

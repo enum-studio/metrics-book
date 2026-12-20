@@ -38,19 +38,19 @@ templates:
       pages/products/merchandising.yml: c4af39a479b519bc3cca1cf40cb2ad8231fd4ac8906286ae8488c9c3c85c64e4
       pages/products/overview.yml: afee240c9cee8e372e0376d1fa86c290e17bb861bad5dde86b10601bc07c1d41
       pages/products/reorder.yml: 8a9f5600746a930e43db650be40c9f033633d348f0c5db4aabd4972eeac70e7a
-      pipelines/sample_ecommerce/README.md: 7d10722750e58fbc8a6dfaee083e07e370d9fc16e24129e3e189b14aba94cbf8
-      pipelines/sample_ecommerce/__init__.py: 7567ae737c07e8a2aecb51044022702805f1059ab646729f1d055f045f1bf983
-      pipelines/sample_ecommerce/after_sale.py: a4f33d59a66744dbbe5cf7e34cead5df5e2f14ac17bdfae29e14fcbe332a236a
+      pipelines/sample_ecommerce/README.md: 40ee4677d5b50f4f7000efe75652a40a49687b797d2d43185d63cf4c82c4b391
+      pipelines/sample_ecommerce/__init__.py: 78fdf0f306b9142ce746636b1fae4dd06af5c2b8380ff2f2512e4aa4e045fe2d
+      pipelines/sample_ecommerce/after_sale.py: 50a8b20a98d640d28fc964c21fe441b04e0eb8572b835dfdaa79494fe3286616
       pipelines/sample_ecommerce/catalog.json: 2115d0608dffe82deeaf81ff17d90ccb5569ea14b3f7c037d4717ebcb2b6d0e0
-      pipelines/sample_ecommerce/catalog.py: 352617793709638e57f0d9af00a3204d946d67c51229a63f7949efe6a8fb9b93
-      pipelines/sample_ecommerce/cities.py: 75db6fe5b551b9382faa773055c218816f74de7714dd2339747025e605b78894
-      pipelines/sample_ecommerce/exchange_rates.py: 72ea8ecfafef41b80445f26cb3440fe6442979fd26e999b1362162495aed0f66
-      pipelines/sample_ecommerce/history.py: 4efd2f8f57af4ef643ddbd4157f5ca0142484713bbc7cbe5a4e59e3b721ca2ee
-      pipelines/sample_ecommerce/inventory.py: 20dcb5efcce77796c36897afac2c3e8b970fd5ea95879d6152f0c5795342810b
-      pipelines/sample_ecommerce/marketing.py: ba5faf6d7deaf56522d97d7e019a2aed13cb655ded2fb796c0a013106fa6f652
-      pipelines/sample_ecommerce/orders.py: fe2cfb8d02b70a44d948b98ef52400e0c4e9ad3fc87c2f391e61dd0f9cab13d7
-      pipelines/sample_ecommerce/planning.py: e4c703371fcb6be23980336541c45739d585b2c70ac4a58866a005f177b93af4
-      pipelines/sample_ecommerce/service.py: a13f999e108ef7449bf9835af2b08a90bff8e78590d115ba4b5fc8d8b4d20a02
+      pipelines/sample_ecommerce/catalog.py: 2e0f2c6fae6d1e962708be091d8a08ed7c8560fab0b39b4c46bb8d4defc18091
+      pipelines/sample_ecommerce/cities.py: 036cbb1d348ef30932cfed7bfc9e7f49f689c0a60341466af485544f9c4341f1
+      pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
+      pipelines/sample_ecommerce/history.py: 8a3eb5e84cae421c28cdddde18a3fe3818eb6e877bb09dc6b1f3f4126981262b
+      pipelines/sample_ecommerce/inventory.py: 34e344f23cef5a42efa56ea50cd9d871abf6c7ac54133aca5d4cf1bc59220d83
+      pipelines/sample_ecommerce/marketing.py: 46d36d328a93fa2cd836b6148a4b4ff9127df7a5d6592b14d3444b6f64970554
+      pipelines/sample_ecommerce/orders.py: c3b84e9c9d4fad0517d41b7f4199284b891b8c8d84076ddfae0a42476c0aca0a
+      pipelines/sample_ecommerce/planning.py: c8bdc1009db62bc16654c6f26a9557db496632ba079a07bdc628a723bf166696
+      pipelines/sample_ecommerce/service.py: c0696adbd3c28c7fe37337d56b6a001303c4a4c3d215bb7d2868540cad3e9b4d
       records/annotation.yml: 23d462fd16b90b77780fa63f218f19392b7bd0a9153e29eb1213dfd5698be2e0
       records/budget.yml: 29dafb24962c621a15f3623e344275c1d5be9286e97332ea5ba97f7768d9a0d2
       records/metric_follow_up.yml: f0c6e1b5f4eead9cc39c2011f63ede3ea598b526a840bd4fee76e1b8f16429f0
