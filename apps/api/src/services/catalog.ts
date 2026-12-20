@@ -1222,9 +1222,9 @@ function catalogService(
         canReadPaths && row.can_describe_all
           ? modelProjectPath(row.path)?.replace(/^transform\//u, "")
           : undefined,
-      // Redacted once, cut to its first sentence and its links named.
-      text: await shortTextFor(db, allowed),
-      summary: (value) => value ?? "",
+      text: await metricText(db, allowed),
+      // Its first sentence, with each link read as a name.
+      summary: await shortTextFor(db, allowed),
       metrics: metricsByModel(await catalogGraph(db), allowed),
     });
   }
