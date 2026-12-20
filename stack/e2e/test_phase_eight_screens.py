@@ -171,7 +171,7 @@ def cli(
         timeout=600,
         check=False,
     )
-    assert child.returncode == 0
+    assert child.returncode == 0, child.stdout[-3000:] + child.stderr[-3000:]
     result: dict[str, Any] = json.loads(child.stdout)
     assert result["ok"] is True
     return result

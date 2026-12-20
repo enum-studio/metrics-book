@@ -258,7 +258,9 @@ it("draws a block's picture alone with its title and the words of the page's fil
   // The block has no title of its own, so its section's names it.
   expect(header?.textContent).toContain("Headline");
   expect(header?.textContent).toContain("2026-11-01 to 2026-11-24");
-  expect(header?.textContent).toContain("No comparison");
+  expect(header?.textContent).toContain(
+    "Prior period: 2026-10-01 to 2026-10-24",
+  );
   // No margin around it: its width is the window's.
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
   // No download icon or other control in the picture.
