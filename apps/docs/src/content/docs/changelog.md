@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- A record type nobody has written to no longer reads as behind. Records replace their tables on every load, so the freshness of a page or metric now counts a load of an empty type as current. An empty `budget` in the sample shop no longer holds the freshness pill at "budget is behind".
 
 ## 0.5.26 (2026-12-19)
 
