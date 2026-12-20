@@ -10012,13 +10012,19 @@ paths only; partial provider failures report written paths for a rerun.
 The operator controls this launch material, including the Compose override;
 it is outside the project's governed files. Provisioning does not create the
 env provider's restore age identity; a follow-up owns that gap. The
-operator supplies it privately as `docs/operations/public-demo.md` describes.
+operator supplies it privately.
 
 ### B11: an anonymous flood and the demo server
 
-The demo runbook in `docs/operations/public-demo.md` keeps a separate sample-only
-VM and fresh volumes, with no paid search or project source credentials.
-It requires Cloudflare public TLS and a Traefik origin certificate with
+The demo runs as `docs/operations/public-demo.md` describes: `stack/dev/demo.sh`
+starts each release's stack on fresh volumes from the released wheel, with
+only the shipped sample, no paid search and no project secret declarations,
+as the `anonymous_access` check requires. It layers the demo's settings over
+`mb dev up`'s overlay: `NODE_ENV=production`, the dev sign-in off, the public
+origin, and `TRUSTED_PROXIES` naming only the edge network's gateway, through
+which Caddy's connections reach the api's loopback port. It shares a test host
+today, behind Caddy with `tls internal` and Cloudflare's Full mode.
+For go-live, the runbook's Harden the edge asks for a VM of its own, Cloudflare public TLS and a Traefik origin certificate with
 Full (strict). Static assets may be cached; API, sign-in, HTML and cookie
 responses must bypass the cache. Persistent Docker-aware firewall rules must
 admit only Cloudflare's IPv4 and IPv6 ranges. Traefik must trust only those
@@ -10029,13 +10035,15 @@ holds the connections it opened, at most each pool's maximum, for five minutes
 after it ends rather than ten seconds; bursts less than five minutes apart keep
 them open without a continuous flood. The connection budget in
 `docs/decisions/postgres_connections.md` already covers every pool full.
-These are unproved until Martin completes "Put the demo behind Dokploy and
-Cloudflare": reboot and direct-origin refusal checks, plus two independent
-networks proving one address's 429 leaves the other working. The runbook's
-preview `mb sa keygen` enrollment path remains unproved. Go-live also requires
+Until Caddy trusts only Cloudflare's ranges and forwards the visitor's
+address, every visitor behind one Cloudflare location shares one address's
+allowance. These are unproved until Martin completes "Harden the edge":
+reboot and direct-origin refusal checks, plus two independent networks proving
+one address's 429 leaves the other working. Go-live also requires
 a passing 1,800-second local flood in
 `docs/decisions/evidence/public_demo_flood.md`; the latest run failed.
-No flood is run through Cloudflare. Agents hold no deployment write credential.
+No flood is run through Cloudflare. The deploy needs only Docker on the demo
+host, and the demo holds no credential to anything outside its own stack.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
