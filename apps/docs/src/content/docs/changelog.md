@@ -15,6 +15,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
   The MCP `search` and `get_dataset` summaries read the same way; `get_metric` still
   gives the full description with its keys.
 
+**Fixed**
+
+- A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
+
 ## 0.5.26 (2026-12-19)
 
 Project format 4. To upgrade: `mb upgrade 0.5.26`.

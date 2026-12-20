@@ -60,7 +60,7 @@ export type AuthDeps = {
   anonymousDiskPath?: string;
   anonymousReadBudget?: Pick<
     typeof ANONYMOUS_LIMITS,
-    "requests" | "queries" | "bodiesPerAddress"
+    "requests" | "queries" | "bodiesPerAddress" | "minimumFreeRatio"
   >;
   readAnonymousDisk?: (
     path: string,
