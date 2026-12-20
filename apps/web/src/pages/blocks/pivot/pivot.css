@@ -207,6 +207,7 @@
     overflow-wrap: anywhere;
     font-weight: 600;
     background: none;
+    border: 0;
   }
   .mb-pivot :is(tbody, tfoot) td {
     display: flex;

@@ -62,6 +62,7 @@ it.each([
       const row = element.querySelector("tbody tr");
       const cells = [...(row?.querySelectorAll("td") ?? [])];
       const heading = element.querySelector("thead");
+      const name = row?.querySelector("th");
       return {
         sideways: element.scrollWidth > element.clientWidth,
         row: row && getComputedStyle(row).display,
@@ -70,7 +71,15 @@ it.each([
         lines: new Set(cells.map((cell) => cell.getBoundingClientRect().top))
           .size,
         cells: cells.length,
-        label: cells[0] && getComputedStyle(cells[0], "::before").content,
+        column: cells[0]?.dataset.label,
+        // The name drawn beside the value is the cell's own column's.
+        named:
+          cells[0] !== undefined &&
+          getComputedStyle(cells[0], "::before").content.includes(
+            `"${cells[0].dataset.label ?? ""}"`,
+          ),
+        // The row's name runs the full width, with no rule beside it.
+        edge: name && getComputedStyle(name).borderRightWidth,
         // The header stays for a screen reader, out of sight.
         header: heading && heading.getBoundingClientRect().height,
       };
@@ -81,7 +90,9 @@ it.each([
       cell: "flex",
       lines: 13,
       cells: 13,
-      label: expect.stringContaining("January") as unknown,
+      column: expect.stringMatching(/^[A-Z][a-z]+$/) as unknown,
+      named: true,
+      edge: "0px",
       header: 1,
     });
     // Each value keeps its heat: the highest and lowest grounds differ.
