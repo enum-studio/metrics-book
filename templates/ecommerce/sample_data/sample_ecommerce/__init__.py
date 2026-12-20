@@ -134,7 +134,10 @@ def source(
         dlt.resource(
             _pages(rows),
             name=name,
-            write_disposition="merge",
+            # Every run regenerates the whole history up to its end date, so
+            # each table is replaced: merge would keep the rows of an earlier
+            # day's history that the new one no longer has.
+            write_disposition="replace",
             primary_key=PRIMARY_KEYS[name],
             columns=_columns(name),
         )
