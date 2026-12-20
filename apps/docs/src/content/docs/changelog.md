@@ -8,6 +8,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 ## Unreleased
 
 - The sample shop's data stays right when its chain runs on another day. Each run regenerates the whole history up to yesterday, and the sample now replaces its raw tables instead of merging into them, so no rows of an earlier day's history stay behind. The history is placed by its distance from yesterday, so a run on another day is another history: the sample's past days, closed periods included, change from one run day to the next. It is sample data, not a ledger.
+- A record type nobody has written to no longer reads as behind. Records replace their tables on every load, so the freshness of a page or metric now counts a load of an empty type as current. An empty `budget` in the sample shop no longer holds the freshness pill at "budget is behind".
 - A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
 
 **After you upgrade**
