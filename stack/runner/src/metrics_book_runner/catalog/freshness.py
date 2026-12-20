@@ -12,9 +12,15 @@ from metrics_book_runner.warehouses.run_schemas import replay_publications
 # How many publications back a model skipped by partial builds is looked for;
 # past it the model shows no transform time rather than a guessed one.
 CARRIED_PUBLICATIONS = 100
+# The package load.py runs for the project's published record types; no
+# pipeline may take the name.
+RECORDS_PACKAGE = "records"
 
 # A positive normalized table count is useful only after its whole dlt package
 # returned successfully. A later failed package may have written some data.
+# A source table counts only a load that brought rows. The records package is
+# the exception: it replaces every record type's table on each load, so a load
+# of a type nobody has written to still makes its empty table current.
 RAW_INGESTION = """
 with packages as (
   select s.run_id, s.name, s.started_at, s.status,
@@ -38,7 +44,8 @@ left join failures f on f.name=p.name
 where p.status='passed' and p.finished_at <= %(started_at)s
   and (f.started_at is null or p.started_at > f.started_at)
   and s.started_at <= p.finished_at
-  and jsonb_typeof(transferred.rows)='number' and transferred.rows > '0'::jsonb
+  and jsonb_typeof(transferred.rows)='number'
+  and (transferred.rows > '0'::jsonb or p.name = %(replacing)s)
   and 'raw_table:raw_' || p.name || '.' || transferred.name = any(%(tables)s)
 group by 1
 """
@@ -128,7 +135,12 @@ def _ingestions(
         }
         for node_id, timestamp in connection.execute(
             RAW_INGESTION,
-            {"started_at": started_at, "packages": packages, "tables": tables},
+            {
+                "started_at": started_at,
+                "packages": packages,
+                "tables": tables,
+                "replacing": RECORDS_PACKAGE,
+            },
         )
     }
 
