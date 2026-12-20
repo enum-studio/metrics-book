@@ -1,9 +1,6 @@
+import { namedReferences } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { treeQuery } from "../api/catalog";
-import { sentence } from "../shell/text";
-
-/** A `[[key]]`, also one a list's 240-character cut left open. */
-const LINK = /\[\[([^[\]\n]*)(?:\]\]|(?=[^[\]]*$))/gu;
+import { treeQuery, type Tree } from "../api/catalog";
 
 /**
  * A summary as plain text: each metric link reads as the metric's name, as on
@@ -14,17 +11,32 @@ export function shortText(
   text: string,
   label: (key: string) => string | null | undefined = () => undefined,
 ) {
-  return text.replace(LINK, (_, key: string) => label(key) ?? sentence(key));
+  return namedReferences(text, label);
+}
+
+/**
+ * A metric's name by its key, or by `dataset.metric`, from the catalog's list
+ * of this reader.
+ */
+export function treeLabels(tree: Tree | undefined) {
+  const labels = new Map(
+    tree?.domains
+      .flatMap((domain) => domain.metrics)
+      .flatMap((metric) =>
+        metric.label === null
+          ? []
+          : ([
+              [`${metric.dataset}.${metric.name}`, metric.label],
+              [metric.name, metric.label],
+            ] as const),
+      ),
+  );
+  return (key: string) => labels.get(key);
 }
 
 function Named({ text }: { text: string }) {
   const tree = useQuery(treeQuery);
-  const labels = new Map(
-    tree.data?.domains
-      .flatMap((domain) => domain.metrics)
-      .map((metric) => [metric.name, metric.label]),
-  );
-  return shortText(text, (key) => labels.get(key));
+  return shortText(text, treeLabels(tree.data));
 }
 
 /** A summary in a list or on a card. The catalog is read only where it links. */
