@@ -109,15 +109,20 @@ export function CustomFrame({
   // given gets them in place, as it gets a new answer.
   const queries = Object.keys(datasets).length > 0;
   const given = useMemo(() => scriptInputs(props.inputs), [props.inputs]);
+  // Only a script that queries starts again for them.
+  const queried = useMemo(
+    () => (queries ? { filters: props.filters, inputs: given } : undefined),
+    [queries, props.filters, given],
+  );
   const shared = useMemo(
     () => ({
       parameter: props.parameter,
       width: props.width,
       // A saved image, PDF or slide has no one to operate an inner scroller.
       snapshot: framePath === "/report-preview-frame",
-      ...(queries && { filters: props.filters, inputs: given }),
+      ...(queried !== undefined && queried),
     }),
-    [props.parameter, props.width, framePath, queries, props.filters, given],
+    [props.parameter, props.width, framePath, queried],
   );
   const names = usePageValueNames();
   const open = useOpenPage();

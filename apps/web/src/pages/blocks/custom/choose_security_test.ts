@@ -79,7 +79,15 @@ it("takes a drawing's choice only from a click and only one the block offers, an
       predicate: (message) => message.text().startsWith("drawn fit: "),
     });
     await page.goto(`${vite.origin}/pages/sales/overview`);
+    // Waited before anything runs in the page, whose calls carry a gesture.
+    const late = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("drawn late: "),
+      timeout: 15_000,
+    });
     await settled;
+    expect((await late).text()).toBe(
+      "drawn late: A drawing fits its height as it draws an answer, or after a click",
+    );
     await expect
       .poll(() => said.some((line) => line.startsWith("drawn load: ")))
       .toBe(true);
@@ -103,12 +111,6 @@ it("takes a drawing's choice only from a click and only one the block offers, an
       await page.evaluate((): unknown => Reflect.get(window, "picked")),
     ).toEqual([]);
 
-    const late = await page.waitForEvent("console", {
-      predicate: (message) => message.text().startsWith("drawn late: "),
-    });
-    expect(late.text()).toBe(
-      "drawn late: A drawing fits its height as it draws an answer, or after a click",
-    );
     const next = (name: string) =>
       page.waitForEvent("console", {
         predicate: (message) => message.text().startsWith(`drawn ${name}: `),
