@@ -137,8 +137,42 @@ async function answers(who: Person, kind: string, target: string) {
         index: 0,
       }),
       remove: await call(who, `saved/items?${query}`, "DELETE"),
+      restore: await restoreNaming(who, kind, target),
     }),
   };
+}
+/**
+ * A folder restore whose undo names the target at the root, where it is not:
+ * the person wrote the undo themselves. It answers alike whatever became of
+ * the target, and the folder it makes is deleted again so later answers stay
+ * the same.
+ */
+async function restoreNaming(who: Person, kind: string, target: string) {
+  const body = (answer: string) =>
+    JSON.parse(answer.slice(answer.indexOf(" ") + 1)) as Record<
+      string,
+      unknown
+    >;
+  const made = body(
+    await call(who, "saved/folders", "POST", {
+      name: "Probe",
+      parent_id: null,
+    }),
+  );
+  const removed = body(
+    await call(who, `saved/folders/${String(made.id)}`, "DELETE"),
+  ) as { undo: { items: unknown[] } };
+  const answer = await call(who, "saved/folders/restore", "POST", {
+    undo: { ...removed.undo, items: [{ kind, target }] },
+  });
+  const result = body(answer) as {
+    error?: string;
+    restored?: boolean;
+    folder?: { id: string; count: number };
+  };
+  if (result.folder !== undefined)
+    await call(who, `saved/folders/${result.folder.id}`, "DELETE");
+  return `${answer.slice(0, 3)} ${result.error ?? JSON.stringify({ restored: result.restored, count: result.folder?.count })}`;
 }
 
 /** A catalog row the closed dataset holds, as the catalog sync writes it. */
@@ -309,8 +343,13 @@ it.each(cases)(
     for (const write of [hidden.unpin, hidden.move, hidden.remove])
       if (write !== undefined)
         expect(JSON.parse(write.slice(4))).toMatchObject({
-          code: "saved.target_unavailable",
+          error: "saved.target_unavailable",
         });
+    // A restore whose undo names it ignores it, so it never refuses for it.
+    if (hidden.restore !== undefined)
+      expect(hidden.restore).toBe(
+        `200 ${JSON.stringify({ restored: true, count: 0 })}`,
+      );
     expect(Object.values(hidden).join()).not.toContain("Secret label");
   },
 );

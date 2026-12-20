@@ -12380,9 +12380,10 @@ the cross-site origin check; every answer is `no-store`.
   is in no answer of theirs: not listed, not counted in a folder's `count`
   or `pinned_count`, not in the pins' `revision` or `count`, not numbered in
   any `position` (each is its place among the items the person may open),
-  not named in a folder's undo, `pinned: false, saved: false` from the state
-  route, and every write naming it (remove, move, rename, file, unpin)
-  answers the same 404 as a target that never existed. So the two cases are
+  not named in a folder's undo and ignored by a restore whose undo names it,
+  stored or not, `pinned: false, saved: false` from the state route, and
+  every write naming it (remove, move, rename, file, unpin) answers the same
+  404 as a target that never existed. So the two cases are
   byte for byte the same, and deleting such a row for everyone changes
   nothing the person reads (`saved-unavailable_security_test.ts`, per kind).
   Cerbos is asked before a database connection is taken.
