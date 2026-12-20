@@ -371,6 +371,43 @@ with connection:
 )
 
 
+# Accepted returns of August 2026 orders, and those exchanged, by VAT rate: the
+# two counts share_of_returns_exchanged divides.
+EXCHANGES_BY_VAT_RATE = """
+    select l.vat_rate,
+           sum(case when r.return_resolution = 'exchange' then 1 else 0 end),
+           count(*)
+    from marts.fct_orders_base__returns r
+    join marts.fct_orders_base__order_lines l on r.order_line_id = l.order_line_id
+    where r.is_returned_item and r.is_sold_item
+      and r.order_created_date >= date '2026-08-01'
+      and r.order_created_date < date '2026-09-01'
+    group by l.vat_rate order by l.vat_rate
+"""
+
+
+def equal_exchange_shares(
+    stack: E2eStack, total: list[Any], rows: list[list[Any]]
+) -> bool:
+    """Whether the VAT rates split August's returns into groups of different
+    sizes that each exchange the total's share of them, and the breakdown's
+    rows are exactly those rates."""
+    groups = {
+        Decimal(str(rate)): (Decimal(str(exchanged)), Decimal(str(received)))
+        for rate, exchanged, received in stack.jobs_python(
+            READ_MARTS, stack.warehouse, EXCHANGES_BY_VAT_RATE
+        )
+    }
+    return (
+        sorted(Decimal(str(row[0])) for row in rows) == sorted(groups)
+        and len({received for _, received in groups.values()}) > 1
+        and all(
+            close(total, [str(exchanged / received)], Decimal("0.000001"))
+            for exchanged, received in groups.values()
+        )
+    )
+
+
 @pytest.fixture(scope="module")
 def stack(request: pytest.FixtureRequest) -> E2eStack:
     stack = group_stack(request)
@@ -1592,6 +1629,28 @@ def test_warning_oracle(
                             )
                         ):
                             reason = "complete_coverage"
+                        elif (
+                            # In the 0.1 sample a quarter of August's accepted
+                            # returns are exchanged at each VAT rate that has
+                            # any: 7 of 28 at 25% and 2 of 8 at 19%, 9 of 36 in
+                            # all. So every rate and the complement repeat the
+                            # total. The marts must show the rate splitting the
+                            # returns into groups of different sizes, each with
+                            # the total's share, and the breakdown must hold
+                            # exactly those rates: one that did not apply would
+                            # repeat the total for 21% too (20 December 2026).
+                            metric == "share_of_returns_exchanged"
+                            and name == "fct_orders_base__order_lines.vat_rate"
+                            and same_scope
+                            and len(group_rows) > 1
+                            and counter is not None
+                            and all(
+                                close(total, row, Decimal("0.000001"))
+                                for row in counter["records"]
+                            )
+                            and equal_exchange_shares(stack, total, group_rows)
+                        ):
+                            reason = "equal_shares"
                         else:
                             reason = "unexplained"
                     if (

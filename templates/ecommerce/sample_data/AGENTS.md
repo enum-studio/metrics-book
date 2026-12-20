@@ -48,8 +48,10 @@ The sample's dbt fillers and source declarations live in
 - **A day depends on its date alone.** Each area draws from a generator
   seeded with the seed, the area and the day, every pattern sits at a
   calendar date, and state that crosses days looks back a bounded number of
-  days, so the window's start never changes a row of a day inside it. It
-  does move new-customer counts: the marts call a customer new on their first
+  days, so the window's start never changes a row of a day inside it. A
+  month's kept returns read every order of each calendar month the window
+  touches, so they depend on the month alone. The window's
+  start does move new-customer counts: the marts call a customer new on their first
   order inside the window, so in the window's first 120 days a customer whose
   first order has left it counts as new again. Totals by event
   date (orders placed, refunds paid, spend, sessions, stock) are equal on every

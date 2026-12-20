@@ -1,13 +1,14 @@
 """After the sale: lines cancelled for want of stock, goodwill, returns, refunds.
 
-Each is drawn whole from the order's day, whatever the run's end date; the
-rows show what has happened by the end of the end date.
+Each is drawn whole from the order's day, or for a month's kept returns from
+its calendar month, whatever the run's end date; the rows show what has
+happened by the end of the end date.
 """
 
 import random
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from .history import RETURNS_SPIKE, RETURNS_SPIKE_DAYS, money, stream, yearly
@@ -54,6 +55,10 @@ STORE_CREDIT_SHARE = 0.08
 # returns are rarely exchanged.
 SIZE_EXCHANGE_SHARE = {"footwear": 0.35, "apparel": 0.20}
 OTHER_EXCHANGE_SHARE = 0.02
+# Every calendar month keeps an accepted return for a size too small and one
+# for another reason, so a month's returns split by reason at any scale. A run
+# of scale 0.1 or more draws both in every month already.
+KEPT_REASONS = ("size_too_small", "changed_mind")
 
 
 @dataclass(slots=True, eq=False)
@@ -113,16 +118,69 @@ def refund_and_return(
                 record(order, _out_of_stock(order, fulfillments[0]))
             for complaint in complained[order]:
                 record(order, _goodwill(rng, complaint))
-            if order.channel == "store" and order.counts:
-                handed_over: datetime | None = order.created_at
-            else:
-                handed_over = fulfillments[0].delivered_at if fulfillments else None
+            handed_over = _handed_over(order, fulfillments)
             chance = RETURNING_ORDERS[order.channel]
             if handed_over is not None and rng.random() < chance:
                 record(order, _return(rng, settle, order, handed_over, returns))
+    returned = {r.line.order for r in returns}
+    months: dict[date, list[Order]] = defaultdict(list)
+    for order in orders:
+        months[order.day.replace(day=1)].append(order)
+    for month, wanted in _missing_reasons(months, returns).items():
+        rng = stream(seed, "kept_returns", month)
+        for order in months[month]:
+            handed_over = _handed_over(order, shipped.get(order, []))
+            if not wanted or handed_over is None or order in returned:
+                continue
+            for reason in wanted:
+                line = _returnable(order, reason)
+                if line is not None:
+                    kept = line, reason
+                    record(order, _return(rng, rng, order, handed_over, returns, kept))
+                    wanted.remove(reason)
+                    break
     refunds.sort(key=lambda r: r.created_at)
     returns.sort(key=lambda r: r.requested_at)
     return refunds, returns
+
+
+def _handed_over(order: Order, fulfillments: list[Fulfillment]) -> datetime | None:
+    if order.channel == "store" and order.counts:
+        return order.created_at
+    return fulfillments[0].delivered_at if fulfillments else None
+
+
+def _missing_reasons(
+    months: dict[date, list[Order]], returns: list[Return]
+) -> dict[date, list[str]]:
+    """The kept reasons each calendar month has no accepted return for:
+    size_too_small, and changed_mind when the month has no other reason."""
+    reasons: dict[date, set[str]] = {month: set() for month in months}
+    for ret in returns:
+        if not ret.rejected:
+            reasons[ret.line.order.day.replace(day=1)].add(ret.reason)
+    missing = {}
+    for month, drawn in reasons.items():
+        size, other = KEPT_REASONS
+        wanted = [size] if size not in drawn else []
+        if not drawn - {size}:
+            wanted.append(other)
+        if wanted:
+            missing[month] = wanted
+    return missing
+
+
+def _returnable(order: Order, reason: str) -> Line | None:
+    """The order's first line that can come back for this reason."""
+    for line in order.lines:
+        if (
+            not line.is_gift_card
+            and line.fulfillable
+            and line.quantity > line.refunded
+            and reason in RETURN_REASONS[line.variant.product.category]
+        ):
+            return line
+    return None
 
 
 def _out_of_stock(order: Order, first: Fulfillment) -> Refund:
@@ -156,9 +214,11 @@ def _return(
     order: Order,
     handed_over: datetime,
     returns: list[Return],
+    kept: tuple[Line, str] | None = None,
 ) -> Refund | None:
     """One parcel back per order; the refund follows once it is received, if the
-    customer chose one. `settle` draws the resolutions and the costs."""
+    customer chose one. `settle` draws the resolutions and the costs. A kept
+    return sends back only its line, for its reason, and is accepted."""
     in_store = order.channel == "store"
     requested = handed_over + timedelta(days=rng.uniform(1, 21 if in_store else 14))
     spike = yearly(requested.date(), RETURNS_SPIKE, RETURNS_SPIKE_DAYS)
@@ -170,11 +230,14 @@ def _return(
         left = line.quantity - line.refunded
         if line.is_gift_card or not line.fulfillable or left == 0:
             continue
-        reason = _reason(rng, line.variant.product.category, spike)
+        if kept is None:
+            reason = _reason(rng, line.variant.product.category, spike)
+        else:
+            reason = kept[1] if line is kept[0] else None
         if reason is None:
             continue
         quantity = left if left == 1 or rng.random() < 0.7 else 1
-        rejected = rng.random() < REJECTED_SHARE
+        rejected = kept is None and rng.random() < REJECTED_SHARE
         exchange = OTHER_EXCHANGE_SHARE
         if reason.startswith("size_"):
             exchange = SIZE_EXCHANGE_SHARE[line.variant.product.category]

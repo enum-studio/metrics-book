@@ -174,6 +174,12 @@ class History:
     def in_window(self, day: date) -> bool:
         return self.start <= day <= self.end
 
+    def in_window_months(self, day: date) -> bool:
+        """Whether the day falls in a calendar month the window touches. The
+        look-back and the look-ahead hold every order of those months."""
+        last = date(self.end.year + self.end.month // 12, self.end.month % 12 + 1, 1)
+        return self.start.replace(day=1) <= day < last
+
     def days(self, first: date, last: date) -> list[date]:
         return [first + timedelta(days=n) for n in range((last - first).days + 1)]
 

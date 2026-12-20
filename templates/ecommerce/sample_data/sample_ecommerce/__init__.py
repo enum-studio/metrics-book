@@ -164,12 +164,21 @@ def generate(seed: int, scale: float, end: date) -> dict[str, Rows]:
         if order.channel in ("web", "app") and order.day <= end:
             web_orders[order.day, marketing.SESSION_CHANNEL[order.utm[1]]] += 1
     placed = [order for order in made if history.in_window(order.day)]
+    # A month's kept returns read every order of each calendar month the window
+    # touches, so where the window starts or ends never changes them. Only the
+    # window's orders and what happens to them are written.
+    served = [order for order in made if history.in_window_months(order.day)]
     del made
-    orders.in_stores(seed, placed)
-    shipped = service.ship(seed, placed)
-    cities.destinations(seed, placed, shipped)
-    complaints = service.complain(seed, placed, shipped)
-    refunds, returns = after_sale.refund_and_return(seed, placed, shipped, complaints)
+    orders.in_stores(seed, served)
+    shipped = service.ship(seed, served)
+    cities.destinations(seed, served, shipped)
+    complaints = service.complain(seed, served, shipped)
+    refunds, returns = after_sale.refund_and_return(seed, served, shipped, complaints)
+    del served
+    shipped = {o: parts for o, parts in shipped.items() if history.in_window(o.day)}
+    complaints = [c for c in complaints if history.in_window(c.order.day)]
+    refunds = [r for r in refunds if history.in_window(r.order.day)]
+    returns = [r for r in returns if history.in_window(r.line.order.day)]
     affiliate_sales: Counter[date] = Counter()
     last_click: dict[tuple[date, str], tuple[int, int]] = {}
     # The staff accounts are customers whether or not they ordered in the window.

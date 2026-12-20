@@ -42,7 +42,9 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
   (orders, shipping, returns, spend, sessions and so on) draws from a
   generator seeded with the seed, the area and the day, and ids come from the
   date and the number within the day. Every pattern sits at a calendar date
-  counted from a fixed anchor, Monday 2 January 2023. State that crosses days
+  counted from a fixed anchor, Monday 2 January 2023. A month's kept returns
+  (below) depend on its calendar month alone: they read every order of each
+  month the window touches. State that crosses days
   looks back a bounded number of days, so where the window starts changes no
   row of a day inside it: a returning customer comes from a cohort day up to
   two years back, whose size depends on that day alone, and stock starts at
@@ -456,6 +458,12 @@ window, and Meta's tracking change of 1 November 2025 up to one of 29 October
 - **Exchanges**: a footwear size return is exchanged about a third of the
   time, an apparel one a fifth, other returns rarely, so exchanges peak with
   the footwear size returns from 1 July.
+- **Kept returns**: every calendar month has an accepted `size_too_small`
+  return and an accepted return for another reason, so a month's returns
+  split by reason at any scale. Where the draws leave one out, the month's
+  first delivered order with no return and a line that can come back for it
+  sends that line back, for `size_too_small` or else `changed_mind`. Scales
+  0.1 and 1 draw both in every month already, so only smaller runs change.
 - **Store conversion**: store orders are about 20% of store visits, highest
   on Saturdays.
 - **Repeat base**: the store opened before the window, so its repeat base is

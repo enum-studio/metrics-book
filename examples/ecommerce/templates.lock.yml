@@ -38,14 +38,14 @@ templates:
       pages/products/merchandising.yml: c4af39a479b519bc3cca1cf40cb2ad8231fd4ac8906286ae8488c9c3c85c64e4
       pages/products/overview.yml: afee240c9cee8e372e0376d1fa86c290e17bb861bad5dde86b10601bc07c1d41
       pages/products/reorder.yml: 8a9f5600746a930e43db650be40c9f033633d348f0c5db4aabd4972eeac70e7a
-      pipelines/sample_ecommerce/README.md: 1d4dbcf549aef0456b903fb62f949eb2e38c691bb60baa0cab90bf97c53e6b36
-      pipelines/sample_ecommerce/__init__.py: 19d12e0622da1836e065a6582b7583b5f5b228f32d1c6fd89eead9eaa454c9e6
-      pipelines/sample_ecommerce/after_sale.py: 50a8b20a98d640d28fc964c21fe441b04e0eb8572b835dfdaa79494fe3286616
+      pipelines/sample_ecommerce/README.md: c01f6e6f1d80741e70c6bd7529eaf1318c3702a69e0432c4107142d3c02f3824
+      pipelines/sample_ecommerce/__init__.py: 38496388b4b3b7f6c5d24bbbd41103489480183e8d6d50e94587e129e6f0b1b0
+      pipelines/sample_ecommerce/after_sale.py: 41f990043188684234555e5f556da09d7b52131b358830db56003ddabb3246fd
       pipelines/sample_ecommerce/catalog.json: 2115d0608dffe82deeaf81ff17d90ccb5569ea14b3f7c037d4717ebcb2b6d0e0
       pipelines/sample_ecommerce/catalog.py: 2e0f2c6fae6d1e962708be091d8a08ed7c8560fab0b39b4c46bb8d4defc18091
       pipelines/sample_ecommerce/cities.py: 036cbb1d348ef30932cfed7bfc9e7f49f689c0a60341466af485544f9c4341f1
       pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
-      pipelines/sample_ecommerce/history.py: 79916c6b3dee101f0cc1769998f1cecdfce1fddb1bdce2c2f255f2019dfb846a
+      pipelines/sample_ecommerce/history.py: a4c1880872028b04eafabb40c5354b7c17b8eec2c4c89d047c8e8f1cb279f4be
       pipelines/sample_ecommerce/inventory.py: d3468e354cdede1408d91c3daa027d775003964b871808d8b86a05620d3630e6
       pipelines/sample_ecommerce/marketing.py: 46d36d328a93fa2cd836b6148a4b4ff9127df7a5d6592b14d3444b6f64970554
       pipelines/sample_ecommerce/orders.py: bd73d411354d685bd792892ad71c712e544e020b55776971df6050e7488f61f5

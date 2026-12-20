@@ -981,7 +981,11 @@ For example, expected contribution profit by `has_cost_recorded` has one true
 group at 7,220.1866. Excluding true changes it to -4,981.0400 on both warehouses;
 excluding false retains the baseline. Other composite parts supply that residual.
 `complete_coverage` is restricted to the measured cost-coverage rate that reads
-1 across all tested populations and groups. `cohort_month_grain` pins retention
+1 across all tested populations and groups. `equal_shares` is restricted to the
+share of returns exchanged by VAT rate: in the 0.1 sample a quarter of August's
+accepted returns are exchanged at each rate that has any, 7 of 28 and 2 of 8.
+The marts must show groups of different sizes with the total's share, and the
+breakdown must hold exactly those rates. `cohort_month_grain` pins retention
 at 0.61 for every August day: dates reach the cohort through
 `calendar_month_start_date`, so they select first-order months rather than daily
 cohorts, and the filter carries `filter_applied_through_relationship`. Selecting a
