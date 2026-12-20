@@ -468,6 +468,51 @@ describe("getDataset", () => {
     ]);
   });
 
+  it("gives a field's value descriptions only where no row rule narrows the dataset", async () => {
+    const plain = await serviceFor(fixture.sales).getDataset(caller(), {
+      name: fixture.sales,
+    });
+    const pages = {
+      value_names: plain.models.flatMap((model) =>
+        model.fields.map((field) => ({
+          field: `${model.name}.${field.name}`,
+          datasets: [fixture.sales],
+          descriptions: { A: "What A means." },
+        })),
+      ),
+    } as never;
+    const serviceWith = (rules: unknown[]) =>
+      createCatalogService({
+        commit: "0000000000000000000000000000000000000000",
+        reports: reportsFor(),
+        pool: fixture.pool,
+        authorizer: allowing(fixture.sales),
+        catalog: { ...fixture.datasetCatalog, rowRules: () => rules } as never,
+        audit: createAuditLog(auditPool, accessPool),
+        pages,
+      });
+    const described = (answer: typeof plain) =>
+      answer.models
+        .flatMap((model) => model.fields)
+        .filter((field) => field.value_descriptions !== undefined);
+
+    expect(described(plain)).toEqual([]);
+    const open = await serviceWith([]).getDataset(caller(), {
+      name: fixture.sales,
+    });
+    const untagged = open.models
+      .flatMap((model) => model.fields)
+      .filter((field) => (field.policy_tags ?? []).length === 0);
+    expect(untagged.length).toBeGreaterThan(0);
+    expect(described(open).map((field) => field.name)).toEqual(
+      untagged.map((field) => field.name),
+    );
+    const ruled = await serviceWith([{}]).getDataset(caller(), {
+      name: fixture.sales,
+    });
+    expect(described(ruled)).toEqual([]);
+  });
+
   it("summarizes only the date dimensions of visible metrics and fields", async () => {
     const reader = caller();
     const catalog = serviceFor(fixture.sales);

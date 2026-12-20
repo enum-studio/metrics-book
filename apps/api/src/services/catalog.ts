@@ -1568,6 +1568,13 @@ function catalogService(
               ? { value_descriptions: held }
               : {};
           };
+          const modelFieldNames = new Set(
+            shown.flatMap((model) =>
+              (byModel.get(model.id) ?? []).map(
+                (field) => `${model.name}.${field.name}`,
+              ),
+            ),
+          );
           const modelAnswers = shown.map((model) => {
             const own = byModel.get(model.id) ?? [];
             const attrs = model.attrs;
@@ -1599,7 +1606,13 @@ function catalogService(
                         notes(attrs.policy_tags, attrs.policy_tags_unfit),
                       ),
                     }),
+                    // A column the catalog locks by lineage shows no text either.
                     ...(attrs.policy_tags.length === 0 &&
+                      lineageFlags(
+                        "",
+                        attrs.policy_tags_lineage_untagged,
+                        attrs.policy_tags_lineage,
+                      ).length === 0 &&
                       describedValues(`${model.name}.${field.name}`, name)),
                     ...policyTagState(attrs, names),
                   };
@@ -1645,7 +1658,13 @@ function catalogService(
             relationships,
             dimensions: dimensions.slice(0, LIST_LIMIT).map((node) => {
               const listed = anchor(node);
-              return { ...listed, ...detailsOf(node, listed.summary, text) };
+              return {
+                ...listed,
+                ...detailsOf(node, listed.summary, text),
+                // A dimension a dataset declares has no model field above.
+                ...(!modelFieldNames.has(node.name) &&
+                  describedValues(node.name, name)),
+              };
             }),
             metrics: metrics.slice(0, LIST_LIMIT).map((node) => ({
               ...anchor(node),

@@ -481,3 +481,27 @@ it("has no + Filter where the page lists nothing but period, comparison and an a
   expect(chip("market")).not.toBeNull();
   expect(bar().querySelector("[data-filter-add]")).toBeNull();
 });
+
+it("draws a filter value that has a description as something to hover, and one without as text", async () => {
+  await openAt("/pages/sales/overview", (client) => {
+    seedCountries(["DK", "SE"])(client);
+    client.setQueryData(shellQuery.queryKey, {
+      ...SHELL,
+      value_names: {
+        "partners.country": {
+          descriptions: { DK: "Denmark, the home market." },
+        },
+      },
+    });
+  });
+  act(() => {
+    addButton().click();
+  });
+  act(() => {
+    row("Country").click();
+  });
+  const rows = [...(popover()?.querySelectorAll(".opt-row") ?? [])];
+  expect(rows.map((each) => each.textContent)).toEqual(["DK", "SE"]);
+  expect(rows[0]?.querySelector(".explained")).not.toBeNull();
+  expect(rows[1]?.querySelector(".explained")).toBeNull();
+});

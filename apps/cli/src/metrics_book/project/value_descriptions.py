@@ -156,19 +156,37 @@ def passes_through(definition: str | None, name: str) -> tuple[str, list[str]] |
     return (column.group(1), changes) if column else None
 
 
+def _stored(value: str, changes: list[str]) -> str:
+    for change in reversed(changes):
+        value = (
+            value.lower()
+            if change == "lower"
+            else value.upper()
+            if change == "upper"
+            else value.strip()
+        )
+    return value
+
+
 def as_stored(declared: Mapping[str, str], changes: list[str]) -> dict[str, str]:
     """A column's descriptions keyed by the values a dimension over it stores:
     `changes` is applied innermost first."""
     result: dict[str, str] = {}
     for value, text in declared.items():
-        stored = value
-        for change in reversed(changes):
-            stored = (
-                stored.lower()
-                if change == "lower"
-                else stored.upper()
-                if change == "upper"
-                else stored.strip()
-            )
-        result.setdefault(stored, text)
+        result.setdefault(_stored(value, changes), text)
     return result
+
+
+def collisions(
+    declared: Mapping[str, str], changes: list[str]
+) -> list[tuple[str, str]]:
+    """Pairs of keys that read the same once `changes` is applied and say
+    different things: which one counts would be a guess."""
+    first: dict[str, str] = {}
+    found: list[tuple[str, str]] = []
+    for value, text in declared.items():
+        stored = _stored(value, changes)
+        earlier = first.setdefault(stored, value)
+        if earlier != value and declared[earlier] != text:
+            found.append((earlier, value))
+    return found

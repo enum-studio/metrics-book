@@ -1187,3 +1187,19 @@ it("says a short name's full one in the box once, with what the metric means", a
     "Total net sales: After returns.",
   );
 });
+
+it("draws a row's name as something to read when its value has a description", async () => {
+  await showTables(
+    [PLAIN],
+    () =>
+      answerOf([
+        { "shop.name": "Amber", sales: 20 },
+        { "shop.name": "Birch", sales: 40 },
+      ]),
+    { "shop.name": { descriptions: { Amber: "The first shop we opened." } } },
+  );
+  const rows = [...document.querySelectorAll(".data-row")];
+  expect(rows[0]?.querySelector(".explained")).not.toBeNull();
+  expect(rows[1]?.querySelector(".explained")).toBeNull();
+  expect(cells(0)[0]).toContain("Amber");
+});

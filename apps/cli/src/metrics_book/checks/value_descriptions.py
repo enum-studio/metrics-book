@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from difflib import get_close_matches
 from pathlib import Path
 
-from metrics_book.checks.policy_tags import project_of
+from metrics_book.checks.policy_tags import _line_under, project_of
 from metrics_book.checks.registry import Check, register
 from metrics_book.checks.tools import words
 from metrics_book.output import codes
@@ -19,12 +19,13 @@ from metrics_book.project.policy_tags import dbt_columns
 from metrics_book.project.value_descriptions import (
     KEY,
     MAX_LENGTH,
+    collisions,
     meta_value_descriptions,
     problems,
 )
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.tagged_fields import TaggedFields
-from metrics_book.semantic_rules.value_descriptions import inherited
+from metrics_book.semantic_rules.value_descriptions import inherited, inherited_raw
 
 Finding = dict[str, object]
 METRIC_VALUES = "semantic/metric_values.yml"
@@ -52,13 +53,6 @@ def _finding(
         "rule": rule,
         "suggestion": suggestion,
     }
-
-
-def _line_under(text: str, key: str) -> int | None:
-    for number, line in enumerate(text.splitlines(), 1):
-        if line.strip().startswith(f"{key}:"):
-            return number
-    return None
 
 
 def _shape(
@@ -94,13 +88,53 @@ def findings(root: Path) -> Iterator[Finding]:
         blocks = read_repo(semantic) if semantic.is_dir() else ()
     except AmlReadError:
         return  # The semantic check refuses an AML file it cannot read.
+    fields = TaggedFields((), columns, blocks, lambda _column: set())
+    for block in blocks:
+        for field in block.fields:
+            if field.kind != "dimension":
+                continue
+            raw = inherited_raw(block, field.name, fields)
+            if raw is None:
+                continue
+            name = f"{block.name}.{field.name}"
+            file = (
+                str(field.path.relative_to(root))
+                if field.path.is_absolute()
+                else str(field.path)
+            )
+            if (field.type or "text").lower() not in TYPES:
+                yield _finding(
+                    root,
+                    file,
+                    field.start_line,
+                    codes.VALUE_DESCRIPTIONS_NOT_TEXT,
+                    f"{name} is a {field.type} dimension over {raw[2]}, which "
+                    "describes values",
+                    name,
+                    raw[2],
+                    "Only a text or true/false dimension has descriptions.",
+                    f"Remove meta.value_descriptions from {raw[2]}, or read the "
+                    "column as text.",
+                )
+            for first, second in collisions(raw[0], raw[1]):
+                yield _finding(
+                    root,
+                    file,
+                    field.start_line,
+                    codes.VALUE_DESCRIPTIONS_KEY_COLLISION,
+                    f"{name} stores {first!r} and {second!r} as one value",
+                    name,
+                    f"{first} / {second}",
+                    "Keys that read the same after the dimension's lower, upper "
+                    "or trim need one description.",
+                    f"Keep one of them in {raw[2]}, or give both the same text.",
+                )
     path = root / METRIC_VALUES
     values = read_metric_values(semantic)
     own = values.get(KEY)
     if not isinstance(own, dict):
         return
     text = path.read_text()
-    fields = TaggedFields((), columns, blocks, lambda _column: set())
     dimensions = {
         f"{block.name}.{field.name}": (block, field)
         for block in blocks
@@ -108,7 +142,7 @@ def findings(root: Path) -> Iterator[Finding]:
         if field.kind == "dimension"
     }
     for name, declared in sorted(own.items()):
-        line = _line_under(text, name)
+        line = _line_under(text, KEY, name)
         where = f"{KEY}.{name}"
         if name not in dimensions:
             yield _finding(
@@ -126,6 +160,18 @@ def findings(root: Path) -> Iterator[Finding]:
             continue
         block, field = dimensions[name]
         yield from _shape(root, METRIC_VALUES, line, where, declared)
+        if field.hidden:
+            yield _finding(
+                root,
+                METRIC_VALUES,
+                line,
+                codes.VALUE_DESCRIPTIONS_HIDDEN,
+                f"{name} is a hidden dimension: its values never show",
+                f"{METRIC_VALUES}:{where}",
+                name,
+                "A hidden dimension has no value list to describe.",
+                f"Remove {where}, or show the dimension.",
+            )
         if (field.type or "text").lower() not in TYPES:
             yield _finding(
                 root,

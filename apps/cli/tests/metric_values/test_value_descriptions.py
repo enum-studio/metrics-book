@@ -260,3 +260,47 @@ def test_bad_text_on_a_column_and_in_the_file_is_refused(tmp_path: Path) -> None
     )
 
     assert {c for c, _ in codes_of(root)} == {"value_descriptions.text"}
+
+
+def test_two_keys_that_read_the_same_are_refused_with_both_named(
+    tmp_path: Path,
+) -> None:
+    root = project(tmp_path)
+    models = root / "transform" / "models" / "orders.yml"
+    models.write_text(
+        DBT.replace(
+            "            Open: Nothing has shipped yet.\n",
+            "            Open: Nothing has shipped yet.\n"
+            "            open: Not shipped.\n",
+        )
+    )
+
+    refused = [
+        f for f in findings(root) if f["code"] == "value_descriptions.key_collision"
+    ]
+
+    assert [f["field"] for f in refused] == ["orders.shown_status"]
+    assert "Open" in str(refused[0]["value"]) and "open" in str(refused[0]["value"])
+
+
+def test_a_hidden_dimension_and_a_number_column_are_refused(tmp_path: Path) -> None:
+    root = project(tmp_path, "value_descriptions:\n  orders.hidden_code: {A: x.}\n")
+    (root / "semantic" / "orders.model.aml").write_text(
+        AML.replace(
+            "  dimension launched {",
+            "  dimension hidden_code {\n    label: 'H' type: 'text' hidden: true\n"
+            "    definition: @sql {{ #SOURCE.hidden_code }} ;;\n  }\n"
+            "  dimension quantity {\n    label: 'Q' type: 'number'\n"
+            "    definition: @sql {{ #SOURCE.quantity }} ;;\n  }\n"
+            "  dimension launched {",
+        )
+    )
+    (root / "transform" / "models" / "orders.yml").write_text(
+        DBT + "      - name: quantity\n        meta:\n"
+        "          value_descriptions: {'1': One.}\n"
+    )
+
+    codes = sorted(str(f["code"]) for f in findings(root))
+
+    assert "value_descriptions.hidden" in codes
+    assert "value_descriptions.not_text" in codes

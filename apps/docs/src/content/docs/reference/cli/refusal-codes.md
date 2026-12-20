@@ -799,6 +799,8 @@ and add a line under Changes. Do not delete the row.
 | `usage.root_option` | current |
 | `usage.unknown_help_topic` | current |
 | `usage` | current |
+| `value_descriptions.hidden` | current |
+| `value_descriptions.key_collision` | current |
 | `value_descriptions.not_text` | current |
 | `value_descriptions.shape` | current |
 | `value_descriptions.text` | current |
@@ -1018,6 +1020,10 @@ declaration in `semantic/metric_values.yml` names no dimension, or one that is
 not text or true/false. `value_descriptions.two_sources`: the dimension passes a
 dbt column through that already has `meta.value_descriptions`; the suggestion is
 to remove the semantic declaration or move its values to the column.
+`value_descriptions.key_collision`: two keys of a column read the same once the
+dimension's `lower`, `upper` or `trim` is applied and say different things; the
+message names both. `value_descriptions.hidden`: a declaration for a hidden
+dimension, whose values never show.
 
 `policy_tags.value_names_tagged`: field
 `semantic/metric_values.yml:value_names.<dimension>`, value the dimension. The

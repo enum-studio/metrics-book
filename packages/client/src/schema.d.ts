@@ -13124,6 +13124,9 @@ export interface operations {
               labels?: string[];
               name: string;
               summary: string;
+              value_descriptions?: {
+                [key: string]: string;
+              };
             }[];
             from_template: boolean;
             id: string;

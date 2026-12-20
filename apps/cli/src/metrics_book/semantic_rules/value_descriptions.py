@@ -31,9 +31,9 @@ class Described:
     source: str
 
 
-def inherited(
+def inherited_raw(
     block: AmlBlock, name: str, fields: TaggedFields
-) -> tuple[dict[str, str], str] | None:
+) -> tuple[dict[str, str], list[str], str] | None:
     """The descriptions a model's dimension takes from the mart column it passes
     through, with that column's address; None when it is worked out, reads no
     declared column or the column describes nothing."""
@@ -51,7 +51,17 @@ def inherited(
     declared = usable(meta_value_descriptions(column.meta))
     if not declared:
         return None
-    return as_stored(declared, reads[1]), column.address
+    return declared, reads[1], column.address
+
+
+def inherited(
+    block: AmlBlock, name: str, fields: TaggedFields
+) -> tuple[dict[str, str], str] | None:
+    """`inherited_raw`, keyed by the values the dimension stores."""
+    raw = inherited_raw(block, name, fields)
+    if raw is None:
+        return None
+    return as_stored(raw[0], raw[1]), raw[2]
 
 
 def described_fields(
