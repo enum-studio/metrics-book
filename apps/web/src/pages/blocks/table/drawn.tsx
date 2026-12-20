@@ -15,6 +15,8 @@ export function DrawnTable({
   choices,
   choose,
   inputs,
+  filters,
+  parameter,
   pending,
   ...props
 }: BlockProps &
@@ -26,7 +28,14 @@ export function DrawnTable({
   }) {
   // The frame draws again for a new answer or choice, not for every render of
   // the table, which builds these anew each time.
-  const shape = JSON.stringify({ data, chosen, choices, inputs });
+  const shape = JSON.stringify({
+    data,
+    chosen,
+    choices,
+    inputs,
+    filters,
+    parameter,
+  });
   const given = useMemo(
     () =>
       JSON.parse(shape) as {
@@ -34,6 +43,8 @@ export function DrawnTable({
         chosen: DrawnChoices["chosen"];
         choices: DrawnChoices["choices"];
         inputs: BlockProps["inputs"];
+        filters: BlockProps["filters"];
+        parameter: BlockProps["parameter"];
       },
     [shape],
   );
@@ -48,6 +59,8 @@ export function DrawnTable({
       <DrawnMarks
         {...props}
         inputs={given.inputs}
+        filters={given.filters}
+        parameter={given.parameter}
         script={script}
         data={given.data}
         chosen={given.chosen}

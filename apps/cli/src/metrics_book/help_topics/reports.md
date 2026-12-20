@@ -156,16 +156,19 @@ a title, a switch, a search box or a CSV button.
 - With `breakdown`, `parts` holds the parts of each open row by its key, and
   `partsBy` the field they are split by.
 - `Anfra.block.chosen` holds the reader's choices: `split`, `segment`, `sort`,
-  `direction`, `open`, `openAll` and `search`, where the table offers them.
-  `Anfra.block.choices` lists the values each takes.
+  `direction`, `open`, `openAll` (`"true"` or `"false"`) and `search`, where
+  the table offers them. `Anfra.block.choices` lists the values each takes.
+  The search is the reader's to type in the table's own box: a drawing reads
+  it and cannot set it.
 - `mb.choose(name, value)` makes one of those choices from a click on the
   drawing, as the table's own button would: `mb.choose("split",
   "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
   `mb.choose("sort", "net_sales")`. One click makes one choice. The table
   writes the address and draws again with the new answer. A name or value the table does not offer is
   refused with the ones it does.
-- `mb.onData(draw)` draws each later answer or choice in place: the table
-  calls `draw(block)` with the new `data`, `chosen` and `choices`, in the same
+- `mb.onData(draw)` draws each later answer, choice or filter in place: the
+  table calls `draw(block)` with the new `data`, `chosen`, `choices`,
+  `filters` and `inputs`, in the same
   document, so nothing reloads and the page does not move. Draw once at load,
   then pass the same function: `draw(Anfra.block); mb.onData(draw)`. A script
   that does not listen is started again for each answer, as before.

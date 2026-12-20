@@ -7,12 +7,12 @@ import { startTestVite } from "../../../test-vite-server";
 // document; one that does not starts again and still shows it.
 const LISTENS = `
   window.started = (window.started ?? 0) + 1;
-  const draw = (block) => { document.body.dataset.drawn = JSON.stringify([block.data.n, block.chosen.split, block.pending]); };
+  const draw = (block) => { document.body.dataset.drawn = JSON.stringify([block.data.n, block.chosen.split, block.pending, block.filters.input.conditions.length]); };
   draw(Anfra.block);
   mb.onData(draw);
 `;
 const DOES_NOT = `
-  document.body.dataset.drawn = JSON.stringify([Anfra.block.data.n, Anfra.block.chosen.split, Anfra.block.pending]);
+  document.body.dataset.drawn = JSON.stringify([Anfra.block.data.n, Anfra.block.chosen.split, Anfra.block.pending, Anfra.block.filters.input.conditions.length]);
 `;
 
 const fixture = (
@@ -29,13 +29,13 @@ const fixture = (
   const steady = {
     script: ${JSON.stringify(script)}, datasets: {}, actions: [],
     brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
-    filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
+    parameter: null, width: "full", theme: "light",
     choices, choose: () => undefined,
   };
   function Drawn() {
-    const [state, set] = useState({n: 1, split: "a", pending: false});
+    const [state, set] = useState({n: 1, split: "a", pending: false, conditions: []});
     window.next = (change) => set((before) => ({...before, ...change}));
-    return h(CustomFrame, {...steady, data: {n: state.n}, chosen: {split: state.split}, pending: state.pending});
+    return h(CustomFrame, {...steady, data: {n: state.n}, chosen: {split: state.split}, pending: state.pending, filters: {input: {conditions: state.conditions}}});
   }
   const root = createRootRoute();
   const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: Drawn});
@@ -81,24 +81,27 @@ it("draws a new answer in place for a drawing that listens, and starts again for
     browser = await chromium.launch();
     const page = await browser.newPage();
     await page.goto(`${vite.origin}/pages/listens`);
-    await expect.poll(() => drawn(page)).toBe('[1,"a",false]');
+    await expect.poll(() => drawn(page)).toBe('[1,"a",false,0]');
     const inner = page
       .frames()
       .find((frame) => frame.parentFrame()?.parentFrame() != null);
     if (inner === undefined) throw new Error("No drawing frame");
     await next(page, { pending: true });
-    await expect.poll(() => drawn(page)).toBe('[1,"a",true]');
+    await expect.poll(() => drawn(page)).toBe('[1,"a",true,0]');
     await next(page, { n: 2, split: "b", pending: false });
-    await expect.poll(() => drawn(page)).toBe('[2,"b",false]');
-    // The same document drew all three: the script ran once.
+    await expect.poll(() => drawn(page)).toBe('[2,"b",false,0]');
+    // A page filter reaches it in place too.
+    await next(page, { conditions: [{ expr: "true" }] });
+    await expect.poll(() => drawn(page)).toBe('[2,"b",false,1]');
+    // The same document drew all four: the script ran once.
     expect(
       await inner.evaluate((): unknown => Reflect.get(window, "started")),
     ).toBe(1);
 
     await page.goto(`${vite.origin}/pages/does-not`);
-    await expect.poll(() => drawn(page)).toBe('[1,"a",false]');
+    await expect.poll(() => drawn(page)).toBe('[1,"a",false,0]');
     await next(page, { n: 3 });
-    await expect.poll(() => drawn(page)).toBe('[3,"a",false]');
+    await expect.poll(() => drawn(page)).toBe('[3,"a",false,0]');
   } finally {
     await browser?.close();
     await vite.close();

@@ -104,16 +104,20 @@ export function CustomFrame({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
+  // A script with datasets of its own queries under the page's filters, so a
+  // filter or input change starts it again; one that only draws what it is
+  // given gets them in place, as it gets a new answer.
+  const queries = Object.keys(datasets).length > 0;
+  const given = useMemo(() => scriptInputs(props.inputs), [props.inputs]);
   const shared = useMemo(
     () => ({
-      filters: props.filters,
       parameter: props.parameter,
       width: props.width,
-      inputs: scriptInputs(props.inputs),
       // A saved image, PDF or slide has no one to operate an inner scroller.
       snapshot: framePath === "/report-preview-frame",
+      ...(queries && { filters: props.filters, inputs: given }),
     }),
-    [props.filters, props.parameter, props.width, props.inputs, framePath],
+    [props.parameter, props.width, framePath, queries, props.filters, given],
   );
   const names = usePageValueNames();
   const open = useOpenPage();
@@ -133,8 +137,15 @@ export function CustomFrame({
   // A new answer or choice reaches a drawing that listens in place; the
   // frame starts again only for one that does not.
   const update = useMemo(
-    () => ({ data, chosen, choices, pending }),
-    [data, chosen, choices, pending],
+    () => ({
+      data,
+      chosen,
+      choices,
+      pending,
+      filters: props.filters,
+      inputs: given,
+    }),
+    [data, chosen, choices, pending, props.filters, given],
   );
   const latest = useRef(update);
   latest.current = update;
@@ -168,8 +179,8 @@ export function CustomFrame({
       return;
     }
     let settling: number | undefined;
-    const given = latest.current;
-    const line = new DrawingStream(given);
+    const now = latest.current;
+    const line = new DrawingStream(now);
     stream.current = line;
     mounted.current = mountReport(
       body,
@@ -182,8 +193,8 @@ export function CustomFrame({
       {
         plugins: [
           blockPlugin(
-            shared,
-            given.data,
+            { ...shared, filters: now.filters, inputs: now.inputs },
+            now.data,
             actions,
             Object.keys(datasets),
             open,
@@ -191,17 +202,17 @@ export function CustomFrame({
             { records, offered },
             {
               ...drawnChoices,
-              chosen: given.chosen,
-              choices: given.choices,
-              pending: given.pending,
+              chosen: now.chosen,
+              choices: now.choices,
+              pending: now.pending,
               stream: line,
             },
           ),
         ],
         queryInput: (dataset) => ({
-          ...scopedInput(shared.filters.input, shared.parameter),
+          ...scopedInput(now.filters.input, shared.parameter),
           conditions: [
-            ...shared.filters.input.conditions,
+            ...now.filters.input.conditions,
             ...(dateConditions?.[dataset] ?? []),
           ],
         }),
@@ -221,9 +232,12 @@ export function CustomFrame({
           );
           if (fitting) {
             window.clearTimeout(settling);
+            // A frame later, so a fit asked at the window's end has landed.
             settling = window.setTimeout(() => {
-              frame.current?.removeAttribute("data-loading");
-            }, FIT_SETTLES_MS);
+              requestAnimationFrame(() => {
+                frame.current?.removeAttribute("data-loading");
+              });
+            }, FIT_SETTLES_MS + 100);
           }
         },
       },

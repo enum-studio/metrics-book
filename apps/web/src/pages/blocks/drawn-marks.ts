@@ -64,6 +64,10 @@ export type DrawingUpdate = {
   choices: Readonly<Record<string, Offered>>;
   /** A newer answer is being read; `data` is the last one. */
   pending: boolean;
+  /** The page's filters, which a change moves without starting again. */
+  filters?: unknown;
+  /** The block's inputs, as a split changes its rows. */
+  inputs?: unknown;
 };
 
 /**

@@ -12,6 +12,7 @@ import {
   Fragment,
   useContext,
   useId,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -612,6 +613,18 @@ function SplitTable({
     large,
     title: section ?? page?.title ?? label(text(inputs.rows)),
   };
+  // A drawing reads its rows' file as a link: written once for an answer,
+  // not again on every render of the table.
+  const answered = answer.data;
+  const drawnCsv = useMemo(
+    () =>
+      script === undefined || answered === undefined
+        ? undefined
+        : typeof answered.csv === "string"
+          ? answered.csv
+          : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answered))}`,
+    [script, answered],
+  );
   if (error instanceof TableJoinError)
     return without(
       <p role="alert" data-refusal className="text-ink-secondary">
@@ -1167,6 +1180,51 @@ function SplitTable({
       .filter((line) => line !== undefined)
       .join(" ") || undefined;
   const loadingRecords = records.some((record) => record.isLoading);
+  // A number withheld from this reader leaves its column out of a drawing,
+  // which says so beside it, as the table blanks the column.
+  const hidden =
+    script === undefined
+      ? []
+      : declared.filter((column) => withheld(column) !== undefined);
+  const hiddenNote = hidden.length > 0 && (
+    <p className="text-meta text-ink-secondary" data-drawn-withheld>
+      Left out of the drawing, as you may not see{" "}
+      {hidden.length === 1 ? "it" : "them"}:{" "}
+      {hidden.map((column, index) => (
+        <Fragment key={column.name}>
+          {index > 0 && ", "}
+          <span title={withheldTitle(withheld(column))}>
+            {heading(column, declared.indexOf(column))}
+          </span>
+        </Fragment>
+      ))}
+    </p>
+  );
+  // An open row's parts that are loading, refused or cut stand beside the
+  // drawing, as they stand under the row in the table.
+  const partsNote = partsState !== null && (
+    <p className="text-meta text-ink-secondary" data-parts-state>
+      {partsState}
+      {folded.error !== null && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="mb-button"
+            onClick={() => void folded.refetch()}
+          >
+            Try again
+          </button>
+        </>
+      )}
+    </p>
+  );
+  // Rows opened while their parts are read again have none yet: they are
+  // left out of `parts` until the read is in, never drawn as having none.
+  const partsPending =
+    breakdown !== undefined &&
+    rows.some(isOpen) &&
+    (folded.data === undefined || folded.isPlaceholderData);
   const drawing =
     script === undefined
       ? null
@@ -1221,7 +1279,7 @@ function SplitTable({
               ],
             };
             chosen.open = byRecord.filter(isOpen).map((row) => text(row[key]));
-            chosen.openAll = allOpen;
+            chosen.openAll = allOpen ? "true" : "false";
           }
           if (inputs.search === true) chosen.search = term;
           const pick = (name: string, value: unknown): string | undefined => {
@@ -1229,7 +1287,16 @@ function SplitTable({
               return choiceRefusal(offered, name);
             const given = offered[name];
             if (name === "open") {
-              const row = byRecord.find((each) => text(each[key]) === value);
+              const asked =
+                typeof value === "string" ||
+                typeof value === "number" ||
+                typeof value === "boolean"
+                  ? text(value)
+                  : undefined;
+              const row =
+                asked === undefined
+                  ? undefined
+                  : byRecord.find((each) => text(each[key]) === asked);
               if (row === undefined)
                 return "Open a row by the key of one of the rows drawn.";
               toggle(row);
@@ -1253,11 +1320,6 @@ function SplitTable({
             }
             return undefined;
           };
-          // A number withheld from this reader leaves its column out of the
-          // drawing, which is told so, as the table blanks it.
-          const hidden = declared.filter(
-            (column) => withheld(column) !== undefined,
-          );
           const away = new Set(hidden.map((column) => column.name));
           const kept = (values: Readonly<Record<string, unknown>>) =>
             Object.fromEntries(
@@ -1268,7 +1330,12 @@ function SplitTable({
               ? undefined
               : Object.fromEntries(
                   byRecord
-                    .filter(isOpen)
+                    .filter(
+                      (row) =>
+                        isOpen(row) &&
+                        (!folded.isPlaceholderData ||
+                          readParts.parts.has(partsKey(row, key))),
+                    )
                     .map((row) => [
                       text(row[key]),
                       readParts.parts.get(partsKey(row, key)) ?? [],
@@ -1300,10 +1367,7 @@ function SplitTable({
             })),
             // A script reads a link: the stored result's, or else the rows
             // written out here, as for a joined table or one with a total.
-            csv:
-              typeof answer.data.csv === "string"
-                ? answer.data.csv
-                : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answer.data))}`,
+            csv: drawnCsv,
             ...(parts !== undefined && { parts, partsBy: breakdown?.by }),
           };
           return (
@@ -1314,7 +1378,7 @@ function SplitTable({
               chosen={chosen}
               choices={offered}
               choose={pick}
-              pending={answer.isPlaceholderData}
+              pending={answer.isPlaceholderData || partsPending}
             />
           );
         })();
@@ -1324,7 +1388,13 @@ function SplitTable({
         {missingTotalNote}
         {cappedNote}
         {dates}
+        {hiddenNote}
         {drawing}
+        {leftOut !== undefined && (
+          <p className="text-meta text-ink-secondary" data-parts-left>
+            {leftOut}
+          </p>
+        )}
       </>
     );
   if (print !== null || pdf) {
@@ -1554,7 +1624,14 @@ function SplitTable({
       {cappedNote}
       {drawing !== null && (
         <>
+          {hiddenNote}
           {drawing}
+          {partsNote}
+          {leftOut !== undefined && (
+            <p className="text-meta text-ink-secondary" data-parts-left>
+              {leftOut}
+            </p>
+          )}
           {loadingRecords && <Loading what="row records" />}
           <p className="text-meta text-ink-muted tabular-nums">{rowCount}</p>
         </>

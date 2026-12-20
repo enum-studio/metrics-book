@@ -260,6 +260,8 @@ export function blockPlugin(
       };
       context.on("data", update => {
         Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
+        if (update.filters !== undefined) block.filters = update.filters;
+        if (update.inputs !== undefined) block.inputs = update.inputs;
         for (const draw of [...listeners]) draw(block);
       });
       context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, contract: data.contract });
