@@ -46,7 +46,7 @@ templates:
       pipelines/sample_ecommerce/cities.py: 036cbb1d348ef30932cfed7bfc9e7f49f689c0a60341466af485544f9c4341f1
       pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
       pipelines/sample_ecommerce/history.py: 8a3eb5e84cae421c28cdddde18a3fe3818eb6e877bb09dc6b1f3f4126981262b
-      pipelines/sample_ecommerce/inventory.py: 34e344f23cef5a42efa56ea50cd9d871abf6c7ac54133aca5d4cf1bc59220d83
+      pipelines/sample_ecommerce/inventory.py: 49251c259afdc044f4531903440bb8aef88f21e90ac1ea881a3831593b2439a7
       pipelines/sample_ecommerce/marketing.py: 46d36d328a93fa2cd836b6148a4b4ff9127df7a5d6592b14d3444b6f64970554
       pipelines/sample_ecommerce/orders.py: c3b84e9c9d4fad0517d41b7f4199284b891b8c8d84076ddfae0a42476c0aca0a
       pipelines/sample_ecommerce/planning.py: c8bdc1009db62bc16654c6f26a9557db496632ba079a07bdc628a723bf166696

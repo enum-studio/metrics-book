@@ -98,6 +98,11 @@ def carry(catalog: Catalog, scale: float) -> dict[tuple[Variant, bool], Plan]:
             kept = [
                 v for v in pool if v.hero or expected[v] * units_per_line >= CARRY_UNITS
             ]
+            listed = [v for v in pool if _always_listed(v)] or pool
+            if not set(listed) & set(kept):
+                # A tiny run still sells every category: carry its most popular
+                # variant, one listed on every day where it has one.
+                kept.append(max(listed, key=lambda v: v.weight))
             for v in pool:
                 carried = list(v.carried)
                 carried[store] = v in kept
@@ -111,6 +116,10 @@ def carry(catalog: Catalog, scale: float) -> dict[tuple[Variant, bool], Plan]:
                     reorder=math.ceil(weekly * REORDER_WEEKS),
                 )
     return plans
+
+
+def _always_listed(variant: Variant) -> bool:
+    return variant.product.created < ANCHOR and variant.product.discontinued is None
 
 
 def _yearly(pool: list[Variant], lines: float) -> dict[Variant, float]:
