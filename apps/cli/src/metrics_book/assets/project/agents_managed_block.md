@@ -1599,9 +1599,9 @@ script elements instead. Run `mb blocks list --json` for the exact inputs.
 A `custom` block is 320 px high unless it sets `height` (160 to 2000). On a
 screen 1024 px wide or more, a drawing beside a taller block in the same row
 grows to the row's height, with `height` as its least; a PDF and a print keep
-`height`. For a report that prints on one A4 page, draw it as one `custom` block with
-`height: 1008` and set `exports: [pdf]` on the page: one format shows as a
-`Download PDF` button instead of the Export menu.
+`height`. For a report that prints on one A4 page, draw it as one `custom`
+block with `height: 1008` and set `exports: [pdf]` on the page: one format
+shows as a `Download PDF` button instead of the Export menu.
 For an app with a list, a search and profiles of its own, set `layout: fill` on
 the page: its one `custom` block fills the window beside the menu, under one slim
 bar with the title, tabs, filters and buttons. The page does not scroll, so the

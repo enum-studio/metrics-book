@@ -189,7 +189,7 @@ for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
       else {
         // A card of tiles reaches the foot of its cell, beside a taller block.
         const gaps = await page.evaluate(() =>
-          [...document.querySelectorAll("[data-block] > .mb-kpi-row")].map(
+          [...document.querySelectorAll("[data-block] .mb-kpi-row")].map(
             (card) =>
               (card.closest("[data-block]")?.getBoundingClientRect().bottom ??
                 0) - card.getBoundingClientRect().bottom,
@@ -330,18 +330,19 @@ it("leaves the tallest tile of a row as it was, and the others at the foot", asy
 /** The heading of a row of tiles, its first tile and the cell round them. */
 const TITLED = () => {
   const section = document.querySelectorAll(".report-section-blocks")[2];
-  const row = section?.querySelector("[data-block] > .mb-kpi-row");
-  const title = row?.querySelector("[data-kpi-title]");
-  const tile = row?.querySelector(".mb-kpi");
-  const cell = row?.closest("[data-block]");
-  if (!row || !title || !tile || !cell) throw new Error("No titled tiles");
-  const [rowBox, titleBox, tileBox, cellBox] = [row, title, tile, cell].map(
+  const frame = section?.querySelector("[data-block] > .kpi-titled");
+  const title = frame?.querySelector("[data-kpi-title]");
+  const tile = frame?.querySelector(".mb-kpi");
+  const cell = frame?.closest("[data-block]");
+  if (!frame || !title || !tile || !cell) throw new Error("No titled tiles");
+  const [frameBox, titleBox, tileBox, cellBox] = [frame, title, tile, cell].map(
     (element) => element.getBoundingClientRect(),
   );
-  if (!rowBox || !titleBox || !tileBox || !cellBox) throw new Error("No boxes");
+  if (!frameBox || !titleBox || !tileBox || !cellBox)
+    throw new Error("No boxes");
   return {
     titleHeight: titleBox.height,
-    titleTop: titleBox.top - rowBox.top,
+    titleTop: titleBox.top - frameBox.top,
     gap: tileBox.top - titleBox.bottom,
     tileHeight: tileBox.height,
     foot: cellBox.bottom - tileBox.bottom,
@@ -455,6 +456,202 @@ it("keeps a statement a grid and stretches its frame to the row's foot", async (
   }
 }, 90_000);
 
+/** One section's third-width cells, and the heading of its titled block. */
+const HEADINGS = () =>
+  [0, 1].map((index) => {
+    const section = document.querySelectorAll(".report-section-blocks")[index];
+    const title = section?.querySelector("[data-kpi-title]");
+    const frame = section?.querySelector(".kpi-titled");
+    const row = frame?.querySelector(".mb-kpi-row");
+    const cells = [
+      ...(section?.querySelectorAll(":scope > [data-block]") ?? []),
+    ];
+    if (!title || !frame || !row || cells.length !== 3)
+      throw new Error("No titled tiles");
+    const style = getComputedStyle(title);
+    const cell = frame.closest("[data-block]");
+    return {
+      height: title.getBoundingClientRect().height,
+      lineHeight: parseFloat(style.lineHeight),
+      clipped:
+        title.scrollHeight > title.clientHeight + 1 ||
+        title.scrollWidth > title.clientWidth + 1,
+      textOverflow: style.textOverflow,
+      whiteSpace: style.whiteSpace,
+      // Each block's outermost card or row of tiles.
+      own: cells.map(
+        (each) =>
+          each
+            .querySelector(".kpi-titled, .mb-kpi-row, .mb-card, [data-card]")
+            ?.getBoundingClientRect().height ?? NaN,
+      ),
+      foot:
+        (cell?.getBoundingClientRect().bottom ?? NaN) -
+        row.getBoundingClientRect().bottom,
+    };
+  });
+
+for (const layout of ["joined", "separate"] as const)
+  for (const width of [1920, 1024])
+    it(`keeps a two-line tile heading whole beside other blocks, ${layout} at ${String(width)} px`, async () => {
+      const page = await openPage(width, `?case=headings&layout=${layout}`);
+      try {
+        const stretched = await page.evaluate(HEADINGS);
+        await sheets(page, true);
+        const plain = await page.evaluate(HEADINGS);
+        for (const [index, now] of stretched.entries()) {
+          const was = plain[index];
+          // No cut and no ellipsis, and as high as it is without the rule.
+          expect(now.clipped).toBe(false);
+          expect(now.textOverflow).toBe("clip");
+          expect(now.whiteSpace).toBe("normal");
+          expect(now.height).toBeGreaterThan(now.lineHeight * 1.9);
+          expect(Math.abs(now.height - (was?.height ?? NaN))).toBeLessThan(1);
+          // The tiles reach the foot of their cell.
+          expect(Math.abs(now.foot)).toBeLessThan(1);
+          // The blocks of the row share one height.
+          for (const each of now.own)
+            expect(Math.abs(each - (now.own[0] ?? NaN))).toBeLessThan(1);
+        }
+        if (width === 1920) {
+          const [beside, tallest] = [stretched[0], stretched[1]];
+          // Beside a taller trend: the tiles grew to the trend's height.
+          expect(plain[0]?.own[1]).toBeGreaterThan(
+            (plain[0]?.own[0] ?? NaN) + 20,
+          );
+          expect(beside?.own[0]).toBeGreaterThan(
+            (plain[0]?.own[0] ?? NaN) + 20,
+          );
+          // As the tallest block: it does not grow, the others do.
+          expect(plain[1]?.own[0]).toBeGreaterThan(
+            (plain[1]?.own[1] ?? NaN) + 20,
+          );
+          expect(
+            Math.abs((tallest?.own[0] ?? NaN) - (plain[1]?.own[0] ?? NaN)),
+          ).toBeLessThan(1);
+        }
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
+
+/** A titled row's frame, heading and tiles, from the frame's top left. */
+const LOOK = (section: number) => {
+  const cell = document
+    .querySelectorAll(".report-section-blocks")
+    [section]?.querySelector("[data-block]:has(> .kpi-titled)");
+  const frame = cell?.querySelector(":scope > .kpi-titled");
+  const row = frame?.querySelector(":scope > .mb-kpi-row");
+  const heading = frame?.firstElementChild;
+  if (!cell || !frame || !row || !heading) throw new Error("No titled tiles");
+  // The markup before the heading moved out: the heading is the row's first line.
+  const old = document.createElement("div");
+  old.className = "mb-kpi-row";
+  old.setAttribute("data-layout", frame.getAttribute("data-layout") ?? "");
+  old.append(
+    heading.cloneNode(true),
+    ...[...row.children].map((child) => child.cloneNode(true)),
+  );
+  cell.append(old);
+  const read = (box: Element, from: Element) => {
+    const rect = box.getBoundingClientRect();
+    const origin = from.getBoundingClientRect();
+    return [
+      rect.left - origin.left,
+      rect.top - origin.top,
+      rect.width,
+      rect.height,
+    ];
+  };
+  const frameOf = (element: Element) => {
+    const style = getComputedStyle(element);
+    return {
+      border: [
+        style.borderTopWidth,
+        style.borderTopStyle,
+        style.borderTopColor,
+      ],
+      radius: style.borderTopLeftRadius,
+      background: style.backgroundColor,
+      shadow: style.boxShadow,
+      overflow: style.overflowX,
+      padding: style.padding,
+      gap: [style.rowGap, style.columnGap],
+    };
+  };
+  const boxes = (outer: Element, line: Element, tiles: Element) => ({
+    frame: frameOf(outer),
+    all: read(outer, outer),
+    heading: read(line, outer),
+    tiles: [...tiles.querySelectorAll(":scope > .mb-kpi")].map((tile) =>
+      read(tile, outer),
+    ),
+  });
+  const now = boxes(frame, heading, row);
+  const was = boxes(old, old.firstElementChild ?? old, old);
+  old.remove();
+  return { now, was };
+};
+
+for (const layout of ["joined", "separate"] as const)
+  it(`draws a titled row of tiles as the ${layout} look always did`, async () => {
+    const page = await openPage(1920, `?case=headings&layout=${layout}`);
+    try {
+      await sheets(page, true);
+      for (const section of [0, 1]) {
+        const { now, was } = await page.evaluate(LOOK, section);
+        // Border, radius, background, shadow, padding and gap are the old row's.
+        expect(now.frame).toEqual(was.frame);
+        if (layout === "joined") {
+          expect(now.frame.border[0]).toBe("1px");
+          expect(now.frame.gap).toEqual(["0px", "0px"]);
+        }
+        // So are the frame's size and where the heading and each tile lie.
+        for (const [at, value] of now.all.entries())
+          expect(Math.abs(value - (was.all[at] ?? NaN))).toBeLessThan(1);
+        for (const [at, value] of now.heading.entries())
+          expect(Math.abs(value - (was.heading[at] ?? NaN))).toBeLessThan(1);
+        expect(now.tiles.length).toBe(was.tiles.length);
+        for (const [index, tile] of now.tiles.entries())
+          for (const [at, value] of tile.entries())
+            expect(
+              Math.abs(value - (was.tiles[index]?.[at] ?? NaN)),
+            ).toBeLessThan(1);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+
+it("keeps the line of a tile with no breakdown level with its unfolded neighbour", async () => {
+  const page = await openPage(1920, "?case=mixed");
+  try {
+    await page.locator("[data-breakdown-toggle]").first().click();
+    await page
+      .locator("[data-kpi-breakdown][data-open] .kpi-parts")
+      .first()
+      .waitFor();
+    await page.waitForTimeout(600);
+    const tiles = await page.evaluate(UNFOLDED_TILES);
+    await sheets(page, true);
+    const plain = await page.evaluate(UNFOLDED_TILES);
+    expect(tiles).toHaveLength(2);
+    // The first tile has no breakdown and the second an open list.
+    expect(tiles[0]?.breakdown).toBeNaN();
+    expect(plain[1]?.open).toBeGreaterThan(20);
+    for (const [index, tile] of tiles.entries()) {
+      const was = plain[index];
+      expect(Math.abs(tile.label - (was?.label ?? NaN))).toBeLessThan(1);
+      expect(Math.abs(tile.line - (was?.line ?? NaN))).toBeLessThan(1);
+    }
+    expect(
+      Math.abs((tiles[0]?.line ?? NaN) - (tiles[1]?.line ?? NaN)),
+    ).toBeLessThan(1);
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
 // Pictures of the real blocks, taken when ROW_HEIGHT_PICTURES names a folder.
 const pictures = process.env.ROW_HEIGHT_PICTURES;
 it.skipIf(pictures === undefined)(
@@ -463,86 +660,58 @@ it.skipIf(pictures === undefined)(
     if (!browser || !vite || pictures === undefined)
       throw new Error("Browser setup incomplete");
     mkdirSync(pictures, { recursive: true });
-    for (const path of ["/row-height-page", "/row-height-blocks"] as const)
+    const subjects = [
+      ...(["/row-height-page", "/row-height-blocks"] as const).map((path) => ({
+        path: path,
+        name: path.slice(12),
+        ready: READY[path],
+      })),
+      ...(["separate", "joined"] as const).map((layout) => ({
+        path: `/row-height-page?case=headings&layout=${layout}`,
+        name: layout,
+        ready: READY["/row-height-page"].slice(0, 2),
+      })),
+    ];
+    for (const subject of subjects)
       for (const width of [1920, 375])
-        for (const scheme of ["light", "dark"]) {
+        for (const scheme of ["light", "dark"] as const) {
           const page = await browser.newPage({
             viewport: { width, height: 900 },
+            colorScheme: scheme,
           });
           try {
-            await page.goto(vite.origin + path);
-            for (const selector of READY[path])
+            await page.goto(vite.origin + subject.path);
+            for (const selector of subject.ready)
               await page.locator(selector).first().waitFor({ timeout: 30_000 });
             await page.evaluate((dark) => {
               document.documentElement.classList.toggle("dark", dark);
+              document.documentElement.setAttribute(
+                "data-theme",
+                dark ? "dark" : "light",
+              );
               return document.fonts.ready.then(() => undefined);
             }, scheme === "dark");
+            await page.waitForTimeout(300);
             await page.screenshot({
-              path: `${pictures}/${path.slice(12)}-${String(width)}-${scheme}.png`,
+              path: `${pictures}/${subject.name}-${String(width)}-${scheme}.png`,
               fullPage: true,
             });
+            // The joined look without the row-height stylesheet, to compare.
+            if (
+              subject.name === "joined" &&
+              width === 1920 &&
+              scheme === "light"
+            ) {
+              await sheets(page, true);
+              await page.screenshot({
+                path: `${pictures}/joined-nostyle-1920-light.png`,
+                fullPage: true,
+              });
+            }
           } finally {
             await page.close();
           }
         }
   },
-  240_000,
-);
-
-// Pictures of the rows this round changed, before (no stylesheet) and after,
-// taken when ROW_HEIGHT_FIX_PICTURES names a folder.
-const fixes = process.env.ROW_HEIGHT_FIX_PICTURES;
-it.skipIf(fixes === undefined)(
-  "draws the titled, unfolded and statement rows before and after",
-  async () => {
-    if (!browser || !vite || fixes === undefined)
-      throw new Error("Browser setup incomplete");
-    mkdirSync(fixes, { recursive: true });
-    const subjects = [
-      { name: "titled", path: "/row-height-page", row: 2, unfold: false },
-      {
-        name: "unfolded",
-        path: "/row-height-page?case=unfolded",
-        row: 0,
-        unfold: true,
-      },
-      { name: "pl", path: "/row-height-blocks", row: 2, unfold: false },
-    ];
-    for (const subject of subjects)
-      for (const width of [1920, 375]) {
-        const page = await browser.newPage({
-          viewport: { width, height: 900 },
-        });
-        try {
-          await page.goto(vite.origin + subject.path);
-          for (const selector of subject.path.startsWith("/row-height-blocks")
-            ? READY["/row-height-blocks"]
-            : subject.path.includes("unfolded")
-              ? ["[data-kpi-tile] svg"]
-              : READY["/row-height-page"])
-            await page.locator(selector).first().waitFor({ timeout: 30_000 });
-          if (subject.unfold) {
-            await page.locator("[data-breakdown-toggle]").first().click();
-            await page
-              .locator("[data-kpi-breakdown][data-open] .kpi-parts")
-              .first()
-              .waitFor();
-          }
-          await page.evaluate(() => document.fonts.ready.then(() => undefined));
-          await page.waitForTimeout(600);
-          const row = page.locator(".report-section-blocks").nth(subject.row);
-          await sheets(page, true);
-          await row.screenshot({
-            path: `${fixes}/before-${subject.name}-${String(width)}-light.png`,
-          });
-          await sheets(page, false);
-          await row.screenshot({
-            path: `${fixes}/after-${subject.name}-${String(width)}-light.png`,
-          });
-        } finally {
-          await page.close();
-        }
-      }
-  },
-  240_000,
+  480_000,
 );

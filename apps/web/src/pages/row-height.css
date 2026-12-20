@@ -9,8 +9,8 @@
    in it stays one. A drawing's frame keeps
    its own height as its least and grows beside it. A statement stays the
    grid it is, and its frame takes the rows' last. A row of tiles with a
-   heading keeps the heading's own height: it is set above the tiles, so the
-   free room goes to the tiles and not to the line it stands on. Where blocks
+   heading keeps the heading's own height: the heading stands above the
+   tiles, outside their row, so the free room goes to the tiles. Where blocks
    stack (under 64rem), in a guide, and in a PDF or a print, nothing here
    applies. */
 @media screen and (min-width: 64rem) {
@@ -106,61 +106,18 @@
     grid-template-rows: auto 1fr;
   }
 
-  /* A row of tiles with a heading: the heading is set above the tiles
-     instead of standing as a line of the row, which would take a share of the
-     free room and leave the tiles away from it. The row keeps the heading's
-     room as its top padding, the same height the heading has in the line. */
-  .report-section-blocks:not([data-pdf] *, .guide-reading *)
-    > [data-block]:not([data-width="full"])
-    .mb-kpi-row:has(> :is([data-kpi-title], .kpi-hinted)):not(dialog *) {
-    --kpi-title-room: calc(var(--type-meta) * 1.45);
-    position: relative;
-    padding-top: calc(
-      var(--kpi-title-room) + var(--mb-density-pad) - var(--mb-space-1)
-    );
-  }
-  /* With a (?) beside it, the line is as high as the button. */
-  .report-section-blocks:not([data-pdf] *, .guide-reading *)
-    > [data-block]:not([data-width="full"])
-    .mb-kpi-row:has(> .kpi-hinted):not(dialog *) {
-    --kpi-title-room: max(var(--type-meta) * 1.45, var(--space-6));
-  }
-  .report-section-blocks:not([data-pdf] *, .guide-reading *)
-    > [data-block]:not([data-width="full"])
-    .mb-kpi-row:has(> :is([data-kpi-title], .kpi-hinted)):not(dialog *)
-    > :is([data-kpi-title], .kpi-hinted) {
-    position: absolute;
-    inset: 0 0 auto;
-  }
-  /* Its room is one line: a longer heading is cut short, not set over the
-     tiles. */
-  .report-section-blocks:not([data-pdf] *, .guide-reading *)
-    > [data-block]:not([data-width="full"])
-    .mb-kpi-row:has(> :is([data-kpi-title], .kpi-hinted)):not(dialog *)
-    [data-kpi-title] {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* A joined row has no gap between its lines. */
-  .report-section-blocks:not([data-pdf] *, .guide-reading *)
-    > [data-block]:not([data-width="full"])
-    .mb-kpi-row[data-layout="joined"]:has(
-      > :is([data-kpi-title], .kpi-hinted)
-    ):not(dialog *) {
-    padding-top: var(--kpi-title-room);
-  }
-
   /* In a tile row that is taller than its tiles need, the label, number and
      change keep the top and the weekly line sits at each tile's foot. The
      first of the week's caption and the line takes the free room; where the
-     row is no taller than its tiles there is none to take. A tile whose
-     breakdown is open pushes nothing: its line stays under its figures and
-     the list follows it, so lists of unequal length leave the lines level. */
+     row is no taller than its tiles there is none to take. A row's heading
+     stands above it (kpi-titled), so it takes none of the room. A row with
+     any breakdown open pushes nothing: each line stays under its figures,
+     and the open lists, of unequal length, leave the lines level, also those
+     of tiles that have no breakdown. */
   .report-section-blocks:not([data-pdf] *, .guide-reading *)
     > [data-block]:not([data-width="full"])
-    .mb-kpi:not(:has(> [data-kpi-breakdown][data-open]))
+    .mb-kpi-row:not(:has(> .mb-kpi > [data-kpi-breakdown][data-open]))
+    > .mb-kpi
     > :is([data-kpi-week], [data-line-chart]):not([data-kpi-week] ~ *) {
     margin-top: auto;
   }

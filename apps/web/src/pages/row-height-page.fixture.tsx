@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { treeQuery } from "../api/catalog";
 import { ownHomeQuery } from "../api/curation";
 import { routeTree } from "../router";
-import { brandQuery } from "../shell/brand";
+import { applyBrand, brandQuery } from "../shell/brand";
 import { sampleBrand } from "../shell/sample-look.fixture";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
@@ -26,11 +26,18 @@ import { STANDARD_LAYOUT } from "./test-layouts";
  * A page of the app's own blocks side by side, drawn by its own router from
  * answers already in the cache: tiles beside a chart, and a one-line notice
  * beside tiles, tiles with a heading beside a chart, and (with
- * `?case=unfolded`) tiles with their breakdowns open, one of them not split.
+ * `?case=unfolded`) tiles with their breakdowns open, one of them not split;
+ * with `?case=mixed` one tile has no breakdown beside one that has; with
+ * `?case=headings` third-width tiles with a heading of two lines, beside a
+ * taller trend and as the tallest block of their row. `?layout=separate`
+ * draws the tiles apart; they are joined otherwise.
  * Only row-height-browser.test.ts serves it.
  */
-const UNFOLDED =
-  new URLSearchParams(location.search).get("case") === "unfolded";
+const QUERY = new URLSearchParams(location.search);
+const CASE = QUERY.get("case");
+const UNFOLDED = CASE === "unfolded";
+const HEADING =
+  "Net sales, orders and the return rate in every shop and channel, against the same weeks of last year";
 const TODAY = new Date().toISOString().slice(0, 10);
 const SHELL: Shell = {
   guides: [],
@@ -84,98 +91,172 @@ const PAGE: Page = {
   layout_definition: STANDARD_LAYOUT,
   filters: ["period", "compare"],
   parameter: null,
-  sections: UNFOLDED
-    ? [
-        {
-          title: "Unfolded tiles beside a chart",
-          blocks: [
-            {
-              kpi_tiles: {
-                metrics: [TILES[0], TILES[1]].map((metric) => ({
-                  ...metric,
-                  breakdown: { by: "shop.channel" },
-                })),
-                width: "half",
-                sparkline: true,
+  sections:
+    CASE === "headings"
+      ? [
+          {
+            title: "A heading beside a taller trend",
+            blocks: [
+              {
+                kpi_tiles: {
+                  metrics: [TILES[0]],
+                  title: HEADING,
+                  hint: "How the shops sold.",
+                  width: "third",
+                  sparkline: true,
+                },
               },
-            },
-            {
-              trend: {
-                metrics: [SALES],
-                grain: "week",
-                annotations: false,
-                width: "half",
-                sparkline: true,
+              ...[0, 1].map(() => ({
+                trend: {
+                  metrics: [SALES],
+                  grain: "week",
+                  annotations: false,
+                  width: "third",
+                  sparkline: true,
+                },
+              })),
+            ],
+          },
+          {
+            title: "A heading as the tallest block",
+            blocks: [
+              {
+                kpi_tiles: {
+                  metrics: [TILES[0], TILES[1], TILES[2]],
+                  title: HEADING,
+                  width: "third",
+                  sparkline: true,
+                },
               },
-            },
-          ],
-        },
-      ]
-    : [
-        {
-          title: "Tiles beside a chart",
-          blocks: [
+              ...[TILES[1], TILES[2]].map((metric) => ({
+                kpi_tiles: {
+                  metrics: [metric],
+                  width: "third",
+                  sparkline: true,
+                },
+              })),
+            ],
+          },
+        ]
+      : CASE === "mixed"
+        ? [
             {
-              kpi_tiles: {
-                metrics: [TILES[0], TILES[1]],
-                width: "half",
-                sparkline: true,
-              },
+              title: "A tile with no breakdown beside one that has",
+              blocks: [
+                {
+                  kpi_tiles: {
+                    metrics: [
+                      TILES[0],
+                      { ...TILES[1], breakdown: { by: "shop.channel" } },
+                    ],
+                    width: "half",
+                    sparkline: true,
+                  },
+                },
+                {
+                  trend: {
+                    metrics: [SALES],
+                    grain: "week",
+                    annotations: false,
+                    width: "half",
+                    sparkline: true,
+                  },
+                },
+              ],
             },
-            {
-              trend: {
-                metrics: [SALES],
-                grain: "week",
-                annotations: false,
-                width: "half",
-                sparkline: true,
+          ]
+        : UNFOLDED
+          ? [
+              {
+                title: "Unfolded tiles beside a chart",
+                blocks: [
+                  {
+                    kpi_tiles: {
+                      metrics: [TILES[0], TILES[1]].map((metric) => ({
+                        ...metric,
+                        breakdown: { by: "shop.channel" },
+                      })),
+                      width: "half",
+                      sparkline: true,
+                    },
+                  },
+                  {
+                    trend: {
+                      metrics: [SALES],
+                      grain: "week",
+                      annotations: false,
+                      width: "half",
+                      sparkline: true,
+                    },
+                  },
+                ],
               },
-            },
-          ],
-        },
-        {
-          title: "A notice beside tiles",
-          blocks: [
-            {
-              notice: {
-                metric: TILES[4],
-                text: "{value} orders are late.",
-                width: "half",
+            ]
+          : [
+              {
+                title: "Tiles beside a chart",
+                blocks: [
+                  {
+                    kpi_tiles: {
+                      metrics: [TILES[0], TILES[1]],
+                      width: "half",
+                      sparkline: true,
+                    },
+                  },
+                  {
+                    trend: {
+                      metrics: [SALES],
+                      grain: "week",
+                      annotations: false,
+                      width: "half",
+                      sparkline: true,
+                    },
+                  },
+                ],
               },
-            },
-            {
-              kpi_tiles: {
-                metrics: [TILES[0], TILES[1], TILES[2], TILES[3]],
-                sparkline: true,
-                width: "half",
+              {
+                title: "A notice beside tiles",
+                blocks: [
+                  {
+                    notice: {
+                      metric: TILES[4],
+                      text: "{value} orders are late.",
+                      width: "half",
+                    },
+                  },
+                  {
+                    kpi_tiles: {
+                      metrics: [TILES[0], TILES[1], TILES[2], TILES[3]],
+                      sparkline: true,
+                      width: "half",
+                    },
+                  },
+                ],
               },
-            },
-          ],
-        },
-        {
-          title: "Tiles with a heading beside a chart",
-          blocks: [
-            {
-              kpi_tiles: {
-                metrics: [TILES[0], TILES[1]],
-                title: "Sales this period",
-                hint: "How the shops sold.",
-                width: "half",
-                sparkline: true,
+              {
+                title: "Tiles with a heading beside a chart",
+                blocks: [
+                  {
+                    kpi_tiles: {
+                      metrics: [TILES[0], TILES[1]],
+                      title: "Sales this period",
+                      hint: "How the shops sold.",
+                      width: "half",
+                      sparkline: true,
+                    },
+                  },
+                  {
+                    trend: {
+                      metrics: [SALES],
+                      grain: "week",
+                      annotations: false,
+                      width: "half",
+                      sparkline: true,
+                    },
+                  },
+                ],
               },
-            },
-            {
-              trend: {
-                metrics: [SALES],
-                grain: "week",
-                annotations: false,
-                width: "half",
-                sparkline: true,
-              },
-            },
-          ],
-        },
-      ],
+            ],
   exports: [],
   csv: true,
 };
@@ -190,7 +271,22 @@ const weeks = (from: string, scale: number) =>
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
-  client.setQueryData(brandQuery.queryKey, sampleBrand());
+  const look = sampleBrand();
+  const brand =
+    QUERY.get("layout") === "separate"
+      ? {
+          ...look,
+          components: {
+            ...look.components,
+            kpi_tiles: {
+              ...look.components.kpi_tiles,
+              layout: "cards" as const,
+            },
+          },
+        }
+      : look;
+  applyBrand(brand);
+  client.setQueryData(brandQuery.queryKey, brand);
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",

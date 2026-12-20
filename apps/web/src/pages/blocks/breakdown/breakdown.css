@@ -167,6 +167,43 @@
   background: var(--mb-surface);
 }
 
+/* A row of tiles with a heading: the heading stands above the row, and the
+   two share a column. The kit's joined look draws its frame round the row's
+   own lines, so here the frame is the column's and the row inside is bare. */
+.kpi-titled {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mb-density-pad) - var(--mb-space-1));
+}
+
+.kpi-titled > :is([data-kpi-title], .kpi-hinted) {
+  flex: 0 0 auto;
+}
+
+.kpi-titled[data-layout="joined"] {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-card);
+  background: var(--mb-surface);
+  box-shadow: var(--mb-shadow-card);
+}
+
+.kpi-titled[data-layout="joined"] > .mb-kpi-row {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+@media (prefers-contrast: more) {
+  .kpi-titled {
+    --mb-ink-muted: var(--mb-ink-secondary);
+    --mb-border: var(--mb-input);
+  }
+}
+
 /* A row of tiles' own small heading, across the row. */
 [data-kpi-title] {
   flex: 1 1 100%;
