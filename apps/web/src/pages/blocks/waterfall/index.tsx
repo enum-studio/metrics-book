@@ -3,6 +3,8 @@ import { useContext } from "react";
 import { PageDefinition } from "../../definition-context";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../../shell/brand";
+import { waterfallCsv } from "../csv";
+import { DownloadText, useCsvOffered } from "../download-csv";
 import { Loading } from "../../../shell/states";
 import { useBlockRead } from "../../page-read";
 import {
@@ -27,6 +29,7 @@ export default function Waterfall({ inputs, filters }: BlockProps) {
   const answer = useQuery(
     waterfallQuery(spec, ranges, source ?? undefined, descriptors, viewer),
   );
+  const offersCsv = useCsvOffered(inputs);
   const error = answer.error ?? brand.error ?? identityError;
   if (error) return <BlockFailure error={error} />;
   if (!spec)
@@ -48,6 +51,7 @@ export default function Waterfall({ inputs, filters }: BlockProps) {
       />
     );
   if (!brand.data || !answer.data) return <Loading what="the waterfall" />;
+  const { rows, label, openingDate } = answer.data;
   return (
     <WaterfallFigure
       key={spec.scale}
@@ -55,6 +59,20 @@ export default function Waterfall({ inputs, filters }: BlockProps) {
       scale={spec.scale}
       ranges={ranges}
       brand={brand.data}
+      tools={
+        offersCsv && (
+          <DownloadText
+            name={`${label}.csv`}
+            text={() =>
+              waterfallCsv(
+                rows,
+                { openingDate, closingDate: ranges.range.end },
+                ranges.comparison !== null,
+              )
+            }
+          />
+        )
+      }
     />
   );
 }

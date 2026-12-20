@@ -1587,7 +1587,10 @@ records of a type on an entity that the block lists under `records:`, for up to
 200 keys, as the person looking. `mb.recordList(type, {where, metric, from, to,
 key, pageSize, cursor})` lists a listed type's records by filter, a page at a
 time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
-the name pages show for a stored value; query and filter by the stored one. For a `trend`,
+the name pages show for a stored value; query and filter by the stored one. A table,
+trend, pivot, map or statement shows a Download CSV icon, drawn or not, unless it or
+its page says `csv: false`. In a `custom` block, `mb.csv(rows)` gives the block that
+icon: an array of rows, the first the headings. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow, and not who wrote it.
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,

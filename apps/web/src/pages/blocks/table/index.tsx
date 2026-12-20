@@ -1,4 +1,4 @@
-import { DownloadCsv, DownloadText } from "../download-csv";
+import { DownloadCsv, DownloadText, useCsvOffered } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
@@ -640,8 +640,7 @@ function SplitTable({
   // the heading beside it wraps only once the bar has given way.
   const barWidth =
     "h-2 w-20 min-w-6 shrink sm:@max-[56rem]/data-table:w-10 max-sm:[.data-table_&]:w-6 max-sm:[.data-table_&]:max-w-20 max-sm:[.data-table_&]:grow";
-  const csv =
-    typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+  const csv = useCsvOffered(inputs);
   /** A column's number as one that opens its rows: a row's, or the Total's. */
   const readBy = answer.data.behind;
   const behind = (
@@ -1354,25 +1353,27 @@ function SplitTable({
             }}
           />
         )}
-        {csv &&
-          (answer.data.csv === null || openedCsv !== undefined ? (
-            <DownloadText
-              name={`${label(text(inputs.rows))}.csv`}
-              text={() => tableCsv(answer.data, openedCsv)}
-              waits={
-                openedCsv !== undefined &&
-                (folded.isPending || folded.isPlaceholderData)
-              }
-            />
-          ) : (
-            <DownloadCsv csv={answer.data.csv} />
-          ))}
-        {!whole && (
-          <div className="ml-auto flex items-center gap-2">
-            <BlockToolsHint />
-            <LargeViewButton large={large} />
-          </div>
-        )}
+        <div className="ml-auto flex items-center gap-2 empty:hidden">
+          {csv &&
+            (answer.data.csv === null || openedCsv !== undefined ? (
+              <DownloadText
+                name={`${label(text(inputs.rows))}.csv`}
+                text={() => tableCsv(answer.data, openedCsv)}
+                waits={
+                  openedCsv !== undefined &&
+                  (folded.isPending || folded.isPlaceholderData)
+                }
+              />
+            ) : (
+              <DownloadCsv csv={answer.data.csv} />
+            ))}
+          {!whole && (
+            <>
+              <BlockToolsHint />
+              <LargeViewButton large={large} />
+            </>
+          )}
+        </div>
       </div>
       {staticGrouped && dates}
       {missingTotalNote}

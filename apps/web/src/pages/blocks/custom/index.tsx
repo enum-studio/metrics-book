@@ -17,6 +17,10 @@ import {
   type PageViewer,
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
+import { BlockToolsHint } from "../../hint";
+import { CsvLink } from "../../../shell/csv-button";
+import { DownloadText, useCsvOffered } from "../download-csv";
+import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs } from "./bridge";
 import { PageDefinition } from "../../definition-context";
@@ -92,6 +96,15 @@ export function CustomFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
+  // What a custom block's script offers with `mb.csv`.
+  const [written, setWritten] = useState<string>();
+  const offersCsv = useCsvOffered(props.inputs);
+  const file = useMemo(() => {
+    if (!offersCsv) return null;
+    if (props.inputs.block === "custom")
+      return written === undefined ? null : { text: written };
+    return drawnCsv(props.inputs.block, data);
+  }, [offersCsv, props.inputs.block, written, data]);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   const shared = useMemo(
     () => ({
@@ -118,6 +131,7 @@ export function CustomFrame({
   useEffect(() => {
     if (!loaded) return;
     setError(undefined);
+    setWritten(undefined);
     let drawn = false;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
@@ -150,7 +164,7 @@ export function CustomFrame({
             Object.keys(datasets),
             open,
             confirm,
-            { records, offered },
+            { records, offered, csv: setWritten },
           ),
         ],
         queryInput: (dataset) => ({
@@ -208,6 +222,20 @@ export function CustomFrame({
     <>
       {error && <BlockFailure error={error} />}
       {dialog}
+      {/* A drawing has no row of controls of its own. */}
+      <div className="flex items-center justify-end gap-2 empty:hidden">
+        {error === undefined &&
+          file !== null &&
+          ("href" in file ? (
+            <CsvLink
+              href={file.href}
+              name={file.href.startsWith("data:") ? `${name}.csv` : ""}
+            />
+          ) : (
+            <DownloadText name={`${name}.csv`} text={() => file.text} />
+          ))}
+        <BlockToolsHint />
+      </div>
       <iframe
         ref={frame}
         hidden={error !== undefined}

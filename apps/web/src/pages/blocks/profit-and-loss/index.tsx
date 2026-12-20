@@ -23,6 +23,8 @@ import { useMeanings, type Meanings } from "../../meanings";
 import { useBlockRead } from "../../page-read";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import { BlockToolsHint } from "../../hint";
+import { statementCsv } from "../csv";
+import { DownloadText, useCsvOffered } from "../download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
@@ -45,6 +47,7 @@ export default function ProfitAndLoss(props: BlockProps) {
   // The lines the reader folded, the same in the block and its large view.
   const [folded, setFolded] = useState<ReadonlySet<number> | null>(null);
   const brand = useQuery(brandQuery);
+  const offersCsv = useCsvOffered(inputs);
   const query = statementQuery(
     inputs,
     filters,
@@ -93,12 +96,22 @@ export default function ProfitAndLoss(props: BlockProps) {
         fold={setFolded}
         meanings={meanings}
         tools={
-          whole || !large.offered ? undefined : (
+          offersCsv || (!whole && large.offered) ? (
             <>
-              <BlockToolsHint />
-              <LargeViewButton large={large} />
+              {offersCsv && (
+                <DownloadText
+                  name="Profit and loss.csv"
+                  text={() => statementCsv(data)}
+                />
+              )}
+              {!whole && large.offered && (
+                <>
+                  <BlockToolsHint />
+                  <LargeViewButton large={large} />
+                </>
+              )}
             </>
-          )
+          ) : undefined
         }
       />
     );

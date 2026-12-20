@@ -26,7 +26,7 @@ The side column says whether you can trust today's number, who owns the metric, 
 
 ## See its values over any period
 
-The Values tab shows the numbers for a date range you pick. Group them by a period, break them down by a dimension, and compare them with another period. "Download CSV" gives you the rows.
+The Values tab shows the numbers for a date range you pick. Group them by a period, break them down by a dimension, and compare them with another period. The Download CSV icon gives you the rows.
 
 ## See where it comes from
 

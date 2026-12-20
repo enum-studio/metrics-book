@@ -9,6 +9,7 @@ import {
   type Confirm,
 } from "../../../reports/calls";
 import type { BlockProps } from "../types";
+import { scriptCsv } from "./csv";
 
 export { pageOpener };
 
@@ -67,9 +68,11 @@ export function blockPlugin(
     records?: readonly string[];
     /** The actions this reader may run, of those the page declares. */
     offered?: readonly string[];
+    /** Hears the file a script offers with `mb.csv`. */
+    csv?: (text: string) => void;
   } = {},
 ): Plugin {
-  const { records = [], offered = [] } = reads;
+  const { records = [], offered = [], csv } = reads;
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
@@ -113,6 +116,14 @@ export function blockPlugin(
           frame: true,
           handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
         },
+        // Nothing is saved until the person presses the block's button.
+        csv: {
+          frame: true,
+          handler: (request: unknown) => {
+            csv?.(scriptCsv(request));
+            return Promise.resolve(null);
+          },
+        },
       },
       middleware: [
         {
@@ -140,8 +151,9 @@ export function blockPlugin(
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
+      const csv = rows => context.call("block.csv", rows);
       const data = ${settings};
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, csv });
       context.provide({ ...data, action, open });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

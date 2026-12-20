@@ -1,6 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { CsvButton, CsvLink } from "../../shell/csv-button";
 import { materializePageCsv, type PageCsv } from "../page-csv";
+import { usePageDefinition } from "./records/data";
+
+/** A block offers its CSV unless it or its page says `csv: false`. */
+export function useCsvOffered(inputs: Readonly<Record<string, unknown>>) {
+  const page = usePageDefinition();
+  return typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
+}
 
 /** A CSV the page holds every row of, written when it is asked for. */
 export function DownloadText({
@@ -14,10 +22,7 @@ export function DownloadText({
   waits?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className="mb-button"
-      data-screen-only=""
+    <CsvButton
       disabled={waits}
       onClick={() => {
         const url = URL.createObjectURL(
@@ -29,9 +34,7 @@ export function DownloadText({
         anchor.click();
         URL.revokeObjectURL(url);
       }}
-    >
-      Download CSV
-    </button>
+    />
   );
 }
 
@@ -48,12 +51,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
       request.current = null;
     };
   }, [csv]);
-  if (typeof csv === "string")
-    return (
-      <a className="mb-button" href={csv} download data-screen-only="">
-        Download CSV
-      </a>
-    );
+  if (typeof csv === "string") return <CsvLink href={csv} />;
   const download = async () => {
     if (request.current !== null) return;
     const controller = new AbortController();
@@ -82,15 +80,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
   };
   return (
     <>
-      <button
-        type="button"
-        className="mb-button"
-        data-screen-only=""
-        disabled={busy}
-        onClick={() => void download()}
-      >
-        {busy ? "Preparing CSV…" : "Download CSV"}
-      </button>
+      <CsvButton busy={busy} onClick={() => void download()} />
       {error && <span role="alert">{error}</span>}
     </>
   );

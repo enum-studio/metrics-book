@@ -131,18 +131,20 @@ export default function PivotBlock(props: BlockProps) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         {picker}
-        {csv && ready && cells.cells.length > 0 && (
-          <DownloadCsv csv={cells.csv} />
-        )}
-        {!whole && (
-          <div className="ml-auto flex items-center gap-2">
-            <BlockToolsHint />
-            <LargeViewButton
-              large={large}
-              disabled={!ready || cells.cells.length === 0}
-            />
-          </div>
-        )}
+        <div className="ml-auto flex items-center gap-2 empty:hidden">
+          {csv && ready && cells.cells.length > 0 && (
+            <DownloadCsv csv={cells.csv} />
+          )}
+          {!whole && (
+            <>
+              <BlockToolsHint />
+              <LargeViewButton
+                large={large}
+                disabled={!ready || cells.cells.length === 0}
+              />
+            </>
+          )}
+        </div>
       </div>
       {error ? (
         <BlockFailure error={error} />

@@ -126,7 +126,8 @@ it("prints an exported statement page as a document: a table in order, with no c
   expect(
     document.querySelector(".print-table tbody tr:last-child")?.textContent,
   ).toContain("0");
-  expect(text()).not.toMatch(/Sort by|Download CSV|rows\b|Search rows/);
+  expect(text()).not.toMatch(/Sort by|rows\b|Search rows/);
+  expect(document.querySelector('[aria-label="Download CSV"]')).toBeNull();
   expect(document.querySelector("[data-statement-issued]")?.textContent).toBe(
     "Issued 24 November 2026 (UTC)",
   );
@@ -252,7 +253,8 @@ it("prints ordinary PDFs without controls, keeping the table's order, page size 
   expect(document.querySelector(".print-table + p")?.textContent).toBe(
     "Rows 1–2 of 3",
   );
-  expect(text()).not.toMatch(/Download CSV|Search rows|All \(3\)/);
+  expect(text()).not.toMatch(/Search rows|All \(3\)/);
+  expect(document.querySelector('[aria-label="Download CSV"]')).toBeNull();
   expect(document.querySelector(".print-table thead button")).toBeNull();
   close();
   await openAt("/pages/sales/overview?export=pdf&table.0.0.page=1", seedPaged);

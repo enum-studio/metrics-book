@@ -71,6 +71,8 @@ import {
   type Point,
 } from "./data";
 import { BlockToolsHint } from "../hint";
+import { trendCsv } from "./csv";
+import { DownloadText, useCsvOffered } from "./download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { MetricSelect } from "./metric-select";
 import { BlockEmpty, BlockFailure } from "./state";
@@ -406,8 +408,8 @@ function TrendLine({
   view: TrendView;
   large: ReturnType<typeof useLargeView>;
   tools: ReactNode;
-  /** Hears whether there is a chart or a table to show large. */
-  onFigure: (drawn: boolean) => void;
+  /** Hears the drawn line's CSV; null while there is nothing to show large. */
+  onFigure: (csv: string | null) => void;
 }) {
   const valueName = usePageNameOf();
   const { filters, parameter } = props;
@@ -524,9 +526,13 @@ function TrendLine({
     brandError === null &&
     brand !== undefined &&
     (trend.data?.current.length ?? 0) > 0;
+  const written = useMemo(
+    () => (drawn && trend.data ? trendCsv([trend.data]) : null),
+    [drawn, trend.data],
+  );
   useEffect(() => {
-    onFigure(drawn);
-  }, [drawn, onFigure]);
+    onFigure(written);
+  }, [written, onFigure]);
   const open = useRowsOpener();
   const rowsOf = (date: string) =>
     pageTarget(metric, {
@@ -818,7 +824,9 @@ export default function Trend(given: BlockProps) {
   const metrics = metricRefs(props.inputs.metrics);
   const [chosen, setChosen] = useState(0);
   const large = useLargeView();
-  const [drawn, setDrawn] = useState(false);
+  const [figure, setFigure] = useState<string | null>(null);
+  const drawn = figure !== null;
+  const offersCsv = useCsvOffered(given.inputs);
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
   const viewKey = trendViewKey(props.place);
@@ -871,6 +879,9 @@ export default function Trend(given: BlockProps) {
         />
       )}
       <ViewSwitch view={view} choose={setView} />
+      {offersCsv && figure !== null && (
+        <DownloadText name={`${nameOf(metric)}.csv`} text={() => figure} />
+      )}
     </div>
   );
   return (
@@ -916,7 +927,7 @@ export default function Trend(given: BlockProps) {
           view={view}
           large={large}
           tools={tools}
-          onFigure={setDrawn}
+          onFigure={setFigure}
         />
       </ChosenRead>
     </div>

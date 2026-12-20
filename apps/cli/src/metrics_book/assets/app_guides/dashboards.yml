@@ -42,6 +42,6 @@ sections:
   - prose:
       text: |
         - **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.
-        - **Download CSV** on a table gives you its rows, with the same filters and the same access as the page.
+        - The **Download CSV** icon on a table or chart gives you its rows, with the same filters and the same access as the page.
 
         "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/pages/help/alerts).
