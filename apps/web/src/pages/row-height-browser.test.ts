@@ -586,7 +586,20 @@ const LOOK = (section: number) => {
       read(tile, outer),
     ),
   });
-  const now = boxes(frame, heading, row);
+  // Where the heading's text and the first tile's label start, from the frame.
+  const textLeft = (element: Element | null) =>
+    element
+      ? element.getBoundingClientRect().left +
+        parseFloat(getComputedStyle(element).paddingLeft) -
+        frame.getBoundingClientRect().left
+      : NaN;
+  const now = {
+    ...boxes(frame, heading, row),
+    headingText: textLeft(heading),
+    firstLabel:
+      (row.querySelector(".mb-kpi-label")?.getBoundingClientRect().left ??
+        NaN) - frame.getBoundingClientRect().left,
+  };
   const was = boxes(old, old.firstElementChild ?? old, old);
   old.remove();
   return { now, was };
@@ -604,6 +617,28 @@ for (const layout of ["joined", "separate"] as const)
         if (layout === "joined") {
           expect(now.frame.border[0]).toBe("1px");
           expect(now.frame.gap).toEqual(["0px", "0px"]);
+        }
+        if (layout === "joined") {
+          // The heading starts where the first tile's label does, inside the
+          // frame; the tiles keep their places across, a heading's padding lower.
+          expect(Math.abs(now.headingText - now.firstLabel)).toBeLessThan(1);
+          expect(now.headingText).toBeGreaterThan(4);
+          const lower = (now.tiles[0]?.[1] ?? NaN) - (was.tiles[0]?.[1] ?? NaN);
+          expect(lower).toBeGreaterThan(4);
+          expect(now.tiles.length).toBe(was.tiles.length);
+          for (const [index, tile] of now.tiles.entries()) {
+            const old = was.tiles[index] ?? [];
+            expect(Math.abs((tile[0] ?? NaN) - (old[0] ?? NaN))).toBeLessThan(
+              1,
+            );
+            expect(
+              Math.abs((tile[1] ?? NaN) - (old[1] ?? NaN) - lower),
+            ).toBeLessThan(1);
+            expect(Math.abs((tile[2] ?? NaN) - (old[2] ?? NaN))).toBeLessThan(
+              1,
+            );
+          }
+          continue;
         }
         // So are the frame's size and where the heading and each tile lie.
         for (const [at, value] of now.all.entries())
