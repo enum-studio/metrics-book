@@ -10193,7 +10193,10 @@ A restricted daily function
 prunes only anonymous audit and linked query evidence older than 24 hours,
 including after anonymous access is closed. The audit ownership link survives
 until its query evidence is also old enough. A 30-second filesystem sample refuses
-anonymous data work below the fixed 15% free space limit or after a failed sample.
+anonymous data work below the free space floor, 15% unless the operator sets
+`MB_DEMO_MIN_FREE_DISK_PERCENT` (5 to 50), or after a failed sample. A demo on a
+large disk shared with other work may lower it; the floor still stops anonymous
+work before the disk fills.
 Samples with nonpositive blocks or a ratio outside zero through one refuse.
 Only one sample runs at once. Failure invalidates the previous reading, results
 older than that failure are ignored, and readings older than two intervals refuse.
@@ -10222,7 +10225,7 @@ remeasures it.
 
 The disk guard does not return allocated PostgreSQL files to the filesystem.
 If it trips, anonymous queries remain refused until an operator expands the
-VM disk and filesystem to restore more than 15% free space. The next
+VM disk and filesystem, or frees space, to restore more than the floor. The next
 30-second sample then admits queries again. Retention alone is not recovery.
 
 Each address gets 120 anonymous requests and 120 failed credential attempts per minute.

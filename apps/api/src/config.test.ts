@@ -46,14 +46,27 @@ describe("loadConfig", () => {
       requests: 120,
       queries: 180,
       bodiesPerAddress: 2,
+      minimumFreeRatio: 0.15,
     });
     expect(
       readAnonymousReadBudget({
         MB_DEMO_REQUESTS_PER_MINUTE: "360",
         MB_DEMO_PAGE_READS: "3",
         MB_DEMO_QUERIES_PER_MINUTE: "240",
+        MB_DEMO_MIN_FREE_DISK_PERCENT: "8",
       }),
-    ).toEqual({ requests: 360, queries: 240, bodiesPerAddress: 3 });
+    ).toEqual({
+      requests: 360,
+      queries: 240,
+      bodiesPerAddress: 3,
+      minimumFreeRatio: 0.08,
+    });
+    for (const value of ["", "4", "51", "7.5"])
+      expect(() =>
+        readAnonymousReadBudget({ MB_DEMO_MIN_FREE_DISK_PERCENT: value }),
+      ).toThrow(
+        "MB_DEMO_MIN_FREE_DISK_PERCENT must be an integer from 5 to 50",
+      );
     expect(() => readAnonymousReadBudget({ MB_DEMO_PAGE_READS: "4" })).toThrow(
       "MB_DEMO_PAGE_READS must be an integer from 1 to 3",
     );

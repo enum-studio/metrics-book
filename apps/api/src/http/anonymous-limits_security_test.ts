@@ -1068,6 +1068,37 @@ it("reads the configured full or roomy filesystem independently of root", async 
     }
   }
 });
+it("holds a lowered disk floor and refuses below it", async () => {
+  // MB_DEMO_MIN_FREE_DISK_PERCENT=8, as a demo on a large shared disk sets it.
+  const settings = { ...ANONYMOUS_LIMITS, minimumFreeRatio: 0.08 };
+  for (const [bavail, admitted] of [
+    [100, true],
+    [80, true],
+    [79, false],
+  ] as const) {
+    const limits = createAnonymousLimits(settings, () =>
+      Promise.resolve({ bavail, blocks: 1000 }),
+    );
+    try {
+      await Promise.resolve();
+      const work = limits.run(
+        "192.0.2.31",
+        true,
+        new AbortController().signal,
+        () => Promise.resolve("admitted"),
+      );
+      if (admitted) expect(await work).toBe("admitted");
+      else
+        await expect(work).rejects.toMatchObject({
+          code: "demo_disk_low",
+          value: 0.079,
+          rule: "Free disk must be at least 8%.",
+        });
+    } finally {
+      limits.close();
+    }
+  }
+});
 it.each("startup later zero negative above_one".split(" "))(
   "refuses invalid disk samples: %s",
   async (failure) => {
