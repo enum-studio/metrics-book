@@ -130,7 +130,11 @@ const SNAPSHOT = () =>
   });
 
 const READY = {
-  "/row-height-page": ["[data-block=trend] svg", "[data-notice]"],
+  "/row-height-page": [
+    "[data-block=trend] [data-line-chart] svg",
+    "[data-kpi-tile] svg",
+    "[data-notice]",
+  ],
   "/row-height-blocks": ["[data-block=waterfall] .mb-card", ".mb-pivot-frame"],
 } as const;
 for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
@@ -174,8 +178,26 @@ for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
         expect(["block", "flex-column"]).toContain(
           was.display === "flex" ? `flex-${was.flexDirection}` : was.display,
         );
-      // It did change something: the rule found the cards.
-      expect(changed.length).toBeGreaterThan(0);
+      // On the page the cards sit right in their cells; in the blocks a
+      // wrapper lies between, and the rule turned it into a column.
+      if (path === "/row-height-blocks")
+        expect(changed.length).toBeGreaterThan(0);
+      else {
+        // A card reaches the foot of its cell, beside a taller block.
+        const gaps = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              "[data-block] > .mb-notice, [data-block] > .mb-kpi-row",
+            ),
+          ].map(
+            (card) =>
+              (card.closest("[data-block]")?.getBoundingClientRect().bottom ??
+                0) - card.getBoundingClientRect().bottom,
+          ),
+        );
+        expect(gaps).toHaveLength(3);
+        for (const gap of gaps) expect(Math.abs(gap)).toBeLessThan(1);
+      }
     } finally {
       await page.close();
     }
