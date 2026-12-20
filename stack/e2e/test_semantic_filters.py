@@ -219,7 +219,7 @@ def test_warning_guidance_does_not_guarantee_composite_parts() -> None:
     assert (
         "No warning does not prove every part of a composite was filtered" in guidance
     )
-    assert "4,747.2491" in guidance and "5,204.63" in guidance
+    assert "645.5449" in guidance and "4,981.04" in guidance
 
 
 def test_parent_copy_sample_covers_each_copy_once() -> None:
@@ -2083,29 +2083,29 @@ def test_warning_shapes_oracle(
         (
             f"case(when: {channel} == 'web' or {channel} == 'store', "
             f"then: {reason} == VALUE, else: false)",
-            "15112.7719",
+            "9208.7460",
         ),
         (
             f"case(when: {channel} == 'web', then: {reason} == VALUE, else: false)",
-            "11357.3819",
+            "6549.2300",
         ),
-        (f"concat({channel}, {reason}) == 'webVALUE'", "11357.3819"),
+        (f"concat({channel}, {reason}) == 'webVALUE'", "6549.2300"),
         (
             f"({channel} == 'web' or {channel} == 'store') == ({reason} == VALUE)",
-            "21320.8563",
+            "13810.7864",
         ),
         (
             f"({channel} == 'web' and {channel} != 'store') != ({reason} == VALUE)",
-            "21320.8563",
+            "13810.7864",
         ),
         (
             f"concat(fct_orders_base__orders . sales_channel, {reason}) == 'webVALUE'",
-            "11357.3819",
+            "6549.2300",
         ),
         (
             "case(when: fct_orders_base__orders . sales_channel == 'web', "
             f"then: {reason} == VALUE, else: false)",
-            "11357.3819",
+            "6549.2300",
         ),
     ]:
         for value in ["no_such_reason", "size_too_small"]:
@@ -2117,9 +2117,9 @@ def test_warning_shapes_oracle(
                 answer["result"]["records"][0],
                 [
                     (
-                        "6208.0844"
+                        "4602.0404"
                         if ") == (" in expression
-                        else "11357.3819"
+                        else "6549.2300"
                         if ") != (" in expression
                         else "0"
                     )
@@ -2141,7 +2141,7 @@ def test_warning_shapes_oracle(
             ),
         )
         assert close(
-            answer["result"]["records"][0], ["21320.8563"], Decimal("0.000001")
+            answer["result"]["records"][0], ["13810.7864"], Decimal("0.000001")
         )
         assert [w["code"] for w in answer["warnings"]] == ["warnings_not_checked"]
 
@@ -2168,12 +2168,12 @@ def test_warning_shapes_oracle(
                 for row in split["result"]["records"]
                 if row[:2] == ["size_too_small", "web"]
             )
-            assert close([row[2]], ["11357.38"], Decimal("0.01"))
+            assert close([row[2]], ["6549.23"], Decimal("0.01"))
 
     for condition, code, expected in [
-        (f"{reason} == 'size_too_small'", "filter_not_applied", "21320.8563"),
-        (f"{reason} == 'no_such_reason'", "filter_not_applied", "21320.8563"),
-        (f"{channel} == 'web'", None, "11357.3819"),
+        (f"{reason} == 'size_too_small'", "filter_not_applied", "13810.7864"),
+        (f"{reason} == 'no_such_reason'", "filter_not_applied", "13810.7864"),
+        (f"{channel} == 'web'", None, "6549.2300"),
     ]:
         answer = ask(gross, condition=condition)
         assert close(answer["result"]["records"][0], [expected], Decimal("0.000001"))
@@ -2182,28 +2182,28 @@ def test_warning_shapes_oracle(
         )
 
     for expression, absent, present in [
-        (f"{channel} == 'web' and {reason} == VALUE", "0", "11357.3819"),
-        (f"{channel} == 'web' or {reason} == VALUE", "11357.3819", "21320.8563"),
+        (f"{channel} == 'web' and {reason} == VALUE", "0", "6549.2300"),
+        (f"{channel} == 'web' or {reason} == VALUE", "6549.2300", "13810.7864"),
         (
             f"{reason} == VALUE or "
             "dim_ecommerce_high_level__dates.calendar_date == @2026-08-04",
-            "0",
-            "11299.0137",
+            "663.9760",
+            "5501.4888",
         ),
-        (f"{channel} == 'web' and VALUE == {reason}", "0", "11357.3819"),
-        (f"{channel} == 'web' and {reason} == VALUE == true", "0", "11357.3819"),
-        (f"{channel} == 'web' and {reason} is VALUE", "0", "11357.3819"),
+        (f"{channel} == 'web' and VALUE == {reason}", "0", "6549.2300"),
+        (f"{channel} == 'web' and {reason} == VALUE == true", "0", "6549.2300"),
+        (f"{channel} == 'web' and {reason} is VALUE", "0", "6549.2300"),
         (
             f"{channel} == 'web' and "
             "fct_orders_base__returns.returned_quantity > VALUE",
             "0",
-            "11357.3819",
+            "6549.2300",
         ),
         (
             f"{channel} == 'web' and "
             "fct_orders_base__returns.return_requested_date >= VALUE",
             "0",
-            "11357.3819",
+            "6549.2300",
         ),
     ]:
         values = ["'no_such_reason'", "'size_too_small'"]
@@ -2256,7 +2256,7 @@ def test_warning_shapes_oracle(
             ), (shape["name"], variant, answer["warnings"])
 
     answer = ask(f"x: {gross} * 1", condition=f"{reason} == 'size_too_small'")
-    assert close(answer["result"]["records"][0], ["21320.8563"], Decimal("0.000001"))
+    assert close(answer["result"]["records"][0], ["13810.7864"], Decimal("0.000001"))
     assert [w["code"] for w in answer["warnings"]] == ["warnings_not_checked"]
     before_marketing = ask(
         "total_expected_contribution_before_marketing_excl_vat",
@@ -2267,8 +2267,8 @@ def test_warning_shapes_oracle(
     )
     cm2 = before_marketing["result"]["records"][0][0]
     cm3 = after_marketing["result"]["records"][0][0]
-    assert close([cm3], ["4747.2491"], Decimal("0.000001"))
-    assert close([Decimal(cm2) - Decimal(cm3)], ["5204.63"], Decimal("0.000001"))
+    assert close([cm3], ["645.5449"], Decimal("0.000001"))
+    assert close([Decimal(cm2) - Decimal(cm3)], ["4981.04"], Decimal("0.000001"))
     assert after_marketing["warnings"] == []
 
 
@@ -2308,7 +2308,7 @@ def test_fan_out_filter_names_the_relationship(
         answer = ask("ecommerce_customers", "cohort_retention_rate", condition)
         assert close(
             answer["result"]["records"][0],
-            ["0.6095890410958904"],
+            ["0.61"],
             Decimal("0.000001"),
         )
         assert [

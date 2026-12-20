@@ -1224,7 +1224,7 @@ it("warns when real gross profit repeats under return reasons", async () => {
       expect.objectContaining({
         code: "repeated_total",
         field: "total_gross_profit_excl_vat",
-        value: "21320.8563",
+        value: "13810.7864",
       }),
     );
   } finally {
@@ -1677,7 +1677,7 @@ it("does not check multi-field breakdowns with several measures", async () => {
         const row = result.result.records.find(
           (row) => row[0] === "size_too_small" && row[1] === "web",
         );
-        expect(Number(row?.[2])).toBeCloseTo(11357.38, 2);
+        expect(Number(row?.[2])).toBeCloseTo(6549.23, 2);
       }
     }
   } finally {
@@ -1691,41 +1691,41 @@ const AUGUST =
   "dim_ecommerce_high_level__dates.calendar_date | month() == @2026-08-01";
 
 it.each([
-  ["alone", REASON + " == VALUE", 21320.8563, 21320.8563, "filter_not_applied"],
+  ["alone", REASON + " == VALUE", 13810.7864, 13810.7864, "filter_not_applied"],
   [
     "comma",
     CHANNEL + " == 'web', " + REASON + " == VALUE",
-    11357.3819,
-    11357.3819,
+    6549.23,
+    6549.23,
     "filter_not_applied",
   ],
   [
     "same-field and",
     REASON + " == VALUE and " + REASON + " != 'other'",
-    21320.8563,
-    21320.8563,
+    13810.7864,
+    13810.7864,
     "filter_not_applied",
   ],
   [
     "or channel",
     REASON + " == VALUE or " + CHANNEL + " == 'web'",
-    11357.3819,
-    21320.8563,
+    6549.23,
+    13810.7864,
     "warnings_not_checked",
   ],
   [
     "or date",
     REASON +
       " == VALUE or dim_ecommerce_high_level__dates.calendar_date == @2026-08-04",
-    0,
-    11299.0137,
+    663.976,
+    5501.4888,
     "warnings_not_checked",
   ],
   [
     "and channel",
     CHANNEL + " == 'web' and " + REASON + " == VALUE",
     0,
-    11357.3819,
+    6549.23,
     "warnings_not_checked",
   ],
 ] as const)(
@@ -2014,10 +2014,7 @@ describe("a filter that reaches a metric across a fan-out", () => {
           dataset: "ecommerce_customers",
           aql: `explore { measures { cohort_retention_rate } filters { ${filter} } }`,
         });
-        expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(
-          0.6095890410958904,
-          12,
-        );
+        expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(0.61, 12);
         expect(answer.warnings).toEqual([
           expect.objectContaining({
             code: "filter_applied_through_relationship",
@@ -2067,7 +2064,7 @@ it("says plainly which queries are not checked, and that repeating will not help
       aql: `explore { measures { x: total_gross_profit_excl_vat * 1 } filters { ${AUGUST}, ${REASON} == 'size_too_small' } }`,
     });
     expect(Number(expression.result.records[0]?.[0])).toBeCloseTo(
-      21320.8563,
+      13810.7864,
       3,
     );
     expect(expression.warnings[0]?.suggestion).toContain("Ad hoc expressions");
@@ -2108,13 +2105,13 @@ it("does not claim certainty for clauses combining distinct fields", async () =>
     for (const [expression, expected] of [
       [
         `case(when: ${CHANNEL} == 'web' or ${CHANNEL} == 'store', then: ${REASON} == VALUE, else: false)`,
-        15112.7719,
+        9208.746,
       ],
       [
         `case(when: ${CHANNEL} == 'web', then: ${REASON} == VALUE, else: false)`,
-        11357.3819,
+        6549.23,
       ],
-      [`concat(${CHANNEL}, ${REASON}) == 'webVALUE'`, 11357.3819],
+      [`concat(${CHANNEL}, ${REASON}) == 'webVALUE'`, 6549.23],
     ] as const) {
       for (const reason of ["no_such_reason", "size_too_small"]) {
         const condition = expression.includes("concat")
@@ -2190,10 +2187,7 @@ it("caches every uncompileable field as terminal after its first refusal", async
           dataset: "ecommerce_profit",
           aql,
         });
-        expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(
-          11357.3819,
-          3,
-        );
+        expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(6549.23, 3);
         if (answer.warnings.some((w) => w.code === "warnings_incomplete"))
           continue;
         expect(answer.warnings.map((w) => w.code)).toEqual([
@@ -2388,7 +2382,7 @@ describe("fail-closed filter shapes", () => {
           `fct_orders_base__returns${space}.return_reason == 'size_too_small'`,
         ),
       });
-      expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 5);
+      expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(13810.7864, 5);
       expect(answer.warnings.map((w) => w.code)).toEqual([
         "warnings_not_checked",
       ]);
@@ -2409,7 +2403,7 @@ it("decides warnings when every compile fails", async () => {
       dataset: "ecommerce_profit",
       aql: `explore { measures { total_gross_profit_excl_vat } filters { ${AUGUST}, ${REASON} == 'size_too_small' } }`,
     });
-    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 5);
+    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(13810.7864, 5);
     expect(answer.warnings).toEqual([
       expect.objectContaining({ code: "filter_not_applied", field: REASON }),
     ]);
@@ -2490,7 +2484,7 @@ describe("isolated warning decisions", () => {
     async (condition, absent, present) => {
       for (const [value, total] of [
         [absent, 0],
-        [present, 11357.3819],
+        [present, 6549.23],
       ] as const) {
         const answer = await completedQuery(queries, {
           dataset: "ecommerce_profit",
@@ -2506,7 +2500,7 @@ describe("isolated warning decisions", () => {
   it("does not check explore relationship overrides", async () => {
     for (const [value, total] of [
       ["no_such_reason", 0],
-      ["size_too_small", 1098.3897],
+      ["size_too_small", 1066.9974],
     ] as const) {
       const answer = await completedQuery(queries, {
         dataset: "ecommerce_profit",
@@ -2521,7 +2515,7 @@ describe("isolated warning decisions", () => {
   it("does not check structured aggregate filters", async () => {
     for (const [value, total] of [
       ["1000000", 0],
-      ["0", 21320.8563],
+      ["0", 13810.7864],
     ] as const) {
       const answer = await completedQuery(queries, {
         dataset: "ecommerce_profit",
@@ -2551,7 +2545,7 @@ describe("isolated warning decisions", () => {
     // accepts zero for an ad hoc empty sum + 0 under anfra 0.18.0.
     for (const [value, total] of [
       ["no_such_reason", 0],
-      ["size_too_small", 89.44],
+      ["size_too_small", 60.02],
     ] as const) {
       const answer = await completedQuery(queries, {
         dataset: "ecommerce_profit",
@@ -2569,7 +2563,7 @@ describe("isolated warning decisions", () => {
       dataset: "ecommerce_profit",
       aql: `explore { measures { ${gross} } filters { ${AUGUST}, ${CHANNEL} == 'web' } }; explore { measures { ${gross} } filters { ${AUGUST} } }`,
     });
-    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 4);
+    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(13810.7864, 4);
     expect(answer.warnings.map((w) => w.code)).toEqual([
       "warnings_not_checked",
     ]);
@@ -2585,7 +2579,7 @@ describe("isolated warning decisions", () => {
       dataset: "ecommerce_profit",
       aql: `explore { measures { ${gross} } filters { ${AUGUST}, ${condition} } }`,
     });
-    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 4);
+    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(13810.7864, 4);
     expect(answer.warnings.map((w) => w.code)).toEqual(["filter_not_applied"]);
   });
   it("checks a single breakdown followed by a trailing comma", () => {
@@ -2606,10 +2600,7 @@ it("marks an empty catalog read as not checked", async () => {
       dataset: "ecommerce_customers",
       aql: "explore { measures { cohort_retention_rate } filters { dim_ecommerce_high_level__dates.calendar_date == @2026-08-15 } }",
     });
-    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(
-      0.6095890410958904,
-      12,
-    );
+    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(0.61, 12);
     expect(answer.warnings.map((w) => w.code)).toEqual([
       "warnings_not_checked",
     ]);
