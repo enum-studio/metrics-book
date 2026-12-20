@@ -161,11 +161,6 @@
     :has(> .large-view-button):not([data-table-toolbar] > *) {
     padding-inline-end: calc(var(--tap) + var(--space-2));
   }
-
-  /* The strip can bleed to the sheet edge only on the side away from Add. */
-  .block-host:has(> .space-add) [data-table-toolbar] > .edge-strip {
-    margin-inline-end: 0;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

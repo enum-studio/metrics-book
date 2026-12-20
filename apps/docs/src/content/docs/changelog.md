@@ -27,6 +27,15 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The first chain after that replaces every raw sample table, which drops the rows earlier merges left behind. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, so it follows without `full_refresh`.
 - `raw_sample_ecommerce_staging`, which merges used, stays until `mb templates remove ecommerce --sample-only` drops it with the sample.
 
+**What changes without a choice**
+
+- On a phone, a pivot lists each row's values under its name, each beside its column's
+  name and in its colour, instead of scrolling sideways. A pivot narrower than 480 px
+  does the same wherever it stands, such as in a map's panel. A wider one keeps its grid.
+- On a phone, a set of choices drawn as one control, such as a pivot's metrics or a
+  table's groupings and segments, wraps onto a second line instead of scrolling
+  sideways. A table's groupings wrap at every width.
+
 ## 0.5.26 (2026-12-19)
 
 Project format 4. To upgrade: `mb upgrade 0.5.26`.

@@ -1,5 +1,7 @@
-/* The pivot's grid. It scrolls sideways inside its card at every width, its
-   row headings held at the left edge, so a wide grid never widens the page.
+/* The pivot's grid. Where it has room it scrolls sideways inside its card,
+   its row headings held at the left edge, so a wide grid never widens the
+   page. Narrower than 30rem, as on a phone or in a map's panel, each row is
+   a list of its columns' values instead, and nothing scrolls sideways.
    Colour comes only from the palette's roles: a cell's heat runs in seven
    even steps from a low ground to a high one, mixed in OKLab. Light mode runs
    from the lightest sequential step to the fourth; dark mode from the page
@@ -8,6 +10,7 @@
    in OKLCH lightness and the ink keeps 4.5:1 on all of them, on every core
    palette (pivot-heat.test.ts). */
 .mb-pivot-frame {
+  container: mb-pivot / inline-size;
   max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--mb-border);
@@ -152,6 +155,97 @@
 }
 .mb-pivot td[data-step="6"] {
   --mb-pivot-heat: 100%;
+}
+/* Narrow, each row is a list: its name, then each column's name beside its
+   value, its total last, and the column totals as a last list of their own.
+   A value keeps its heat. The column's name is drawn, not written, so a
+   cell's text stays its value; the empty alternative keeps a screen reader
+   on the column header it already announces. A browser without the
+   alternative (Safari before 17.4) keeps the first declaration. */
+@container mb-pivot (width < 30rem) {
+  .mb-pivot {
+    overflow: visible;
+    mask-image: none;
+    animation: none;
+  }
+  .mb-pivot :is(table, tbody, tfoot, tr) {
+    display: block;
+    min-width: 0;
+  }
+  .mb-pivot thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .mb-pivot :is(tbody, tfoot) > tr {
+    padding: 0.5rem 0.625rem;
+    border-bottom: 1px solid var(--mb-border);
+  }
+  .mb-pivot tbody > tr:last-child {
+    border-bottom-width: 0;
+  }
+  .mb-pivot table:has(tfoot) tbody > tr:last-child {
+    border-bottom-width: 1px;
+  }
+  .mb-pivot tfoot > tr {
+    border-bottom-width: 0;
+    background: var(--mb-sunken);
+  }
+  .mb-pivot :is(tbody, tfoot) > tr > * {
+    border: 0;
+  }
+  .mb-pivot tr > th[scope="row"] {
+    display: block;
+    position: static;
+    max-width: none;
+    padding: 0 0 0.25rem;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    background: none;
+    border: 0;
+  }
+  .mb-pivot :is(tbody, tfoot) td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3, 0.75rem);
+    padding: 0.25rem 0.375rem;
+    border-radius: var(--radius-control, 0.25rem);
+    text-align: right;
+  }
+  .mb-pivot td[data-label]::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    min-width: 0;
+    /* Full ink: it sits on the value's heat, where a lighter ink falls under
+       4.5:1 on the hottest step. The meta size, a step under the value's, tells
+       them apart. */
+    color: var(--mb-ink);
+    font-size: var(--type-meta, 12px);
+    font-weight: 400;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* A text value wraps rather than pushing past the edge. */
+  .mb-pivot td[data-text] {
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* The row's own total sits apart from its columns' values. */
+  .mb-pivot tbody td.mb-pivot-total {
+    margin-top: 0.25rem;
+    background: var(--mb-sunken);
+  }
+  .mb-pivot tfoot td.mb-pivot-total {
+    background: none;
+  }
 }
 @media print {
   .mb-pivot-frame {
