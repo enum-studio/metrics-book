@@ -798,6 +798,7 @@ value_descriptions.shape
 value_descriptions.text
 value_descriptions.two_sources
 value_descriptions.unknown_field
+value_descriptions.unquoted_key
 verify.baseline_unreadable
 verify.budget
 verify.doctor

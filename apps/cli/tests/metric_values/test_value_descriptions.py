@@ -10,6 +10,7 @@ from metrics_book.checks.value_descriptions import findings
 from metrics_book.page_catalog import named_fields, value_descriptions
 from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.value_descriptions import (
+    UNQUOTED,
     as_stored,
     passes_through,
     problems,
@@ -129,12 +130,10 @@ def test_only_what_passes_is_used() -> None:
     assert usable({"a": "ok", "b": "", 1: "x"}) == {"a": "ok"}
 
 
-def test_a_yaml_boolean_key_is_the_text_a_page_reads() -> None:
-    assert usable({True: "Yes it is.", False: "No it is not."}) == {
-        "true": "Yes it is.",
-        "false": "No it is not.",
-    }
-    assert problems({True: "Yes it is."}) == []
+def test_a_yaml_boolean_key_is_refused_never_read_as_text() -> None:
+    assert usable({True: "Yes it is."}) == {}
+    assert [reason for _, reason in problems({False: "No."})] == [UNQUOTED]
+    assert problems({"false": "No."}) == []
 
 
 def test_a_column_describes_at_most_200_values() -> None:
@@ -304,3 +303,33 @@ def test_a_hidden_dimension_and_a_number_column_are_refused(tmp_path: Path) -> N
 
     assert "value_descriptions.hidden" in codes
     assert "value_descriptions.not_text" in codes
+
+
+DATASET = """
+Dataset shop {
+  label: 'Shop'
+  models: [orders]
+  dimension band {
+    model: orders
+    label: 'Band' type: 'text'
+    definition: @sql {{ case when #SOURCE.total > 5 then 'big' else 'small' end }} ;;
+  }
+}
+"""
+
+
+def test_a_dimension_a_dataset_writes_is_described_by_its_models_name(
+    tmp_path: Path,
+) -> None:
+    root = project(tmp_path, "value_descriptions:\n  orders.band: {big: Over 5.}\n")
+    (root / "semantic" / "shop.dataset.aml").write_text(DATASET)
+
+    assert codes_of(root) == []
+    blocks = read_repo(root / "semantic")
+    values = read_metric_values(root / "semantic")
+    described = value_descriptions(root, values, blocks)
+    entries = named_fields(values, blocks, described)
+
+    assert described["orders.band"] == {"big": "Over 5."}
+    assert [e["field"] for e in entries if "descriptions" in e] == ["orders.band"]
+    assert entries[0]["datasets"] == ["shop"]

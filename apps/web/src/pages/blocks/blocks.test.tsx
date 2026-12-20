@@ -1749,6 +1749,25 @@ const toggleOf = () => {
   return toggle;
 };
 
+it("draws a breakdown part's name as something to read when its value has a description", async () => {
+  await show([{ kpi_tiles: BREAKDOWN }], (client) => {
+    seedBreakdown(client);
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: [{ kpi_tiles: BREAKDOWN }] }],
+      value_names: {
+        "places.kind": { descriptions: { gym: "A fitness club." } },
+      },
+    });
+  });
+  act(() => {
+    toggleOf().click();
+  });
+  const [sales] = document.querySelectorAll(".kpi-parts");
+  const described = [...(sales?.querySelectorAll(".explained") ?? [])];
+  expect(described.map((each) => each.textContent)).toEqual(["Gym"]);
+});
+
 it("unfolds every tile of a section from one toggle, in one order and the form each metric asks for", async () => {
   await show([{ kpi_tiles: BREAKDOWN }], (client) => {
     seedBreakdown(client);

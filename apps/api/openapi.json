@@ -23800,15 +23800,6 @@
                           "summary": {
                             "maxLength": 240,
                             "type": "string"
-                          },
-                          "value_descriptions": {
-                            "additionalProperties": {
-                              "type": "string"
-                            },
-                            "propertyNames": {
-                              "type": "string"
-                            },
-                            "type": "object"
                           }
                         },
                         "required": [

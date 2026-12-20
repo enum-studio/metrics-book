@@ -15,7 +15,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
   passes the column through reads it, and one that is worked out declares its own in
   `semantic/metric_values.yml` (`value_descriptions`). `get_page` lists them under "What
   values mean" and `get_dataset` gives them for a field. `mb check` refuses
-  `value_descriptions.shape`, `.text`, `.unknown_field`, `.not_text`, `.two_sources`, `.key_collision`, `.hidden` and
+  `value_descriptions.shape`, `.text`, `.unknown_field`, `.not_text`, `.two_sources`, `.key_collision`, `.hidden`, `.unquoted_key` and
   `policy_tags.value_descriptions_tagged`. The sample shop describes its fulfilment status.
 
 ## 0.5.26 (2026-12-19)

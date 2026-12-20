@@ -137,7 +137,7 @@ const withheldTitle = (error: PartRefusal | undefined) =>
     : maskedValueTitle([{ tag: String(error.value), mask: "deny" }]);
 /** A line under an open row: one of its parts, or what to know of them. */
 type PartLine =
-  | { part: TableRow; id: string; name: string }
+  | { part: TableRow; id: string; name: string; label?: ReactNode }
   | { note: string; kind: PartsNote["kind"] | "gap" | "more" | "state" };
 /**
  * The longest address the open rows may make, in characters as it is sent. The
@@ -1024,6 +1024,12 @@ function SplitTable({
           part,
           id: JSON.stringify(value ?? null),
           name: name === "" ? "No value" : name,
+          // A value the project described: its meaning on hover and tap.
+          ...(name !== "" &&
+            (typeof value === "string" || typeof value === "boolean") &&
+            valueDescription(String(value), by, valueNames) !== undefined && {
+              label: labelOf(String(value), by, { alone: true }),
+            }),
         };
       }),
       ...(more > 0
@@ -1055,12 +1061,12 @@ function SplitTable({
   /** A part's number in one column; its name stands in the first. */
   const partCell = (
     row: TableRow,
-    { part, name }: Extract<PartLine, { part: TableRow }>,
+    { part, name, label }: Extract<PartLine, { part: TableRow }>,
     column: TableColumn,
     index: number,
   ) =>
     index === 0 || breakdown === undefined
-      ? name
+      ? (label ?? name)
       : cell(
           part,
           column,

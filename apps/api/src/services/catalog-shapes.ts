@@ -546,8 +546,6 @@ export const datasetAnswer = z.object({
     anchor.extend({
       /** The description after `summary`, left out when that is all of it. */
       details: z.string().optional(),
-      /** What each stored value means, for a dimension a dataset declares itself. */
-      value_descriptions: z.record(z.string(), z.string()).optional(),
     }),
   ),
   metrics: z.array(anchor.extend({ not_the_same_as: notTheSameAs })),

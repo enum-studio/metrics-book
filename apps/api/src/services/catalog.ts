@@ -1568,13 +1568,6 @@ function catalogService(
               ? { value_descriptions: held }
               : {};
           };
-          const modelFieldNames = new Set(
-            shown.flatMap((model) =>
-              (byModel.get(model.id) ?? []).map(
-                (field) => `${model.name}.${field.name}`,
-              ),
-            ),
-          );
           const modelAnswers = shown.map((model) => {
             const own = byModel.get(model.id) ?? [];
             const attrs = model.attrs;
@@ -1661,9 +1654,6 @@ function catalogService(
               return {
                 ...listed,
                 ...detailsOf(node, listed.summary, text),
-                // A dimension a dataset declares has no model field above.
-                ...(!modelFieldNames.has(node.name) &&
-                  describedValues(node.name, name)),
               };
             }),
             metrics: metrics.slice(0, LIST_LIMIT).map((node) => ({

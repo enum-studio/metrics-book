@@ -20,6 +20,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 _TEMPLATE = re.compile(r"^\{\{\s*(.+?)\s*\}\}$", re.DOTALL)
 _COLUMN = re.compile(r'^(?:\{\{\s*)?#SOURCE\."?(\w+)"?(?:\s*\}\})?$')
+_SHORT_CAST = re.compile(r"^(.+?)::\s*\w+(?:\(\d+(?:,\s*\d+)?\))?$", re.DOTALL)
 _HEAD = re.compile(r"^(lower|upper|trim|cast|coalesce)\s*\(", re.I)
 _CAST_TYPE = re.compile(r"^(.*?)\s+as\s+\w+(?:\(\d+(?:,\s*\d+)?\))?$", re.DOTALL | re.I)
 _LITERAL = re.compile(r"^(?:'[^']*'|-?\d+(?:\.\d+)?|true|false|null)$", re.I)
@@ -30,13 +31,11 @@ def meta_value_descriptions(meta: Mapping[str, Any]) -> Any:
     return meta.get(KEY)
 
 
+# YAML 1.1 reads yes, no, on, off, true and false as booleans, not as text.
+UNQUOTED = "A key that YAML reads as true or false is not the text it looks like"
+
 # The most values one field describes, as value_names does.
 MAX_VALUES = 200
-
-
-def _key(key: object) -> object:
-    """A stored value as the pages read it: YAML's `true:` is the text "true"."""
-    return str(key).lower() if isinstance(key, bool) else key
 
 
 def text_problem(text: object) -> str | None:
@@ -63,10 +62,11 @@ def problems(declared: object) -> list[tuple[object, str]]:
     found: list[tuple[object, str]] = []
     if len(declared) > MAX_VALUES:
         found.append(("", f"A column describes at most {MAX_VALUES} values"))
-    for raw, text in declared.items():
-        key = _key(raw)
-        if not isinstance(key, str) or not key:
-            found.append((raw, "A stored value is a non-empty text key"))
+    for key, text in declared.items():
+        if isinstance(key, bool):
+            found.append((key, UNQUOTED))
+        elif not isinstance(key, str) or not key:
+            found.append((key, "A stored value is a non-empty text key"))
         elif (reason := text_problem(text)) is not None:
             found.append((key, reason))
     return found
@@ -81,8 +81,8 @@ def usable(declared: object) -> dict[str, str]:
         return {}
     return {
         key: text
-        for raw, text in declared.items()
-        if isinstance(key := _key(raw), str) and key and text_problem(text) is None
+        for key, text in declared.items()
+        if isinstance(key, str) and key and text_problem(text) is None
     }
 
 
@@ -135,7 +135,14 @@ def passes_through(definition: str | None, name: str) -> tuple[str, list[str]] |
     template = _TEMPLATE.match(definition.strip())
     expression = (template.group(1) if template else definition).strip()
     changes: list[str] = []
-    while (call := _call(expression)) is not None:
+    while True:
+        casted = _SHORT_CAST.match(expression)
+        if casted is not None:
+            expression = casted.group(1).strip()
+            continue
+        call = _call(expression)
+        if call is None:
+            break
         function, inner = call
         if function == "cast":
             cast = _CAST_TYPE.match(inner)

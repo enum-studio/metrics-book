@@ -806,6 +806,7 @@ and add a line under Changes. Do not delete the row.
 | `value_descriptions.text` | current |
 | `value_descriptions.two_sources` | current |
 | `value_descriptions.unknown_field` | current |
+| `value_descriptions.unquoted_key` | current |
 | `verify.baseline_unreadable` | current |
 | `verify.budget` | current |
 | `verify.doctor` | current |
@@ -1023,7 +1024,9 @@ to remove the semantic declaration or move its values to the column.
 `value_descriptions.key_collision`: two keys of a column read the same once the
 dimension's `lower`, `upper` or `trim` is applied and say different things; the
 message names both. `value_descriptions.hidden`: a declaration for a hidden
-dimension, whose values never show.
+dimension, whose values never show. `value_descriptions.unquoted_key`: a key
+YAML reads as a boolean (`yes`, `no`, `on`, `off`, `true`, `false`); write it in
+quotes.
 
 `policy_tags.value_names_tagged`: field
 `semantic/metric_values.yml:value_names.<dimension>`, value the dimension. The
