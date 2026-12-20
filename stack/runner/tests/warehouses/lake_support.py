@@ -29,22 +29,26 @@ class Step:
     """A job context's `run_watched_step`, for a step that runs here as a child of
     this process. The channel's descriptor stays open in the child."""
 
-    def __init__(self, last_copy: datetime | None = None) -> None:
+    def __init__(
+        self, last_copy: datetime | None = None, last_try: datetime | None = None
+    ) -> None:
         self.steps: list[str] = []
         self.last_copy = last_copy
+        self.last_try = last_try or last_copy
 
     @property
     def connection(self) -> "Step":
         """The app database, for the one question a build asks it: when the raw
-        lake was last copied. tests/jobs asks a real one."""
+        lake was last copied and tried. tests/jobs/test_raw_lake_copy_due.py asks
+        a real one."""
         return self
 
     def execute(self, sql: str, parameters: Sequence[object]) -> "Step":
         assert parameters == ("lake_raw_copy",)
         return self
 
-    def fetchone(self) -> tuple[datetime | None]:
-        return (self.last_copy,)
+    def fetchone(self) -> tuple[datetime | None, datetime | None]:
+        return (self.last_copy, self.last_try)
 
     def run_watched_step(
         self,

@@ -1242,10 +1242,19 @@ class DuckdbWarehouse(PruningWarehouse):
         return (self.raw_lake.folder.resolve(),)
 
     def _in_raw_lake(self, connection: duckdb.DuckDBPyConnection, schema: str) -> bool:
-        return connection.execute(
-            "select exists(select 1 from duckdb_schemas() "
-            "where database_name = ? and schema_name = ?)",
+        """Whether a load into the lake completed for the schema: a first load
+        that failed may leave it there while the package loads into the file."""
+        if connection.execute(
+            "select exists(select 1 from duckdb_tables() where database_name = ? "
+            "and schema_name = ? and table_name = '_dlt_loads')",
             [raw_lake.ALIAS, schema],
+        ).fetchone() != (True,):
+            return False
+        loads = Identifier(raw_lake.ALIAS, ddl.identifier(schema), "_dlt_loads")
+        return connection.execute(
+            SQL("select exists(select 1 from {} where status = 0)")
+            .format(loads)
+            .as_string()
         ).fetchone() == (True,)
 
     def orphaned_keys(

@@ -320,9 +320,9 @@ build file never gives back the room of replaced rows, and the lake does. Leave
   one's place. A row that was deleted or replaced is off the disk after two
   copies, so after at most two weeks when a build runs daily. Old versions of the
   data are gone with each copy: never plan to read an earlier state from the lake.
-- A copy that fails changes nothing and does not stop the build. The next build
-  tries again, and `mb ops doctor` says `raw_lake_copy` until one works: the
-  two weeks then no longer hold.
+- A copy that fails changes nothing and does not stop the build. The first build
+  a day later tries again, and `mb ops doctor` says `raw_lake_copy` until one
+  works: the two weeks then no longer hold.
 - The lake takes twice its size on the disk, for the older copy stays a week for
   readers that have it open. A copy takes about a minute per GB. Past about 50 GB
   the lake is the wrong place.

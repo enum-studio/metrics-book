@@ -67,6 +67,13 @@ OWN_TO_EACH = frozenset(
         "table_stats",
     }
 )
+# Rows without a version of their own, which hold only while their parent's does:
+# a dropped macro or a reset sort order leaves them behind.
+LIVE_THROUGH = {
+    "macro_impl": ("macro", "macro_id"),
+    "macro_parameters": ("macro", "macro_id"),
+    "sort_expression": ("sort_info", "sort_id"),
+}
 # What a table is, by schema, table and column name: the ids differ in a copy.
 NAMED = (
     "from {meta}.ducklake_table t join {meta}.ducklake_schema s "
@@ -99,9 +106,17 @@ DESCRIBED = {
 COVERED = frozenset({*DESCRIBED, "partition_info"})
 
 
+class Refused(Exception):  # noqa: N818 - a refusal, not a fault
+    """What the step stops on. `main` prints it; the runner, which also calls the
+    functions here, turns it into a refusal of its own."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code, self.message = code, message
+
+
 def refuse(code: str, message: str) -> NoReturn:
-    print(f"{code}: {message}", flush=True)
-    sys.exit(1)
+    raise Refused(code, message)
 
 
 def quote(text: str) -> str:
@@ -151,14 +166,24 @@ def described_statement(kind: str, alias: str) -> str:
     return DESCRIBED[kind].format(meta=name(f"__ducklake_metadata_{alias}"))
 
 
-def held_statement(table: str, *, ended: bool) -> str:
+def held_statement(
+    table: str, *, ended: bool, parent: tuple[str, str] | None = None
+) -> str:
+    if parent:
+        owner, key = name(parent[0]), name(parent[1])
+        return (
+            f"select exists(from {name(table)} c where exists(from {owner} p "
+            f"where p.{key} = c.{key} and p.end_snapshot is null))"
+        )
     where = " where end_snapshot is null" if ended else ""
     return f"select exists(from {name(table)}{where})"
 
 
 def measure_statement(alias: str, schema: str, table: str) -> str:
+    """Rows and a checksum of every column. `hash(t)` would hash a column named
+    t alone."""
     where = f"{name(alias)}.{name(schema)}.{name(table)}"
-    return f"select count(*), sum(hash(t)) from {where} as t"
+    return f"select count(*), sum(hash(*COLUMNS(*))) from {where}"
 
 
 def insert_statement(schema: str, table: str) -> str:
@@ -295,7 +320,14 @@ def refuse_what_a_copy_would_lose(catalog: Path, extension: str) -> None:
                 "where table_name = ? and column_name = 'end_snapshot'",
                 [table],
             ).fetchone() == (1,)
-            held = connection.execute(held_statement(table, ended=ended)).fetchone()
+            parent = LIVE_THROUGH.get(kind)
+            held = connection.execute(
+                held_statement(
+                    table,
+                    ended=ended,
+                    parent=(f"ducklake_{parent[0]}", parent[1]) if parent else None,
+                )
+            ).fetchone()
             if held != (False,):
                 refuse(COPY_DIFFERS, f"a copy would lose the lake's {kind}")
     finally:
@@ -377,6 +409,12 @@ def take_the_name(folder: Path) -> None:
         if (folder / wal).exists():
             refuse(COPY_DIFFERS, f"{wal} is still there")
     os.replace(folder / NEW_CATALOG, folder / CATALOG)
+    # And the rename itself, or a stop can bring the old catalog back.
+    handle = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
 
 
 def copy(arguments: list[str]) -> None:
@@ -443,9 +481,13 @@ def copy(arguments: list[str]) -> None:
 
 
 def main(arguments: list[str]) -> None:
-    if len(arguments) != 5:
-        refuse("lake.usage", "a folder, then four arguments")
-    copy(arguments)
+    try:
+        if len(arguments) != 5:
+            refuse("lake.usage", "a folder, then four arguments")
+        copy(arguments)
+    except Refused as refused:
+        print(refused, flush=True)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

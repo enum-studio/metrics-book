@@ -354,6 +354,50 @@ def test_a_copy_that_differs_is_not_taken(
     assert contents(warehouse) == before
 
 
+def test_a_copy_compares_every_column_of_a_table_with_one_named_t(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    with duckdb_lake(duckdb_warehouse) as connection:
+        connection.execute("create table raw_shop.few as select 1 as t, 2 as other")
+    change = (
+        "fill = step.fill\ndef other(connection, parts):\n"
+        "    fill(connection, parts)\n"
+        "    connection.execute('update fresh.raw_shop.few set other = 3')\n"
+        "step.fill = other"
+    )
+
+    with pytest.raises(StepFailedError) as failed:
+        Step().run_step("copy", "dbt_build", broken_step(duckdb_warehouse, change))
+
+    assert '"raw_shop"."few" differs from the raw lake\'s' in str(failed.value)
+
+
+@pytest.mark.parametrize(
+    "undone",
+    [
+        ("create macro raw_shop.m() as 1", "drop macro raw_shop.m"),
+        (
+            "alter table raw_shop.documents set sorted by (id)",
+            "alter table raw_shop.documents reset sorted by",
+        ),
+    ],
+    ids=["macro", "sort order"],
+)
+def test_what_was_made_and_undone_does_not_hold_a_copy(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, undone: tuple[str, str]
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    with duckdb_lake(duckdb_warehouse) as connection:
+        for statement in undone:
+            connection.execute(statement)
+    before = contents(duckdb_warehouse)
+
+    copy(duckdb_warehouse)
+
+    assert contents(duckdb_warehouse) == before
+
+
 @pytest.mark.parametrize("when", ["before", "after"])
 @pytest.mark.parametrize(
     "moment",
@@ -496,18 +540,32 @@ def test_a_project_without_a_raw_lake_copies_nothing(
 
 
 @pytest.mark.parametrize(
-    ("days", "copied"), [(None, True), (7, True), (6.6, True), (6, False), (0, False)]
+    ("days", "tried", "copied"),
+    [
+        (None, None, True),
+        (7, None, True),
+        (6.6, None, True),
+        (6, None, False),
+        (0, None, False),
+        # A copy that failed is tried again a day later, not by every build.
+        (7, 0.5, False),
+        (None, 0.5, False),
+        (None, 1, True),
+    ],
 )
 def test_a_build_copies_once_a_week(
     duckdb_warehouse: DuckdbWarehouse,
     tmp_path: Path,
     days: float | None,
+    tried: float | None,
     copied: bool,
 ) -> None:
     load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
-    last = None if days is None else datetime.now(UTC) - timedelta(days=days)
+    now = datetime.now(UTC)
+    last = None if days is None else now - timedelta(days=days)
+    attempt = None if tried is None else now - timedelta(days=tried)
 
-    steps = prepare(duckdb_warehouse, Step(last_copy=last)).steps
+    steps = prepare(duckdb_warehouse, Step(last_copy=last, last_try=attempt)).steps
 
     assert (raw_lake.STEP in steps) is copied
     assert steps[-1] == "lake_prepare"
@@ -656,6 +714,11 @@ def test_a_first_load_that_failed_does_not_hold_the_schema(
 
     assert "raw_shop" in duckdb_warehouse.raw_lake.schemas()
     duckdb_warehouse.refuse_moved_raw("raw_shop", in_lake=False)
+
+    # The package then loads into the build file, and is read there.
+    load(duckdb_warehouse, tmp_path, [document(0, 1)], "append", in_lake=False)
+    raw = {"raw": relation("documents", "raw_shop", raw=True)}
+    assert "d0" in str(duckdb_warehouse.read_model_previews(raw)["raw"])
 
 
 def test_storage_counts_the_raw_lake(

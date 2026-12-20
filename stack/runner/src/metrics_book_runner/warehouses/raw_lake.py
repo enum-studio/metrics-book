@@ -21,7 +21,13 @@ from psycopg.sql import SQL, Identifier
 
 from metrics_book_runner.disk_floor import FloorWatch, build_floor_bytes
 from metrics_book_runner.refusals import StepRefusal
-from metrics_book_runner.warehouses import ddl, lake, local_file_uri, raw_lake_step
+from metrics_book_runner.warehouses import (
+    WarehouseRefusal,
+    ddl,
+    lake,
+    local_file_uri,
+    raw_lake_step,
+)
 
 if TYPE_CHECKING:
     from dlt.common.destination import Destination
@@ -37,6 +43,8 @@ DROP = f"drop schema if exists {ALIAS}."
 # A night before the week is full, so a build that starts a little earlier than
 # last week's does not wait a day more.
 COPY_AFTER = timedelta(days=6, hours=12)
+# A failed copy is tried again by the first build a day later.
+RETRY_AFTER = timedelta(hours=20)
 
 
 @dataclass(frozen=True)
@@ -169,9 +177,19 @@ def destination(
     from dlt.destinations.impl.ducklake.configuration import DuckLakeCredentials
 
     extension = lake.extension_directory()
-    if not place.exists():
-        raw_lake_step.create(place.folder, extension)
-    data = raw_lake_step.current_data(place.folder, extension)
+    try:
+        if not place.exists():
+            raw_lake_step.create(place.folder, extension)
+        data = raw_lake_step.current_data(place.folder, extension)
+    except raw_lake_step.Refused as refused:
+        raise WarehouseRefusal(
+            refused.code,
+            field="raw_lake",
+            value=str(place.folder),
+            rule=f"The raw lake could not be opened: {refused.message}.",
+            suggestion="Ask a person to check the raw lake's folder beside the "
+            "build file; mb ops doctor says whether its last copy worked.",
+        ) from None
     credentials = DuckLakeCredentials(
         ALIAS, catalog=f"duckdb:///{place.catalog}", storage=data.as_uri()
     )
@@ -196,14 +214,19 @@ def destination(
 
 def copy_is_due(context: "JobContext") -> bool:
     """Whether the last copy that worked is a week old. One that failed counts
-    for nothing, so the next build tries again."""
+    for nothing, but the next try waits a day: a copy that fails late would
+    otherwise hold every build's lock for as long again."""
     row = context.connection.execute(
-        "select max(s.started_at) from run_step s join run r on r.id = s.run_id "
-        "where s.name = %s and s.status = 'passed' and r.trigger <> 'bench'",
+        "select max(s.started_at) filter (where s.status = 'passed'), "
+        "max(s.started_at) from run_step s join run r on r.id = s.run_id "
+        "where s.name = %s and r.trigger <> 'bench'",
         (STEP,),
     ).fetchone()
-    last = row[0] if row else None
-    return last is None or datetime.now(UTC) - last >= COPY_AFTER
+    copied, tried = row if row else (None, None)
+    now = datetime.now(UTC)
+    return (copied is None or now - copied >= COPY_AFTER) and (
+        tried is None or now - tried >= RETRY_AFTER
+    )
 
 
 def copy_weekly(

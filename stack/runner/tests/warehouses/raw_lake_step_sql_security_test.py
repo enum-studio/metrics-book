@@ -36,6 +36,9 @@ NAMED: dict[str, Callable[[str], str]] = {
     "data path": step.data_path_statement,
     "live bytes": step.live_bytes_statement,
     "held": lambda text: step.held_statement(text, ended=True),
+    "held through": lambda text: step.held_statement(
+        text, ended=False, parent=(text, text)
+    ),
     "measure": lambda text: step.measure_statement(text, text, text),
     "insert": lambda text: step.insert_statement(text, text),
     "partition": lambda text: step.partition_statement(
@@ -58,13 +61,10 @@ def test_a_hostile_name_stays_inside_its_quotes(statement: str, text: str) -> No
 
 
 @pytest.mark.parametrize("statement", NAMED)
-def test_a_name_with_nul_is_refused(
-    statement: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as stopped:
+def test_a_name_with_nul_is_refused(statement: str) -> None:
+    with pytest.raises(step.Refused) as stopped:
         NAMED[statement]("x\x00y")
-    assert stopped.value.code == 1
-    assert capsys.readouterr().out.startswith(("lake.identifier: ", "lake.path: "))
+    assert stopped.value.code in ("lake.identifier", "lake.path")
 
 
 def test_a_hostile_table_is_measured_and_nothing_else_runs() -> None:
@@ -107,10 +107,16 @@ def test_ducklakes_own_transforms_pass(transform: str, expected: str) -> None:
         "bucket(\u0664)",
     ],
 )
-def test_a_transform_ducklake_does_not_have_is_refused(
-    transform: str, capsys: pytest.CaptureFixture[str]
+def test_a_transform_ducklake_does_not_have_is_refused(transform: str) -> None:
+    with pytest.raises(step.Refused) as stopped:
+        step.partition_key("made", transform)
+    assert stopped.value.code == "lake.copy_differs"
+
+
+def test_the_step_prints_a_refusal_and_exits_1(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as stopped:
-        step.partition_key("made", transform)
+        step.main(["a folder alone"])
     assert stopped.value.code == 1
-    assert capsys.readouterr().out.startswith("lake.copy_differs: ")
+    assert capsys.readouterr().out.startswith("lake.usage: ")
