@@ -95,7 +95,11 @@ export function BlockCsv({
   return (
     <Report.Provider value={report}>
       {offered && first !== undefined && (
-        <div className={`flex justify-end ${className}`} data-screen-only="">
+        <div
+          data-block-csv=""
+          className={`flex justify-end ${className}`}
+          data-screen-only=""
+        >
           <DownloadText
             name={`${name}.csv`}
             text={() =>

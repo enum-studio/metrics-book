@@ -719,6 +719,6 @@ A `custom` block reads its own data, so it says what its download holds. `await 
 await mb.csv([["market", "visits"], ...rows]);
 ```
 
-Every other block with numbers or rows has the icon on its own, drawn or not. Tiles that share a row share one icon.
+Every other block with numbers or rows has the icon on its own, drawn or not. Tiles that share a row share one icon. A drawn pivot with several metrics is the exception, since only the script knows which one it shows: it hands its rows over with `mb.csv`.
 
 Write record text with `textContent`, because people typed it. A `custom` block takes `records:` too. A saved record changes a metric only after a chain run loads it.

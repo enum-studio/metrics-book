@@ -101,9 +101,11 @@ export function CustomFrame({
   const offersCsv = useCsvOffered(props.inputs);
   const file = useMemo(() => {
     if (!offersCsv) return null;
-    if (props.inputs.block === "custom")
-      return written === undefined ? null : { text: written };
-    return drawnCsv(props.inputs.block, data);
+    // The host's own file wins; a script's rows fill in where it has none.
+    return (
+      drawnCsv(props.inputs.block, data) ??
+      (written === undefined ? null : { text: written })
+    );
   }, [offersCsv, props.inputs.block, written, data]);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   const shared = useMemo(
