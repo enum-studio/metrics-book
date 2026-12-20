@@ -8,6 +8,8 @@ Before tagging the merge commit, three things pass on that commit:
 2. `release_dry_run.py --version <version>`, which builds the release and starts its api image, with `--native-only` on a test server (A light dry run, below).
 3. The targeted VM runs, through `stack/dev/test-vm.sh proof`: every `*_security_test` file of the areas the release changed since the previous tag (`git diff --name-only v<previous>..HEAD`), with pytest or Vitest as the file is, and `stack/runner/tests/jobs/incremental_chain_security_test.py` (The incremental sequence before each release, below).
 
+Once the release workflow has published the wheel, the public demo moves to it: `stack/dev/demo.sh deploy <version>` on the demo host (Public demo, below).
+
 No full suite runs at a release. `release.py verify --heavy` runs one when a maintainer asks for it: `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
 Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
 `MB_WARNING_SWEEP=full` and `MB_E2E_UPGRADES=full`. Runner, CLI, monitoring,
@@ -159,14 +161,13 @@ Stops being right when CI has a disposable Linux VM.
 
 ## Public demo
 
-**Use the `env` secrets provider and remake the demo on a fresh volume for upgrades.** The anonymous check refuses a project with secret files. The byte check refuses anything but what the template ships.
+**Remake the demo on fresh volumes from each released wheel, and switch the edge only after it passes as a visitor.** The anonymous check refuses a project with secret files. The byte check refuses anything but what the template ships, so an upgraded project would fail it whenever the sample changes.
 
-The demo is built from the installed wheel with `mb build --core`; this proves
-the package's project files and images, not a published release. Restore waits
-until the API migration creates `job_request` before it reports ready. The live
-admin key-generation path remains unproved by the demo test.
+`stack/dev/demo.sh deploy <version>` installs `metrics-book==<version>` from PyPI, makes the project with `mb init` and the ecommerce template, and starts it with `mb dev up` on the released core images, with the demo's settings layered over the dev overlay. Before 20 December 2026 the demo was started by hand from a core checkout inside the test container and was never upgraded: it served 0.4.1 for six weeks, and with no chain after its first one its freshness chip read "11 inputs are behind". A script run at every release, with a daily chain, keeps both current.
 
-Stops being right when the demo holds state worth keeping.
+`stack/e2e/test_demo_project.py` still builds the demo from a wheel of the checkout with `mb build --core`; it proves the package's project files and images, not a published release. Restore waits until the API migration creates `job_request` before it reports ready.
+
+Stops being right when the demo holds state worth keeping, or moves to a host of its own with the hardened edge in the runbook.
 
 ## Environment wiring
 

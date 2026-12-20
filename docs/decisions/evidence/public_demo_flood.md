@@ -161,9 +161,11 @@ every 15 seconds. Anonymous audit and query evidence retain 24 hours;
 only anonymous rows may be pruned, including after anonymous access is closed. At the
 measured 14.5 MB per ten minutes, the daily job budgets about 2 to 4 GB
 across 24 to 48 hours, instead of about 15 GB with seven-day retention.
-This is a rate estimate, not a byte ceiling. Below 15% free disk,
-anonymous queries remain refused until an operator expands the VM disk
-and filesystem above 15%; the next 30-second sample resumes them.
+This is a rate estimate, not a byte ceiling. Below the free disk floor
+(default 15%, `MB_DEMO_MIN_FREE_DISK_PERCENT`), anonymous queries remain
+refused until an operator frees space or expands the VM disk and filesystem
+above it; the next 30-second sample resumes them. This run measured the
+default floor; its storage bars do not depend on it.
 
 The largest measured template result was 24,974 bytes and its CSV 21,119
 bytes, from customers/retention.html. The heaviest template report,

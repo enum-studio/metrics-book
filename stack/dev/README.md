@@ -158,8 +158,7 @@ docker run --detach --init --privileged --restart unless-stopped \
 `/srv/checkouts` holds one clone per commit, owned by uid 1000. A clone, not
 a worktree: a worktree's `.git` points outside the mount.
 
-A stack can run on the container's own daemon beside the tests, as the
-public demo does. It shares the test container's lowest CPU weight, behind
+A stack can run on the container's own daemon beside the tests. It shares the test container's lowest CPU weight, behind
 every container on the host, and its jobs do not count as the host's jobs
 running. Replacing the container keeps it: the inner daemon's images,
 containers and volumes live on the `metrics-book-test-docker` volume, which
@@ -200,14 +199,19 @@ fails naming any that did not. A container without such a policy stays
 stopped, and `install` names it first.
 
 Something on the host may reach an inner stack through the container's
-address on Docker's bridge, as the demo's proxy does. A new container usually
+address on Docker's bridge. A new container usually
 gets the same address, but not always, and `install` cannot keep it: it only
 detects a move. It reads the address before it stops anything, refuses when
 there is none, compares it right after the new container starts, and fails
 naming both when it moved, before waiting for the inner stacks: point the
 proxy at the new address. It also names the inner containers that publish
-ports on the old address, as the demo's proxies do: they cannot start until
-their stack publishes on the new one.
+ports on the old address: they cannot start until their stack publishes on
+the new one.
+
+The public demo runs on the host's own Docker instead, started by
+`stack/dev/demo.sh` from a released wheel (`docs/operations/public-demo.md`).
+Its jobs count as the host's jobs, so its daily chain takes test slots as any
+host stack's does, and `install` leaves it running.
 
 The cleanup never touches such a stack: its objects carry no test label, and
 a clone a running container bind-mounts is never removed.

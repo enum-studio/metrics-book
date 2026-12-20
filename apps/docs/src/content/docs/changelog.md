@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **What changes without a choice**
 
+- A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
 - A pin or saved item whose target is removed from the project, or that the
   person may no longer open, is no longer shown. Before, it showed a grey "No
   longer available" card with Remove on the home, under Pinned and in the
