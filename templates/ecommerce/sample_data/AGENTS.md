@@ -30,9 +30,11 @@ The sample's dbt fillers and source declarations live in
 
 - **Resources** are named for the objects, in the plural: `orders`,
   `order_lines`, `inventory_snapshots`.
-- **Every resource declares** its `primary_key`, `write_disposition="merge"`,
+- **Every resource declares** its `primary_key`, `write_disposition="replace"`,
   and column hints: every money column `decimal` (18, 4), every timestamp
-  `timestamp` in UTC, every date `date`.
+  `timestamp` in UTC, every date `date`. The sample replaces because every run
+  regenerates its whole history; a real source merges records that change
+  (`docs/standards/pipelines.md`).
 - **Lists load as JSON.** The source sets `max_table_nesting=0`, so an
   order's `discount_codes` and a refund's `refund_lines` are JSON columns on
   their rows. dbt staging unnests them; dlt makes no child table.
