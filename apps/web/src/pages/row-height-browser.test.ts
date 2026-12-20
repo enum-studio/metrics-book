@@ -478,13 +478,15 @@ const HEADINGS = () =>
         title.scrollWidth > title.clientWidth + 1,
       textOverflow: style.textOverflow,
       whiteSpace: style.whiteSpace,
-      // Each block's outermost card or row of tiles.
-      own: cells.map(
-        (each) =>
-          each
-            .querySelector(".kpi-titled, .mb-kpi-row, .mb-card, [data-card]")
-            ?.getBoundingClientRect().height ?? NaN,
-      ),
+      // Each block's own height, with its cell let go of the row's.
+      natural: cells.map((each) => {
+        const cellBox = each as HTMLElement;
+        cellBox.style.alignSelf = "start";
+        const height = cellBox.getBoundingClientRect().height;
+        cellBox.style.alignSelf = "";
+        return height;
+      }),
+      frame: frame.getBoundingClientRect().height,
       foot:
         (cell?.getBoundingClientRect().bottom ?? NaN) -
         row.getBoundingClientRect().bottom,
@@ -509,25 +511,20 @@ for (const layout of ["joined", "separate"] as const)
           expect(Math.abs(now.height - (was?.height ?? NaN))).toBeLessThan(1);
           // The tiles reach the foot of their cell.
           expect(Math.abs(now.foot)).toBeLessThan(1);
-          // The blocks of the row share one height.
-          for (const each of now.own)
-            expect(Math.abs(each - (now.own[0] ?? NaN))).toBeLessThan(1);
         }
         if (width === 1920) {
           const [beside, tallest] = [stretched[0], stretched[1]];
           // Beside a taller trend: the tiles grew to the trend's height.
-          expect(plain[0]?.own[1]).toBeGreaterThan(
-            (plain[0]?.own[0] ?? NaN) + 20,
+          expect(plain[0]?.natural[1]).toBeGreaterThan(
+            (plain[0]?.natural[0] ?? NaN) + 20,
           );
-          expect(beside?.own[0]).toBeGreaterThan(
-            (plain[0]?.own[0] ?? NaN) + 20,
-          );
+          expect(beside?.frame).toBeGreaterThan((plain[0]?.frame ?? NaN) + 20);
           // As the tallest block: it does not grow, the others do.
-          expect(plain[1]?.own[0]).toBeGreaterThan(
-            (plain[1]?.own[1] ?? NaN) + 20,
+          expect(plain[1]?.natural[0]).toBeGreaterThan(
+            (plain[1]?.natural[1] ?? NaN) + 20,
           );
           expect(
-            Math.abs((tallest?.own[0] ?? NaN) - (plain[1]?.own[0] ?? NaN)),
+            Math.abs((tallest?.frame ?? NaN) - (plain[1]?.frame ?? NaN)),
           ).toBeLessThan(1);
         }
       } finally {

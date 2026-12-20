@@ -30,7 +30,7 @@ import { STANDARD_LAYOUT } from "./test-layouts";
  * with `?case=mixed` one tile has no breakdown beside one that has; with
  * `?case=headings` third-width tiles with a heading of two lines, beside a
  * taller trend and as the tallest block of their row. `?layout=separate`
- * draws the tiles apart; they are joined otherwise.
+ * or `?layout=joined` sets the tiles' look; the sample shop's otherwise.
  * Only row-height-browser.test.ts serves it.
  */
 const QUERY = new URLSearchParams(location.search);
@@ -272,15 +272,17 @@ function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
   const look = sampleBrand();
+  const layout = QUERY.get("layout");
   const brand =
-    QUERY.get("layout") === "separate"
+    layout === "separate" || layout === "joined"
       ? {
           ...look,
           components: {
             ...look.components,
             kpi_tiles: {
               ...look.components.kpi_tiles,
-              layout: "cards" as const,
+              layout:
+                layout === "joined" ? ("joined" as const) : ("cards" as const),
             },
           },
         }
