@@ -1282,7 +1282,9 @@ value, not its name). A semantic dimension that passes the column through, as a
 rename or under `lower`, `upper`, `trim`, `cast` or `coalesce`, reads the same
 text. One that is worked out declares its own under `value_descriptions` in
 `semantic/metric_values.yml`, as `model.field: {value: text}`; `mb check` refuses
-both for one field (`value_descriptions.two_sources`), text that is empty, too
+both for one field (`value_descriptions.two_sources`), keys that read the same under `lower`, `upper` or
+`trim` (`value_descriptions.key_collision`), a hidden or non-text
+dimension (`value_descriptions.hidden`, `value_descriptions.not_text`), text that is empty, too
 long or not text (`value_descriptions.text`, `value_descriptions.shape`), and any
 over a field with a policy tag (`policy_tags.value_descriptions_tagged`). A reader
 sees it beside the value's name on hover and tap in pivot headings, table rows,

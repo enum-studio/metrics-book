@@ -302,7 +302,7 @@ function ValueList({
           <p className="pop-note">No value matches.</p>
         )}
       {shown.map((each) => (
-        <label key={each} title={each} className="opt-row">
+        <label key={each} className="opt-row">
           <input
             type="checkbox"
             checked={chosen.includes(each)}
@@ -315,7 +315,9 @@ function ValueList({
               );
             }}
           />
-          <span className="min-w-0 truncate">{labelOf(each, field)}</span>
+          <span className="min-w-0 truncate">
+            {labelOf(each, field, { alone: true })}
+          </span>
           {marked.includes(each) && <span className="opt-stale">no match</span>}
         </label>
       ))}
@@ -386,7 +388,9 @@ function NeededList({
                 );
               }}
             />
-            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
+            <span className="min-w-0 truncate">
+              {labelOf(key, dimension, { alone: true })}
+            </span>
             {mark}
           </label>
         ) : (
@@ -400,7 +404,9 @@ function NeededList({
               choose([key]);
             }}
           >
-            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
+            <span className="min-w-0 truncate">
+              {labelOf(key, dimension, { alone: true })}
+            </span>
             {mark}
             {held && (
               <Check size={16} aria-hidden="true" className="opt-check" />
