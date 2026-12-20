@@ -579,6 +579,7 @@ it("queues a block's picture with that block alone, without running data queries
   const queued = await picture(app, {
     format: "png",
     block: "0.1",
+    width: 343,
     theme: "dark",
   });
   expect(queued.status).toBe(202);
@@ -588,9 +589,10 @@ it("queues a block's picture with that block alone, without running data queries
   const { rows } = await migrator.query<{
     format: string;
     block: string | null;
+    width: number | null;
     theme: string;
     datasets: string[];
-  }>("select format,block,theme,datasets from page_export where id=$1", [
+  }>("select format,block,width,theme,datasets from page_export where id=$1", [
     export_id,
   ]);
   // The renderer draws the prose too, so the number keeps its place there.
@@ -598,6 +600,7 @@ it("queues a block's picture with that block alone, without running data queries
     {
       format: "png",
       block: "0.1",
+      width: 343,
       theme: "dark",
       datasets: [RULE.metric.dataset],
     },
@@ -608,7 +611,7 @@ it("queues a block's picture with that block alone, without running data queries
 it.each([
   [
     "no block for a picture",
-    { format: "png" },
+    { format: "png", width: 900, theme: "light" },
     400,
     "pages.export_block_needed",
   ],
@@ -620,13 +623,13 @@ it.each([
   ],
   [
     "a place that names no block",
-    { format: "png", block: "3.0" },
+    { format: "png", block: "3.0", width: 900, theme: "light" },
     400,
     "pages.export_block_unknown",
   ],
   [
     "a block whose exports leave png out",
-    { format: "png", block: "0.0" },
+    { format: "png", block: "0.0", width: 900, theme: "light" },
     403,
     "pages.export_block_left_out",
   ],
@@ -645,6 +648,65 @@ it.each([
   },
 );
 
+it.each([
+  ["no width", { format: "png", block: "0.1", theme: "light" }, "needed"],
+  [
+    "a width for a PDF",
+    { format: "pdf", width: 900, theme: "light" },
+    "unused",
+  ],
+  [
+    "a width under 160",
+    { format: "png", block: "0.1", width: 159, theme: "dark" },
+    "invalid",
+  ],
+  [
+    "a width over 2000",
+    { format: "png", block: "0.1", width: 2001, theme: "dark" },
+    "invalid",
+  ],
+  [
+    "a fractional width",
+    { format: "png", block: "0.1", width: 343.5, theme: "dark" },
+    "invalid",
+  ],
+] as const)("refuses %s before queuing a file", async (_name, body, kind) => {
+  const { app, runtime } = application();
+  const before = await migrator.query("select count(*) from page_export");
+  const refused = await picture(app, body);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: `pages.export_width_${kind}`,
+    field: "width",
+  });
+  expect(
+    (await migrator.query("select count(*) from page_export")).rows,
+  ).toEqual(before.rows);
+  expect(runtime.reads).toEqual([]);
+});
+
+it("refuses a picture without a theme, and a theme that is neither light nor dark", async () => {
+  const { app } = application();
+  const without = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 900,
+  });
+  expect(without.status).toBe(400);
+  expect(await without.json()).toMatchObject({
+    error: "pages.export_theme_needed",
+    field: "theme",
+  });
+  const sepia = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 900,
+    theme: "sepia",
+  });
+  expect(sepia.status).toBe(400);
+  expect(await sepia.json()).toMatchObject({ error: "invalid_input" });
+});
+
 it("refuses a picture of a block the reader may not query, and one of a page without png", async () => {
   const policy = startCerbosPolicy({
     "dataset.yaml": `
@@ -655,7 +717,12 @@ it("refuses a picture of a block the reader may not query, and one of a page wit
   });
   try {
     const { app } = application(createAuthorizer(policy.url));
-    const hidden = await picture(app, { format: "png", block: "0.1" });
+    const hidden = await picture(app, {
+      format: "png",
+      block: "0.1",
+      width: 900,
+      theme: "light",
+    });
     expect(hidden.status).toBe(403);
     expect(await hidden.json()).toMatchObject({
       error: "pages.export_block_left_out",
@@ -668,7 +735,7 @@ it("refuses a picture of a block the reader may not query, and one of a page wit
   const { app } = application();
   const off = await picture(
     app,
-    { format: "png", block: "0.1" },
+    { format: "png", block: "0.1", width: 900, theme: "light" },
     "sales/overview",
   );
   expect(off.status).toBe(403);

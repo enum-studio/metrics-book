@@ -974,9 +974,40 @@ def test_a_block_picture_keeps_its_own_size_within_bounds(tmp_path: Path) -> Non
     with pytest.raises(ValueError, match="preview_png_dimensions"):
         frame_result(block, "token", "http://api", tmp_path, "png")
     with pytest.raises(ValueError, match="preview_png_dimensions"):
-        checked_output(png((2561, 10)), "png", block="0.1")
+        checked_output(png((4001, 10)), "png", block="0.1")
     with pytest.raises(ValueError, match="preview_png_trailing_bytes"):
         checked_output(block + b"x", "png", block="0.1")
+
+
+@pytest.mark.parametrize(
+    ("block", "width"),
+    [
+        ("0.1", None),
+        (None, 900),
+        ("0.1", 159),
+        ("0.1", 2001),
+        ("0.1", True),
+        ("0.1", 343.5),
+    ],
+)
+def test_a_block_picture_needs_a_block_and_a_width_in_range(
+    block: str | None, width: int | None, tmp_path: Path
+) -> None:
+    from metrics_book_runner.jobs.report_previews import render
+
+    with pytest.raises(ValueError, match="preview_render_failed"):
+        render(
+            "http://api",
+            "token",
+            "sales/overview",
+            "light",
+            tmp_path,
+            (),
+            "page",
+            "png",
+            block=block,
+            width=width,
+        )
 
 
 def test_offscreen_drawings_restore_scroll_after_paint_and_timeout() -> None:

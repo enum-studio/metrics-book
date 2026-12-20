@@ -32,6 +32,12 @@ export const pageExportInput = z.strictObject({
     .describe(
       "A PNG's one block, by its place on the page: `<section>.<block>`, both counted from 0. Sent with format png only.",
     ),
+  width: z
+    .number()
+    .optional()
+    .describe(
+      "A PNG's width in pixels, the block's own on the reader's screen, a whole number from 160 to 2000. Sent with format png only.",
+    ),
   filters: z
     .record(
       z.string().max(1024),

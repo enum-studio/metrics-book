@@ -21,6 +21,36 @@ export type PictureScope = {
 };
 export const PictureScope = createContext<PictureScope | undefined>(undefined);
 
+/**
+ * What a picture's page draws above the one block it shows, so the file reads
+ * alone: the words of the page's filters and period, as its filter chips say
+ * them. Only the renderer's picture of a block provides it.
+ */
+export const PictureWords = createContext<readonly string[] | undefined>(
+  undefined,
+);
+
+/** The title of the section the block stands in, for a block without a title of its own. */
+export const PictureSection = createContext<string | undefined>(undefined);
+
+/** The widths a picture may be drawn at, as the api takes them: a phone's block to a wide screen's. */
+export const PICTURE_WIDTHS = { least: 160, most: 2000 };
+
+/**
+ * The width to draw a block's picture at: the block's own on the reader's
+ * screen, as a whole number of pixels within what the api takes.
+ */
+export function pictureWidth(element: Element | null) {
+  const measured =
+    element === null
+      ? window.innerWidth
+      : Math.round(element.getBoundingClientRect().width);
+  return Math.min(
+    PICTURE_WIDTHS.most,
+    Math.max(PICTURE_WIDTHS.least, measured),
+  );
+}
+
 /** The block a picture shows, by its place on the page, and the name its file takes. */
 export type PicturedBlock = { place: string; name: string };
 export const PicturedBlock = createContext<PicturedBlock | undefined>(
@@ -55,16 +85,19 @@ const wait = (milliseconds: number, signal: AbortSignal) =>
 /**
  * The block's picture, as the page's PDF is made: the api queues the page's
  * export of that one block, its renderer draws it under the reader's own
- * access, and the file is read once it is done.
+ * access at `width`, the block's own on the reader's screen, in the reader's
+ * theme, and the file is read once it is done.
  */
 export async function blockPicture(
   scope: PictureScope,
   place: string,
+  width: number,
   signal: AbortSignal,
 ): Promise<Blob> {
   const body: ExportRequest = {
     format: "png",
     block: place,
+    width,
     filters: { ...scope.filters },
     theme: scope.theme,
     ...(scope.parameter === undefined ? {} : { parameter: scope.parameter }),

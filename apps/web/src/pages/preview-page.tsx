@@ -117,7 +117,12 @@ export function PagePreview({
         }
       >
         <PreviewProse.Provider value={names}>
-          <main className="preview-sheet min-h-screen bg-surface p-6 text-ink">
+          <main
+            className={`preview-sheet min-h-screen bg-surface text-ink ${
+              // A block's picture is as wide as its window: no margin around it.
+              parameters.block === undefined ? "p-6" : ""
+            }`}
+          >
             <PageReadContext.Provider value={readOptions}>
               <BlockChoicesContext.Provider value={choices}>
                 <PageContent

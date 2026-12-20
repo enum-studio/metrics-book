@@ -142,6 +142,10 @@ An ambiguous name lists only visible candidates.
 | `pages.export_block_unused` | 400 | Only `format: png` takes `block`. Leave `block` out for the whole page. |
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
+| `pages.export_theme_needed` | 400 | Send `theme` (`light` or `dark`) with `format: png`: the picture is drawn in the theme you read the page in. |
+| `pages.export_width_invalid` | 400 | Send `width` as a whole number of pixels from 160 to 2000. |
+| `pages.export_width_needed` | 400 | Send `width` with `format: png`: the block's width on your screen in pixels, from 160 to 2000. |
+| `pages.export_width_unused` | 400 | Only `format: png` takes `width`. Leave it out for a PDF, PowerPoint or Markdown. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
 | `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |

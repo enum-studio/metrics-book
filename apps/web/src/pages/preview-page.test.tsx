@@ -167,6 +167,104 @@ it("reads an export's page in one read and runs no block query of its own", asyn
   ]);
 });
 
+it("draws a block's picture alone with its title and the words of the page's filters and period, and no margin", async () => {
+  served.answer = (request) => {
+    const path = new URL(request.url).pathname;
+    if (path !== READ) throw new Error(`The preview asked for ${path}`);
+    return Promise.resolve(
+      new Response(
+        line({ block: "0.1", part: "tile:0:current", answer: answer(1200) }) +
+          line({
+            block: "0.1",
+            part: "tile:0:comparison",
+            answer: answer(1000),
+          }) +
+          line({ done: true, queries: 1, timings: [] }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      ),
+    );
+  };
+  const page: Page = {
+    ...PAGE,
+    exports: ["png"],
+    reference_date: "2026-11-24",
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: { "shop.net_sales": { ...DESCRIBED, label: "Net sales" } },
+    },
+    sections: [
+      {
+        title: "Headline",
+        blocks: [
+          { prose: { text: "Not in the picture." } },
+          { kpi_tiles: { metrics: [SALES] } },
+        ],
+      },
+    ],
+  };
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, page);
+  client.setQueryData(
+    brandQuery.queryKey,
+    parseBrand({
+      name: "Acme",
+      paths: {},
+      ...DEFAULT_NUMBER_BRAND,
+      ...DEFAULT_LOOK,
+    }),
+  );
+  client.setQueryData(treeQuery.queryKey, {
+    bridge: null,
+    domains: [],
+    datasets: [],
+    terms: [],
+    truncated: false,
+    catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
+  });
+  client.setQueryData(
+    [...metricQuery("shop.net_sales").queryKey, "preview:person"],
+    { ...DESCRIBED, name: "shop.net_sales", label: "Net sales" },
+  );
+  const preview = previewRoot(client, () => (
+    <PagePreview
+      client={client}
+      parameters={{
+        path: PAGE.path,
+        theme: "dark",
+        filters: { period: "month_to_date" },
+        exportFormat: "png",
+        block: "0.1",
+      }}
+    />
+  ));
+  await act(async () => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(preview.element);
+    await preview.router.load();
+  });
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-kpi-value]")?.textContent).toBe(
+      "1,200",
+    );
+  });
+  // The block alone, and its header inside the element the renderer takes.
+  expect(document.body.textContent).not.toContain("Not in the picture.");
+  const block = document.querySelector('[data-block-id="0.1"]');
+  const header = block?.querySelector("[data-picture-header]");
+  // The block has no title of its own, so its section's names it.
+  expect(header?.textContent).toContain("Headline");
+  expect(header?.textContent).toContain("2026-11-01 to 2026-11-24");
+  expect(header?.textContent).toContain("No comparison");
+  // No margin around it: its width is the window's.
+  expect(document.querySelector("main")?.classList).not.toContain("p-6");
+  // No download icon or other control in the picture.
+  expect(block?.querySelector("[data-download]")).toBeNull();
+});
+
 it("prints a statement page from the same single read: print mode asks the API for nothing more", async () => {
   const requests: { method: string; path: string; body: unknown }[] = [];
   const entity = {

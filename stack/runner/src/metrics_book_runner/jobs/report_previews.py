@@ -54,10 +54,12 @@ PNG_MAX_BYTES = 5 * 1024 * 1024
 OUTPUT_MAX_BYTES = PNG_MAX_BYTES + 1024
 PDF_MAX_BYTES = 20 * 1024 * 1024
 PPTX_MAX_BYTES = 50 * 1024 * 1024
-# A block's picture is drawn at twice the 1280-wide window, so it is at most
-# 2,560 pixels wide; a long table may run tall, never past Chromium's texture.
+# A block's picture is drawn at the width of the block on its reader's screen,
+# 160 to 2,000 pixels as the api checks, at twice that scale, so it is at most
+# 4,000 pixels wide; a long table may run tall, never past Chromium's texture.
+BLOCK_WIDTHS = range(160, 2001)
 BLOCK_PNG_MAX_BYTES = 20 * 1024 * 1024
-BLOCK_PNG_MAX_SIZE = (2 * 1280, 16384)
+BLOCK_PNG_MAX_SIZE = (2 * BLOCK_WIDTHS.stop - 2, 16384)
 # A block's place on its page, `<section>.<block>`, as page_export keeps it.
 BLOCK = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 CONSOLE_MAX_MESSAGES = 20
@@ -1671,13 +1673,21 @@ def render(
     alert_rules: tuple[str, ...] | None = None,
     public: str = "",
     block: str | None = None,
+    width: int | None = None,
 ) -> bytes:
     if (
         output_format not in {"png", "pdf", "pptx"}
         or (output_format != "png" and kind != "page")
+        # A picture names its block and its width together; nothing else has either.
+        or (block is None) != (width is None)
         or (
             block is not None
-            and ((output_format, kind) != ("png", "page") or not BLOCK.fullmatch(block))
+            and (
+                (output_format, kind) != ("png", "page")
+                or not BLOCK.fullmatch(block)
+                or isinstance(width, bool)
+                or width not in BLOCK_WIDTHS
+            )
         )
     ):
         raise ValueError("preview_render_failed")
@@ -1717,6 +1727,7 @@ def render(
                 alert_rules,
                 public=public,
                 block=block,
+                width=width,
             )
         finally:
             browser.close()
@@ -1836,10 +1847,11 @@ def render_page(
     main_console: list[str] | None = None,
     public: str = "",
     block: str | None = None,
+    width: int | None = None,
 ) -> bytes:
     # block names the one block of a page a picture shows, by its place; the
-    # page is drawn as its export at twice the window's scale and only that
-    # block's element is taken.
+    # page is drawn as its export, in a window of the block's own width on its
+    # reader's screen, at twice the scale, and only that block's element is taken.
     # viewport, after_settle and console serve the kit render (jobs/kit_preview):
     # one of its fixed sizes, its measuring script after the shot, and the
     # console's errors. main_console takes the lines proved to come from the
@@ -1862,9 +1874,15 @@ def render_page(
 
     # A chart or map keeps the drawing it measured when the PDF lays the page out
     # again at the paper's width, so a page's window is that width from the start.
-    width = PAPER_WIDTH if (kind, output_format) == ("page", "pdf") else viewport[0]
+    window = (
+        width
+        if block is not None and width is not None
+        else PAPER_WIDTH
+        if (kind, output_format) == ("page", "pdf")
+        else viewport[0]
+    )
     context = browser.new_context(
-        viewport={"width": width, "height": viewport[1]},
+        viewport={"width": window, "height": viewport[1]},
         device_scale_factor=2 if output_format == "pptx" or block is not None else 1,
         color_scheme="dark" if theme == "dark" else "light",
         service_workers="block",
@@ -2156,6 +2174,7 @@ def render_child(
     alert_rules: tuple[str, ...] | None = None,
     timeout_seconds: float = TIMEOUT_SECONDS,
     block: str | None = None,
+    width: int | None = None,
 ) -> bytes:
     with closing(
         child_results(
@@ -2171,6 +2190,7 @@ def render_child(
             alert_rules=alert_rules,
             timeout_seconds=min(TIMEOUT_SECONDS, timeout_seconds),
             block=block,
+            width=width,
         )
     ) as results:
         result = next(results)
@@ -2211,6 +2231,7 @@ def child_results(
     parse: Callable[[bytes], bytes | Exception] | None = None,
     frame_max: int = OUTPUT_MAX_BYTES,
     block: str | None = None,
+    width: int | None = None,
 ) -> Generator[bytes | Exception]:
     # module and parse let the kit render (jobs/kit_preview) run its own child
     # through this same identity, deadline and framing; parse checks its frames.
@@ -2255,6 +2276,7 @@ def child_results(
             "alert_rules": alert_rules,
             **({"targets": targets} if targets is not None else {}),
             **({"block": block} if block is not None else {}),
+            **({"width": width} if width is not None else {}),
         }
     ).encode()
     output_limit = (
@@ -2835,9 +2857,10 @@ if __name__ == "__main__":
                 if data.get("alert_rules") is not None
                 else None,
                 # Positional, as every argument here: the child's public
-                # origin stays empty, and then the picture's block.
+                # origin stays empty, and then the picture's block and width.
                 "",
                 data.get("block"),
+                data.get("width"),
             )
         )
     except Exception as error:

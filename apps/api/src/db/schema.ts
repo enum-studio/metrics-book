@@ -3506,6 +3506,8 @@ export const pageExport = pgTable(
     format: text("format").notNull(),
     /** A picture's one block, by its place `<section>.<block>`; only a PNG has one. */
     block: text("block"),
+    /** A picture's width in pixels, the block's own on the reader's screen; only a PNG has one. */
+    width: integer("width"),
     filters: jsonb("filters").notNull(),
     parameter: text("parameter"),
     theme: text("theme").notNull(),
@@ -3551,6 +3553,10 @@ export const pageExport = pgTable(
     check(
       "page_export_block",
       sql`(${table.format}='png') = (${table.block} is not null) and (${table.block} is null or ${table.block} ~ '^(0|[1-9][0-9]{0,3})[.](0|[1-9][0-9]{0,3})$')`,
+    ),
+    check(
+      "page_export_width",
+      sql`(${table.format}='png') = (${table.width} is not null) and (${table.width} is null or ${table.width} between 160 and 2000)`,
     ),
     check("page_export_theme", sql`${table.theme} in ('light','dark')`),
     check(

@@ -551,6 +551,10 @@ def preview_page(
         codes.PAGES_EXPORT_BLOCK_UNUSED,
         codes.PAGES_EXPORT_BLOCK_UNKNOWN,
         codes.PAGES_EXPORT_BLOCK_LEFT_OUT,
+        codes.PAGES_EXPORT_WIDTH_NEEDED,
+        codes.PAGES_EXPORT_WIDTH_UNUSED,
+        codes.PAGES_EXPORT_WIDTH_INVALID,
+        codes.PAGES_EXPORT_THEME_NEEDED,
     ),
 )
 def export_page(
@@ -569,6 +573,12 @@ def export_page(
             help="The picture's block by its place: <section>.<block>, from 0."
         ),
     ] = None,
+    width: Annotated[
+        int,
+        typer.Option(
+            help="The picture's width in pixels, 160 to 2000; with --png only."
+        ),
+    ] = 1280,
     filters: Annotated[
         list[str] | None,
         typer.Option(
@@ -591,7 +601,9 @@ def export_page(
 
     PDF, PowerPoint and PNG wait for a queued export, then download it.
     --png draws one block as the page shows it, named by --block: 0.1 is the
-    second block of the first section.
+    second block of the first section. It is drawn at --width pixels (default
+    1280) in --theme, at twice that for sharpness, under the block's title, the
+    filters and the period.
     To draw a trend by another step, name it by its first metric:
     --filter trend.net_sales.grain=week.
     To open rows of the second block in the first section, name each by its key:
@@ -643,6 +655,7 @@ def export_page(
         body["parameter"] = parameter
     if block is not None:
         body["block"] = block
+        body["width"] = width
     output = out or Path(f"{Path(path).stem}.{'md' if markdown else format}")
     with csv_destination(output, "--out", format) as target:
         client = remote_client(url)

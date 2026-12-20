@@ -7,7 +7,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Added**
+
+- A block's Download icon opens a menu with **Download image** and **Download CSV**.
+  The image is a PNG of the block as you see it: in your theme, at the block's own
+  width on your screen, twice as sharp. A header above the block carries what a
+  reader needs to read it alone: the block's title (or its section's), the filters as
+  the filter chips say them, and the period with its comparison. It is drawn on the
+  server as you, as a PDF is, so a masked value stays masked in the picture.
+- `mb page export PATH --png --block 0.1 --width 900 --theme dark` saves the same
+  picture. The api takes `format: png` with `block`, `width` (160 to 2000) and
+  `theme`, and refuses a missing or misplaced one with `pages.export_block_needed`,
+  `pages.export_block_unused`, `pages.export_block_unknown`,
+  `pages.export_block_left_out`, `pages.export_width_needed`,
+  `pages.export_width_unused`, `pages.export_width_invalid` or
+  `pages.export_theme_needed`.
 
 ## 0.5.26 (2026-12-19)
 

@@ -409,6 +409,10 @@ pages.export_block_unknown
 pages.export_block_unused
 pages.export_not_yet
 pages.export_off
+pages.export_theme_needed
+pages.export_width_invalid
+pages.export_width_needed
+pages.export_width_unused
 pages.figure_label
 pages.figure_repeated
 pages.fill_layout

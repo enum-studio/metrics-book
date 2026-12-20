@@ -5591,6 +5591,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "width": {
+          "name": "width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "filters": {
           "name": "filters",
           "type": "jsonb",
@@ -5732,6 +5738,10 @@
         "page_export_block": {
           "name": "page_export_block",
           "value": "(\"page_export\".\"format\"='png') = (\"page_export\".\"block\" is not null) and (\"page_export\".\"block\" is null or \"page_export\".\"block\" ~ '^(0|[1-9][0-9]{0,3})[.](0|[1-9][0-9]{0,3})$')"
+        },
+        "page_export_width": {
+          "name": "page_export_width",
+          "value": "(\"page_export\".\"format\"='png') = (\"page_export\".\"width\" is not null) and (\"page_export\".\"width\" is null or \"page_export\".\"width\" between 160 and 2000)"
         },
         "page_export_theme": {
           "name": "page_export_theme",

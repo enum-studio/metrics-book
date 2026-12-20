@@ -3949,6 +3949,7 @@ mb page export [OPTIONS] PATH
 - `--pptx`: Export PowerPoint. Default: `false`.
 - `--png`: Export one block as a picture. Default: `false`.
 - `--block VALUE`: The picture's block by its place: <section>.<block>, from 0.
+- `--width VALUE`: The picture's width in pixels, 160 to 2000; with --png only. Default: `1280`.
 - `--filter VALUE`: Apply name=value; repeat for several values. A bare name= clears the default a dimension filter opens on.
 - `--parameter VALUE`: Entity parameter value.
 - `--theme VALUE`: Export theme. Default: `"light"`.
@@ -3964,7 +3965,7 @@ mb page export sales/overview --markdown --filter country=DK --json
 
 **Refusal codes**
 
-`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `pages.export_not_yet`, `pages.export_off`, `pages.export_block_needed`, `pages.export_block_unused`, `pages.export_block_unknown`, `pages.export_block_left_out`, `usage`.
+`remote.url`, `remote.network`, `remote.protocol`, `remote.redirect`, `remote.refused`, `remote.unauthenticated`, `remote.forbidden`, `remote.not_found`, `remote.rate_limited`, `remote.unavailable`, `auth.missing`, `auth.config`, `auth.storage`, `auth.expired`, `auth.denied`, `auth.timeout`, `auth.key`, `auth.write_uncertain`, `transaction.busy`, `transaction.rollback_failed`, `usage`, `filesystem.error`, `usage.conflict`, `usage.root_option`, `project.unusable`, `project.input_type`, `project.definition_file`, `project.assignments_retired`, `repository.not_found`, `pages.export_not_yet`, `pages.export_off`, `pages.export_block_needed`, `pages.export_block_unused`, `pages.export_block_unknown`, `pages.export_block_left_out`, `pages.export_width_needed`, `pages.export_width_unused`, `pages.export_width_invalid`, `pages.export_theme_needed`, `usage`.
 
 ### `mb page list`
 

@@ -4335,6 +4335,10 @@ export interface components {
         | "pages.export_block_unused"
         | "pages.export_block_unknown"
         | "pages.export_block_left_out"
+        | "pages.export_width_needed"
+        | "pages.export_width_unused"
+        | "pages.export_width_invalid"
+        | "pages.export_theme_needed"
         | "pages.filter_needed"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
@@ -25224,6 +25228,8 @@ export interface operations {
           parameter?: string;
           /** @enum {string} */
           theme?: "light" | "dark";
+          /** @description A PNG's width in pixels, the block's own on the reader's screen, a whole number from 160 to 2000. Sent with format png only. */
+          width?: number;
         };
       };
     };

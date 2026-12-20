@@ -58,9 +58,14 @@ function show(scope: PictureScope | undefined, exports: Page["exports"]) {
     root?.render(
       <PageDefinition.Provider value={page}>
         <PictureScope.Provider value={scope}>
-          <BlockCsv name="Visits" inputs={{}} picture={picture}>
-            <CsvLines headings={["metric", "value"]} lines={[["Visits", 3]]} />
-          </BlockCsv>
+          <div data-block-id="0.1">
+            <BlockCsv name="Visits" inputs={{}} picture={picture}>
+              <CsvLines
+                headings={["metric", "value"]}
+                lines={[["Visits", 3]]}
+              />
+            </BlockCsv>
+          </div>
         </PictureScope.Provider>
       </PageDefinition.Provider>,
     );
@@ -126,6 +131,10 @@ it("queues the block's picture with the page's filters and theme, then saves it"
         )
       : new Response("png", { headers: { "content-type": "image/png" } });
   });
+  // jsdom lays nothing out: the block is 343 pixels wide, a phone's.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    () => ({ width: 343 }) as DOMRect,
+  );
   show(SCOPE, ["pdf", "png"]);
   open();
   const image = document.querySelector<HTMLButtonElement>("[data-image]");
@@ -149,6 +158,8 @@ it("queues the block's picture with the page's filters and theme, then saves it"
   expect(requests[0]?.body).toEqual({
     format: "png",
     block: "0.1",
+    // The block's own width on the reader's screen, and their theme.
+    width: 343,
     filters: { country: "DK", "trend.visits.grain": "week" },
     theme: "dark",
   });

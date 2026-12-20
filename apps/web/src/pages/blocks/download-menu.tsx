@@ -11,6 +11,7 @@ import {
   blockPicture,
   PictureScope,
   PicturedBlock,
+  pictureWidth,
   saveFile,
 } from "./block-image";
 
@@ -70,7 +71,16 @@ export function DownloadMenu({ csv }: { csv: CsvChoice }) {
     setPreparing(true);
     setError(null);
     try {
-      const file = await blockPicture(scope, pictured.place, controller.signal);
+      // The width the reader sees the block at, so the picture lays it out so.
+      const width = pictureWidth(
+        trigger.current?.closest(`[data-block-id="${pictured.place}"]`) ?? null,
+      );
+      const file = await blockPicture(
+        scope,
+        pictured.place,
+        width,
+        controller.signal,
+      );
       if (controller.signal.aborted) return;
       saveFile(file, `${pictured.name}.png`);
       setOpen(false);

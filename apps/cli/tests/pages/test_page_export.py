@@ -190,6 +190,10 @@ def test_png_sends_its_block_and_saves_the_picture(
             "--png",
             "--block",
             "0.1",
+            "--width",
+            "900",
+            "--theme",
+            "dark",
             "--out",
             "visits.png",
             "--json",
@@ -199,5 +203,11 @@ def test_png_sends_its_block_and_saves_the_picture(
     assert Path("visits.png").exists()
     assert export_server[0] == (
         "/api/v1/pages/sales/queued/export",
-        {"format": "png", "theme": "light", "filters": {}, "block": "0.1"},
+        {
+            "format": "png",
+            "theme": "dark",
+            "filters": {},
+            "block": "0.1",
+            "width": 900,
+        },
     )

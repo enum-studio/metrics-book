@@ -22,16 +22,17 @@ from testkit.postgres import Database
 
 from metrics_book_runner.jobs import page_exports
 
-# Two drawn blocks; the second is the picture's. Its download button is the
-# reader's and stays out of the picture, which is the block's own 300 by 120.
+# Two drawn blocks; the second is the picture's. It fills the window, so its
+# width is the width the export asked for, and its download button is the
+# reader's and stays out of the picture.
 PAGE = (
     b'<!doctype html><html><head><link rel="icon" href="data:,"></head>'
     b'<body data-page-settled="passed" style="margin:0;background:#fff">'
     b'<div data-block="kpi_tiles" data-block-id="0.0"'
     b' style="width:500px;height:40px;background:#00f"></div>'
     b'<div data-block="trend" data-block-id="0.1"'
-    b' style="width:300px;height:120px;background:#f00">'
-    b'<button data-screen-only style="display:block;width:300px;height:80px">'
+    b' style="width:100%;height:120px;background:#f00">'
+    b'<button data-screen-only style="display:block;width:100%;height:80px">'
     b"Download</button></div>"
     b"</body></html>"
 )
@@ -86,8 +87,8 @@ def test_a_png_export_saves_its_one_block_at_twice_its_size(
         )
         owner.execute(
             "insert into page_export(id,page,format,block,filters,theme,requested_by,"
-            "connection,datasets,required_filters) values(%s,'sales/overview',"
-            "'png','0.1','{}','dark',%s,'{}','{}','[]')",
+            "connection,datasets,required_filters,width) values(%s,'sales/overview',"
+            "'png','0.1','{}','dark',%s,'{}','{}','[]',343)",
             (export_id, person),
         )
         monkeypatch.setenv("REPORT_PREVIEW_API_URL", api)
@@ -123,7 +124,8 @@ def test_a_png_export_saves_its_one_block_at_twice_its_size(
     }
     with Image.open(io.BytesIO(bytes(file))) as image:
         assert image.format == "PNG"
-        # The block alone, at device scale 2, its button left out: all red.
-        assert image.size == (600, 240)
+        # The block alone, at the width asked for (343) and device scale 2, its
+        # button left out: all red.
+        assert image.size == (686, 240)
         colours = image.convert("RGB").getcolors(maxcolors=4)
-    assert colours == [(600 * 240, (255, 0, 0))]
+    assert colours == [(686 * 240, (255, 0, 0))]

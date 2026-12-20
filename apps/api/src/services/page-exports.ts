@@ -72,6 +72,80 @@ type Sections = PageAnswer["sections"];
 const PLACE_RULE =
   "A PNG draws one block, named by its place on the page as `<section>.<block>`, both counted from 0.";
 
+/** The widths a picture may be drawn at, in pixels: a phone's block to a wide screen's. */
+const WIDTHS = { least: 160, most: 2000 };
+const WIDTH_RULE = `A PNG is drawn at the width of its block on your screen: a whole number of pixels from ${String(WIDTHS.least)} to ${String(WIDTHS.most)}.`;
+
+/** The refusals of a picture's width and theme; undefined where both are as a picture needs. */
+function pictureShape(input: ExportInput) {
+  const refuse = (
+    status: 400,
+    code:
+      | "pages.export_width_needed"
+      | "pages.export_width_unused"
+      | "pages.export_width_invalid"
+      | "pages.export_theme_needed",
+    message: string,
+    field: "width" | "theme",
+    value: string | undefined,
+    rule: string,
+    suggestion: string,
+  ) =>
+    new ServiceError(status, code, message, undefined, {
+      field,
+      ...(value !== undefined && { value }),
+      rule,
+      suggestion,
+    });
+  if (input.format !== "png")
+    return input.width === undefined
+      ? undefined
+      : refuse(
+          400,
+          "pages.export_width_unused",
+          "Only a PNG takes a width; every other format has its own page size.",
+          "width",
+          String(input.width),
+          "width is sent with format png only.",
+          "Leave width out, or send format png.",
+        );
+  if (input.width === undefined)
+    return refuse(
+      400,
+      "pages.export_width_needed",
+      "Name the width to draw the picture at.",
+      "width",
+      undefined,
+      WIDTH_RULE,
+      "Send width, such as 900 for a block that is 900 pixels wide.",
+    );
+  if (
+    !Number.isInteger(input.width) ||
+    input.width < WIDTHS.least ||
+    input.width > WIDTHS.most
+  )
+    return refuse(
+      400,
+      "pages.export_width_invalid",
+      "A picture cannot be drawn at this width.",
+      "width",
+      String(input.width),
+      WIDTH_RULE,
+      `Send a whole number from ${String(WIDTHS.least)} to ${String(WIDTHS.most)}.`,
+    );
+  if (input.theme === undefined)
+    return refuse(
+      400,
+      "pages.export_theme_needed",
+      "Name the theme to draw the picture in.",
+      "theme",
+      undefined,
+      "A PNG is drawn in the theme you read the page in: light or dark.",
+      'Send theme "light" or "dark".',
+    );
+  return undefined;
+}
+
 /** The places of the blocks a PNG may draw, for a refusal's suggestion. */
 const pictured = (
   sections: Sections,
@@ -153,6 +227,8 @@ export type ExportInput = {
   format: "present" | "markdown" | "pdf" | "pptx" | "png";
   /** A PNG's one block, by its place on the page: `<section>.<block>`. */
   block?: string;
+  /** A PNG's width in pixels: the block's own on the reader's screen, 160 to 2000. */
+  width?: number;
   filters?: Record<string, string | string[]>;
   parameter?: string;
   theme?: "light" | "dark";
@@ -548,6 +624,8 @@ export function createPageExports(deps: {
               suggestion: "Leave block out, or send format png.",
             },
           );
+        const shape = pictureShape(input);
+        if (shape !== undefined) throw shape;
         // A sub page exports only when its parent does too.
         if (!(await deps.pageService.allows(principal, "export", page)))
           throw new ServiceError(
@@ -914,9 +992,10 @@ export function createPageExports(deps: {
           // Named columns only: the API holds INSERT on the request columns
           // (migration 0092), and a Drizzle insert lists the rest as DEFAULT.
           await transaction.execute(sql`
-            insert into public.page_export(id,page,format,block,filters,parameter,theme,
+            insert into public.page_export(id,page,format,block,width,filters,parameter,theme,
               requested_by,connection,datasets,required_filters)
             values(${id}::uuid,${concrete},${input.format},${block ?? null},
+              ${block === undefined ? null : (input.width ?? null)},
               ${JSON.stringify(filters)}::jsonb,
               ${input.parameter ?? resolved.value},${input.theme ?? "light"},
               ${principal.id},${JSON.stringify(connection)}::jsonb,
