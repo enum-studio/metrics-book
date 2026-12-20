@@ -323,7 +323,9 @@ def test_device_cli_block_picture_has_its_width_theme_and_header(
             read.status,
             read.text()[:500],
             sorted(file.name for file in screens.root.iterdir()),
-            context.request.get("/api/v1/shell").text()[:1500],
+            re.findall(
+                r'"path":"([^"]+)"', context.request.get("/api/v1/shell").text()
+            ),
         )
         environment = login(page, screens, cli_home)
     saved = cli_home / f"table-{width}-{theme}.png"
