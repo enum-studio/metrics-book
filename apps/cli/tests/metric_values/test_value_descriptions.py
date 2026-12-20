@@ -26,7 +26,7 @@ Model orders {
     label: 'Status' type: 'text' definition: @sql {{ #SOURCE.status }} ;;
   }
   dimension shown_status {
-    label: 'Shown' type: 'text' definition: @sql {{ lower(trim(#SOURCE.status)) }} ;;
+    label: 'Shown' type: 'text' definition: @sql lower(trim({{ #SOURCE.status }})) ;;
   }
   dimension size_band {
     label: 'Size' type: 'text'
@@ -75,7 +75,7 @@ def project(root: Path, values: str = "") -> Path:
         ("{{ #SOURCE.status }}", "status", []),
         ('{{ #SOURCE."status" }}', "status", []),
         (None, "status", []),
-        ("{{ lower(trim(#SOURCE.status)) }}", "status", ["lower", "trim"]),
+        ("lower(trim({{ #SOURCE.status }}))", "status", ["lower", "trim"]),
         ("{{ cast(#SOURCE.status as varchar) }}", "status", []),
         ("{{ coalesce(#SOURCE.status, 'none') }}", "status", []),
     ],
@@ -93,6 +93,8 @@ def test_a_column_passed_through_gives_its_values(
         "{{ #SOURCE.a || #SOURCE.b }}",
         "{{ coalesce(#SOURCE.a, #SOURCE.b) }}",
         "{{ substr(#SOURCE.a, 1, 2) }}",
+        "lower({{ #SOURCE.a }}) || upper({{ #SOURCE.b }})",
+        "cast({{ #SOURCE.a }} as varchar(10)) || cast({{ #SOURCE.b }} as varchar(10))",
     ],
 )
 def test_a_worked_out_dimension_has_no_column(definition: str) -> None:
@@ -125,6 +127,20 @@ def test_a_description_nobody_could_read_is_refused(
 
 def test_only_what_passes_is_used() -> None:
     assert usable({"a": "ok", "b": "", 1: "x"}) == {"a": "ok"}
+
+
+def test_a_yaml_boolean_key_is_the_text_a_page_reads() -> None:
+    assert usable({True: "Yes it is.", False: "No it is not."}) == {
+        "true": "Yes it is.",
+        "false": "No it is not.",
+    }
+    assert problems({True: "Yes it is."}) == []
+
+
+def test_a_column_describes_at_most_200_values() -> None:
+    many = {f"v{each}": "x" for each in range(201)}
+    assert problems(many) != []
+    assert usable(many) == {}
 
 
 def test_a_dimension_reads_the_column_it_passes_through(tmp_path: Path) -> None:
@@ -197,6 +213,23 @@ def test_a_clean_project_has_no_finding(tmp_path: Path) -> None:
         )
         == []
     )
+
+
+def test_a_policy_tag_refuses_the_description_of_its_values(tmp_path: Path) -> None:
+    from metrics_book.checks.policy_tags import findings as tag_findings
+
+    (tmp_path / "access").mkdir()
+    (tmp_path / "access" / "policy_tags.yml").write_text(
+        "tags:\n  pii:\n    description: d\n    applies_when: a\n"
+        "    examples: [e]\n    mask: sha256\n    aggregates: count_only\n"
+    )
+    root = project(tmp_path, "value_descriptions:\n  orders.secret: {A: Hidden.}\n")
+
+    refused = [
+        f for f in tag_findings(root) if "value_descriptions_tagged" in str(f["code"])
+    ]
+
+    assert [str(f["value"]) for f in refused] == ["orders.secret", "orders.secret"]
 
 
 def test_two_sources_are_refused(tmp_path: Path) -> None:

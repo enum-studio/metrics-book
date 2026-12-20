@@ -1,5 +1,5 @@
 import { valueDescription, type ValueNames } from "@metrics-book/charts";
-import { useCallback, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Explained } from "../shell/explained";
 import {
   usePageNameOf,
@@ -40,12 +40,12 @@ const labeller =
 export function usePageLabelOf(): LabelOf {
   const names = usePageValueNames();
   const nameOf = usePageNameOf();
-  return useCallback(labeller(names, nameOf), [names, nameOf]);
+  return useMemo(() => labeller(names, nameOf), [names, nameOf]);
 }
 
 /** The same for a screen that is not a page's own content, such as a filter. */
 export function useLabelOf(): LabelOf {
   const names = useValueNames();
   const nameOf = useNameOf();
-  return useCallback(labeller(names, nameOf), [names, nameOf]);
+  return useMemo(() => labeller(names, nameOf), [names, nameOf]);
 }

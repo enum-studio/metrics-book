@@ -19,15 +19,24 @@ MAX_LENGTH = 300
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 _TEMPLATE = re.compile(r"^\{\{\s*(.+?)\s*\}\}$", re.DOTALL)
-_COLUMN = re.compile(r'^#SOURCE\."?(\w+)"?$')
-_CALL = re.compile(r"^(lower|upper|trim|cast|coalesce)\s*\((.*)\)$", re.DOTALL | re.I)
-_CAST_TYPE = re.compile(r"^(.*?)\s+as\s+\w+(?:\(.*\))?$", re.DOTALL | re.I)
+_COLUMN = re.compile(r'^(?:\{\{\s*)?#SOURCE\."?(\w+)"?(?:\s*\}\})?$')
+_HEAD = re.compile(r"^(lower|upper|trim|cast|coalesce)\s*\(", re.I)
+_CAST_TYPE = re.compile(r"^(.*?)\s+as\s+\w+(?:\(\d+(?:,\s*\d+)?\))?$", re.DOTALL | re.I)
 _LITERAL = re.compile(r"^(?:'[^']*'|-?\d+(?:\.\d+)?|true|false|null)$", re.I)
 
 
 def meta_value_descriptions(meta: Mapping[str, Any]) -> Any:
     """The `value_descriptions` a column's meta holds as written, or None."""
     return meta.get(KEY)
+
+
+# The most values one field describes, as value_names does.
+MAX_VALUES = 200
+
+
+def _key(key: object) -> object:
+    """A stored value as the pages read it: YAML's `true:` is the text "true"."""
+    return str(key).lower() if isinstance(key, bool) else key
 
 
 def text_problem(text: object) -> str | None:
@@ -52,9 +61,12 @@ def problems(declared: object) -> list[tuple[object, str]]:
     if not isinstance(declared, Mapping):
         return [("", "value_descriptions is a map of stored value to description")]
     found: list[tuple[object, str]] = []
-    for key, text in declared.items():
+    if len(declared) > MAX_VALUES:
+        found.append(("", f"A column describes at most {MAX_VALUES} values"))
+    for raw, text in declared.items():
+        key = _key(raw)
         if not isinstance(key, str) or not key:
-            found.append((key, "A stored value is a non-empty text key"))
+            found.append((raw, "A stored value is a non-empty text key"))
         elif (reason := text_problem(text)) is not None:
             found.append((key, reason))
     return found
@@ -65,10 +77,12 @@ def usable(declared: object) -> dict[str, str]:
     left out here: it is refused there."""
     if not isinstance(declared, Mapping):
         return {}
+    if len(declared) > MAX_VALUES:
+        return {}
     return {
         key: text
-        for key, text in declared.items()
-        if isinstance(key, str) and key and text_problem(text) is None
+        for raw, text in declared.items()
+        if isinstance(key := _key(raw), str) and key and text_problem(text) is None
     }
 
 
@@ -89,6 +103,28 @@ def _split(arguments: str) -> list[str]:
     return parts
 
 
+def _call(expression: str) -> tuple[str, str] | None:
+    """The function and the argument text of an expression that is one call of
+    an allowed function, closed by its last character; None otherwise."""
+    head = _HEAD.match(expression)
+    if head is None:
+        return None
+    depth, quoted = 1, False
+    for index in range(head.end(), len(expression)):
+        char = expression[index]
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+            if depth == 0:
+                if index != len(expression) - 1:
+                    return None
+                return head.group(1).lower(), expression[head.end() : index].strip()
+    return None
+
+
 def passes_through(definition: str | None, name: str) -> tuple[str, list[str]] | None:
     """The column a dimension passes through unchanged but for `lower`, `upper`,
     `trim`, `cast` and `coalesce` with literals, and the case changes to apply to
@@ -99,8 +135,8 @@ def passes_through(definition: str | None, name: str) -> tuple[str, list[str]] |
     template = _TEMPLATE.match(definition.strip())
     expression = (template.group(1) if template else definition).strip()
     changes: list[str] = []
-    while (call := _CALL.match(expression)) is not None:
-        function, inner = call.group(1).lower(), call.group(2).strip()
+    while (call := _call(expression)) is not None:
+        function, inner = call
         if function == "cast":
             cast = _CAST_TYPE.match(inner)
             if cast is None:
