@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import {
+  namedReferences,
   percentFormat,
+  valueDescription,
   valueName,
   type NumberBrand,
 } from "@metrics-book/charts";
@@ -403,9 +405,29 @@ export function renderPageMarkdown(
   sections: { title?: string; hint?: string; blocks: string[] }[],
   metrics: Map<string, Definition>,
   stored: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map(),
+  /** What a stored value means, as `describe(value, field)` gives it. */
+  describe: (value: string, field: string) => string | undefined = () =>
+    undefined,
 ) {
   const byText = ([left]: [string, unknown], [right]: [string, unknown]) =>
     left.localeCompare(right);
+  // Only a value whose name differs from the stored value needs saying here.
+  const named = [...stored]
+    .sort(byText)
+    .map(
+      ([field, values]) =>
+        [
+          field,
+          [...values].filter(([value, name]) => name !== value).sort(byText),
+        ] as const,
+    )
+    .filter(([, values]) => values.length > 0);
+  const meanings = [...stored].sort(byText).flatMap(([field, values]) =>
+    [...values].sort(byText).flatMap(([value, name]) => {
+      const text = describe(value, field);
+      return text === undefined ? [] : [[field, value, name, text] as const];
+    }),
+  );
   return (
     [
       `# ${page.title}`,
@@ -429,18 +451,27 @@ export function renderPageMarkdown(
               .join("\n"),
           ]
         : []),
-      ...(stored.size
+      ...(named.length
         ? [
             "## Stored values",
             "This page shows names. A filter or a query takes the stored value.",
-            [...stored]
-              .sort(byText)
+            named
               .map(
                 ([field, values]) =>
-                  `- \`${field}\`: ${[...values]
-                    .sort(byText)
+                  `- \`${field}\`: ${values
                     .map(([value, name]) => `${cell(name)} is ${code(value)}`)
                     .join(", ")}`,
+              )
+              .join("\n"),
+          ]
+        : []),
+      ...(meanings.length
+        ? [
+            "## What values mean",
+            meanings
+              .map(
+                ([field, value, name, text]) =>
+                  `- \`${field}\` ${cell(name)} (${code(value)}): ${cell(text)}`,
               )
               .join("\n"),
           ]
@@ -655,7 +686,11 @@ export function createPageMarkdown(deps: Deps) {
       if (typeof value !== "string" && typeof value !== "boolean") return value;
       const held = String(value);
       const name = valueName(held, field, page.value_names);
-      if (name !== held) {
+      // A value with a description is listed too, so its meaning is.
+      if (
+        name !== held ||
+        valueDescription(held, field, page.value_names) !== undefined
+      ) {
         const into = blockNames.getStore() ?? stored;
         const values = into.get(field) ?? new Map<string, string>();
         into.set(field, values.set(held, name));
@@ -3080,17 +3115,22 @@ export function createPageMarkdown(deps: Deps) {
         throw error;
       }
     }
-    /** The text with the definition of every metric it names or links. */
+    /**
+     * The text with the definition of every metric it names or links, each
+     * link read as the metric's name: the definitions below give its key.
+     */
     async function defined(
       text: string,
       named: { dataset: string; metric: string }[],
     ): Promise<NonNullable<Rendered>> {
+      const labels = new Map<string, string>();
       for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
         const name = match[1];
         if (!name) continue;
         const detail = await read(() =>
           deps.catalog.getMetric(principal, { name }),
         );
+        if (detail.label) labels.set(name, detail.label);
         if (detail.dataset) {
           const ref = { dataset: detail.dataset, metric: detail.name };
           named.push(ref);
@@ -3101,7 +3141,10 @@ export function createPageMarkdown(deps: Deps) {
         ref,
         detail: await metric(ref),
       }));
-      return { text, definitions };
+      return {
+        text: namedReferences(text, (key) => labels.get(key)),
+        definitions,
+      };
     }
     /** A hint as a quote, or null when it links a metric this reader may not see. */
     async function readHint(hint: string | undefined): Promise<Rendered> {
@@ -3322,6 +3365,7 @@ export function createPageMarkdown(deps: Deps) {
       sections,
       metrics,
       stored,
+      (value, field) => valueDescription(value, field, page.value_names),
     );
     if (anonymous) {
       const length = Buffer.byteLength(markdown);

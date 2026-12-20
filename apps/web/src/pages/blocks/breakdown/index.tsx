@@ -19,6 +19,7 @@ import { usePageMetricDescriptors, type PageViewer } from "../../viewer";
 import { BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { breakdownRead } from "./data";
+import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf } from "../../value-names";
 import "./breakdown.css";
 
@@ -240,6 +241,7 @@ function Parts({
 }) {
   const values = parts.map((part) => part.value);
   const nameOf = usePageNameOf();
+  const labelOf = usePageLabelOf();
   if (values.every((value) => value === null))
     return (
       <p className="text-meta text-ink-secondary">No values in this period.</p>
@@ -292,7 +294,7 @@ function Parts({
               className="kpi-part-name"
               title={nameOf(part.category, field)}
             >
-              {nameOf(part.category, field)}
+              {labelOf(part.category, field, { alone: true })}
             </span>
             {form !== "stack" && (
               <span

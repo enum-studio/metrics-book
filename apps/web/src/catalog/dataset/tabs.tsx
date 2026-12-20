@@ -5,6 +5,7 @@ import { PolicyTags } from "../../shell/policy-tags";
 import { fieldType, readable, sentence } from "../../shell/text";
 import { words } from "../formula/formula";
 import { FieldName } from "./field-name";
+import { ValueMeanings } from "./value-meanings";
 import type { Dataset, Model } from "./queries";
 import { DATASET_TABS, type DatasetTab } from "../../url-state";
 import { ShortText } from "../short-text";
@@ -98,6 +99,7 @@ export function FieldsTab({
                           {field.primary_key && <span>Primary key</span>}
                           {field.hidden && <span>Hidden</span>}
                         </span>
+                        <ValueMeanings model={model} field={field} />
                       </span>,
                       fieldType(field.type ?? "unknown"),
                       <PolicyTags

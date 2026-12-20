@@ -19,6 +19,7 @@ import { ReportFrame } from "../../reports/report";
 import { DataRow, DataTable } from "../../shell/data-table";
 import { LINK_CARD_TARGET } from "../../shell/link-card";
 import { Breadcrumbs, catalogCrumb, TechnicalName } from "../../shell/page";
+import { ShortText } from "../short-text";
 import {
   EmptyState,
   ErrorState,
@@ -324,7 +325,9 @@ export default function ReportDefinition() {
           <h1 className="page-title">{data.label}</h1>
           <ResourceMeta kind="report" target={data.path} label={data.label} />
           {data.description !== "" && (
-            <p className="page-note">{data.description}</p>
+            <p className="page-note">
+              <ShortText text={data.description} />
+            </p>
           )}
         </div>
         <KindLink

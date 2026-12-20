@@ -13205,6 +13205,9 @@ export interface operations {
                 policy_tags_unfit?: string[];
                 primary_key: boolean;
                 type: string | null;
+                value_descriptions?: {
+                  [key: string]: string;
+                };
               }[];
               from_template: boolean;
               id: string;
@@ -17772,7 +17775,7 @@ export interface operations {
               } | null;
               position: number;
               /** @enum {string} */
-              state: "ok" | "moved_or_removed" | "hidden";
+              state: "ok" | "hidden";
               target: string;
             }[];
             revision: string;
@@ -18557,7 +18560,7 @@ export interface operations {
         content: {
           "application/json": {
             folders: {
-              /** @description Saved items in this folder and every folder below it, including ones no longer available. */
+              /** @description Saved items in this folder and every folder below it that the person may open. */
               count: number;
               /** Format: uuid */
               id: string;
@@ -18600,8 +18603,8 @@ export interface operations {
               } | null;
               name: string | null;
               position: number;
-              /** @enum {string} */
-              state: "ok" | "moved_or_removed";
+              /** @constant */
+              state: "ok";
               target: string;
             }[];
             pinned_count: number;
@@ -18850,7 +18853,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description Saved items in this folder and every folder below it, including ones no longer available. */
+            /** @description Saved items in this folder and every folder below it that the person may open. */
             count: number;
             /** Format: uuid */
             id: string;
@@ -19006,7 +19009,7 @@ export interface operations {
         content: {
           "application/json": {
             folder: {
-              /** @description Saved items in this folder and every folder below it, including ones no longer available. */
+              /** @description Saved items in this folder and every folder below it that the person may open. */
               count: number;
               /** Format: uuid */
               id: string;
@@ -19296,7 +19299,7 @@ export interface operations {
         };
         content: {
           "application/json": {
-            /** @description Saved items in this folder and every folder below it, including ones no longer available. */
+            /** @description Saved items in this folder and every folder below it that the person may open. */
             count: number;
             /** Format: uuid */
             id: string;
@@ -25094,6 +25097,9 @@ export interface operations {
             title: string;
             value_names?: {
               [key: string]: {
+                descriptions?: {
+                  [key: string]: string;
+                };
                 /** @constant */
                 key?: true;
                 names?: {
@@ -29809,6 +29815,9 @@ export interface operations {
             };
             value_names?: {
               [key: string]: {
+                descriptions?: {
+                  [key: string]: string;
+                };
                 /** @constant */
                 key?: true;
                 names?: {

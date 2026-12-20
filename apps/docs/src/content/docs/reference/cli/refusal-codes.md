@@ -274,6 +274,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.undeclared` | current |
 | `policy_tags.unplaced_dimension` | current |
 | `policy_tags.upstream_untagged` | current |
+| `policy_tags.value_descriptions_tagged` | current |
 | `policy_tags.value_names_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
 | `metric_values.rows_unknown_model` | current |
@@ -798,6 +799,14 @@ and add a line under Changes. Do not delete the row.
 | `usage.root_option` | current |
 | `usage.unknown_help_topic` | current |
 | `usage` | current |
+| `value_descriptions.hidden` | current |
+| `value_descriptions.key_collision` | current |
+| `value_descriptions.not_text` | current |
+| `value_descriptions.shape` | current |
+| `value_descriptions.text` | current |
+| `value_descriptions.two_sources` | current |
+| `value_descriptions.unknown_field` | current |
+| `value_descriptions.unquoted_key` | current |
 | `verify.baseline_unreadable` | current |
 | `verify.budget` | current |
 | `verify.doctor` | current |
@@ -996,6 +1005,31 @@ metrics share. A metric whose value the tag leaves open, such as a total under
 for that metric's targets, with the tag. It puts today's SQL of the plan mart in
 an `int_` model, with the tests on its targets, and selects the mart from it, so
 `mb check` can trace the new column.
+
+`policy_tags.value_descriptions_tagged`: field
+`<file>:<model>.<column>.meta.value_descriptions` or
+`semantic/metric_values.yml:value_descriptions.<dimension>`. The descriptions
+name values a policy tag masks, and they reach readers of a page as written. The
+suggestion is to remove them.
+
+`value_descriptions.shape`: field `semantic/metric_values.yml:value_descriptions.<model.field>[.<key>]`
+for a declaration there, or `<file>:<model>.<column>[.<key>]` for a dbt column's
+`meta.value_descriptions`. A value
+description is a map of stored value to text, and a stored value is a non-empty
+text key. `value_descriptions.text`: the text is empty, over 300 characters,
+holds a control character, line break or invisible direction mark, or has space
+around it.
+`value_descriptions.unknown_field` and `value_descriptions.not_text`: the
+declaration in `semantic/metric_values.yml` names no dimension, or one that is
+not text or true/false. `value_descriptions.two_sources`: the dimension passes a
+dbt column through that already has `meta.value_descriptions`; the suggestion is
+to remove the semantic declaration or move its values to the column.
+`value_descriptions.key_collision`: two keys of a column read the same once the
+dimension's `lower`, `upper` or `trim` is applied and say different things; the
+message names both. `value_descriptions.hidden`: a declaration for a hidden
+dimension, whose values never show. `value_descriptions.unquoted_key`: a key
+YAML reads as a boolean (`yes`, `no`, `on`, `off`, `true`, `false`); write it in
+quotes.
 
 `policy_tags.value_names_tagged`: field
 `semantic/metric_values.yml:value_names.<dimension>`, value the dimension. The
@@ -1247,6 +1281,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 - 2026-12-16: `pages.fill_layout` added. A page with `layout: fill` fills the window
   with one `custom` block, or one `map` with `places` or `draw`, so it holds no other block or section, no section
   title, no hint but the page's own, and no `width`.
+- 2026-12-20: `value_descriptions.shape`, `value_descriptions.text`,
+  `value_descriptions.unknown_field`, `value_descriptions.not_text`,
+  `value_descriptions.two_sources`, `value_descriptions.key_collision`,
+  `value_descriptions.hidden`, `value_descriptions.unquoted_key` and
+  `policy_tags.value_descriptions_tagged` added for value descriptions on dbt columns and in `metric_values.yml`.
 - 2026-12-16: `policy_tags.value_names_tagged` added. `mb check` refuses
   `value_names` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the names are sent with the page unmasked.

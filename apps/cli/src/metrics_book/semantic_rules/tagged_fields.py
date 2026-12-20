@@ -292,6 +292,10 @@ class TaggedFields:
                 return [self._every_column(owner)]
         return metrics or None
 
+    def column_of(self, model: str, name: str) -> DbtColumn | None:
+        """The dbt column a model's mart declares by that name, or None."""
+        return self.marts.get(self._mart(model), {}).get(name.lower())
+
     def _model(self, name: str) -> AmlBlock | None:
         return self.models.get(name) or self.models.get(name.lower())
 

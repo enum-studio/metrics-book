@@ -811,7 +811,7 @@ it("tells a capped map's total as a lower bound", async () => {
   expect(text).toContain("of more than 5,000 points by net_sales.");
 });
 
-it("writes a hint as a quote under the title or above the block it explains", async () => {
+it("writes a hint as a quote under the title or above the block it explains, its links as names", async () => {
   const { markdown } = reader();
   const text = await markdown(principal, {
     ...page,
@@ -829,8 +829,10 @@ it("writes a hint as a quote under the title or above the block it explains", as
   });
   expect(text).toMatch(/^# .+\n[^>]*\n> Read it monthly\.\n/u);
   expect(text).toContain(
-    "## Sales\n\n> First line.\n>\n> Second, on [[net_sales]].\n\nShown prose\n\n> Before VAT.\n\n|",
+    "## Sales\n\n> First line.\n>\n> Second, on Net sales.\n\nShown prose\n\n> Before VAT.\n\n|",
   );
+  expect(text).not.toContain("[[");
+  // The definitions below still give the key a name stands for.
   expect(text.match(/- net_sales \(`/g)).toHaveLength(1);
 });
 
@@ -3700,6 +3702,57 @@ it("writes a value's name in a pivot, and the stored value once for an agent's f
     "- `products.category`: Gifts & Cards is `gift_card`, Running Shoes is `running_shoes`",
   );
   expect(text).not.toContain("`countries.country`");
+});
+
+it("says what a shown value means under its own heading, for the values the page showed", async () => {
+  const { markdown, dependencies } = reader();
+  dependencies.queries.queryDataset = () =>
+    cutAnswer(
+      ["country", "category", "net_sales"],
+      [
+        ["DK", "gift_card", "4"],
+        ["DK", "tv", "2"],
+      ],
+      2,
+    );
+  const text = await markdown(principal, {
+    ...page,
+    value_names: {
+      "products.category": {
+        names: { gift_card: "Gifts & Cards" },
+        descriptions: {
+          gift_card: "A card that buys anything in the shop.",
+          tv: "Any screen, counted in [[net_sales]].",
+          unseen: "Never shown on this page.",
+        },
+      },
+    },
+    sections: [
+      {
+        blocks: [
+          {
+            pivot: {
+              rows: "countries.country",
+              columns: "products.category",
+              metrics: [ref],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).toContain("## What values mean");
+  expect(text).toContain(
+    "- `products.category` Gifts & Cards (`gift_card`): A card that buys anything in the shop.",
+  );
+  expect(text).toContain(
+    "- `products.category` Tv (`tv`): Any screen, counted in Net sales.",
+  );
+  expect(text).not.toContain("[[");
+  expect(text).not.toContain("Never shown");
+  expect(text).toContain(
+    "- `products.category`: Gifts & Cards is `gift_card`, Tv is `tv`",
+  );
 });
 
 it("lists no stored value of a block that was refused", async () => {
