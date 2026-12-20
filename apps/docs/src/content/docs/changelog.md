@@ -7,6 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
+
 **What changes without a choice**
 
 - On a phone, a pivot lists each row's values under its name, each beside its column's

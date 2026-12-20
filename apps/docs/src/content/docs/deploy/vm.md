@@ -389,7 +389,7 @@ before it reads anything.
 ## Public sample demo
 
 Follow the [public demo runbook](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/public-demo.md).
-It builds from a local wheel and requires sample-only data on a fresh volume.
+`stack/dev/demo.sh deploy <version>` builds each release's demo from the published wheel with sample-only data on fresh volumes, checks it as an anonymous visitor, then switches the edge to it.
 Remake a public demo for each upgrade; do not upgrade its existing warehouse.
 
 ## Early access cloud warehouses
