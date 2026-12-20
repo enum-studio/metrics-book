@@ -84,6 +84,6 @@ test("reads a metric link in a description as a name", () => {
     "orders.status": { descriptions: { open: "Counted in [[open_orders]]." } },
   };
   expect(valueDescription("open", "orders.status", fields)).toBe(
-    "Counted in Open Orders.",
+    "Counted in Open orders.",
   );
 });

@@ -79,6 +79,7 @@ def project(root: Path, values: str = "") -> Path:
         ("lower(trim({{ #SOURCE.status }}))", "status", ["lower", "trim"]),
         ("{{ cast(#SOURCE.status as varchar) }}", "status", []),
         ("{{ coalesce(#SOURCE.status, 'none') }}", "status", []),
+        ("{{ #SOURCE.status }}::text", "status", []),
     ],
 )
 def test_a_column_passed_through_gives_its_values(
@@ -313,10 +314,8 @@ def test_a_bad_key_in_a_column_is_refused_with_its_own_code(tmp_path: Path) -> N
     models.write_text(
         DBT.replace(
             "            Open: Nothing has shipped yet.\n",
-            "            Open: Nothing has shipped yet.\n"
-            "            yes: Said yes.\n"
-            "            1: A number.\n",
-        )
+            "            Open: Nothing has shipped yet.\n            true: Said yes.\n",
+        ).replace("value_descriptions: {A: hidden}", "value_descriptions: [A]")
     )
 
     refused = {str(f["code"]): f for f in findings(root)}
