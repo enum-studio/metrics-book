@@ -30,6 +30,19 @@ vi.mock("../../../api/client", async (importOriginal) => {
   };
 });
 
+/** What a drawn table hands its script, each time it draws. */
+const drawn = vi.hoisted(() => ({ given: [] as Record<string, unknown>[] }));
+vi.mock("../drawn-marks", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../drawn-marks")>();
+  return {
+    ...original,
+    DrawnMarks(props: Record<string, unknown>) {
+      drawn.given.push(props);
+      return <div data-drawn />;
+    },
+  };
+});
+
 const KEY = "table.orders.country.by";
 type Row = [string, number | null, number | null];
 /** Net sales and the return rate this period, and a year earlier, by split. */
@@ -109,6 +122,7 @@ function answerTo({ filters }: Asked) {
 }
 afterEach(() => {
   close();
+  drawn.given.length = 0;
   served.asked.length = 0;
   served.maskBefore = false;
 });
@@ -396,4 +410,69 @@ it("offers no buttons for one split", async () => {
   await open("", { ...TABLE, splits: [country] });
   expect(splits()).toEqual([]);
   expect(headings()[0]).toBe("Country");
+});
+
+type Drawn = {
+  data: {
+    rows: Record<string, unknown>[];
+    columns: { name: string; kind: string; heading: string }[];
+    totals?: Record<string, unknown>;
+    csv: string;
+  };
+  chosen: Record<string, unknown>;
+  choices: Record<string, { options?: { value: string }[] }>;
+  choose: (name: string, value: unknown) => string | undefined;
+};
+const lastDrawn = () => drawn.given.at(-1) as Drawn;
+
+it("draws a table's marks by its script inside the table, which keeps its switches, search and change", async () => {
+  await open("", { ...TABLE, draw: "bars", code: { text: "draw()" } });
+  // The table's own controls stand above the drawing; its grid does not.
+  expect(splits().map((each) => each.textContent)).toEqual([
+    "Country",
+    "Campaign",
+  ]);
+  expect(
+    document.querySelector("[data-block=table] input[type=search]"),
+  ).not.toBeNull();
+  expect(
+    document.querySelector("[data-block=table] [data-drawn]"),
+  ).not.toBeNull();
+  expect(document.querySelector("[data-block=table] .data-row")).toBeNull();
+  const first = lastDrawn();
+  expect(first.chosen).toMatchObject({ split: "orders.country" });
+  expect(first.choices.split?.options?.map((each) => each.value)).toEqual([
+    "orders.country",
+    "orders.campaign",
+  ]);
+  // Every row, in the table's order, with each metric's change on last year.
+  expect(first.data.rows.map((row) => row["orders.country"])).toEqual([
+    "Denmark",
+    "Sweden",
+    "Malta",
+    "Norway",
+  ]);
+  expect(
+    first.data.columns.filter((each) => each.kind === "change"),
+  ).toHaveLength(2);
+  expect(first.data.totals).toBeDefined();
+  expect(first.data.csv).toBe("/api/v1/query-results/result.csv");
+  // A choice made on the drawing is the table's own, in its address.
+  act(() => {
+    expect(first.choose("split", "orders.campaign")).toBeUndefined();
+  });
+  await settle();
+  expect(
+    splits().find((each) => each.getAttribute("aria-pressed") === "true")
+      ?.textContent,
+  ).toBe("Campaign");
+  expect(lastDrawn().data.rows.map((row) => row["orders.campaign"])).toEqual([
+    "Spring",
+  ]);
+  expect(first.choose("colour", "red")).toBe(
+    'This block offers no choice "colour"; it offers split, sort, direction.',
+  );
+  expect(first.choose("split", "orders.city")).toBe(
+    '"orders.city" is not one of the values split takes.',
+  );
 });

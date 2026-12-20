@@ -1362,8 +1362,8 @@ metric by the row and the part at once, with the column's own `where`. It refuse
 one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
 such join (`pages.table_breakdown_fan_out`), the rows' own dimension
 (`pages.table_breakdown_same`), a column limited by the part's own field
-(`pages.where_is_breakdown`), and `segments`, `actions`, `draw`, a dimension
-column, a metric of another dataset than the table's, or no metric column
+(`pages.where_is_breakdown`), and `segments`, `actions`, a dimension column,
+a metric of another dataset than the table's, or no metric column
 (`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
@@ -1578,8 +1578,12 @@ compute the expression in the dbt mart and point the dimension at the column.
 On a deployed stack, `mb pages plan` says the same: `dated_sql.kept` is
 false, and each query's `sql_kept` says how long its SQL is kept.
 
-Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
-`blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`
+Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw its shared data with
+`blocks/step_chart.js`. A drawn `table` keeps its own switches, search, notes,
+CSV, (?) and large view, and its script draws only the rows: it reads the
+reader's choices in `Anfra.block.chosen`, makes one from a click with
+`mb.choose(name, value)` and fits its height with `mb.fit()`
+(`mb help reports`). Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`

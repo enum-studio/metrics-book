@@ -14,6 +14,30 @@ works around its drawing, and that a core feature added later never breaks a
 drawing a project already has. A drawn block is as easy to use as the built-in
 one and has every feature it has, out of the box.
 
+## Where this ends: one way to draw
+
+Decided 20 December 2026: in the end every visual in the core follows this
+structure. A block's marks are always a drawing on the same contract; the
+core's own charts, tables and tiles become templates drawn on it, the same way
+a project's drawing is. A project picks a template or writes its own, and both
+get exactly the same frame, data, choices and guarantees. There is one way of
+doing things in the core, so a template proves the contract every day, and a
+gap in the contract is a gap in the core's own drawing, found at once. Client
+projects (the first is the one that asked for this) adopt the approach once
+the core has moved over.
+
+So each stage below also moves the core's own drawing of that block onto the
+contract, once the contract carries everything the block's marks need.
+
+One contract, two places to run it. A project's script is untrusted and runs in
+the sandboxed frame. The core's own templates are trusted code that ships with
+the app, so they run in the page against the same contract object: a frame per
+block would cost memory and load time on every page, and would break find in
+page, keyboard order and text selection across blocks. Same data, same
+choices, same `mb` calls, same tests; only the sandbox differs. Exports keep
+their native forms (a PowerPoint table stays a table) where a template says how
+its marks export.
+
 ## The principle
 
 **The block draws its frame; the script draws its marks.**
@@ -54,9 +78,11 @@ Three things follow:
 `inputs`. Added:
 
 - `Anfra.block.chosen`: the reader's choices this block holds, by name (for a
-  table `{split: "orders.country", open: ["Footwear"]}`, for a trend
-  `{step: "week", metric: 0}`), and the choices it offers, so a script that
-  draws its own control for one knows the options.
+  table `{split: "orders.country", open: ["Footwear"], sort: "net_sales",
+  direction: "desc"}`, for a trend `{step: "week", metric: 0}`), and
+  `Anfra.block.choices`, the values each choice takes
+  (`{split: {options: [{value, label}]}, open: {by: "orders.city"}}`), so a
+  script that draws its own control for one knows the options.
 - `mb.choose(name, value)`: asks the host to make a choice the block offers,
   from a reader's click on a mark (a bar opens its parts, a legend entry picks
   the metric). The host checks the value against what the block offers, writes
@@ -201,11 +227,10 @@ Each stage is one pull request that leaves every drawn block working.
 4. **Guide and list blocks.** Bridge and drivers data, figures for equation,
    areas and metrics, links and meanings for the rest; alerts and records with
    their empty states and the action form.
-
-5. **The sample shop shows what a drawing can be.** Once the stages above are in, the demo
-   holds, for each block kind, at least one drawing a
-   person would not expect from a BI tool, built only on the contract and the
-   guide, so it doubles as their worked example. Each answers its page's
+5. **The sample shop shows what a drawing can be.** Once the stages above are
+   in, the demo holds, for each block kind, at least one drawing a person would
+   not expect from a BI tool, built only on the contract and the guide, so it
+   doubles as their worked example. Each answers its page's
    question better than the built-in drawing would, uses the block's switches
    and its marks' interactions (`mb.choose`, `mb.rows`), and passes the same
    tests as the built-in. No pie charts.
@@ -213,10 +238,6 @@ Each stage is one pull request that leaves every drawn block working.
 Every stage: page rule tests, a web test per feature on a drawn block, one
 drawn block of each kind in the sample shop, pictures at 1920 and 375 in light
 and dark, the guide's section for that block, and the contract tests.
-
-Each wave: page rule tests, a web test per feature on a drawn block, a page in
-the sample shop drawn for every kind, pictures at 1920 and 375 in light and
-dark, and the guide's section for that block.
 
 ## Acceptance
 

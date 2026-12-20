@@ -9,8 +9,16 @@ import {
   type Confirm,
 } from "../../../reports/calls";
 import type { BlockProps } from "../types";
+import {
+  choiceRefusal,
+  DRAWING_CONTRACT,
+  FIT_LEAST,
+  FIT_MOST,
+  type DrawnChoices,
+} from "../drawn-marks";
 
 export { pageOpener };
+export type { DrawnChoices, Offered } from "../drawn-marks";
 
 export const runBlockAction = (
   actions: readonly string[],
@@ -68,14 +76,22 @@ export function blockPlugin(
     /** The actions this reader may run, of those the page declares. */
     offered?: readonly string[];
   } = {},
+  drawn: DrawnChoices & {
+    /** Takes the height the drawing asks for; absent, the frame keeps its own. */
+    fit?: (height: number) => void;
+  } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
+  const { chosen = {}, choices = {}, choose, fit } = drawn;
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
     ...props,
     data,
     actions: offered,
+    contract: DRAWING_CONTRACT,
+    chosen,
+    choices,
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
@@ -113,6 +129,41 @@ export function blockPlugin(
           frame: true,
           handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
         },
+        // A choice is the reader's: it takes their click on the drawing, as
+        // opening a page does, and the block decides it as its own buttons.
+        choose: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request) || typeof request.name !== "string")
+              throw forbidden("A choice needs a name and a value");
+            if (!(request.name in choices) || choose === undefined)
+              throw forbidden(choiceRefusal(choices, request.name));
+            if (!arrived() || !navigator.userActivation.isActive)
+              throw forbidden(
+                "A choice requires transient user activation on the page",
+              );
+            const refused = choose(request.name, request.value);
+            if (refused !== undefined) throw forbidden(refused);
+            return true;
+          },
+        },
+        fit: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (
+              !record(request) ||
+              typeof request.height !== "number" ||
+              !Number.isFinite(request.height)
+            )
+              throw forbidden("A fit needs a height in pixels");
+            const height = Math.min(
+              FIT_MOST,
+              Math.max(FIT_LEAST, Math.ceil(request.height)),
+            );
+            fit?.(height);
+            return height;
+          },
+        },
       },
       middleware: [
         {
@@ -140,8 +191,11 @@ export function blockPlugin(
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
+      const choose = (name, value) => context.call("block.choose", {name, value});
+      // The drawing's own height, unless it names one: the body holds what it drew.
+      const fit = height => context.call("block.fit", {height: typeof height === "number" ? height : context.window.document.body.scrollHeight});
       const data = ${settings};
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, contract: data.contract });
       context.provide({ ...data, action, open });
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

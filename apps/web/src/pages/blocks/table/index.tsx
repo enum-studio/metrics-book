@@ -108,6 +108,13 @@ import {
   rowFilters,
 } from "./data";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
+import {
+  choiceRefusal,
+  drawingScript,
+  offeredValue,
+  type Offered,
+} from "../drawn-marks";
+import { DrawnTable } from "./drawn";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
@@ -171,6 +178,8 @@ function SplitTable({
   ...props
 }: BlockProps & Pick<ReturnType<typeof useTableSplit>, "splits" | "choose">) {
   const { inputs, filters, parameter, place } = props;
+  // A table its page's script draws keeps everything around its rows.
+  const script = drawingScript(inputs);
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
@@ -345,6 +354,24 @@ function SplitTable({
   // reader does not jump.
   const box = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<number>();
+  const pickSplit = (rows: string) => {
+    if (rows === inputs.rows || choose === undefined) return;
+    setHeld(box.current?.offsetHeight);
+    setBlankToggled(false);
+    // A search and a page are of these rows, and so is a sort by the column
+    // that names them; one by a number carries over.
+    choose(rows, [
+      `${prefix}search`,
+      `${prefix}segment`,
+      `${prefix}page`,
+      `${prefix}open`,
+      `${prefix}openall`,
+      `${prefix}closed`,
+      ...(sortColumn === undefined || sortColumn.kind === "dimension"
+        ? [`${prefix}sort`, `${prefix}direction`]
+        : []),
+    ]);
+  };
   const buttons =
     splits.length > 1 && choose !== undefined ? (
       <div className="edge-strip">
@@ -363,23 +390,7 @@ function SplitTable({
                 aria-pressed={rows === inputs.rows}
                 onFocus={revealFocusedSplit}
                 onClick={() => {
-                  if (rows === inputs.rows) return;
-                  setHeld(box.current?.offsetHeight);
-                  setBlankToggled(false);
-                  // A search and a page are of these rows, and so is a sort by
-                  // the column that names them; one by a number carries over.
-                  choose(rows, [
-                    `${prefix}search`,
-                    `${prefix}segment`,
-                    `${prefix}page`,
-                    `${prefix}open`,
-                    `${prefix}openall`,
-                    `${prefix}closed`,
-                    ...(sortColumn === undefined ||
-                    sortColumn.kind === "dimension"
-                      ? [`${prefix}sort`, `${prefix}direction`]
-                      : []),
-                  ]);
+                  pickSplit(rows);
                 }}
               >
                 <Explained meaning={meanings.dimension(rows, name)}>
@@ -530,8 +541,11 @@ function SplitTable({
   const pageCount = `Page ${String(current + 1)} of ${String(last + 1)} · ${rowCount}`;
   const offset = current * size;
   const pageRows = sorted.slice(offset, offset + size);
+  // A drawing reads every row, so it reads every row's records.
   const keys = (
-    sort.startsWith("record:") || print !== null ? selected : pageRows
+    sort.startsWith("record:") || print !== null || script !== undefined
+      ? selected
+      : pageRows
   ).map((row) => text(row[key]));
   const recordColumns = declared.filter((column) => column.kind === "record");
   const reads = [
@@ -1152,6 +1166,164 @@ function SplitTable({
       .filter((line) => line !== undefined)
       .join(" ") || undefined;
   const loadingRecords = records.some((record) => record.isLoading);
+  const drawing =
+    script === undefined
+      ? null
+      : (() => {
+          // What the reader may choose here, as the table's own controls offer it.
+          const offered: Record<string, Offered> = {};
+          const chosen: Record<string, unknown> = {
+            sort,
+            direction: descending ? "desc" : "asc",
+          };
+          if (splits.length > 1 && choose !== undefined) {
+            offered.split = {
+              options: splits.map(({ rows, button }) => ({
+                value: rows,
+                label: button ?? label(rows),
+              })),
+            };
+            chosen.split = inputs.rows;
+          } else if (choices.length > 1) {
+            offered.segment = {
+              options: choices.map((entry) => ({
+                value: entry.value,
+                label: entry.title,
+              })),
+            };
+            chosen.segment = segment;
+          }
+          offered.sort = {
+            options: declared.flatMap((column, index) =>
+              withheld(column) !== undefined
+                ? []
+                : [
+                    {
+                      value: sortName(column, index),
+                      label: heading(column, index),
+                    },
+                  ],
+            ),
+          };
+          offered.direction = {
+            options: [
+              { value: "asc", label: "Ascending" },
+              { value: "desc", label: "Descending" },
+            ],
+          };
+          if (breakdown !== undefined) {
+            offered.open = { by: breakdown.by };
+            offered.openAll = {
+              options: [
+                { value: "true", label: "Open all" },
+                { value: "false", label: "Close all" },
+              ],
+            };
+            chosen.open = byRecord.filter(isOpen).map((row) => text(row[key]));
+            chosen.openAll = allOpen;
+          }
+          if (inputs.search === true) chosen.search = term;
+          const pick = (name: string, value: unknown): string | undefined => {
+            const given = offered[name];
+            if (given === undefined) return choiceRefusal(offered, name);
+            if (name === "open") {
+              const row = byRecord.find((each) => text(each[key]) === value);
+              if (row === undefined)
+                return "Open a row by the key of one of the rows drawn.";
+              toggle(row);
+              return undefined;
+            }
+            const asked = typeof value === "boolean" ? String(value) : value;
+            if (!offeredValue(given, asked))
+              return `${JSON.stringify(value)} is not one of the values ${name} takes.`;
+            const at = String(asked);
+            if (name === "split") pickSplit(at);
+            else if (name === "segment") set({ segment: at, page: undefined });
+            else if (name === "sort") set({ sort: at, page: undefined });
+            else if (name === "direction") set({ direction: at });
+            else {
+              setBlankToggled(false);
+              set({
+                open: undefined,
+                closed: undefined,
+                openall: at === "true" ? "1" : undefined,
+              });
+            }
+            return undefined;
+          };
+          // A number withheld from this reader leaves its column out of the
+          // drawing, which is told so, as the table blanks it.
+          const hidden = declared.filter(
+            (column) => withheld(column) !== undefined,
+          );
+          const away = new Set(hidden.map((column) => column.name));
+          const kept = (values: Readonly<Record<string, unknown>>) =>
+            Object.fromEntries(
+              Object.entries(values).filter(([name]) => !away.has(name)),
+            );
+          const parts =
+            breakdown === undefined || readParts === undefined
+              ? undefined
+              : Object.fromEntries(
+                  byRecord
+                    .filter(isOpen)
+                    .map((row) => [
+                      text(row[key]),
+                      readParts.parts.get(partsKey(row, key)) ?? [],
+                    ]),
+                );
+          const data = {
+            ...answer.data,
+            rows: byRecord.map((row) => ({
+              ...kept(row),
+              ...Object.fromEntries(
+                recordColumns.map((column) => [
+                  column.name,
+                  recordValues.get(`${column.name}:${text(row[key])}`) ?? "",
+                ]),
+              ),
+            })),
+            totals:
+              answer.data.totals === undefined
+                ? undefined
+                : kept(answer.data.totals),
+            columns: declared.flatMap((column, index) =>
+              away.has(column.name)
+                ? []
+                : [{ ...column, heading: heading(column, index) }],
+            ),
+            withheld: hidden.map((column) => ({
+              name: column.name,
+              heading: heading(column, declared.indexOf(column)),
+            })),
+            // A script reads a link: the stored result's, or else the rows
+            // written out here, as for a joined table or one with a total.
+            csv:
+              typeof answer.data.csv === "string"
+                ? answer.data.csv
+                : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answer.data))}`,
+            ...(parts !== undefined && { parts, partsBy: breakdown?.by }),
+          };
+          return (
+            <DrawnTable
+              {...props}
+              script={script}
+              data={data}
+              chosen={chosen}
+              choices={offered}
+              choose={pick}
+            />
+          );
+        })();
+  if (drawing !== null && (print !== null || pdf))
+    return (
+      <>
+        {missingTotalNote}
+        {cappedNote}
+        {dates}
+        {drawing}
+      </>
+    );
   if (print !== null || pdf) {
     // A statement can omit a section with no values. An ordinary PDF keeps
     // the same columns, rows and record reads as its interactive table.
@@ -1377,8 +1549,15 @@ function SplitTable({
       {staticGrouped && dates}
       {missingTotalNote}
       {cappedNote}
+      {drawing !== null && (
+        <>
+          {drawing}
+          {loadingRecords && <Loading what="row records" />}
+          <p className="text-meta text-ink-muted tabular-nums">{rowCount}</p>
+        </>
+      )}
       {/* A table sorts by its headings, which a phone's cards hide. */}
-      {!whole && !staticGrouped && (
+      {drawing === null && !whole && !staticGrouped && (
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
           Sort by
           <Select
@@ -1409,146 +1588,148 @@ function SplitTable({
           </button>
         </label>
       )}
-      <DataTable
-        label="Rows"
-        matrix
-        grouped={breakdown !== undefined}
-        give={whole ? undefined : give}
-        keep={!large.offered}
-        onAway={whole ? undefined : setAway}
-        head={[
-          ...declared.map((column, index): Column => {
-            const name = sortName(column, index);
-            const meaning =
-              withheld(column) === undefined
-                ? meaningOf(column, index)
-                : undefined;
-            return {
-              label: heading(column, index),
-              card: meaning && (
-                <Explained alone meaning={meaning} note={limit(column)}>
-                  {heading(column, index)}
-                </Explained>
-              ),
-              className: column.bar
-                ? "whitespace-nowrap"
-                : column.kind === "metric" ||
-                    column.kind === "change" ||
-                    column.show === "count"
-                  ? "mb-table-num"
-                  : index > 0 && long(column)
-                    ? "data-long"
-                    : undefined,
-              sort:
-                sort === name
-                  ? descending
-                    ? "descending"
-                    : "ascending"
-                  : undefined,
-              heading:
-                withheld(column) !== undefined ? (
-                  <span title={withheldTitle(withheld(column))}>
+      {drawing === null && (
+        <DataTable
+          label="Rows"
+          matrix
+          grouped={breakdown !== undefined}
+          give={whole ? undefined : give}
+          keep={!large.offered}
+          onAway={whole ? undefined : setAway}
+          head={[
+            ...declared.map((column, index): Column => {
+              const name = sortName(column, index);
+              const meaning =
+                withheld(column) === undefined
+                  ? meaningOf(column, index)
+                  : undefined;
+              return {
+                label: heading(column, index),
+                card: meaning && (
+                  <Explained alone meaning={meaning} note={limit(column)}>
                     {heading(column, index)}
-                  </span>
-                ) : (
-                  <button
-                    title={meaning === undefined ? about(column) : undefined}
-                    onClick={() => {
-                      set({
-                        sort: name,
-                        direction:
-                          sort === name && !descending ? "desc" : "asc",
-                        page: undefined,
-                      });
-                    }}
-                  >
-                    <Explained meaning={meaning} note={limit(column)}>
-                      {heading(column, index)}
-                    </Explained>
-                  </button>
+                  </Explained>
                 ),
-            };
-          }),
-          ...(actions.length ? ["Actions"] : []),
-        ]}
-      >
-        {shown.map((row, at) => {
-          const page = rowPage(row);
-          const name = text(row[key]);
-          const id = `${foldId}-${whole ? "whole" : "block"}-${String(at)}`;
-          const parts = `${rowName(row)} by ${partWords}`;
-          const under = partsOf(row);
-          const drawn = (
-            <DataRow
-              key={name}
-              linked={page !== null}
-              fold={
-                breakdown && {
-                  open: isOpen(row),
-                  label: parts,
-                  // With every row open one state stands for all, under one.
-                  controls: under === undefined ? undefined : id,
-                  toggle: () => {
-                    toggle(row);
-                  },
+                className: column.bar
+                  ? "whitespace-nowrap"
+                  : column.kind === "metric" ||
+                      column.kind === "change" ||
+                      column.show === "count"
+                    ? "mb-table-num"
+                    : index > 0 && long(column)
+                      ? "data-long"
+                      : undefined,
+                sort:
+                  sort === name
+                    ? descending
+                      ? "descending"
+                      : "ascending"
+                    : undefined,
+                heading:
+                  withheld(column) !== undefined ? (
+                    <span title={withheldTitle(withheld(column))}>
+                      {heading(column, index)}
+                    </span>
+                  ) : (
+                    <button
+                      title={meaning === undefined ? about(column) : undefined}
+                      onClick={() => {
+                        set({
+                          sort: name,
+                          direction:
+                            sort === name && !descending ? "desc" : "asc",
+                          page: undefined,
+                        });
+                      }}
+                    >
+                      <Explained meaning={meaning} note={limit(column)}>
+                        {heading(column, index)}
+                      </Explained>
+                    </button>
+                  ),
+              };
+            }),
+            ...(actions.length ? ["Actions"] : []),
+          ]}
+        >
+          {shown.map((row, at) => {
+            const page = rowPage(row);
+            const name = text(row[key]);
+            const id = `${foldId}-${whole ? "whole" : "block"}-${String(at)}`;
+            const parts = `${rowName(row)} by ${partWords}`;
+            const under = partsOf(row);
+            const drawn = (
+              <DataRow
+                key={name}
+                linked={page !== null}
+                fold={
+                  breakdown && {
+                    open: isOpen(row),
+                    label: parts,
+                    // With every row open one state stands for all, under one.
+                    controls: under === undefined ? undefined : id,
+                    toggle: () => {
+                      toggle(row);
+                    },
+                  }
                 }
-              }
-              cells={declared.map((column, index) =>
-                index === 0 && page !== null
-                  ? rowLink(page, cell(row, column, index), true)
-                  : cell(row, column, index),
-              )}
-              actions={
-                actions.length ? (
-                  <div className="flex flex-wrap gap-2">
-                    {actions.map((entry) => (
-                      <button
-                        className="mb-button"
-                        key={entry.name}
-                        onClick={() => {
-                          if (privateViewer !== null)
-                            setAction({
-                              definition: entry,
-                              key: text(row[key]),
-                              viewer: privateViewer,
-                            });
-                        }}
-                      >
-                        {entry.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : undefined
-              }
-            />
-          );
-          return breakdown === undefined ? (
-            drawn
-          ) : (
-            <DataParts key={name} id={id} label={parts} row={drawn}>
-              {under}
-            </DataParts>
-          );
-        })}
-        {totals !== undefined &&
-          (breakdown === undefined ? (
-            totalRow
-          ) : (
-            <tbody role="rowgroup">{totalRow}</tbody>
-          ))}
-        {leftOut !== undefined && (
-          <tbody role="rowgroup">
-            <DataNote>
-              <p className="text-meta text-ink-secondary" data-parts-left>
-                {leftOut}
-              </p>
-            </DataNote>
-          </tbody>
-        )}
-      </DataTable>
-      {loadingRecords && <Loading what="row records" />}
+                cells={declared.map((column, index) =>
+                  index === 0 && page !== null
+                    ? rowLink(page, cell(row, column, index), true)
+                    : cell(row, column, index),
+                )}
+                actions={
+                  actions.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {actions.map((entry) => (
+                        <button
+                          className="mb-button"
+                          key={entry.name}
+                          onClick={() => {
+                            if (privateViewer !== null)
+                              setAction({
+                                definition: entry,
+                                key: text(row[key]),
+                                viewer: privateViewer,
+                              });
+                          }}
+                        >
+                          {entry.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : undefined
+                }
+              />
+            );
+            return breakdown === undefined ? (
+              drawn
+            ) : (
+              <DataParts key={name} id={id} label={parts} row={drawn}>
+                {under}
+              </DataParts>
+            );
+          })}
+          {totals !== undefined &&
+            (breakdown === undefined ? (
+              totalRow
+            ) : (
+              <tbody role="rowgroup">{totalRow}</tbody>
+            ))}
+          {leftOut !== undefined && (
+            <tbody role="rowgroup">
+              <DataNote>
+                <p className="text-meta text-ink-secondary" data-parts-left>
+                  {leftOut}
+                </p>
+              </DataNote>
+            </tbody>
+          )}
+        </DataTable>
+      )}
+      {drawing === null && loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}
-      {last === 0 ? (
+      {drawing !== null ? null : last === 0 ? (
         <p className="text-meta text-ink-muted tabular-nums">
           {rowCount}
           {whole ? "" : columns}

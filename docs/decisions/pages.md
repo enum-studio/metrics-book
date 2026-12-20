@@ -481,10 +481,11 @@ there was nothing. An export then pins no dates for the block's datasets, for
 the whole page, since pins are per dataset; the datasets, the page's other
 filters, row rules and masks still bound it.
 An optional `actions` list declares actions alongside table actions on the page.
-Its `height` is the project's number in pixels, 320 without one. The frame never
-asks for its own height: an untrusted drawing that could resize itself could push
-the page around, and an export would have to wait for it to stop. This stops
-being right when a drawing's height depends on how many rows it reads.
+Its `height` is the project's number in pixels, 320 without one. A drawing
+without one may ask for its own height with `mb.fit()`, from 160 to 2000
+pixels: a drawn table's height depends on how many rows it reads, the case this
+rule named as its end. It asks each time it draws, which is once per answer, so
+it moves the page only when the answer changes; a block with `height` keeps it.
 Its `link` names the one entity page it may open. `mb.open(key)` gives
 the host a key, and the host builds the page's path and navigates, as a table's
 row does, so the address is the page's own. A frame cannot change the address
@@ -889,7 +890,9 @@ tile's breakdown and a table the read leaves to the browser refuse as one
 query. A map over streets then drops that metric from its picker and filters and
 shows the next one the reader may see. A block a script draws still fails when one of its metrics is withheld:
 its script knows nothing of a missing number and would draw the rest as the
-whole. The
+whole. A drawn table is the exception: it keeps its frame (below), which
+blanks the column as the table does, and its script reads the column's name in
+`withheld`. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
 block out, as before.
 
@@ -1325,3 +1328,22 @@ than it. No block states that they add up to it. A period that holds no whole
 step keeps its days, and its last step says how many it holds, "(1 of 7 days)".
 
 This stops being right if a reader must see the days the whole steps leave out.
+
+## A drawn block keeps its block
+
+Decided 20 December 2026, for tables first
+(`docs/specs/2026-12-20-drawn-blocks-keep-their-block.md`).
+
+A block with `draw:` used to be swapped for the custom block's frame, so a
+drawing lost its block's switches, change columns, notices, CSV, (?) and large
+view, and `mb check` refused the ones it could not carry. Now a table keeps its
+own component and hands its script only the space where it lists rows: what the
+table does around them reaches every drawing without being copied into a
+drawn path, and a feature added to the table later reaches drawings the same
+day. The script reads the rows the table would list and the reader's choices,
+and asks for a choice with `mb.choose`, which needs a recent click and is decided
+by the table as its own button is; the choice lives in the address as before.
+What a drawing reads only grows (`contract` names its version), so a script
+written today keeps drawing as the core changes. The other blocks follow in
+stages; until then they are drawn as before.
+

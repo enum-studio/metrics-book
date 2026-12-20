@@ -137,6 +137,38 @@ page (`report.unknown_page`).
 In a block, `Anfra.block.action`, `Anfra.block.open` and `Anfra.block.actions`
 are the same and keep working.
 
+## A drawn table keeps its table
+
+A `table` with `draw:` is still the table. It shows its own split buttons or
+segments, search, date notes, Download CSV, (?) and large view, and hands the
+script only the space where it would list its rows. Draw the marks; never draw
+a title, a switch, a search box or a CSV button.
+
+- `Anfra.block.data.rows` is every row the table would list, searched and in
+  its order, not one page of them. `columns` gives each column's `name`,
+  `kind` (`dimension`, `metric`, `change` or `record`) and `heading`, the
+  words the table writes above it. `totals`, `formats`, `tags` and `key` are
+  as the table reads them.
+- A number withheld from the reader is left out of `rows`, `columns` and
+  `totals`, and named in `withheld` with its `heading`. Say so in the drawing
+  rather than reading what is left as the whole.
+- With `breakdown`, `parts` holds the parts of each open row by its key, and
+  `partsBy` the field they are split by.
+- `Anfra.block.chosen` holds the reader's choices: `split`, `segment`, `sort`,
+  `direction`, `open`, `openAll` and `search`, where the table offers them.
+  `Anfra.block.choices` lists the values each takes.
+- `mb.choose(name, value)` makes one of those choices from a click on the
+  drawing, as the table's own button would: `mb.choose("split",
+  "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
+  `mb.choose("sort", "net_sales")`. The table writes the address and draws
+  again with the new answer. A name or value the table does not offer is
+  refused with the ones it does.
+- `mb.fit()` sets the drawing's height to what its document holds, from 160
+  to 2000 pixels, so it grows with its rows. Do not set `height: 100vh` on
+  what you measure. A block with `height` keeps that height.
+- `mb.contract` and `Anfra.block.contract` name the version of all this. It
+  only grows: a key is never renamed, removed or given another meaning.
+
 ## Notes on a trend in a custom draw
 
 A page's `draw:` function reads a trend's notes in
