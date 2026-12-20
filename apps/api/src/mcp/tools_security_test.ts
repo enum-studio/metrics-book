@@ -1309,6 +1309,11 @@ it.each([
         expect(markdown).toContain("Formula: Not visible to you.");
         expect(markdown).not.toContain("### Formula");
         expect(markdown).not.toContain(arrangement);
+        // The export reads links as names, so the withheld formula must not
+        // show in that form either.
+        expect(markdown).not.toContain(
+          `${sentence(key(fixture.id.projectRevenue))} minus`,
+        );
       } else
         // The export is read as words: each link is its metric's name, and
         // "Metrics on this page" gives each key.

@@ -14,13 +14,21 @@ export function shortText(
   return namedReferences(text, label);
 }
 
-/** A metric's name by its key, from the catalog's list of this reader. */
+/**
+ * A metric's name by its key, or by `dataset.metric`, from the catalog's list
+ * of this reader.
+ */
 export function treeLabels(tree: Tree | undefined) {
   const labels = new Map(
     tree?.domains
       .flatMap((domain) => domain.metrics)
       .flatMap((metric) =>
-        metric.label === null ? [] : [[metric.name, metric.label] as const],
+        metric.label === null
+          ? []
+          : ([
+              [`${metric.dataset}.${metric.name}`, metric.label],
+              [metric.name, metric.label],
+            ] as const),
       ),
   );
   return (key: string) => labels.get(key);

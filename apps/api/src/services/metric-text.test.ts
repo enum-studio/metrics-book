@@ -176,6 +176,25 @@ it("reads each reference in short text as the name its reader may see", async ()
   expect(hidden(linked, fixture.id.netSales)).toBe(
     `See ${sentence(key(fixture.id.margin))}.`,
   );
+  // Nor does it borrow the label of another dataset's metric of that key.
+  const lookalike = `metric:${fixture.sales}.${key(fixture.id.margin)}`;
+  await fixture.db.query(
+    "insert into catalog_node (id, kind, layer, name, label, dataset, datasets) values ($1, 'metric', 'semantic', $2, 'Sales lookalike', $3, array[$3])",
+    [lookalike, key(fixture.id.margin), fixture.sales],
+  );
+  try {
+    const own = await shortTextFor(fixture.db, [
+      [fixture.sales, fixture.finance],
+      [],
+    ]);
+    expect(own(linked, fixture.id.margin)).toBe(
+      `See ${sentence(key(fixture.id.margin))}.`,
+    );
+  } finally {
+    await fixture.db.query("delete from catalog_node where id = $1", [
+      lookalike,
+    ]);
+  }
   // A link a 240-character cut left open reads as words, never brackets.
   const long = `${"x".repeat(230)} [[${key(fixture.id.netSales)}]]`;
   expect(both(long, fixture.id.margin)).toBe(

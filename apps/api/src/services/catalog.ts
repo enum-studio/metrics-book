@@ -98,7 +98,6 @@ import type { ReportVisibility } from "./reports.js";
 import {
   definitionTexts,
   distinctionOf,
-  firstSentence,
   metricText,
   aliasLookup,
   shortTextFor,
@@ -1223,8 +1222,9 @@ function catalogService(
         canReadPaths && row.can_describe_all
           ? modelProjectPath(row.path)?.replace(/^transform\//u, "")
           : undefined,
-      text: await metricText(db, allowed),
-      summary: firstSentence,
+      // Redacted once, cut to its first sentence and its links named.
+      text: await shortTextFor(db, allowed),
+      summary: (value) => value ?? "",
       metrics: metricsByModel(await catalogGraph(db), allowed),
     });
   }

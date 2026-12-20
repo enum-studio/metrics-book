@@ -416,7 +416,12 @@ export function createBookService(deps: {
       tree.domains
         .flatMap((domain) => domain.metrics)
         .flatMap((metric) =>
-          metric.label === null ? [] : [[metric.name, metric.label] as const],
+          metric.label === null
+            ? []
+            : ([
+                [`${metric.dataset}.${metric.name}`, metric.label],
+                [metric.name, metric.label],
+              ] as const),
         ),
     );
     const tiers = TIER_HEADINGS.map(([tier, heading]) => ({
