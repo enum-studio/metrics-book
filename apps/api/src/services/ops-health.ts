@@ -823,8 +823,10 @@ export function createOpsHealth(deps: {
               kept || copy.copied_at === null
                 ? "The raw lake's latest copy must have passed. The nightly numbers do not wait for it."
                 : `The raw lake must have been copied within ${String(RAW_LAKE_COPY_DAYS)} days. Until it is, rows deleted at a source stay on the disk longer than the two weeks promised.`,
-              `Run mb ops run ${copy.run_id} to read why the copy failed. The next build tries again.`,
-              passed ? "measured" : kept ? "failed" : "stale",
+              copy.status !== "passed"
+                ? `Run mb ops run ${copy.run_id} to read why the copy failed. The next build tries again.`
+                : "The next dbt build copies the raw lake: run mb ops refresh, or wait for the scheduled transform.",
+              copy.status !== "passed" ? "failed" : kept ? "measured" : "stale",
             );
           }
           const scheduled = (

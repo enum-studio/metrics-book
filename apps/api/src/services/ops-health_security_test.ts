@@ -854,11 +854,16 @@ it("a raw lake whose copy failed or is late says so, and no lake says nothing", 
   expect(await read()).toBeUndefined();
 
   const first = await copied("failed", 9.5);
-  expect(await read()).toMatchObject({ value: null, passed: false });
+  expect(await read()).toMatchObject({
+    value: null,
+    passed: false,
+    evidence: "failed",
+  });
   expect((await read())?.suggestion).toContain(`mb ops run ${first}`);
   await copied("passed", 9);
   expect(await read()).toMatchObject({ passed: false, evidence: "stale" });
   expect((await read())?.rule).toContain("two weeks");
+  expect((await read())?.suggestion).toContain("mb ops refresh");
   await copied("passed", 7);
   expect(await read()).toMatchObject({ passed: true, evidence: "measured" });
   const failed = await copied("failed", 0.1);

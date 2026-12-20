@@ -157,8 +157,9 @@ def test_a_package_loads_into_the_build_file_unless_it_says_lake(
 def test_an_unknown_store_is_refused(tmp_path: Path, value: str) -> None:
     root = package(tmp_path, f"store: {value}\n")
 
-    with pytest.raises(PipelineSettingsError, match="is build or lake"):
+    with pytest.raises(PipelineSettingsError, match="is build or lake") as raised:
         load_pipeline_settings(root, "shop")
+    assert raised.value.refusal.suggestion.startswith("Set store to lake")
 
 
 def sources(root: Path, text: str) -> None:
@@ -192,12 +193,32 @@ def test_a_source_names_the_raw_lake_when_and_only_when_it_is_loaded_there(
     assert "database: raw_lake" in str(findings[0]["suggestion"])
 
 
-@pytest.mark.parametrize("store", [None, "store: lake\n"])
-def test_dbt_yaml_is_read_as_dbt_reads_it(tmp_path: Path, store: str | None) -> None:
+@pytest.mark.parametrize(
+    ("store", "refused"),
+    [(None, ["raw_ads", "shop"]), ("store: lake\n", ["raw_ads"])],
+)
+def test_dbt_yaml_is_read_as_dbt_reads_it(
+    tmp_path: Path, store: str | None, refused: list[str]
+) -> None:
     root = package(tmp_path, store)
-    sources(root, "  - &shop {name: raw_other}\n  - {<<: *shop, name: raw_more}\n")
+    # shop takes its database from the merge key alone, and in any case.
+    sources(
+        root,
+        "  - &lake {name: raw_ads, database: RAW_LAKE}\n"
+        "  - {<<: *lake, name: shop, schema: raw_shop}\n",
+    )
     (root / "transform/models/staging/broken.yml").write_text("sources: [")
 
+    assert [
+        str(finding["field"]).rsplit(".", 2)[1]
+        for finding in raw_lake_findings(root, "duckdb")
+    ] == refused
+
+
+def test_a_pipeline_yml_that_is_refused_is_reported_once(tmp_path: Path) -> None:
+    root = package(tmp_path, "store: raw\n")
+
+    assert len(pipeline_settings_findings(root)) == 1
     assert raw_lake_findings(root, "duckdb") == []
 
 

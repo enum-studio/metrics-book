@@ -168,7 +168,12 @@ def parse_settings(relative: str, document: object) -> PipelineSettings:
     store = document.get("store", BUILD_STORE)
     if store not in (BUILD_STORE, LAKE_STORE):
         raise PipelineSettingsError(
-            relative, "store", store, f"is {BUILD_STORE} or {LAKE_STORE}"
+            relative,
+            "store",
+            store,
+            f"is {BUILD_STORE} or {LAKE_STORE}",
+            suggestion=f"Set store to {LAKE_STORE}, or remove it to load into the "
+            "build file.",
         )
     resources = parse_resources(relative, document.get("resources", {}))
     return PipelineSettings(

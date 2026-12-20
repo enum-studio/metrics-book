@@ -158,9 +158,13 @@ def pipeline_settings_findings(home: Path) -> list[dict[str, object]]:
 def raw_lake_findings(home: Path, warehouse: str) -> list[dict[str, object]]:
     """A pipeline that loads into the raw lake, against the warehouse that holds
     it and the dbt sources that read it."""
+    try:
+        settings_of = package_settings(home)
+    except ProjectError:
+        return []  # pipeline_settings_findings reports it, once.
     in_lake = {
         f"raw_{name}": name
-        for name, settings in package_settings(home).items()
+        for name, settings in settings_of.items()
         if settings.store == LAKE_STORE
     }
     findings: list[dict[str, object]] = []
@@ -195,7 +199,9 @@ def raw_lake_findings(home: Path, warehouse: str) -> list[dict[str, object]]:
                 continue
             schema = str(source.get("schema", source.get("name")))
             database = source.get("database")
-            if (schema in in_lake) == (database == RAW_LAKE_DATABASE):
+            # DuckDB reads a database's name in any case.
+            names_lake = str(database).casefold() == RAW_LAKE_DATABASE.casefold()
+            if (schema in in_lake) == (database is not None and names_lake):
                 continue
             rule = (
                 f"{schema} is loaded into the raw lake, so its source names the lake"
