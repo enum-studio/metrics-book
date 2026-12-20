@@ -10,8 +10,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Added**
 
 - Value descriptions: a dbt column states what each of its stored values means under
-  `meta.value_descriptions`, and a reader can hover or keyboard focus the value on a page to read
-  it, in pivot headings, table rows, tile breakdowns and filter lists. A dimension that
+  `meta.value_descriptions`, and a reader can read it beside the value on a page, on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice,
+  in pivot headings, table rows, tile breakdowns and filter lists. A dimension that
   passes the column through reads it, and one that is worked out declares its own in
   `semantic/metric_values.yml` (`value_descriptions`). `get_page` lists them under "What
   values mean" and `get_dataset` gives them for a field. `mb check` refuses

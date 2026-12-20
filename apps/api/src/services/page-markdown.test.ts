@@ -3722,7 +3722,7 @@ it("says what a shown value means under its own heading, for the values the page
         names: { gift_card: "Gifts & Cards" },
         descriptions: {
           gift_card: "A card that buys anything in the shop.",
-          tv: "Any screen.",
+          tv: "Any screen, counted in [[net_sales]].",
           unseen: "Never shown on this page.",
         },
       },
@@ -3745,7 +3745,10 @@ it("says what a shown value means under its own heading, for the values the page
   expect(text).toContain(
     "- `products.category` Gifts & Cards (`gift_card`): A card that buys anything in the shop.",
   );
-  expect(text).toContain("- `products.category` Tv (`tv`): Any screen.");
+  expect(text).toContain(
+    "- `products.category` Tv (`tv`): Any screen, counted in Net sales.",
+  );
+  expect(text).not.toContain("[[");
   expect(text).not.toContain("Never shown");
   expect(text).toContain(
     "- `products.category`: Gifts & Cards is `gift_card`, Tv is `tv`",

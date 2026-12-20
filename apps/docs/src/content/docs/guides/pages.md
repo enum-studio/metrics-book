@@ -89,7 +89,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
       tv: TV
   ```
 
-- A reader can hover or keyboard focus a value and read what it means. Write the meaning once, on the dbt column where the value is made, and every dimension that passes the column through shows it. A text value takes one or two sentences of at most 300 characters, keyed by the stored value:
+- A reader can read what a value means beside it, on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice. Write the meaning once, on the dbt column where the value is made, and every dimension that passes the column through shows it. A text value takes one or two sentences of at most 300 characters, keyed by the stored value:
 
   ```yaml
   # transform/models/.../marts.yml

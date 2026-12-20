@@ -17,7 +17,9 @@ KEY = "value_descriptions"
 # The longest text one value has. A hover is for a sentence or two.
 MAX_LENGTH = 300
 # Controls, and the invisible marks that reorder or hide text.
-CONTROL = re.compile("[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+CONTROL = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]"
+)
 
 _TEMPLATE = re.compile(r"^\{\{\s*(.+?)\s*\}\}$", re.DOTALL)
 _COLUMN = re.compile(r'^(?:\{\{\s*)?#SOURCE\."?(\w+)"?(?:\s*\}\})?$')

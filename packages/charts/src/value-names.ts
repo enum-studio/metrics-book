@@ -4,7 +4,7 @@
  */
 
 import { ACRONYM_WORDS } from "./acronyms.js";
-import { namedReferences } from "./index.js";
+import { namedReferences } from "./references.js";
 
 /**
  * What the api sends about those dimensions, by `model.field`: the project's

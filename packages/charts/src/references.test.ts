@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { namedReferences } from "./index.js";
+import { namedReferences } from "./references.js";
 
 const names: Record<string, string> = {
   number_of_memberships_sold: "Memberships sold",

@@ -914,8 +914,8 @@ sentence; a status may need three.
 | `landing_utm_campaign` | Campaign that brought the visit; unpaid visits have null, so most rows are empty; only populated values can join to ad spend. |
 
 Say what each value of a status or category means where it is worked out
-under the column's `meta`, in `value_descriptions`, so a reader can hover or keyboard focus a
-value on a page and read it: one or two sentences per stored value, at most 300
+under the column's `meta`, in `value_descriptions`, so a reader can read it beside a
+value on a page, on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice: one or two sentences per stored value, at most 300
 characters, never over a column with a policy tag. The column description then
 names the values without repeating every meaning.
 

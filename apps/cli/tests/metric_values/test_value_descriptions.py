@@ -326,5 +326,48 @@ def test_a_bad_key_in_a_column_is_refused_with_its_own_code(tmp_path: Path) -> N
 
 
 def test_text_that_hides_or_reorders_is_refused() -> None:
-    for mark in ("\u200b", "\u202e", "\u2066"):
+    for mark in (
+        "\u200b",
+        "\u202e",
+        "\u2066",
+        "\x85",
+        "\x9f",
+        "\u2028",
+        "\u2029",
+        "\u061c",
+        "\u2060",
+        "\ufeff",
+    ):
         assert text_problem(f"Open{mark}ed") is not None
+
+
+def test_a_dimension_a_dataset_writes_lists_that_dataset_alone(tmp_path: Path) -> None:
+    (tmp_path / "semantic").mkdir()
+    (tmp_path / "semantic" / "shop.aml").write_text(
+        """
+Model shop {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'shop'
+}
+Dataset shop {
+  data_source_name: 'serve'
+  models: [shop]
+  dimension band {
+    label: 'Band' type: 'text' definition: @sql {{ 'big' }} ;;
+  }
+}
+Dataset other {
+  data_source_name: 'serve'
+  models: [shop]
+}
+"""
+    )
+    blocks = read_repo(tmp_path / "semantic")
+    described = {"shop.band": {"big": "Over 100."}}
+
+    entries = named_fields({}, blocks, described)
+
+    held = [each for each in entries if each["field"] == "shop.band"]
+    # One entry, for the dataset that wrote it; `other` reads nothing of it.
+    assert [each["datasets"] for each in held] == [["shop"]]
