@@ -319,14 +319,15 @@ def test_device_cli_block_picture_has_its_width_theme_and_header(
         # The development admin reads every page of the sample shop.
         sign_in(page, "dev@metrics-book.test")
         read = context.request.get("/api/v1/pages/management/overview")
-        assert read.status == 200, (
-            read.status,
-            read.text()[:500],
-            sorted(file.name for file in screens.root.iterdir()),
-            re.findall(
+        if read.status != 200:
+            shown = re.findall(
                 r'"path":"([^"]+)"', context.request.get("/api/v1/shell").text()
-            ),
-        )
+            )
+            pytest.fail(
+                f"page read {read.status}; "
+                f"project has pages: {(screens.root / 'pages').is_dir()}; "
+                f"shell lists {len(shown)} pages: {' '.join(shown)}"
+            )
         environment = login(page, screens, cli_home)
     saved = cli_home / f"table-{width}-{theme}.png"
     result = cli(
