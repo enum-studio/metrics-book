@@ -1,0 +1,77 @@
+/* Blocks side by side in one row of a page show cards of one height. The
+   grid already gives each cell the row's height; here the cell's card
+   follows it. The cell becomes a column, and each box on the way down to the
+   card, and the card itself, takes the room left over, so the card reaches
+   the cell's foot while its content keeps the top. A drawing's frame keeps
+   its own height as its least and grows beside it. Where blocks stack (under
+   1024px), in a guide, and in a PDF or a print, nothing here applies. */
+@media screen and (min-width: 1024px) {
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"]):has(
+      :is(
+        .mb-card,
+        .mb-table,
+        .mb-kpi-row,
+        .mb-pivot-frame,
+        .mb-pl-frame,
+        .mb-notice,
+        iframe[data-custom-settled]
+      ):not(dialog *)
+    ) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The block's (?) keeps its own height instead of taking a share. */
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    > .block-hint {
+    flex: 0 0 auto;
+  }
+
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"]):has(
+      .mb-card,
+      .mb-table,
+      .mb-kpi-row,
+      .mb-pivot-frame,
+      .mb-pl-frame,
+      .mb-notice,
+      iframe[data-custom-settled]
+    )
+    :is(
+      :is(div, section, figure, article):not([hidden]):has(
+          .mb-card,
+          .mb-table,
+          .mb-kpi-row,
+          .mb-pivot-frame,
+          .mb-pl-frame,
+          .mb-notice,
+          iframe[data-custom-settled]
+        ),
+      .mb-card,
+      .mb-table,
+      .mb-kpi-row,
+      .mb-pivot-frame,
+      .mb-pl-frame,
+      .mb-notice,
+      iframe[data-custom-settled]
+    ):not(dialog *) {
+    flex: 1 0 auto;
+  }
+
+  .report-section-blocks:not([data-pdf] *, .guide-reading *)
+    > [data-block]:not([data-width="full"])
+    :is(div, section, figure, article):not([hidden]):has(
+      .mb-card,
+      .mb-table,
+      .mb-kpi-row,
+      .mb-pivot-frame,
+      .mb-pl-frame,
+      .mb-notice,
+      iframe[data-custom-settled]
+    ):not(dialog *) {
+    display: flex;
+    flex-direction: column;
+  }
+}

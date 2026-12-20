@@ -9,6 +9,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **What changes without a choice**
 
+- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
 - A metric link in a description reads as the metric's name wherever the description is
   shown as one line: the hover on a tile, chart or table name, search results, catalog
   lists, lineage, report lists and the Markdown export. It used to show `[[metric_key]]`.
