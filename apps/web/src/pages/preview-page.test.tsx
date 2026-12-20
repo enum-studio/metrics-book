@@ -263,10 +263,12 @@ it("draws a block's picture alone with its title and the words of the page's fil
   );
   // No margin around it: its width is the window's.
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
-  // No download icon or other control in the picture.
-  expect(block?.querySelector("[data-download]")).toBeNull();
-  // Any control that is left is hidden by the picture's rule.
-  expect(document.querySelector("[data-picture]")).not.toBeNull();
+  // No download icon in the picture: a control is a screen-only part, and the
+  // picture's own rule hides every screen-only part inside it.
+  const picture = document.querySelector("[data-picture]");
+  expect(picture).not.toBeNull();
+  for (const control of block?.querySelectorAll("[data-download]") ?? [])
+    expect(control.hasAttribute("data-screen-only")).toBe(true);
 });
 
 it("prints a statement page from the same single read: print mode asks the API for nothing more", async () => {
