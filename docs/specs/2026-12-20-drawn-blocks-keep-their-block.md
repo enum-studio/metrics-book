@@ -153,6 +153,40 @@ every week. So the contract between them only grows:
   its inputs, its choices and the theme tokens, so a redesign of the block's
   frame cannot break it.
 
+## Fast by contract
+
+Because a drawing reads nothing of its own and draws only through the
+contract, the host can keep every page fast however creative its drawings are.
+The contract carries these rules, and the contract tests measure them:
+
+- **One read per page.** A drawing's data comes from the page's one planned
+  read, inside its query budget and its cache window (`fresh_seconds`). A
+  drawing can never add a query, so it can never slow the page's numbers.
+- **Draw again in place.** A new answer, a filter or a choice reaches a running
+  drawing as new data, `mb.onData(draw)`, without reloading its frame or its
+  script. A script that does not listen is reloaded, as today, so old drawings
+  keep working; the guide and the templates always listen.
+- **The last answer stays until the next arrives.** While a filter or choice
+  is read, the drawing keeps its marks and its height, and `Anfra.block.pending`
+  says a new answer is coming, so a drawing can dim instead of blanking.
+- **Choices the host can answer at once are answered at once.** A sort, a
+  direction, a search or opening a row already read changes the data in the
+  browser with no query; only a split or a filter reads again.
+- **Hover never leaves the frame.** `mb.tip` and `mb.format` run inside the
+  frame, so pointing at marks costs no message to the host.
+- **Off screen, not drawn.** A frame starts its script when it comes near the
+  viewport, at the height it will take, so a long page draws what the reader
+  sees first. An export and Present draw everything.
+- **Budgets the tests enforce.** Each template draws its block's largest
+  answer (1,000 table rows, 120 trend points, 2,000 map points) within its
+  budget: first marks in 50 ms after its data, a redraw on new data in 16 ms,
+  no layout read inside a draw loop, nothing sent to the host on hover. The
+  host reports each drawing's draw time with `mb pages plan --measure`, and the
+  page's settled time counts it.
+- **Small, cached frames.** The frame document and the SDK are the same bytes
+  for every block and cached by the browser; a script stays under its size
+  limit and loads no other code at run time.
+
 ## Sizing
 
 The decision in `docs/decisions/pages.md` ("Custom drawing keeps the declared
@@ -212,7 +246,8 @@ script.
 
 Each stage is one pull request that leaves every drawn block working.
 
-1. **The shared piece and tables.** `DrawnMarks` inside a block; `chosen`,
+1. **The shared piece and tables.** `DrawnMarks` inside a block; `mb.onData`
+   and `pending`; `chosen`,
    `mb.choose`, `mb.fit`, `mb.format`, `mb.tone`, `mb.tip`, `mb.meaning`,
    `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; the table drawn through
    it with splits, change, totals, withheld columns, open rows, notices, the
