@@ -613,7 +613,7 @@ def test_prune_drops_a_schema_of_the_raw_lake(
     assert warehouse.plan_prune(entry, manifest, frozenset()).statements == ()
 
 
-def test_prune_waits_for_a_table_dlt_did_not_make_in_the_raw_lake(
+def test_prune_waits_for_what_dlt_did_not_make_in_the_raw_lake(
     duckdb_warehouse: DuckdbWarehouse,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -623,17 +623,20 @@ def test_prune_waits_for_a_table_dlt_did_not_make_in_the_raw_lake(
     load(warehouse, tmp_path, [document(1, 1)], "append")
     with duckdb_lake(warehouse) as connection:
         connection.execute("create table raw_shop.by_hand (id int)")
+        connection.execute("create view raw_shop.by_view as select 1 as id")
+        connection.execute("create macro raw_shop.by_macro() as 1")
         connection.execute("create schema raw_records")
+    by_hand = ("by_hand", "by_view", "by_macro")
     manifest = {"nodes": {}, "sources": {}, "macros": {}}
     whole = DropEntry("old_shop", "review", ("raw_shop",), ())
     part = DropEntry("old_docs", "review", (), (("raw_records", "documents"),))
 
     for entry, waits in (
-        (whole, ("prune_unlisted_object", "raw_shop.by_hand")),
-        (part, ("prune_raw_lake", "raw_records")),
+        (whole, {("prune_unlisted_object", f"raw_shop.{name}") for name in by_hand}),
+        (part, {("prune_raw_lake", "raw_records")}),
     ):
         plan = warehouse.plan_prune(entry, manifest, frozenset())
-        assert waits in plan.exclusions
+        assert waits <= set(plan.exclusions)
         assert plan.statements == ()
 
 

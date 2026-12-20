@@ -267,11 +267,21 @@ def clear(folder: Path, keep: Path | None) -> None:
             shutil.rmtree(child)
 
 
-def refuse_what_a_copy_would_lose(catalog: Path) -> None:
+def refuse_what_a_copy_would_lose(catalog: Path, extension: str) -> None:
     """Stops on anything in the catalog that `described` does not compare, such as a
     comment, a view or what a later DuckLake adds. The catalog is read as the plain
-    file it is, because an attached lake does not list its own tables."""
-    connection = duckdb.connect(str(catalog), read_only=True)
+    file it is, because an attached lake does not list its own tables. A step wrote
+    it, so it loads no extension that is not pinned."""
+    connection = duckdb.connect(
+        str(catalog),
+        read_only=True,
+        config={
+            "autoinstall_known_extensions": False,
+            "autoload_known_extensions": False,
+            "allow_community_extensions": False,
+            "extension_directory": extension,
+        },
+    )
     try:
         for (table,) in connection.execute(
             "select table_name from duckdb_tables()"
@@ -390,7 +400,7 @@ def copy(arguments: list[str]) -> None:
     old = data_folder(connection, folder)
     connection.close()
     clear(folder, keep=old)
-    refuse_what_a_copy_would_lose(folder / CATALOG)
+    refuse_what_a_copy_would_lose(folder / CATALOG, extension)
 
     connection = connect(extension, settings)
     attach(connection, folder / CATALOG, ALIAS, "read_only")

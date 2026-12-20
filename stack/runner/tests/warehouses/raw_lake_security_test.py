@@ -12,7 +12,7 @@ from raw_lake_support import RUN, build_view, catalog, copy, document, load, rel
 from runner_support import REPOSITORY
 from testkit.postgres import container_name, docker
 
-from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner.warehouses import WarehouseError, lake, raw_lake_step
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 VIEW = {"view": relation("stg_docs", "staging", raw=False)}
@@ -63,6 +63,21 @@ def test_a_view_that_reads_a_file_outside_the_lake_shows_nothing(
     build_view(loaded, "stg_docs", f"select id from read_csv('{secret}')")
 
     assert loaded.read_model_previews(VIEW) == {}
+
+
+def test_explain_refuses_a_macro_of_the_raw_lake(loaded: DuckdbWarehouse) -> None:
+    # A view of the build file could call it, beside the build file's own guard.
+    query = "select * from staging.stg_docs"
+    assert loaded.explain_model(query).plan
+    connection = raw_lake_step.connect(lake.extension_directory(), {})
+    try:
+        raw_lake_step.attach(connection, loaded.raw_lake.catalog, "raw_lake")
+        connection.execute("create macro raw_lake.raw_shop.peek() as 1")
+    finally:
+        connection.close()
+
+    with pytest.raises(WarehouseError, match=r"^diagnostics_sql$"):
+        loaded.explain_model(query)
 
 
 def test_a_reader_cannot_write_to_the_lake(loaded: DuckdbWarehouse) -> None:

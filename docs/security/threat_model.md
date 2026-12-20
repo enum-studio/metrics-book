@@ -6822,7 +6822,10 @@ hold, on the same volume, written by the same identity.
 - **Deleted rows leave the disk** after two weekly copies, at most two weeks when a
   build runs daily, from the data files and from the catalog, which keeps the
   smallest and largest text of each column. Until then a deleted row is on the
-  build volume, as it was in the build file, which never gave the room back. A
+  build volume, as it was in the build file, which never gave the room back.
+  Unlike there, it can also still be read: a reader may open the previous data
+  folder, and DuckLake reads an older version (`AT (VERSION => n)`), so a
+  project's own SQL can show a row deleted at the source for up to two weeks. A
   copy that fails does not stop the build, so `mb ops doctor` fails
   `raw_lake_copy` when the last copy failed or is over 8 days old. Images of the
   whole server are outside this.

@@ -162,15 +162,25 @@ def main(configuration: list[str]) -> None:
                         warehouse._refuse_unsafe_build_paths()
                         with warehouse.raw_lake.connect() as reader:
                             listed = warehouse.stored_dlt_tables(reader, args[0])
+                            # A view or a macro holds the entry, as in the build
+                            # file: the drop's cascade would take it silently.
                             result = [
-                                table
-                                for (table,) in reader.execute(
-                                    "select table_name from duckdb_tables() where "
-                                    "database_name = current_database() "
-                                    "and schema_name = ? order by 1",
+                                name
+                                for (name, kind) in reader.execute(
+                                    "select table_name, 'table' from duckdb_tables() "
+                                    "where database_name = current_database() "
+                                    "and schema_name = $1 union all "
+                                    "select view_name, 'view' from duckdb_views() "
+                                    "where database_name = current_database() "
+                                    "and schema_name = $1 and not internal "
+                                    "union all select function_name, 'macro' "
+                                    "from duckdb_functions() "
+                                    "where database_name = current_database() "
+                                    "and schema_name = $1 and not internal "
+                                    "order by 1",
                                     args,
                                 ).fetchall()
-                                if table not in listed
+                                if kind != "table" or name not in listed
                             ]
                     elif operation == "raw_lake_drop":
                         warehouse._refuse_unsafe_build_paths()

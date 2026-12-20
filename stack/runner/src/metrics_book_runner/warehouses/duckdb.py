@@ -3590,9 +3590,12 @@ class DuckdbWarehouse(PruningWarehouse):
                 }
             ) as connection:
                 ddl.attach_read_only(connection, self.build_path, "build")
+                folders = self._attach_raw_lake(connection)
+                # A view may call a project's macro in either database.
                 if connection.execute(
                     "select count(*) from duckdb_functions()"
-                    " where database_name = 'build' and not internal"
+                    " where database_name in ('build', ?) and not internal",
+                    [raw_lake.ALIAS],
                 ).fetchall()[0][0]:
                     raise WarehouseError("diagnostics_sql")
                 connection.execute("use build")
@@ -3600,7 +3603,6 @@ class DuckdbWarehouse(PruningWarehouse):
                 connection.execute(
                     "set disabled_optimizers = 'compressed_materialization'"
                 )
-                folders = self._attach_raw_lake(connection)
                 ddl.allow_only_directory(connection, self.marts.resolve(), *folders)
                 with diagnostics.cancellation(connection):
                     plan = connection.sql(query).explain(type="standard")
