@@ -358,7 +358,7 @@ export function createAnonymousLimits(
         throw demoRefusal(
           "demo_disk_low",
           freeRatio,
-          `Free disk must be at least ${String(settings.minimumFreeRatio * 100)}%.`,
+          `Free disk must be at least ${String(Math.round(settings.minimumFreeRatio * 100))}%.`,
         );
       const acquired = await acquire(address, signal);
       let open = true;

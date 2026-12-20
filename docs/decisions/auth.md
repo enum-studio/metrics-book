@@ -745,7 +745,10 @@ traffic is not exercised by the completed query workload and remains a
 measurement limit. Separate slow clients intentionally stall incomplete bodies.
 
 The API samples its filesystem every 30 seconds. It refuses anonymous data
-work below 15% free space, or when a fresh disk sample fails. `ops_disk`
+work below its free space floor, 15% unless `MB_DEMO_MIN_FREE_DISK_PERCENT`
+sets another from 5 to 50, or when a fresh disk sample fails. A floor set as a
+share of the disk suits a disk of the demo's own; on a large disk shared with
+other work, other work's swings cross 15% long before the demo is at risk. `ops_disk`
 measures warehouse bytes, so cannot supply that reading. HTTP headers, request
 bodies and idle keep-alive connections have five, ten and one second timeouts
 on a demo instance. Node's one-second checking interval and keep-alive buffer
@@ -784,7 +787,7 @@ minutes of app database bytes minus audit and evidence grows by less than
 1 MiB per minute, with result tables below 512 MiB throughout.
 
 The disk guard does not reclaim physical PostgreSQL space. An operator must
-expand the VM disk and filesystem until free space is above 15%; the next
+expand the VM disk and filesystem, or free space, until it is above the floor; the next
 30-second sample resumes anonymous queries. Anonymous results remain in
 PostgreSQL. The memory-only fallback is not selected.
 
