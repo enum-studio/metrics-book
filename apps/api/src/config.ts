@@ -489,12 +489,16 @@ export const ANONYMOUS_LIMITS = {
   diskIntervalMs: 30_000,
 };
 export function readAnonymousReadBudget(environment: Environment) {
-  function limit(name: string, fallback: number, maximum: number) {
+  function limit(name: string, fallback: number, maximum: number, minimum = 1) {
     const value = environment[name];
     if (value === undefined) return fallback;
-    if (!/^[1-9][0-9]*$/u.test(value) || Number(value) > maximum)
+    if (
+      !/^[1-9][0-9]*$/u.test(value) ||
+      Number(value) < minimum ||
+      Number(value) > maximum
+    )
       throw new Error(
-        `${name} must be an integer from 1 to ${String(maximum)}`,
+        `${name} must be an integer from ${String(minimum)} to ${String(maximum)}`,
       );
     return Number(value);
   }
@@ -511,6 +515,15 @@ export function readAnonymousReadBudget(environment: Environment) {
       600,
     ),
     queries: limit("MB_DEMO_QUERIES_PER_MINUTE", ANONYMOUS_LIMITS.queries, 300),
+    // The disk the api's root sits on. A demo on a large disk shared with
+    // other work may admit visitors down to a smaller share; 5% is the floor.
+    minimumFreeRatio:
+      limit(
+        "MB_DEMO_MIN_FREE_DISK_PERCENT",
+        Math.round(ANONYMOUS_LIMITS.minimumFreeRatio * 100),
+        50,
+        5,
+      ) / 100,
   };
 }
 /**

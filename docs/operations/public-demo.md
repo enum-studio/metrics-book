@@ -32,6 +32,8 @@ room for four. To size an isolated demo for a measured browsing workload, set
 including comparisons, filters and drill-downs. Invalid limits refuse startup.
 The credential attempt ceiling stays at or below 120 per minute. CSV limits,
 concurrent reads, request deadlines, disk protection and audit still apply.
+The api refuses anonymous data work while the free share of its disk is under 15%.
+A demo on a large disk shared with other work may set `MB_DEMO_MIN_FREE_DISK_PERCENT` from 5 to 50 instead; pick a floor that still leaves at least 5 GB free, the anonymous audit, query evidence and result tables the flood run measured.
 An isolated demo may set `MB_DEMO_PAGE_READS` from 1 to 3 (default 2).
 This sets the per-address body-reader ceiling and tells each anonymous tab
 how many Page queries to send concurrently. All visitors share the four
