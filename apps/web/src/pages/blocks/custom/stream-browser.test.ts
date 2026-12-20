@@ -24,15 +24,18 @@ const fixture = (
   import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
   import {PreviewFrame} from "/src/pages/preview-context.ts";
   const choices = {split: {options: [{value: "a", label: "A"}, {value: "b", label: "B"}]}};
+  // Steady as the table holds them: a new function or object would start the
+  // frame again, which is what this test tells apart.
+  const steady = {
+    script: ${JSON.stringify(script)}, datasets: {}, actions: [],
+    brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
+    filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
+    choices, choose: () => undefined,
+  };
   function Drawn() {
     const [state, set] = useState({n: 1, split: "a", pending: false});
     window.next = (change) => set((before) => ({...before, ...change}));
-    return h(CustomFrame, {
-      script: ${JSON.stringify(script)}, data: {n: state.n}, datasets: {}, actions: [],
-      brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
-      filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
-      chosen: {split: state.split}, choices, pending: state.pending, choose: () => undefined,
-    });
+    return h(CustomFrame, {...steady, data: {n: state.n}, chosen: {split: state.split}, pending: state.pending});
   }
   const root = createRootRoute();
   const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: Drawn});
