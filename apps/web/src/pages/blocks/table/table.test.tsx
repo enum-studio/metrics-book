@@ -584,8 +584,8 @@ it("ends with the total of every metric column, which a search does not change",
   // One file for the joined rows, written here: no stored result to link.
   expect(document.querySelector("a[download]")).toBeNull();
   expect(
-    document.querySelector("button[data-csv]")?.getAttribute("aria-label"),
-  ).toBe("Download CSV");
+    document.querySelector("button[data-download]")?.getAttribute("aria-label"),
+  ).toBe("Download");
 });
 
 it("heads a total of the shown rows with their count, and says why when there is none", async () => {

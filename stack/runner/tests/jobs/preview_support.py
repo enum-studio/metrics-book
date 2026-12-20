@@ -219,7 +219,8 @@ try:
         kind=payload.get("kind", "report"),
         output_format=payload["output_format"],
         filters=payload["filters"],
-        timeout_seconds=payload["timeout_seconds"])
+        timeout_seconds=payload["timeout_seconds"],
+        block=payload.get("block"))
 except BlockedRequestError as error:
     print(json.dumps({"blocked": error.url}))
 except BlockNotDrawnError as error:
@@ -286,6 +287,7 @@ def image_render_child(
             output_format: str = "png",
             filters: dict[str, object] | None = None,
             timeout_seconds: float = TIMEOUT_SECONDS,
+            block: str | None = None,
         ) -> bytes:
             served = re.sub(
                 r"^http://(127\.0\.0\.1|localhost):",
@@ -311,6 +313,7 @@ def image_render_child(
                         "output_format": output_format,
                         "filters": filters,
                         "timeout_seconds": timeout_seconds,
+                        "block": block,
                     }
                 ),
                 timeout=max(timeout_seconds, 0) + 60,

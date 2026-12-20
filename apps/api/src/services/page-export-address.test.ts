@@ -39,6 +39,21 @@ describe("the address a file is drawn at", () => {
     expect(renderAddress(drawn)).toBe(address);
   });
 
+  it("names a picture's block last, as the renderer does", () => {
+    // test_page_address.py holds page_address to the same address.
+    expect(
+      renderAddress({
+        path: "a",
+        theme: "light",
+        export: "png",
+        filters: {},
+        block: "0.1",
+      }),
+    ).toBe(
+      "/page-preview?path=a&theme=light&export=png&filters=%7B%7D&block=0.1",
+    );
+  });
+
   it("takes filters up to the last character, and refuses one more", () => {
     const room = RENDER_ADDRESS - bare;
     expect(refusal({ channel: "x".repeat(room) })).toBeUndefined();

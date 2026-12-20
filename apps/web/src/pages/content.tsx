@@ -32,6 +32,7 @@ import type { Theme } from "../shell/theme";
 import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
 import { BlockCsv, CsvScope } from "./blocks/block-csv";
+import { PictureScope, picturable } from "./blocks/block-image";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
@@ -218,7 +219,8 @@ function PageBlock({
       ? title
       : (UNTITLED[name] ?? `this ${readable(name).toLowerCase()}`);
   const inTools = HINT_IN_TOOLS.has(name);
-  const guide = useContext(PageDefinition)?.kind === "guide";
+  const page = useContext(PageDefinition);
+  const guide = page?.kind === "guide";
   const id =
     place === undefined
       ? undefined
@@ -257,6 +259,14 @@ function PageBlock({
             <BlockCsv
               name={typeof title === "string" ? title : readable(name)}
               inputs={blockInputs}
+              picture={
+                id !== undefined && picturable(page, inputs)
+                  ? {
+                      place: id,
+                      name: typeof title === "string" ? title : readable(name),
+                    }
+                  : undefined
+              }
             >
               <ToolsHint.Provider value={inTools ? { about, hint } : undefined}>
                 <Block {...shared} inputs={blockInputs} width={width} />
@@ -780,12 +790,25 @@ function PageBody({
                               />
                             ),
                           );
+                          // A grid of one block's tiles is that block's
+                          // picture; tiles of several blocks are no one block.
+                          const [alone, ...others] = row.blocks;
+                          const gridPicture =
+                            alone !== undefined &&
+                            others.length === 0 &&
+                            picturable(page, alone.inputs)
+                              ? {
+                                  place: `${String(section.index)}.${String(alone.index)}`,
+                                  name: section.title ?? "Numbers",
+                                }
+                              : undefined;
                           return row.metrics > 0 ? (
                             // Tiles that share a grid share one download.
                             <BlockCsv
                               key={row.key}
                               name={section.title ?? "Numbers"}
                               inputs={NO_INPUTS}
+                              picture={gridPicture}
                               className="col-span-full -mb-2"
                             >
                               <div
@@ -896,25 +919,29 @@ export function PinnedBlock({
   if (entry === undefined) return null;
   const [name, inputs] = entry;
   return (
-    <PageDefinition.Provider value={page}>
-      <BlockChoicesContext.Provider value={choices}>
-        <div className="grid grid-cols-1">
-          <PageBlock
-            blocks={blocks}
-            name={name}
-            inputs={inputs}
-            place={{ section, block: index }}
-            areas={page.areas}
-            recordTypes={page.record_types}
-            hasNaming={false}
-            filters={filters}
-            filtered={page.filters.length > 0}
-            parameter={page.parameter}
-            theme={theme}
-            actions={[]}
-          />
-        </div>
-      </BlockChoicesContext.Provider>
-    </PageDefinition.Provider>
+    // A block shown away from its page, in a space or a map's place, offers
+    // no picture: the export names a block of the page on screen.
+    <PictureScope.Provider value={undefined}>
+      <PageDefinition.Provider value={page}>
+        <BlockChoicesContext.Provider value={choices}>
+          <div className="grid grid-cols-1">
+            <PageBlock
+              blocks={blocks}
+              name={name}
+              inputs={inputs}
+              place={{ section, block: index }}
+              areas={page.areas}
+              recordTypes={page.record_types}
+              hasNaming={false}
+              filters={filters}
+              filtered={page.filters.length > 0}
+              parameter={page.parameter}
+              theme={theme}
+              actions={[]}
+            />
+          </div>
+        </BlockChoicesContext.Provider>
+      </PageDefinition.Provider>
+    </PictureScope.Provider>
   );
 }

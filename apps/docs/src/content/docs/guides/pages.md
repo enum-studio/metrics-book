@@ -279,7 +279,9 @@ A table column takes a printed heading with `label`, for example `{metric: numbe
 
 A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
 
-Present mode, Markdown, PDF, PowerPoint and CSV downloads are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables, pivots and maps have their own `csv` switch; every other block follows the page's. The reader's permissions apply to exported data.
+Present mode, Markdown, PDF, PowerPoint, a picture of one block (`png`) and CSV downloads are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables, pivots and maps have their own `csv` switch; every other block follows the page's. The reader's permissions apply to exported data.
+
+A block's Download icon opens a menu. Download CSV saves its numbers or rows. Download image saves a PNG of the block as the reader sees it, with the Page's filters, choices and theme. The server draws it as the signed-in person, the same way it draws a PDF, so a demo visitor gets no picture. The image is offered where the Page's `exports` and the block's own hold `png`; set `exports: [pdf]` on a block to leave it out. `mb page export sales/overview --png --block 0.1 --out visits.png` saves the same picture, naming the block by its place: the second block of the first section, both counted from 0.
 
 ## Add tabs with sub pages
 
@@ -713,7 +715,7 @@ do {
 
 Filters: `where`, a choice field's declared option (up to four fields); `metric` with `from` and `to` for a type attached to a metric (leave `metric` out to list across the metrics the person may read); `key` for one entity key; `pageSize` from 1 to 200 (50 by default); and `cursor`. Records come most recently updated first, as the person looking, with the same access check, masking and audit as `mb.records`. A page can hold fewer than `pageSize` while `next_cursor` is set, so read until it is null. A type attached to a metric period, such as a budget, is not listed. The same read is `mb records list follow_up --where status=open`.
 
-A `custom` block reads its own data, so it says what its download holds. `await mb.csv(rows)` puts the Download CSV icon on the block for an array of rows, the first of them the headings:
+A `custom` block reads its own data, so it says what its download holds. `await mb.csv(rows)` puts the Download icon on the block for an array of rows, the first of them the headings:
 
 ```js
 await mb.csv([["market", "visits"], ...rows]);

@@ -250,6 +250,10 @@ and add a line under Changes. Do not delete the row.
 | `notifications.secret_missing` | current |
 | `pages.export_off` | current |
 | `pages.export_not_yet` | current |
+| `pages.export_block_needed` | current |
+| `pages.export_block_unused` | current |
+| `pages.export_block_unknown` | current |
+| `pages.export_block_left_out` | current |
 | `page.too_many_queries` | current |
 | `page.many_queries` | current |
 | `policy_tags.column_unknown` | current |
@@ -1173,6 +1177,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-20: `pages.export_block_needed`, `pages.export_block_unused`,
+  `pages.export_block_unknown` and `pages.export_block_left_out` added. A page
+  exports one block as a picture with `format: png` and `block`, the block's
+  place `<section>.<block>`; `mb page export PATH --png --block 0.1` passes them
+  on. The api refuses a picture without a block, a block with another format, a
+  place that names no block of the page as you may open it, and a block whose
+  exports leave out `png` or that reads data you may not query.
 - 2026-12-19: `page.many_queries` added, a warning from `mb check` for a page
   that needs 32 to 40 queries by its count. `page.too_many_queries` now also
   counts the comparisons that row rules keep apart, a pivot's queries and a

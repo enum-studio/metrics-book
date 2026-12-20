@@ -1254,6 +1254,9 @@ it, and a tile's line rings it. A
 line is solid to its end: dashed means the comparison and dotted a plan.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
+`--png --block 0.1` saves one block as a picture, the second of the first
+section, drawn as the page shows it, where the page's and the block's `exports`
+hold `png`.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
 names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
@@ -1589,7 +1592,11 @@ records of a type on an entity that the block lists under `records:`, for up to
 200 keys, as the person looking. `mb.recordList(type, {where, metric, from, to,
 key, pageSize, cursor})` lists a listed type's records by filter, a page at a
 time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
-the name pages show for a stored value; query and filter by the stored one. For a `trend`,
+the name pages show for a stored value; query and filter by the stored one. Every
+block with numbers or rows shows a Download icon, drawn or not, unless it or
+its page says `csv: false`. Its menu offers Download CSV, and Download image
+where `exports` holds `png`. In a `custom` block, and in a drawn pivot with several metrics,
+`mb.csv(rows)` gives the block that icon: an array of rows, the first the headings. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow, and not who wrote it.
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,

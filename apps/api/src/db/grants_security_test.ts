@@ -3677,6 +3677,7 @@ it("limits action status readers and renderer writes to their exact columns", as
     expect(
       await pageDeliveryColumns(session, "page_export", "api_rw", "INSERT"),
     ).toEqual([
+      "block",
       "connection",
       "datasets",
       "filters",

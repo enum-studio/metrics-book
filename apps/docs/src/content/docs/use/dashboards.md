@@ -36,6 +36,6 @@ Select a headline number to open its metric's full page: what it measures, how i
 ## Export the page, or download a table
 
 - **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.
-- The **Download CSV** icon on a block with numbers or rows gives you them, with the same filters and the same access as the page.
+- The **Download** icon on a block with numbers or rows opens a menu. **Download CSV** gives you them, with the same filters and the same access as the page. **Download image** gives you a picture of the block as you see it.
 
 "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/docs/use/alerts/).

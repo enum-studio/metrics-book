@@ -232,29 +232,52 @@ function refuseTrendGrains(
  * first is left out, the second loses its number. Open rows are named by their
  * table's place, which moves up where a block or a section before it is gone.
  */
+type Shown = (
+  block: PageAnswer["sections"][number]["blocks"][number],
+  key: string | undefined,
+  place: string,
+) => boolean | PageAnswer["sections"][number]["blocks"][number] | undefined;
+
+/** Each block as the renderer draws it, or undefined where it leaves it out. */
+function drawnSections(sections: PageAnswer["sections"], shown: Shown) {
+  const keys = blockChoiceKeys(sections);
+  // An empty block keeps the places, so one place names both keys.
+  return {
+    keys,
+    drawn: sections.map(({ blocks }, at) => ({
+      blocks: blocks.map((block, index) => {
+        const place = `${String(at)}.${String(index)}`;
+        const visible = shown(block, keys[place], place);
+        return visible === true ? block : visible || undefined;
+      }),
+    })),
+  };
+}
+
+/**
+ * Where the block at `place` stands on the page its renderer draws, which
+ * leaves out the blocks of datasets the export does not read; undefined
+ * where the renderer leaves that block out too.
+ */
+export function renderedPlace(
+  sections: PageAnswer["sections"],
+  place: string,
+  shown: Shown,
+) {
+  return renderedPlaces(drawnSections(sections, shown).drawn).get(place);
+}
+
 export function renderedBlockChoices(
   sections: PageAnswer["sections"],
   search: FilterSearch,
-  shown: (
-    block: PageAnswer["sections"][number]["blocks"][number],
-    key: string | undefined,
-    place: string,
-  ) => boolean | PageAnswer["sections"][number]["blocks"][number] | undefined,
+  shown: Shown,
 ) {
   const filters = Object.fromEntries(
     Object.entries(search).filter(
       ([key]) => !isBlockChoiceKey(key) && openRowsPlace(key) === undefined,
     ),
   );
-  const keys = blockChoiceKeys(sections);
-  // An empty block keeps the places, so one place names both keys.
-  const drawn = sections.map(({ blocks }, at) => ({
-    blocks: blocks.map((block, index) => {
-      const place = `${String(at)}.${String(index)}`;
-      const visible = shown(block, keys[place], place);
-      return visible === true ? block : visible || undefined;
-    }),
-  }));
+  const { keys, drawn } = drawnSections(sections, shown);
   const rendered = blockChoiceKeys(
     drawn.map(({ blocks }) => ({ blocks: blocks.map((block) => block ?? {}) })),
   );

@@ -1132,6 +1132,10 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
+PAGES_EXPORT_BLOCK_NEEDED: Final = "pages.export_block_needed"
+PAGES_EXPORT_BLOCK_UNUSED: Final = "pages.export_block_unused"
+PAGES_EXPORT_BLOCK_UNKNOWN: Final = "pages.export_block_unknown"
+PAGES_EXPORT_BLOCK_LEFT_OUT: Final = "pages.export_block_left_out"
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 PAGE_MANY_QUERIES: Final = "page.many_queries"
 

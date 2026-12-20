@@ -2157,7 +2157,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Export a page as a document
+     * Export a page as a document, or one block as a picture
      * @description Answers 202 while the export renders; read it with get_page_export.
      */
     post: operations["export_page"];
@@ -4331,6 +4331,10 @@ export interface components {
         | "ops_write_uncertain"
         | "pages.export_off"
         | "pages.export_not_yet"
+        | "pages.export_block_needed"
+        | "pages.export_block_unused"
+        | "pages.export_block_unknown"
+        | "pages.export_block_left_out"
         | "pages.filter_needed"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"
@@ -24556,6 +24560,7 @@ export interface operations {
         content: {
           "application/pdf": string;
           "application/vnd.openxmlformats-officedocument.presentationml.presentation": string;
+          "image/png": string;
         };
       };
       /** @description Still queued. Poll this resource again. */
@@ -24755,7 +24760,7 @@ export interface operations {
               };
               viewer: string;
             };
-            exports: ("present" | "markdown" | "pdf" | "pptx")[];
+            exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             family: {
               tabs: {
                 path: string;
@@ -25209,11 +25214,13 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
+          /** @description A PNG's one block, by its place on the page: `<section>.<block>`, both counted from 0. Sent with format png only. */
+          block?: string;
           filters?: {
             [key: string]: string | string[];
           };
           /** @enum {string} */
-          format: "present" | "markdown" | "pdf" | "pptx";
+          format: "present" | "markdown" | "pdf" | "pptx" | "png";
           parameter?: string;
           /** @enum {string} */
           theme?: "light" | "dark";
@@ -29718,7 +29725,7 @@ export interface operations {
         content: {
           "application/json": {
             csv: boolean;
-            exports: ("present" | "markdown" | "pdf" | "pptx")[];
+            exports: ("present" | "markdown" | "pdf" | "pptx" | "png")[];
             filters: {
               default?: components["schemas"]["__schema0"];
               dimension?: string;

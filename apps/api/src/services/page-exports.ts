@@ -38,7 +38,7 @@ import { nameRefusal } from "./lineage-untagged.js";
 import { visibleDatasets } from "./visibility.js";
 import { invalidName } from "./audit-name.js";
 import type { DatasetCatalog } from "./query.js";
-import type { createPageService } from "./pages.js";
+import type { createPageService, PageAnswer } from "./pages.js";
 import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
@@ -47,6 +47,7 @@ import {
   refuseBlockChoices,
   refuseOpenRows,
   renderedBlockChoices,
+  renderedPlace,
 } from "./block-choices.js";
 import type { Ui } from "./ui.js";
 import { ServiceError, unavailable, notFound } from "./query.js";
@@ -65,8 +66,93 @@ const readDatasets = (block: Parameters<typeof blockInView>[0]) => {
   return pageDatasets({ ...block, table: selected });
 };
 
+type Sections = PageAnswer["sections"];
+
+/** How a picture names its block, in the refusals that ask for one. */
+const PLACE_RULE =
+  "A PNG draws one block, named by its place on the page as `<section>.<block>`, both counted from 0.";
+
+/** The places of the blocks a PNG may draw, for a refusal's suggestion. */
+const pictured = (
+  sections: Sections,
+  exports: readonly string[],
+  allowed: ReadonlySet<string>,
+) =>
+  sections.flatMap((section, at) =>
+    section.blocks.flatMap((block, index) =>
+      blockPictured(block, exports, allowed)
+        ? [`${String(at)}.${String(index)}`]
+        : [],
+    ),
+  );
+
+/** Whether a PNG may draw this block: its exports allow it and the reader may query what it reads. */
+const blockPictured = (
+  block: Sections[number]["blocks"][number],
+  exports: readonly string[],
+  allowed: ReadonlySet<string>,
+) =>
+  (Object.values(block)[0]?.exports ?? exports).includes("png") &&
+  readDatasets(block).every((dataset) => allowed.has(dataset));
+
+const placesSuggestion = (places: readonly string[]) =>
+  places.length > 0
+    ? `Use one of ${places.join(", ")}.`
+    : "No block of this page can be downloaded as a picture; export the page as a PDF.";
+
+/** A block the picture may not draw: its exports leave png out, or it reads data the reader may not query. */
+const leftOut = (place: string, suggestion: string) =>
+  new ServiceError(
+    403,
+    "pages.export_block_left_out",
+    `The block at ${place} cannot be downloaded as a picture.`,
+    undefined,
+    {
+      field: "block",
+      value: place,
+      rule: "A picture draws a block whose exports, or else its page's, list png, and only from data you may query.",
+      suggestion,
+    },
+  );
+
+/**
+ * The one block a PNG draws, as the reader has the page, or a refusal naming
+ * the places that would pass.
+ */
+function picturedBlock(
+  sections: Sections,
+  place: string,
+  exports: readonly string[],
+  allowed: ReadonlySet<string>,
+) {
+  const [section, index] = place.split(".").map(Number);
+  const found =
+    section === undefined || index === undefined
+      ? undefined
+      : sections[section]?.blocks[index];
+  const places = pictured(sections, exports, allowed);
+  if (found === undefined || section === undefined)
+    throw new ServiceError(
+      400,
+      "pages.export_block_unknown",
+      `This page has no block at ${place}.`,
+      undefined,
+      {
+        field: "block",
+        value: place,
+        rule: PLACE_RULE,
+        suggestion: placesSuggestion(places),
+      },
+    );
+  if (!blockPictured(found, exports, allowed))
+    throw leftOut(place, placesSuggestion(places));
+  return { section, block: found };
+}
+
 export type ExportInput = {
-  format: "present" | "markdown" | "pdf" | "pptx";
+  format: "present" | "markdown" | "pdf" | "pptx" | "png";
+  /** A PNG's one block, by its place on the page: `<section>.<block>`. */
+  block?: string;
   filters?: Record<string, string | string[]>;
   parameter?: string;
   theme?: "light" | "dark";
@@ -414,7 +500,9 @@ export function createPageExports(deps: {
       try {
         if (
           principal.kind === "anonymous" &&
-          (input.format === "pdf" || input.format === "pptx")
+          (input.format === "pdf" ||
+            input.format === "pptx" ||
+            input.format === "png")
         )
           throw new ServiceError(
             403,
@@ -432,6 +520,32 @@ export function createPageExports(deps: {
               value: input.format,
               rule: "Use a format in the page's exports.",
               suggestion: JSON.stringify(page.exports),
+            },
+          );
+        if (input.format === "png" && input.block === undefined)
+          throw new ServiceError(
+            400,
+            "pages.export_block_needed",
+            "Name the block to download as a picture.",
+            undefined,
+            {
+              field: "block",
+              rule: PLACE_RULE,
+              suggestion:
+                'Send block, such as "0.1" for the second block of the first section.',
+            },
+          );
+        if (input.format !== "png" && input.block !== undefined)
+          throw new ServiceError(
+            400,
+            "pages.export_block_unused",
+            "Only a PNG names a block; every other format exports the whole page.",
+            undefined,
+            {
+              field: "block",
+              value: input.block,
+              rule: "block is sent with format png only.",
+              suggestion: "Leave block out, or send format png.",
             },
           );
         // A sub page exports only when its parent does too.
@@ -495,7 +609,20 @@ export function createPageExports(deps: {
         ),
       );
       const { sections } = answer;
-      answer.sections = sections.flatMap((section) => {
+      // A picture keeps its one block: the export pins, renders and audits
+      // only what that block reads.
+      if (input.format === "png" && input.block !== undefined) {
+        const picked = picturedBlock(
+          sections,
+          input.block,
+          page.exports,
+          allowed,
+        );
+        const section = sections[picked.section];
+        answer.sections =
+          section === undefined ? [] : [{ ...section, blocks: [picked.block] }];
+      }
+      answer.sections = answer.sections.flatMap((section) => {
         const blocks = section.blocks.filter((block) => {
           const inputs = Object.values(block)[0];
           return (
@@ -505,7 +632,11 @@ export function createPageExports(deps: {
         });
         return blocks.length ? [{ ...section, blocks }] : [];
       });
-      if (input.format === "pdf" || input.format === "pptx") {
+      if (
+        input.format === "pdf" ||
+        input.format === "pptx" ||
+        input.format === "png"
+      ) {
         if (!deps.pool || !deps.metricCatalog) throw unavailable();
         if (
           principal.kind !== "person" ||
@@ -752,32 +883,40 @@ export function createPageExports(deps: {
           described: new Set(catalogDatasets),
           queried: new Set(queryDatasets),
         };
+        const inView = (
+          block: Sections[number]["blocks"][number],
+          key: string | undefined,
+          place: string,
+        ) =>
+          blockInView(block, rendered.described, rendered.queried, key, place);
         const filters = renderedBlockChoices(
           sections,
           input.filters ?? {},
-          (block, key, place) =>
-            blockInView(
-              block,
-              rendered.described,
-              rendered.queried,
-              key,
-              place,
-            ),
+          inView,
         );
+        // The renderer's page leaves out the blocks of datasets it does not
+        // read, so the picture's block may stand at another place there.
+        const block =
+          input.format === "png" && input.block !== undefined
+            ? renderedPlace(sections, input.block, inView)
+            : undefined;
+        if (input.block !== undefined && block === undefined)
+          throw leftOut(input.block, "Export the page as a PDF.");
         refuseLongAddress({
           path: concrete,
           theme: input.theme ?? "light",
           export: input.format,
           filters,
+          ...(block !== undefined && { block }),
         });
         const id = randomUUID();
         await drizzle(deps.pool).transaction(async (transaction) => {
           // Named columns only: the API holds INSERT on the request columns
           // (migration 0092), and a Drizzle insert lists the rest as DEFAULT.
           await transaction.execute(sql`
-            insert into public.page_export(id,page,format,filters,parameter,theme,
+            insert into public.page_export(id,page,format,block,filters,parameter,theme,
               requested_by,connection,datasets,required_filters)
-            values(${id}::uuid,${concrete},${input.format},
+            values(${id}::uuid,${concrete},${input.format},${block ?? null},
               ${JSON.stringify(filters)}::jsonb,
               ${input.parameter ?? resolved.value},${input.theme ?? "light"},
               ${principal.id},${JSON.stringify(connection)}::jsonb,

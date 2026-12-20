@@ -547,6 +547,10 @@ def preview_page(
         *codes.SHARED,
         codes.PAGES_EXPORT_NOT_YET,
         codes.PAGES_EXPORT_OFF,
+        codes.PAGES_EXPORT_BLOCK_NEEDED,
+        codes.PAGES_EXPORT_BLOCK_UNUSED,
+        codes.PAGES_EXPORT_BLOCK_UNKNOWN,
+        codes.PAGES_EXPORT_BLOCK_LEFT_OUT,
     ),
 )
 def export_page(
@@ -556,6 +560,15 @@ def export_page(
     ] = False,
     pdf: Annotated[bool, typer.Option("--pdf", help="Export PDF.")] = False,
     pptx: Annotated[bool, typer.Option("--pptx", help="Export PowerPoint.")] = False,
+    png: Annotated[
+        bool, typer.Option("--png", help="Export one block as a picture.")
+    ] = False,
+    block: Annotated[
+        str | None,
+        typer.Option(
+            help="The picture's block by its place: <section>.<block>, from 0."
+        ),
+    ] = None,
     filters: Annotated[
         list[str] | None,
         typer.Option(
@@ -576,7 +589,9 @@ def export_page(
 ) -> None:
     """Export a deployed page with the data this credential may read.
 
-    PDF and PowerPoint wait for a queued export, then download it.
+    PDF, PowerPoint and PNG wait for a queued export, then download it.
+    --png draws one block as the page shows it, named by --block: 0.1 is the
+    second block of the first section.
     To draw a trend by another step, name it by its first metric:
     --filter trend.net_sales.grain=week.
     To open rows of the second block in the first section, name each by its key:
@@ -584,16 +599,29 @@ def export_page(
     Too many for a PDF or PowerPoint is refused with pages.filters_too_long,
     whose suggestion says what to leave out. --markdown has no such limit.
     Example: mb page export sales/overview --markdown --filter country=DK --json
+    Example: mb page export sales/overview --png --block 0.1 --out visits.png --json
     """
-    if sum((markdown, pdf, pptx)) != 1:
+    if sum((markdown, pdf, pptx, png)) != 1:
         raise refuse(
             codes.USAGE,
             "Choose exactly one export format.",
             field="format",
-            suggestion="Use --markdown, --pdf or --pptx.",
+            suggestion="Use --markdown, --pdf, --pptx or --png.",
             exit_code=2,
         )
-    format = "markdown" if markdown else "pdf" if pdf else "pptx"
+    format = "markdown" if markdown else "pdf" if pdf else "pptx" if pptx else "png"
+    if png != (block is not None):
+        raise refuse(
+            codes.USAGE,
+            "A picture names its one block, and only a picture names one."
+            if png
+            else "Only --png takes --block.",
+            field="--block",
+            suggestion=f"Run mb page export {path} --png --block 0.1."
+            if png
+            else "Leave out --block, or export --png.",
+            exit_code=2,
+        )
     selected: dict[str, list[str]] = {}
     for value in filters or []:
         name, separator, member = value.partition("=")
@@ -613,6 +641,8 @@ def export_page(
     }
     if parameter is not None:
         body["parameter"] = parameter
+    if block is not None:
+        body["block"] = block
     output = out or Path(f"{Path(path).stem}.{'md' if markdown else format}")
     with csv_destination(output, "--out", format) as target:
         client = remote_client(url)

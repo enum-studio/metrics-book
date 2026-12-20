@@ -1033,7 +1033,7 @@ def test_page_list_reports_resolved_exports_without_reading_metrics(
     assert result.exit_code == 0, result.output
     pages = {page["path"]: page for page in json.loads(result.output)["pages"]}
     assert pages["partners/overview"]["exports"] == (
-        ["present", "markdown", "pdf", "pptx"]
+        ["present", "markdown", "pdf", "pptx", "png"]
         if shell_exports is None
         else shell_exports
     )

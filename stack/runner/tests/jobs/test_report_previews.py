@@ -956,6 +956,29 @@ def test_single_export_result_preserves_binary_format_validation(
         frame_result(output, "synthetic-token", "http://api", tmp_path)
 
 
+def test_a_block_picture_keeps_its_own_size_within_bounds(tmp_path: Path) -> None:
+    import io
+
+    from PIL import Image
+
+    from metrics_book_runner.jobs.report_previews import checked_output, frame_result
+
+    def png(size: tuple[int, int]) -> bytes:
+        buffer = io.BytesIO()
+        Image.new("RGB", size, (255, 0, 0)).save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    block = png((600, 240))
+    assert frame_result(block, "token", "http://api", tmp_path, "png", "0.1") == block
+    # A stored preview is the window's 1280 by 800, whatever a block measures.
+    with pytest.raises(ValueError, match="preview_png_dimensions"):
+        frame_result(block, "token", "http://api", tmp_path, "png")
+    with pytest.raises(ValueError, match="preview_png_dimensions"):
+        checked_output(png((2561, 10)), "png", block="0.1")
+    with pytest.raises(ValueError, match="preview_png_trailing_bytes"):
+        checked_output(block + b"x", "png", block="0.1")
+
+
 def test_offscreen_drawings_restore_scroll_after_paint_and_timeout() -> None:
     from playwright.sync_api import TimeoutError as BrowserTimeout
     from playwright.sync_api import sync_playwright

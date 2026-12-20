@@ -2,7 +2,13 @@ import { inputsOf } from "./blocks/types";
 import type { Page } from "./data";
 
 export type ExportFormat = Page["exports"][number];
-const FORMATS: readonly ExportFormat[] = ["present", "markdown", "pdf", "pptx"];
+const FORMATS: readonly ExportFormat[] = [
+  "present",
+  "markdown",
+  "pdf",
+  "pptx",
+  "png",
+];
 export const exportFormat = (value: unknown) =>
   FORMATS.find((format) => format === value);
 

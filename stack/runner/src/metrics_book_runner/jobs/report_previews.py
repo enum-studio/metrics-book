@@ -54,6 +54,12 @@ PNG_MAX_BYTES = 5 * 1024 * 1024
 OUTPUT_MAX_BYTES = PNG_MAX_BYTES + 1024
 PDF_MAX_BYTES = 20 * 1024 * 1024
 PPTX_MAX_BYTES = 50 * 1024 * 1024
+# A block's picture is drawn at twice the 1280-wide window, so it is at most
+# 2,560 pixels wide; a long table may run tall, never past Chromium's texture.
+BLOCK_PNG_MAX_BYTES = 20 * 1024 * 1024
+BLOCK_PNG_MAX_SIZE = (2 * 1280, 16384)
+# A block's place on its page, `<section>.<block>`, as page_export keeps it.
+BLOCK = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 CONSOLE_MAX_MESSAGES = 20
 CONSOLE_MAX_LENGTH = 16384
 CONSOLE_TOO_LONG = "a console error longer than 16384 characters, not kept"
@@ -144,6 +150,27 @@ def decoded_png(data: bytes, size: tuple[int, int] = (1280, 800)) -> None:
         image.load()
 
 
+def decoded_block_png(data: bytes) -> None:
+    """A block's picture: a whole PNG of the element's own size, within bounds."""
+    if len(data) > BLOCK_PNG_MAX_BYTES:
+        raise ValueError("preview_output_too_large")
+    buffer = io.BytesIO(data)
+    with Image.open(buffer) as image:
+        width, height = image.size
+        if (
+            image.format != "PNG"
+            or not 0 < width <= BLOCK_PNG_MAX_SIZE[0]
+            or not 0 < height <= BLOCK_PNG_MAX_SIZE[1]
+        ):
+            raise ValueError("preview_png_dimensions")
+        image.verify()
+        # Pillow stops before IEND's CRC; nothing may follow that final chunk.
+        if buffer.read() != b"\xaeB`\x82":
+            raise ValueError("preview_png_trailing_bytes")
+    with Image.open(io.BytesIO(data)) as image:
+        image.load()
+
+
 def checked_powerpoint_index(data: bytes) -> None:
     end = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
     if end < 0 or end + 22 > len(data):
@@ -176,9 +203,16 @@ def checked_powerpoint_index(data: bytes) -> None:
 
 
 def checked_output(
-    data: bytes, output_format: str, size: tuple[int, int] = (1280, 800)
+    data: bytes,
+    output_format: str,
+    size: tuple[int, int] = (1280, 800),
+    *,
+    block: str | None = None,
 ) -> None:
-    if output_format == "png":
+    """A rendered file of its format. A block's picture has the element's size."""
+    if output_format == "png" and block is not None:
+        decoded_block_png(data)
+    elif output_format == "png":
         decoded_png(data, size)
     elif output_format == "pdf":
         checked_pdf(data)
@@ -1598,14 +1632,16 @@ def page_address(
     theme: str,
     output_format: str,
     filters: dict[str, object] | None,
+    block: str | None = None,
 ) -> str:
     """The path and query a page or report is drawn at.
 
     The api counts an export's with `renderAddress` before it queues the file:
     `page-export-address.example.json` beside it holds both to one spelling.
+    A block's picture is an export too, and names its block last.
     """
     query = {"path": path, "theme": theme}
-    if output_format in {"pdf", "pptx"}:
+    if output_format in {"pdf", "pptx"} or block is not None:
         # Open rows are named one by one, and the api refuses an address past
         # 2,048 characters.
         query |= {
@@ -1614,6 +1650,8 @@ def page_address(
                 filters or {}, ensure_ascii=False, separators=(",", ":")
             ),
         }
+        if block is not None:
+            query["block"] = block
     elif filters:
         query["filters"] = json.dumps(filters, ensure_ascii=False)
     document = "/page-preview?" if kind == "page" else "/report-preview?"
@@ -1632,9 +1670,15 @@ def render(
     filters: dict[str, object] | None = None,
     alert_rules: tuple[str, ...] | None = None,
     public: str = "",
+    block: str | None = None,
 ) -> bytes:
-    if output_format not in {"png", "pdf", "pptx"} or (
-        output_format != "png" and kind != "page"
+    if (
+        output_format not in {"png", "pdf", "pptx"}
+        or (output_format != "png" and kind != "page")
+        or (
+            block is not None
+            and ((output_format, kind) != ("png", "page") or not BLOCK.fullmatch(block))
+        )
     ):
         raise ValueError("preview_render_failed")
     with sync_playwright() as playwright:
@@ -1672,6 +1716,7 @@ def render(
                 filters,
                 alert_rules,
                 public=public,
+                block=block,
             )
         finally:
             browser.close()
@@ -1790,7 +1835,11 @@ def render_page(
     console: list[str] | None = None,
     main_console: list[str] | None = None,
     public: str = "",
+    block: str | None = None,
 ) -> bytes:
+    # block names the one block of a page a picture shows, by its place; the
+    # page is drawn as its export at twice the window's scale and only that
+    # block's element is taken.
     # viewport, after_settle and console serve the kit render (jobs/kit_preview):
     # one of its fixed sizes, its measuring script after the shot, and the
     # console's errors. main_console takes the lines proved to come from the
@@ -1816,7 +1865,7 @@ def render_page(
     width = PAPER_WIDTH if (kind, output_format) == ("page", "pdf") else viewport[0]
     context = browser.new_context(
         viewport={"width": width, "height": viewport[1]},
-        device_scale_factor=2 if output_format == "pptx" else 1,
+        device_scale_factor=2 if output_format == "pptx" or block is not None else 1,
         color_scheme="dark" if theme == "dark" else "light",
         service_workers="block",
     )
@@ -1910,7 +1959,7 @@ def render_page(
                 else policy.public + "/sign-in"
                 if kind == "sign_in"
                 else (policy.public or api)
-                + page_address(kind, path, theme, output_format, filters),
+                + page_address(kind, path, theme, output_format, filters, block),
                 timeout=remaining(60000),
             )
             if response is None or response.status != 200:
@@ -1977,6 +2026,20 @@ def render_page(
                     print_background=True,
                     prefer_css_page_size=True,
                 )
+            elif block is not None:
+                refuse_still_loading()
+                # The block's own wrapper, as the page names it; its download
+                # button is the reader's, not part of the picture.
+                element = page.locator(f'[data-block-id="{block}"]')
+                if element.count() != 1:
+                    raise ValueError("preview_did_not_settle")
+                png = element.screenshot(
+                    type="png",
+                    animations="disabled",
+                    scale="device",
+                    style="[data-screen-only] { display: none !important; }",
+                    timeout=remaining(30000),
+                )
             else:
                 refuse_still_loading()
                 png = page.screenshot(
@@ -2002,7 +2065,7 @@ def render_page(
             raise BlockedRequestError(policy.blocked[0], api, assets)
         if failed:
             raise ValueError("preview_script_failed")
-        checked_output(png, output_format, viewport)
+        checked_output(png, output_format, viewport, block=block)
         return png
 
     finally:
@@ -2029,14 +2092,19 @@ def frame_length(header: bytes | bytearray, limit: int = OUTPUT_MAX_BYTES) -> in
 
 
 def frame_result(
-    output: bytes, token: str, api: str, assets: Path, output_format: str = "png"
+    output: bytes,
+    token: str,
+    api: str,
+    assets: Path,
+    output_format: str = "png",
+    block: str | None = None,
 ) -> bytes | Exception:
     if (
         (output_format == "png" and output.startswith(b"\x89PNG\r\n\x1a\n"))
         or (output_format == "pdf" and output.startswith(b"%PDF-"))
         or (output_format == "pptx" and output.startswith(b"PK"))
     ):
-        checked_output(output, output_format)
+        checked_output(output, output_format, block=block)
         return output
     # The child is untrusted. Redact its token before hashing a blocked URL.
     try:
@@ -2087,6 +2155,7 @@ def render_child(
     filters: dict[str, object] | None = None,
     alert_rules: tuple[str, ...] | None = None,
     timeout_seconds: float = TIMEOUT_SECONDS,
+    block: str | None = None,
 ) -> bytes:
     with closing(
         child_results(
@@ -2101,6 +2170,7 @@ def render_child(
             filters=filters,
             alert_rules=alert_rules,
             timeout_seconds=min(TIMEOUT_SECONDS, timeout_seconds),
+            block=block,
         )
     ) as results:
         result = next(results)
@@ -2140,6 +2210,7 @@ def child_results(
     module: str = __name__,
     parse: Callable[[bytes], bytes | Exception] | None = None,
     frame_max: int = OUTPUT_MAX_BYTES,
+    block: str | None = None,
 ) -> Generator[bytes | Exception]:
     # module and parse let the kit render (jobs/kit_preview) run its own child
     # through this same identity, deadline and framing; parse checks its frames.
@@ -2183,6 +2254,7 @@ def child_results(
             "filters": filters,
             "alert_rules": alert_rules,
             **({"targets": targets} if targets is not None else {}),
+            **({"block": block} if block is not None else {}),
         }
     ).encode()
     output_limit = (
@@ -2190,6 +2262,8 @@ def child_results(
         if output_format == "pptx"
         else PDF_MAX_BYTES
         if output_format == "pdf"
+        else BLOCK_PNG_MAX_BYTES
+        if block is not None
         else OUTPUT_MAX_BYTES
     )
     output = bytearray()
@@ -2318,7 +2392,7 @@ def child_results(
             raise ValueError("preview_render_failed")
         yield final_result
     else:
-        result = frame_result(bytes(output), token, api, assets, output_format)
+        result = frame_result(bytes(output), token, api, assets, output_format, block)
         if code != 0 and isinstance(result, bytes):
             raise ValueError("preview_render_failed")
         yield result
@@ -2760,6 +2834,7 @@ if __name__ == "__main__":
                 tuple(data["alert_rules"])
                 if data.get("alert_rules") is not None
                 else None,
+                block=data.get("block"),
             )
         )
     except Exception as error:

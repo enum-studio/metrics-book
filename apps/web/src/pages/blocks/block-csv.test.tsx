@@ -9,6 +9,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function show(csv: boolean) {
@@ -23,9 +24,7 @@ function show(csv: boolean) {
       </PageDefinition.Provider>,
     );
   });
-  return document.querySelector<HTMLButtonElement>(
-    '[aria-label="Download CSV"]',
-  );
+  return document.querySelector<HTMLButtonElement>("[data-download]");
 }
 
 it("writes one file from what the block's figures report", async () => {
@@ -46,10 +45,15 @@ it("writes one file from what the block's figures report", async () => {
   ) {
     name = this.download;
   });
+  // A desktop width: the menu opens as an anchored panel.
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
   const button = show(true);
-  expect(button?.title).toBe("Download CSV");
+  expect(button?.title).toBe("Download");
   act(() => {
     button?.click();
+  });
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-csv]")?.click();
   });
   expect(await written?.text()).toBe(
     "metric,value\r\nMembers,2\r\nVisits,3\r\n",

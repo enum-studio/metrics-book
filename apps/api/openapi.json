@@ -5221,6 +5221,10 @@
               "ops_write_uncertain",
               "pages.export_off",
               "pages.export_not_yet",
+              "pages.export_block_needed",
+              "pages.export_block_unused",
+              "pages.export_block_unknown",
+              "pages.export_block_left_out",
               "pages.filter_needed",
               "pages.filters_too_long",
               "pages.grain_not_offered",
@@ -46171,6 +46175,12 @@
                   "format": "binary",
                   "type": "string"
                 }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "The completed export. Every download rechecks authorization."
@@ -46667,7 +46677,7 @@
                     },
                     "exports": {
                       "items": {
-                        "enum": ["present", "markdown", "pdf", "pptx"],
+                        "enum": ["present", "markdown", "pdf", "pptx", "png"],
                         "type": "string"
                       },
                       "type": "array"
@@ -48024,6 +48034,11 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "block": {
+                    "description": "A PNG's one block, by its place on the page: `<section>.<block>`, both counted from 0. Sent with format png only.",
+                    "pattern": "^(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})$",
+                    "type": "string"
+                  },
                   "filters": {
                     "additionalProperties": {
                       "anyOf": [
@@ -48048,7 +48063,7 @@
                     "type": "object"
                   },
                   "format": {
-                    "enum": ["present", "markdown", "pdf", "pptx"],
+                    "enum": ["present", "markdown", "pdf", "pptx", "png"],
                     "type": "string"
                   },
                   "parameter": {
@@ -48287,7 +48302,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Export a page as a document",
+        "summary": "Export a page as a document, or one block as a picture",
         "tags": ["Pages and reports"]
       }
     },
@@ -56393,7 +56408,7 @@
                     },
                     "exports": {
                       "items": {
-                        "enum": ["present", "markdown", "pdf", "pptx"],
+                        "enum": ["present", "markdown", "pdf", "pptx", "png"],
                         "type": "string"
                       },
                       "type": "array"

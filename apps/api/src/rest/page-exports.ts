@@ -24,7 +24,14 @@ callers("any", "export_page", "get_page_export");
 callers("renderer", "exchange_page_export_render");
 
 export const pageExportInput = z.strictObject({
-  format: z.enum(["present", "markdown", "pdf", "pptx"]),
+  format: z.enum(["present", "markdown", "pdf", "pptx", "png"]),
+  block: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/u)
+    .optional()
+    .describe(
+      "A PNG's one block, by its place on the page: `<section>.<block>`, both counted from 0. Sent with format png only.",
+    ),
   filters: z
     .record(
       z.string().max(1024),
@@ -65,7 +72,7 @@ export function pageExportRoutes(
     describe(
       "export_page",
       {
-        summary: "Export a page as a document",
+        summary: "Export a page as a document, or one block as a picture",
         description:
           "Answers 202 while the export renders; read it with get_page_export.",
       },
@@ -174,6 +181,7 @@ export function pageExportRoutes(
             "application/pdf": { schema: { type: "string", format: "binary" } },
             "application/vnd.openxmlformats-officedocument.presentationml.presentation":
               { schema: { type: "string", format: "binary" } },
+            "image/png": { schema: { type: "string", format: "binary" } },
           },
         },
         202: {
@@ -191,15 +199,23 @@ export function pageExportRoutes(
           c.req.valid("param").id,
           c.get("requestId"),
         );
-        if (result.file !== null)
+        if (result.file !== null) {
+          const [type, extension] =
+            result.format === "pptx"
+              ? [
+                  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                  "pptx",
+                ]
+              : result.format === "png"
+                ? ["image/png", "png"]
+                : ["application/pdf", "pdf"];
           return c.body(new Uint8Array(result.file), 200, {
-            "Content-Type":
-              result.format === "pptx"
-                ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-                : "application/pdf",
-            "Content-Disposition": `attachment; filename="page.${result.format === "pptx" ? "pptx" : "pdf"}"`,
+            "Content-Type": type,
+            "Content-Disposition": `attachment; filename="page.${extension}"`,
             "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
           });
+        }
         return c.json(
           {
             export_id: result.id,

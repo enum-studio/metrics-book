@@ -3504,6 +3504,8 @@ export const pageExport = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     page: text("page").notNull(),
     format: text("format").notNull(),
+    /** A picture's one block, by its place `<section>.<block>`; only a PNG has one. */
+    block: text("block"),
     filters: jsonb("filters").notNull(),
     parameter: text("parameter"),
     theme: text("theme").notNull(),
@@ -3545,7 +3547,11 @@ export const pageExport = pgTable(
       .default(sql`'{}'::uuid[]`),
   },
   (table) => [
-    check("page_export_format", sql`${table.format} in ('pdf','pptx')`),
+    check("page_export_format", sql`${table.format} in ('pdf','pptx','png')`),
+    check(
+      "page_export_block",
+      sql`(${table.format}='png') = (${table.block} is not null) and (${table.block} is null or ${table.block} ~ '^(0|[1-9][0-9]{0,3})[.](0|[1-9][0-9]{0,3})$')`,
+    ),
     check("page_export_theme", sql`${table.theme} in ('light','dark')`),
     check(
       "page_export_status",
@@ -3561,7 +3567,7 @@ export const pageExport = pgTable(
     ),
     check(
       "page_export_file",
-      sql`${table.file} is null or (${table.format}='pdf' and octet_length(${table.file}) between 5 and 20971520 and substring(${table.file} from 1 for 5)=decode('255044462d','hex')) or (${table.format}='pptx' and octet_length(${table.file}) between 4 and 52428800 and substring(${table.file} from 1 for 4)=decode('504b0304','hex'))`,
+      sql`${table.file} is null or (${table.format}='pdf' and octet_length(${table.file}) between 5 and 20971520 and substring(${table.file} from 1 for 5)=decode('255044462d','hex')) or (${table.format}='pptx' and octet_length(${table.file}) between 4 and 52428800 and substring(${table.file} from 1 for 4)=decode('504b0304','hex')) or (${table.format}='png' and octet_length(${table.file}) between 8 and 20971520 and substring(${table.file} from 1 for 8)=decode('89504e470d0a1a0a','hex'))`,
     ),
     check(
       "page_export_filters",

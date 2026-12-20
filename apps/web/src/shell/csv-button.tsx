@@ -1,40 +1,8 @@
-import { Download, LoaderCircle } from "lucide-react";
+import { Download } from "lucide-react";
 
 const LABEL = "Download CSV";
 
 const ICON = <Download size={15} aria-hidden="true" />;
-
-/** The download as a button: an icon, named by its tooltip. */
-export function CsvButton({
-  busy = false,
-  disabled = false,
-  onClick,
-}: {
-  /** The file is being prepared. */
-  busy?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  const label = busy ? "Preparing CSV…" : LABEL;
-  return (
-    <button
-      type="button"
-      className="icon-button disabled:cursor-default disabled:opacity-50"
-      data-screen-only=""
-      data-csv=""
-      aria-label={label}
-      title={label}
-      disabled={disabled || busy}
-      onClick={onClick}
-    >
-      {busy ? (
-        <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-      ) : (
-        ICON
-      )}
-    </button>
-  );
-}
 
 /** The download of a file the server or a data address already holds. */
 export function CsvLink({

@@ -136,6 +136,10 @@ An ambiguous name lists only visible candidates.
 | `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json`, or `mb ops refresh-status` for a run of the whole chain, and never submit it again. |
 | `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `page_not_found` | 404 | Read the shell for the pages you may open, then use a returned path. |
+| `pages.export_block_left_out` | 403 | That block cannot be drawn as a picture: its `exports`, or else the page's, leave out `png`, or it reads data you may not query. Choose a place `suggestion` lists, or export the page as a PDF. |
+| `pages.export_block_needed` | 400 | Send `block` with `format: png`, the block's place as `<section>.<block>` counted from 0, such as `0.1`. |
+| `pages.export_block_unknown` | 400 | The page you may open has no block at that place. Choose one of the places `suggestion` lists. |
+| `pages.export_block_unused` | 400 | Only `format: png` takes `block`. Leave `block` out for the whole page. |
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |

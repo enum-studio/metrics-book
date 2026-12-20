@@ -48,7 +48,37 @@ it("accepts page export filters and format without widening report parameters", 
   }
 });
 
-it.each(["pdf", "pptx"] as const)(
+it("takes a picture's one block, and a block only with a picture", () => {
+  expect(
+    previewParameters(
+      "path=sales&theme=dark&export=png&filters=%7B%7D&block=0.1",
+      "page",
+    ),
+  ).toEqual({
+    path: "sales",
+    theme: "dark",
+    exportFormat: "png",
+    filters: {},
+    block: "0.1",
+  });
+  for (const suffix of [
+    "export=png",
+    "export=pdf&block=0.1",
+    "block=0.1",
+    "export=png&block=1",
+    "export=png&block=0.01",
+    "export=png&block=0.1&block=0.2",
+    'export=png&block=0.1"]',
+  ])
+    expect(() =>
+      previewParameters(`path=sales&theme=light&${suffix}`, "page"),
+    ).toThrow();
+  expect(() =>
+    previewParameters("path=a.html&theme=light&export=png&block=0.1"),
+  ).toThrow();
+});
+
+it.each(["pdf", "pptx", "png"] as const)(
   "uses the queued UTC day for %s filters after midnight",
   (format) => {
     vi.useFakeTimers();

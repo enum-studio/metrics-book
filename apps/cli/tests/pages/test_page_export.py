@@ -151,7 +151,12 @@ def test_pdf_prints_the_refusal_code(export_server: list[object]) -> None:
 
 
 def test_export_requires_one_format_before_network(export_server: list[object]) -> None:
-    for flags in ([], ["--markdown", "--pdf"]):
+    for flags in (
+        [],
+        ["--markdown", "--pdf"],
+        ["--png"],
+        ["--pdf", "--block", "0.1"],
+    ):
         result = CliRunner().invoke(
             app, ["page", "export", "sales/overview", *flags, "--json"]
         )
@@ -170,4 +175,29 @@ def test_pdf_polls_and_downloads_a_completed_export(
     assert (
         export_server[1:]
         == ["/api/v1/page-exports/11111111-1111-4111-8111-111111111111"] * 2
+    )
+
+
+def test_png_sends_its_block_and_saves_the_picture(
+    export_server: list[object],
+) -> None:
+    result = CliRunner().invoke(
+        app,
+        [
+            "page",
+            "export",
+            "sales/queued",
+            "--png",
+            "--block",
+            "0.1",
+            "--out",
+            "visits.png",
+            "--json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert Path("visits.png").exists()
+    assert export_server[0] == (
+        "/api/v1/pages/sales/queued/export",
+        {"format": "png", "theme": "light", "filters": {}, "block": "0.1"},
     )

@@ -89,8 +89,8 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   metric period (a target, such as a budget) is not listed. The same read is
   `mb records list follow_up --where status=open --json`.
 - `await mb.csv(rows)`, in a `custom` block or a drawn pivot with several
-  metrics, gives the block a Download CSV icon
-  for the rows you hand over: an array of rows, the first the headings, each cell
+  metrics, gives the block a Download icon whose Download CSV holds the rows
+  you hand over: an array of rows, the first the headings, each cell
   text, a number, true, false or null. Nothing is saved until the reader presses it.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.

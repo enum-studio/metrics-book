@@ -1,0 +1,188 @@
+import type * as apiClient from "../../api/client";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PageDefinition } from "../definition-context";
+import type { Page } from "../data";
+import { BlockCsv, CsvLines } from "./block-csv";
+import { PictureScope } from "./block-image";
+
+vi.mock("../../api/client", async (importOriginal) => {
+  const original = await importOriginal<typeof apiClient>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: (request) => fetch(request),
+    }),
+  };
+});
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+let root: Root | undefined;
+const saved: { name: string; file: Blob | undefined }[] = [];
+let written: Blob | undefined;
+
+// A desktop width: the menu opens as an anchored panel, not a phone sheet.
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.spyOn(URL, "createObjectURL").mockImplementation((file) => {
+    written = file instanceof Blob ? file : undefined;
+    return "blob:test";
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    saved.push({ name: this.download, file: written });
+  });
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  saved.length = 0;
+  written = undefined;
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function show(scope: PictureScope | undefined, exports: Page["exports"]) {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  const page = { csv: true, exports } as Page;
+  act(() => {
+    root?.render(
+      <PageDefinition.Provider value={page}>
+        <PictureScope.Provider value={scope}>
+          <BlockCsv
+            name="Visits"
+            inputs={{}}
+            picture={{ place: "0.1", name: "Visits" }}
+          >
+            <CsvLines headings={["metric", "value"]} lines={[["Visits", 3]]} />
+          </BlockCsv>
+        </PictureScope.Provider>
+      </PageDefinition.Provider>,
+    );
+  });
+}
+
+const SCOPE: PictureScope = {
+  path: "sales/overview",
+  filters: { country: "DK", "trend.visits.grain": "week" },
+  theme: "dark",
+};
+
+function open() {
+  const trigger = document.querySelector<HTMLButtonElement>("[data-download]");
+  expect(trigger?.title).toBe("Download");
+  act(() => {
+    trigger?.click();
+  });
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Download formats"] .opt-row',
+    ),
+  ];
+}
+
+it("opens a menu of the block's picture and its CSV, and the CSV item still writes the file", async () => {
+  show(SCOPE, ["pdf", "png"]);
+  const items = open();
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Download image",
+    "Download CSV",
+  ]);
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-csv]")?.click();
+  });
+  expect(saved.map(({ name }) => name)).toEqual(["Visits.csv"]);
+  expect(await saved[0]?.file?.text()).toBe("metric,value\r\nVisits,3\r\n");
+  // The menu closes on its choice.
+  expect(document.querySelector("[data-csv]")).toBeNull();
+});
+
+it("still opens with the CSV alone where the page leaves out png or no one is signed in", () => {
+  show(SCOPE, ["pdf"]);
+  expect(open().map((item) => item.textContent)).toEqual(["Download CSV"]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  show(undefined, ["pdf", "png"]);
+  expect(open().map((item) => item.textContent)).toEqual(["Download CSV"]);
+});
+
+it("queues the block's picture with the page's filters and theme, then saves it", async () => {
+  const requests: { method: string; url: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    requests.push({
+      method: request.method,
+      url: request.url,
+      body: request.method === "POST" ? await request.json() : undefined,
+    });
+    return request.method === "POST"
+      ? Response.json(
+          { export_id: "job-1", status: "pending" },
+          { status: 202 },
+        )
+      : new Response(new Blob(["png"], { type: "image/png" }));
+  });
+  show(SCOPE, ["pdf", "png"]);
+  open();
+  const image = document.querySelector<HTMLButtonElement>("[data-image]");
+  act(() => {
+    image?.click();
+  });
+  expect(image?.textContent).toBe("Preparing image…");
+  expect(image?.disabled).toBe(true);
+  await act(async () => {
+    await vi.waitFor(
+      () => {
+        expect(saved).toHaveLength(1);
+      },
+      { timeout: 3000 },
+    );
+  });
+  expect(requests.map(({ method }) => method)).toEqual(["POST", "GET"]);
+  expect(new URL(requests[0]?.url ?? "").pathname).toMatch(
+    /^\/api\/v1\/pages\/sales(%2F|\/)overview\/export$/u,
+  );
+  expect(requests[0]?.body).toEqual({
+    format: "png",
+    block: "0.1",
+    filters: { country: "DK", "trend.visits.grain": "week" },
+    theme: "dark",
+  });
+  expect(new URL(requests[1]?.url ?? "").pathname).toBe(
+    "/api/v1/page-exports/job-1",
+  );
+  expect(saved[0]?.name).toBe("Visits.png");
+  expect(await saved[0]?.file?.text()).toBe("png");
+});
+
+it("says why a picture could not be made, in the api's words", async () => {
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json(
+        {
+          error: "pages.export_block_left_out",
+          message: "The block at 0.1 cannot be downloaded as a picture.",
+        },
+        { status: 403 },
+      ),
+    ),
+  );
+  show(SCOPE, ["pdf", "png"]);
+  open();
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-image]")?.click();
+  });
+  await act(async () => {
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    });
+  });
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "cannot be downloaded as a picture",
+  );
+  expect(saved).toEqual([]);
+});

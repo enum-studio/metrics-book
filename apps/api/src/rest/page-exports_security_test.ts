@@ -67,6 +67,31 @@ const pages: PageCatalog = {
       ],
     },
     {
+      // A picture's page: the prose is the PDF's alone, each number a picture.
+      path: "sales/pictures",
+      title: "Pictures",
+      subtitle: "",
+      parent: null,
+      subpages: [],
+      tab: "Pictures",
+      kind: "dashboard",
+      layout_definition: STANDARD_LAYOUT,
+      audience: "everyone",
+      parameter: null,
+      dimension: null,
+      filters: ["period"],
+      exports: ["markdown", "pdf", "png"],
+      csv: true,
+      sections: [
+        {
+          blocks: [
+            { prose: { text: "Public prose", exports: ["pdf"] } },
+            { kpi_tiles: { metrics: [RULE.metric] } },
+          ],
+        },
+      ],
+    },
+    {
       path: "finance/hidden",
       title: "Private title",
       subtitle: "",
@@ -325,7 +350,7 @@ it("admits only synchronous anonymous exports under the page and dataset policie
     });
     expect(runtime.reads).toEqual([]);
 
-    for (const format of ["pdf", "pptx"]) {
+    for (const format of ["pdf", "pptx", "png"]) {
       const response = await post(app, "sales/overview", null, format);
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ error: "forbidden" });
@@ -533,6 +558,122 @@ it.each(["pdf", "pptx"])(
     expect(runtime.reads).toEqual([]);
   },
 );
+
+const picture = (
+  app: ReturnType<typeof createApp>,
+  body: Record<string, unknown>,
+  path = "sales/pictures",
+) =>
+  from(app, `/api/v1/pages/${path}/export`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      cookie,
+      origin: BASE,
+    },
+    body: JSON.stringify(body),
+  });
+
+it("queues a block's picture with that block alone, without running data queries", async () => {
+  const { app, runtime } = application();
+  const queued = await picture(app, {
+    format: "png",
+    block: "0.1",
+    theme: "dark",
+  });
+  expect(queued.status).toBe(202);
+  const { export_id } = z
+    .object({ export_id: z.uuid() })
+    .parse(await queued.json());
+  const { rows } = await migrator.query<{
+    format: string;
+    block: string | null;
+    theme: string;
+    datasets: string[];
+  }>("select format,block,theme,datasets from page_export where id=$1", [
+    export_id,
+  ]);
+  // The renderer draws the prose too, so the number keeps its place there.
+  expect(rows).toEqual([
+    {
+      format: "png",
+      block: "0.1",
+      theme: "dark",
+      datasets: [RULE.metric.dataset],
+    },
+  ]);
+  expect(runtime.reads).toEqual([]);
+});
+
+it.each([
+  [
+    "no block for a picture",
+    { format: "png" },
+    400,
+    "pages.export_block_needed",
+  ],
+  [
+    "a block for another format",
+    { format: "pdf", block: "0.1" },
+    400,
+    "pages.export_block_unused",
+  ],
+  [
+    "a place that names no block",
+    { format: "png", block: "3.0" },
+    400,
+    "pages.export_block_unknown",
+  ],
+  [
+    "a block whose exports leave png out",
+    { format: "png", block: "0.0" },
+    403,
+    "pages.export_block_left_out",
+  ],
+] as const)(
+  "refuses %s before queuing a file",
+  async (_name, body, status, error) => {
+    const { app, runtime } = application();
+    const before = await migrator.query("select count(*) from page_export");
+    const refused = await picture(app, body);
+    expect(refused.status).toBe(status);
+    expect(await refused.json()).toMatchObject({ error, field: "block" });
+    expect(
+      (await migrator.query("select count(*) from page_export")).rows,
+    ).toEqual(before.rows);
+    expect(runtime.reads).toEqual([]);
+  },
+);
+
+it("refuses a picture of a block the reader may not query, and one of a page without png", async () => {
+  const policy = startCerbosPolicy({
+    "dataset.yaml": `
+    - actions: [query]
+      effect: EFFECT_DENY
+      roles: [viewer]
+`,
+  });
+  try {
+    const { app } = application(createAuthorizer(policy.url));
+    const hidden = await picture(app, { format: "png", block: "0.1" });
+    expect(hidden.status).toBe(403);
+    expect(await hidden.json()).toMatchObject({
+      error: "pages.export_block_left_out",
+      suggestion:
+        "No block of this page can be downloaded as a picture; export the page as a PDF.",
+    });
+  } finally {
+    policy.close();
+  }
+  const { app } = application();
+  const off = await picture(
+    app,
+    { format: "png", block: "0.1" },
+    "sales/overview",
+  );
+  expect(off.status).toBe(403);
+  expect(await off.json()).toMatchObject({ error: "pages.export_off" });
+});
 
 it("pins the period of a dataset only an entity page's header measures", async () => {
   const { app } = application();

@@ -23,6 +23,8 @@ export type DrawnPage = {
   theme: string;
   export: string;
   filters: FilterSearch;
+  /** A picture's one block, last in the address. */
+  block?: string;
 };
 
 /** The address as `page_address` in `report_previews.py` writes it. */

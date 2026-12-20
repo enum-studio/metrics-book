@@ -2568,9 +2568,9 @@ def check_pages(
             scope.append(parameter)
         page_exports = document.value.get(
             "exports",
-            shell.value.get("exports", ["present", "markdown", "pdf", "pptx"])
+            shell.value.get("exports", ["present", "markdown", "pdf", "pptx", "png"])
             if shell
-            else ["present", "markdown", "pdf", "pptx"],
+            else ["present", "markdown", "pdf", "pptx", "png"],
         )
         found.extend(
             plan_problems(

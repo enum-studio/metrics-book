@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { BlockIdContext } from "../page-read";
+import { PicturedBlock } from "./block-image";
 import { csvText } from "./csv";
 import { DownloadText, useCsvOffered } from "./download-csv";
 
@@ -48,7 +49,11 @@ export function CsvInPlace() {
 export function CsvScope({ children }: { children: ReactNode }) {
   return (
     <Report.Provider value={undefined}>
-      <Place.Provider value={undefined}>{children}</Place.Provider>
+      <Place.Provider value={undefined}>
+        <PicturedBlock.Provider value={undefined}>
+          {children}
+        </PicturedBlock.Provider>
+      </Place.Provider>
     </Report.Provider>
   );
 }
@@ -96,16 +101,19 @@ export function CsvLines(props: {
 /**
  * The download of a block whose figures report their own lines: one icon for
  * all of them, above the block. A block that draws its own icon reports none.
- * Inside another of these, the outer one collects.
+ * Inside another of these, the outer one collects, and its picture stands.
  */
 export function BlockCsv({
   name,
   inputs,
+  picture,
   className = "",
   children,
 }: {
   name: string;
   inputs: Readonly<Record<string, unknown>>;
+  /** The block its download's Download image shows; none offers no picture. */
+  picture?: PicturedBlock;
   className?: string;
   children: ReactNode;
 }) {
@@ -151,18 +159,20 @@ export function BlockCsv({
   if (outer !== undefined) return children;
   return (
     <Report.Provider value={report}>
-      <Place.Provider value={placed}>
-        {text !== undefined && claims.length === 0 && (
-          <div
-            data-block-csv=""
-            className={`flex justify-end ${className}`}
-            data-screen-only=""
-          >
-            <DownloadText name={`${name}.csv`} text={text} />
-          </div>
-        )}
-        {children}
-      </Place.Provider>
+      <PicturedBlock.Provider value={picture}>
+        <Place.Provider value={placed}>
+          {text !== undefined && claims.length === 0 && (
+            <div
+              data-block-csv=""
+              className={`flex justify-end ${className}`}
+              data-screen-only=""
+            >
+              <DownloadText name={`${name}.csv`} text={text} />
+            </div>
+          )}
+          {children}
+        </Place.Provider>
+      </PicturedBlock.Provider>
     </Report.Provider>
   );
 }

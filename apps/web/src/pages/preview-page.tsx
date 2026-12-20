@@ -86,6 +86,11 @@ export function PagePreview({
     }),
     [parameters.filters],
   );
+  const only = useMemo(
+    () =>
+      parameters.block === undefined ? undefined : new Set([parameters.block]),
+    [parameters.block],
+  );
   if (content.data === undefined)
     return (
       <p>
@@ -118,6 +123,8 @@ export function PagePreview({
                 <PageContent
                   blocks={blocks}
                   exportFormat={parameters.exportFormat}
+                  // A picture draws its one block alone.
+                  only={only}
                   page={page}
                   filters={filters}
                   theme={parameters.theme}

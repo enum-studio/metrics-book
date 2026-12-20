@@ -106,6 +106,8 @@ export function createPageExportRender(auth: Auth) {
           input.get("path") !== row.page ||
           input.get("theme") !== row.theme ||
           input.get("export") !== row.format ||
+          // A picture names its one block; every other file names none.
+          input.get("block") !== row.block ||
           !isDeepStrictEqual(filters, row.filters)
         )
           throw refused();
@@ -243,6 +245,7 @@ export function createPageExportRender(auth: Auth) {
         page_export: {
           id: row.id,
           format: row.format,
+          ...(row.block !== null && { block: row.block }),
           ...catalog,
           alert_rules: scopes.flatMap((scope) =>
             "alert_rules" in scope ? scope.alert_rules : [],

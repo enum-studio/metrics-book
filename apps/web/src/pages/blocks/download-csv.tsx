@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
-import { CsvButton, CsvLink } from "../../shell/csv-button";
 import { materializePageCsv, type PageCsv } from "../page-csv";
 import { PageDefinition } from "../definition-context";
+import { saveFile } from "./block-image";
+import { DownloadMenu } from "./download-menu";
 
 /** A block offers its CSV unless it or its page says `csv: false`. */
 export function useCsvOffered(inputs: Readonly<Record<string, unknown>>) {
@@ -23,18 +24,16 @@ export function DownloadText({
   waits?: boolean;
 }) {
   return (
-    <CsvButton
-      disabled={waits}
-      onClick={() => {
-        const url = URL.createObjectURL(
-          new Blob([text()], { type: "text/csv;charset=utf-8" }),
-        );
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        // A title may hold what no file name does.
-        anchor.download = name.replace(/[\\/:*?"<>|]+/g, " ");
-        anchor.click();
-        URL.revokeObjectURL(url);
+    <DownloadMenu
+      csv={{
+        kind: "run",
+        disabled: waits,
+        run: () => {
+          saveFile(
+            new Blob([text()], { type: "text/csv;charset=utf-8" }),
+            name,
+          );
+        },
       }}
     />
   );
@@ -53,7 +52,8 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
       request.current = null;
     };
   }, [csv]);
-  if (typeof csv === "string") return <CsvLink href={csv} />;
+  if (typeof csv === "string")
+    return <DownloadMenu csv={{ kind: "link", href: csv }} />;
   const download = async () => {
     if (request.current !== null) return;
     const controller = new AbortController();
@@ -82,7 +82,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
   };
   return (
     <>
-      <CsvButton busy={busy} onClick={() => void download()} />
+      <DownloadMenu csv={{ kind: "run", busy, run: () => void download() }} />
       {error && <span role="alert">{error}</span>}
     </>
   );
