@@ -89,6 +89,14 @@ const stepPercents = [...Array(7).keys()].map((step) => {
   return Number(match[1]) / 100;
 });
 
+/** The role a narrow pivot draws each value's column name in, read from the sheet. */
+const labelRole = (() => {
+  const rule = /td\[data-label\]::before \{([^}]*)\}/u.exec(css)?.[1] ?? "";
+  const found = /(?:^|\s)color:\s*var\(--mb-([a-z0-9-]+)\)/u.exec(rule);
+  if (!found?.[1]) throw new Error("The column name's colour is not a role");
+  return found[1];
+})();
+
 /** The ramp ends each mode's rule names, resolved against that mode's roles. */
 /** A role's colour in the palette the test reads; a missing one is a broken palette. */
 function roleIn(roles: Record<string, string>, name: string): Colour {
@@ -145,10 +153,16 @@ describe("the pivot's heat steps", () => {
         const { low, high } = ends(roles, mode);
         const grounds = stepPercents.map((percent) => mix(high, percent, low));
         const ink = roleIn(roles, "ink");
+        const label = roleIn(roles, labelRole);
         grounds.forEach((ground, step) => {
           expect(
             contrast(ink, ground),
             `${name} ${mode} step ${String(step)} ink`,
+          ).toBeGreaterThanOrEqual(4.5);
+          // A narrow pivot draws each value's column name on the same heat.
+          expect(
+            contrast(label, ground),
+            `${name} ${mode} step ${String(step)} column name`,
           ).toBeGreaterThanOrEqual(4.5);
           const before = grounds[step - 1];
           if (before)

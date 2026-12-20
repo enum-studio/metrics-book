@@ -134,5 +134,13 @@ it("keeps the grid in a wide pivot, its row names held as it scrolls", async () 
     label: "none",
     rows: 3,
   });
+  // The narrow frame lists its rows on a wide screen too: the pivot's own
+  // width decides, as in a map's panel, not the screen's.
+  expect(
+    await page
+      .locator("[data-frame=narrow] .mb-pivot tbody td")
+      .first()
+      .evaluate((cell) => getComputedStyle(cell).display),
+  ).toBe("flex");
   await page.close();
 }, 60_000);

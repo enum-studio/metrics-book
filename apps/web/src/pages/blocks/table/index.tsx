@@ -346,7 +346,7 @@ function SplitTable({
   const [held, setHeld] = useState<number>();
   const buttons =
     splits.length > 1 && choose !== undefined ? (
-      <div className="table-choices min-w-0 max-w-full">
+      <div className="min-w-0 max-w-full">
         <div
           role="group"
           aria-label="Show by"
@@ -1297,7 +1297,7 @@ function SplitTable({
         {splits.length > 0
           ? buttons
           : choices.length > 1 && (
-              <div className="table-choices min-w-0 max-w-full">
+              <div className="min-w-0 max-w-full">
                 <fieldset
                   className="mb-segmented flex-wrap"
                   aria-label="Segments"

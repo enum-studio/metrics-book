@@ -222,7 +222,10 @@
     content: attr(data-label);
     content: attr(data-label) / "";
     min-width: 0;
-    color: var(--mb-ink-secondary);
+    /* Full ink: it sits on the value's heat, where a lighter ink falls under
+       4.5:1 on the hottest step. Smaller than the value, to tell them apart. */
+    color: var(--mb-ink);
+    font-size: 0.8125rem;
     font-weight: 400;
     text-align: left;
     white-space: normal;
