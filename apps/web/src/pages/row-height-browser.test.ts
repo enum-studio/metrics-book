@@ -487,9 +487,11 @@ const HEADINGS = () =>
         return height;
       }),
       frame: frame.getBoundingClientRect().height,
+      // From the cell's foot to the row's, less the frame's own border.
       foot:
         (cell?.getBoundingClientRect().bottom ?? NaN) -
-        row.getBoundingClientRect().bottom,
+        row.getBoundingClientRect().bottom -
+        parseFloat(getComputedStyle(frame).borderBottomWidth),
     };
   });
 
