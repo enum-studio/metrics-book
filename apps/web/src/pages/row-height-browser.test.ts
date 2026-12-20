@@ -719,14 +719,10 @@ it.skipIf(pictures === undefined)(
               await page.locator(selector).first().waitFor({ timeout: 30_000 });
             // The theme changes as a reader's switch changes it, through the
             // app's own theme, so every chart redraws in that theme's colours.
-            await page.evaluate(async (theme) => {
-              const module = "/src/shell/theme.ts";
-              const shell = (await import(/* @vite-ignore */ module)) as {
-                chooseTheme: (next: string) => void;
-              };
-              shell.chooseTheme(theme);
-              await document.fonts.ready;
-            }, scheme);
+            // A string, so the test runner does not rewrite the page's import.
+            await page.evaluate(
+              `import("/src/shell/theme.ts").then((shell) => { shell.chooseTheme(${JSON.stringify(scheme)}); return document.fonts.ready; }).then(() => undefined)`,
+            );
             await page.waitForTimeout(600);
             await page.screenshot({
               path: `${pictures}/${subject.name}-${String(width)}-${scheme}.png`,
