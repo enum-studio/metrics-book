@@ -714,22 +714,20 @@ it.skipIf(pictures === undefined)(
             colorScheme: scheme,
           });
           try {
-            // The theme is on <html> before anything draws, as the server paints
-            // a reader's stored theme, so each chart reads its own theme's colours.
-            await page.addInitScript((dark) => {
-              document.documentElement.classList.toggle("dark", dark);
-              document.documentElement.setAttribute(
-                "data-theme",
-                dark ? "dark" : "light",
-              );
-            }, scheme === "dark");
             await page.goto(vite.origin + subject.path);
             for (const selector of subject.ready)
               await page.locator(selector).first().waitFor({ timeout: 30_000 });
-            await page.evaluate(() =>
-              document.fonts.ready.then(() => undefined),
-            );
-            await page.waitForTimeout(300);
+            // The theme changes as a reader's switch changes it, through the
+            // app's own theme, so every chart redraws in that theme's colours.
+            await page.evaluate(async (theme) => {
+              const module = "/src/shell/theme.ts";
+              const shell = (await import(/* @vite-ignore */ module)) as {
+                chooseTheme: (next: string) => void;
+              };
+              shell.chooseTheme(theme);
+              await document.fonts.ready;
+            }, scheme);
+            await page.waitForTimeout(600);
             await page.screenshot({
               path: `${pictures}/${subject.name}-${String(width)}-${scheme}.png`,
               fullPage: true,
