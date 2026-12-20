@@ -36,8 +36,7 @@ import { STANDARD_LAYOUT } from "./test-layouts";
 const QUERY = new URLSearchParams(location.search);
 const CASE = QUERY.get("case");
 const UNFOLDED = CASE === "unfolded";
-const HEADING =
-  "Net sales, orders and the return rate in every shop and channel, against the same weeks of last year";
+const HEADING = "Sales, orders and returns";
 const TODAY = new Date().toISOString().slice(0, 10);
 const SHELL: Shell = {
   guides: [],

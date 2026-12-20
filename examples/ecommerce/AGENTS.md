@@ -1277,7 +1277,8 @@ address and a CSV keep the stored value. Name a value yourself in the same file:
 `value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
 name per value of a text or true/false field without a policy tag. `get_page` shows names and
 ends with "Stored values", the codes to filter by. `title` puts a small
-heading above the block's tiles. The tile picks the form: shares of one bar for
+heading above the block's tiles: a few words, at most 32 characters, on one
+line; what the tiles mean goes in `hint`. The tile picks the form: shares of one bar for
 counts and amounts that add up, a meter for rates, dots for the rest.
 `get_page` gives each breakdown as a table.
 To show one value of a field, limit the figure, never add a metric for it:

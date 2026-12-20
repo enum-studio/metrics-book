@@ -497,7 +497,7 @@ const HEADINGS = () =>
 
 for (const layout of ["joined", "separate"] as const)
   for (const width of [1920, 1024])
-    it(`keeps a two-line tile heading whole beside other blocks, ${layout} at ${String(width)} px`, async () => {
+    it(`keeps a tile heading whole on one line beside other blocks, ${layout} at ${String(width)} px`, async () => {
       const page = await openPage(width, `?case=headings&layout=${layout}`);
       try {
         const stretched = await page.evaluate(HEADINGS);
@@ -509,7 +509,8 @@ for (const layout of ["joined", "separate"] as const)
           expect(now.clipped).toBe(false);
           expect(now.textOverflow).toBe("clip");
           expect(now.whiteSpace).toBe("normal");
-          expect(now.height).toBeGreaterThan(now.lineHeight * 1.9);
+          // A heading is a few words: one line, never two.
+          expect(now.height).toBeLessThan(now.lineHeight * 1.5);
           expect(Math.abs(now.height - (was?.height ?? NaN))).toBeLessThan(1);
           // The tiles reach the foot of their cell.
           expect(Math.abs(now.foot)).toBeLessThan(1);
