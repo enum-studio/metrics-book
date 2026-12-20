@@ -204,7 +204,8 @@ line separator, in any filter (holistics/anfra#230).
 query groups by month in its own AQL, `field | month()`, the SDK reads the grain
 from the column's `transform` and filters on the whole month a reader picks. The
 api used to drop `transform`, so a pick filtered the other charts on the month's
-first day: 944.6522 of 30,037.4791 in the sample data, with no error. The api now
+first day: 944.6522 of 30,037.4791 in the sample data as it was before it was
+anchored to the calendar, with no error. The api now
 answers it, for a week, quarter and year too.
 
 - **Strictly typed.** `date_trunc` with one of seven grains, year to minute.
