@@ -31,7 +31,7 @@ In a container they come from `SOURCES__SAMPLE_ECOMMERCE__SEED`,
 
 ## Resources and their grain
 
-Every resource is `write_disposition="merge"` on its primary key, with money
+Every resource is `write_disposition="replace"`, with its primary key, money
 as `decimal(18, 4)`, exchange rates as `decimal(18, 6)`, timestamps in UTC
 and dates as `date`.
 
@@ -62,15 +62,16 @@ The one personal column is `customers.email`, invented as
 
 ## Schedule
 
-Whenever. Each run regenerates the whole history up to yesterday, and the
-merge replaces the rows already loaded under the same keys.
+Whenever, and at least daily to keep the sample current. Each run
+regenerates the whole history up to yesterday and replaces every table, so
+the raw tables hold exactly that run's history.
 
 ## Known quirks
 
 - Dates move with `end_date`. Each pattern sits at a fixed offset from it, so
-  a run on another day is another history. Merge never deletes, so drop
-  `raw_sample_ecommerce` before loading a different `end_date`, `seed` or
-  `scale`, or rows from the earlier run stay behind.
+  a run on another day is another history. That is why the sample replaces
+  its tables where a real source merges: a merge never deletes, so the rows of
+  an earlier day's history would stay behind.
 - The source sets `max_table_nesting=0`, so a list inside a row loads as one
   JSON column on that row, never as a child table. dlt writes each amount in
   it as a decimal string, so it keeps its four decimals; dbt staging unnests
