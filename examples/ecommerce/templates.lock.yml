@@ -96,7 +96,7 @@ templates:
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__customer_months.model.aml: 8c98e9268fcc6360d85eac4bd7acc6cda8e503671e1379b87cf589bc3ecc266b
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__order_costs.model.aml: 4244c06bbad943f56a0d0c2264089a41a23bbe21223e1d0647a1bee813c29809
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__order_lines.model.aml: 8184aa81e90405f63ea5111fd17f046abac9d8f28653e051c9065049da225d50
-      semantic/models/templates/ecommerce/orders_base/fct_orders_base__orders.model.aml: 62dae1c15260f56a92df46a445e4960b869a479b21052399023da4e48012bd47
+      semantic/models/templates/ecommerce/orders_base/fct_orders_base__orders.model.aml: cb7f288c08f7e3b350593238ba4d754513f86f891ca9cafdaace452d9df72e83
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__refund_lines.model.aml: 73031d0661b2919546564dbe2b60ca58d8d8121efa466e982082df5d9e954570
       semantic/models/templates/ecommerce/orders_base/fct_orders_base__returns.model.aml: 40975b6ac07c9bd01a27cf86eac4152dcc3f6adea53dafc91c0e733c2ac4bacd
       semantic/models/templates/ecommerce/planning_base/fct_planning_base__daily_targets.model.aml: 4d328a7bf772b872c4876f764f0c3713b21b1d341decf6db76fb438181c7b674
