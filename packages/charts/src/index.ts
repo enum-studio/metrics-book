@@ -480,9 +480,9 @@ export const sentence = (name: string) => {
 
 /**
  * A `[[key]]`, and one a cut at a length left open at the very end of the
- * text, such as `[[orders_so`. A lone `[` or `[1]` is not one.
+ * text, such as `[[orders_so` or `[[orders]`. A lone `[` or `[1]` is not one.
  */
-const REFERENCE = /\[\[([^[\]\n]*)\]\]|\[\[([\w.:/@-]*)$/gu;
+const REFERENCE = /\[\[([^[\]\n]*)\]\]|\[\[([\w.:/@-]*)\]?$/gu;
 
 /**
  * Description text as plain words: each `[[key]]` reads as the name `name`
@@ -502,7 +502,9 @@ export function namedReferences(
     (_, closed: string | undefined, open: string | undefined) => {
       const key = (closed ?? open ?? "").trim();
       if (key === "") return "";
-      return name(key) ?? sentence(key.replace(/^.*[/:.]/u, ""));
+      // Its own name, without a dataset or a template's path before it.
+      const own = key.replace(/[/:.]+$/u, "").replace(/^.*[/:.]/u, "");
+      return name(key) ?? sentence(own);
     },
   );
 }

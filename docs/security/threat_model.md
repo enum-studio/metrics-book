@@ -327,8 +327,15 @@ Tests: `apps/api/src/auth/anonymous_security_test.ts` and
 Crossing: people's browsers, MCP clients, the CLI and service accounts.
 
 Catalog, tree, lineage, search, dataset-describe and report metadata text share
-one tokeniser and per-snapshot Set lookups. Report descriptions are redacted
-before their first sentence becomes `answers`, for both REST and MCP reads.
+one tokeniser and per-snapshot Set lookups. A report's `answers` is its
+description's first sentence, redacted as the description is, for both REST
+and MCP reads. Short text (`shortTextFor`: summaries, anchors, page hover
+sentences, lineage, sources, models, label resources and `answers`) redacts
+the stored text once, then cuts it, then names each `[[key]]` left with the
+label of a metric the same visibility shows and AML does not hide, in the
+text's own scope, else with the key in words. It never redacts text twice:
+redacting "another metric" again could tell whether a hidden metric with
+that name exists.
 Catalog keys never become regex source, and
 replacement text is not scanned again. Structured metric references (`[[...]]`,
 full `metric:` and template ids, and known-dataset-qualified keys) are removed
@@ -3132,8 +3139,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   Metric keys are unique in the project. Every surface that
   returns a metric's text redacts a link to a metric the caller cannot see to
   "another metric"; the four relation lists read through `VISIBLE` on the
-  neighbour in both directions, with no count; search text and embeddings
-  name only same-dataset labels. Lineage walks, summaries, search provenance
+  neighbour in both directions, with no count; the runner's search text and
+  embeddings name only same-dataset labels. Short text the api serves names a
+  link left after redaction by a visible metric's label (above), and full
+  descriptions keep their keys. Lineage walks, summaries, search provenance
   and dataset propagation skip both kinds. Tests: `catalog_security_test.ts`
   and `metric_links_security_test.py`.
 - Metric descriptions are Markdown from the repository, which a template or

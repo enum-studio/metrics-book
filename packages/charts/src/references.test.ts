@@ -20,7 +20,13 @@ it("reads a reference a cut left open at the end, and nothing else as one", () =
     "Every sale in Number of member",
   );
   expect(namedReferences("Every sale in [[orders]", named)).toBe(
-    "Every sale in [[orders]",
+    "Every sale in Orders",
+  );
+  expect(namedReferences("Every sale in [[sales.", named)).toBe(
+    "Every sale in Sales",
+  );
+  expect(namedReferences("Mid [[orders] text", named)).toBe(
+    "Mid [[orders] text",
   );
   expect(namedReferences("A [[ ]] gap and [x]", named)).toBe("A  gap and [x]");
 });

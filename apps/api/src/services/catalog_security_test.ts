@@ -521,8 +521,10 @@ it.each(["sales_viewer", "finance_viewer"])(
       "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', $2::text) where id = $1",
       [fixture.id.term, linked],
     );
+    // A public template metric of the same name, with a label of its own:
+    // project text never borrows it.
     await fixture.db.query(
-      "insert into catalog_node (id, kind, layer, name, datasets) values ($1, 'metric', 'semantic', $2, '{}')",
+      "insert into catalog_node (id, kind, layer, name, label, datasets) values ($1, 'metric', 'semantic', $2, 'Template lookalike', '{}')",
       [`template:${fixture.prefix}@1/metric:public.${hiddenKey}`, hiddenKey],
     );
     const principal = caller([role]);
@@ -576,6 +578,7 @@ it.each(["sales_viewer", "finance_viewer"])(
       expect(text).not.toContain(rows[0]?.name);
       if (rows[0]?.label) expect(text).not.toContain(rows[0].label);
       expect(text).not.toContain("**Definition:**");
+      expect(text).not.toContain("Template lookalike");
     }
   },
 );

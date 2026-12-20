@@ -166,7 +166,18 @@ function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
       ]);
     }
     return (key: string, id: string) => {
-      const found = named.get(`${scopeOf(id)}\u0000${key.toLowerCase()}`);
+      // `dataset.metric` names one dataset's metric; a bare key prefers the
+      // text's own dataset. A template's full id reads as its key in words.
+      if (key.includes(":")) return undefined;
+      const dot = key.lastIndexOf(".");
+      const found = named.get(
+        `${scopeOf(id)}\u0000${key.slice(dot + 1).toLowerCase()}`,
+      );
+      if (dot >= 0)
+        return found?.find(
+          (each) =>
+            each.dataset?.toLowerCase() === key.slice(0, dot).toLowerCase(),
+        )?.label;
       const dataset = graph.byId.get(id)?.dataset;
       return (found?.find((each) => each.dataset === dataset) ?? found?.[0])
         ?.label;
@@ -175,25 +186,42 @@ function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
 }
 
 /**
- * Prose for one reader as plain short text: redacted, cut to its first
- * sentence, and each `[[key]]` read as the metric's name. For a summary, an
- * anchor or a hint people read as words; a full description keeps its links
- * for a renderer that draws them.
+ * How much of a text short text keeps: its first sentence, as a list's
+ * summary; its first 240 characters, as an anchor; or all of it, for a text
+ * already as short as it should be.
+ */
+export type ShortCut = "sentence" | "anchor" | "whole";
+
+/** The most a summary or an anchor holds, as their schemas allow. */
+const SHORT_LIMIT = 240;
+
+/**
+ * Prose for one reader as plain short text: redacted once, on the text as
+ * stored, then cut, then each `[[key]]` read as the metric's name. Never pass
+ * it text that is already redacted: redacting "another metric" again can tell
+ * whether a hidden metric of that name exists. A name longer than its key can
+ * pass the limit, so the named text is cut again at a whole word.
+ *
+ * For a summary, an anchor or a hint people read as words; a full
+ * description keeps its links for a renderer that draws them.
  */
 export async function shortTextFor(db: Queryable, allowed: CatalogVisibility) {
   const graph = await catalogGraph(db);
-  return shortTextOf(graph, allowed);
-}
-
-function shortTextOf(graph: CatalogGraph, allowed: CatalogVisibility) {
   const redact = textFor(graph, allowed);
   const names = namesFor(graph, allowed);
-  /** `whole` keeps every sentence: a text already as short as it should be. */
-  return (text: string | null, id: string, whole = false) =>
-    namedReferences(
-      whole ? (redact(text, id) ?? "") : firstSentence(redact(text, id)),
-      (key) => names(key, id),
-    );
+  return (text: string | null, id: string, cut: ShortCut = "sentence") => {
+    const shown = redact(text, id) ?? "";
+    const kept =
+      cut === "sentence"
+        ? firstSentence(shown)
+        : cut === "anchor"
+          ? shown.slice(0, SHORT_LIMIT)
+          : shown;
+    const named = namedReferences(kept, (key) => names(key, id));
+    return cut === "whole" || named.length <= SHORT_LIMIT
+      ? named
+      : `${named.slice(0, SHORT_LIMIT - 1).replace(/\s+\S*$/u, "")}…`;
+  };
 }
 
 /** Only nodes with withheld aliases need a replacement for their stored aliases. */

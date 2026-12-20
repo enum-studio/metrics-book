@@ -141,9 +141,29 @@ it("reads each reference in short text as the name its reader may see", async ()
   expect(both(linked, fixture.id.netSales)).toBe(
     "See Restricted finance metric.",
   );
-  expect(both(linked, fixture.id.netSales, true)).toBe(
+  expect(both(linked, fixture.id.netSales, "whole")).toBe(
     "See Restricted finance metric. More after it.",
   );
+  // A key with its dataset names that dataset's metric, cut as an anchor too.
+  expect(
+    both(
+      `See [[${fixture.finance}.${key(fixture.id.margin)}]].`,
+      fixture.id.netSales,
+      "anchor",
+    ),
+  ).toBe("See Restricted finance metric.");
+  expect(
+    sales(
+      `See [[${fixture.finance}.${key(fixture.id.margin)}]].`,
+      fixture.id.netSales,
+    ),
+  ).toBe("See another metric.");
+  // A name longer than its key keeps a summary and an anchor within 240.
+  const near = `${"y ".repeat(108)}[[${key(fixture.id.margin)}]]`;
+  for (const cut of ["sentence", "anchor"] as const)
+    expect(both(near, fixture.id.netSales, cut)).toBe(
+      `${"y ".repeat(108)}Restricted finance…`,
+    );
   // A metric AML hides reads as its key in words, not its label.
   await fixture.db.query(
     "update catalog_node set attrs = attrs || '{\"hidden\": true}'::jsonb where id = $1",

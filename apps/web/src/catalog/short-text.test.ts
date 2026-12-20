@@ -18,6 +18,6 @@ it("reads a link a list's cut left open", () => {
     "Every sale in Number of orders sold",
   );
   expect(shortText("Every sale in [[orders_sold]", named)).toBe(
-    "Every sale in [[orders_sold]",
+    "Every sale in Number of orders sold",
   );
 });

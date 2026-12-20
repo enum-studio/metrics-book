@@ -303,7 +303,7 @@ export function createReportService({
       answers: short(
         firstLine(report.description),
         reportResource(report.path).id,
-        true,
+        "whole",
       ),
       datasets,
       metrics: report.metrics.filter((metric) =>

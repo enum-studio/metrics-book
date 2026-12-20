@@ -1,3 +1,4 @@
+import { namedReferences } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, type ReactNode } from "react";
 import { treeQuery } from "../api/catalog";
@@ -19,11 +20,7 @@ export function plainHint(
   text: string,
   label: (key: string) => string | undefined = () => undefined,
 ) {
-  return text
-    .replace(
-      /\[\[([^\[\]\n]+)\]\]/g,
-      (_, key: string) => label(key) ?? readable(key),
-    )
+  return namedReferences(text, (key) => label(key) ?? readable(key))
     .replace(/\[([^\[\]\n]+)\]\([^()\s]*\)/g, "$1")
     .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
     .replace(/`([^`]+)`/g, "$1")

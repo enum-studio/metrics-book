@@ -677,11 +677,8 @@ const anchorOf = (
     id: row.id,
     name: row.name,
     // A preview people and agents read as words: each [[key]] is its name.
-    summary: short(
-      (text(summaryOf(row, attrs), row.id) ?? "").slice(0, 240),
-      row.id,
-      true,
-    ),
+    // short redacts the stored text itself: never hand it redacted text.
+    summary: short(summaryOf(row, attrs), row.id, "anchor"),
     aliases: attrs.aliases.map((alias) => text(alias, row.id)),
     labels: attrs.labels,
     from_template: row.template !== null || row.id.startsWith("template:"),

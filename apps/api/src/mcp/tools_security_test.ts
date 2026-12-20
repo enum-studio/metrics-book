@@ -1,6 +1,6 @@
 import { createAnonymousLimits } from "../http/anonymous-limits.js";
 import { DEFAULT_UI } from "../services/ui.js";
-import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { DEFAULT_NUMBER_BRAND, sentence } from "@metrics-book/charts";
 import type { CatalogRecordType, PageCatalog } from "../access/page-catalog.js";
 import { maskCell, maskingKey, tagPolicy } from "../services/masking.js";
 import { createPageService } from "../services/pages.js";
@@ -1309,7 +1309,12 @@ it.each([
         expect(markdown).toContain("Formula: Not visible to you.");
         expect(markdown).not.toContain("### Formula");
         expect(markdown).not.toContain(arrangement);
-      } else expect(markdown).toContain(`### Formula\n\n${formula}`);
+      } else
+        // The export is read as words: each link is its metric's name, and
+        // "Metrics on this page" gives each key.
+        expect(markdown).toContain(
+          `### Formula\n\n${sentence(key(fixture.id.projectRevenue))} minus ${sentence(key(fixture.id.margin))}`,
+        );
     } finally {
       fixture.datasetCatalog.metricDocumentation = original;
     }
