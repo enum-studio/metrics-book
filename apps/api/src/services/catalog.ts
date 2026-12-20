@@ -1564,6 +1564,17 @@ function catalogService(
             [...allowed, shown.map((model) => model.id)],
           );
           const names = await flagNames(db, allowed, fieldsShown);
+          // The descriptions come from git, so they go only where the reader
+          // may read every value already: a dataset without row rules.
+          const describedValues = (field: string, dataset: string) => {
+            const held = deps.pages?.value_names?.find(
+              (each) => each.field === field && each.datasets.includes(dataset),
+            )?.descriptions;
+            return held !== undefined &&
+              deps.catalog.rowRules?.(dataset).length === 0
+              ? { value_descriptions: held }
+              : {};
+          };
           const modelAnswers = shown.map((model) => {
             const own = byModel.get(model.id) ?? [];
             const attrs = model.attrs;
@@ -1595,6 +1606,14 @@ function catalogService(
                         notes(attrs.policy_tags, attrs.policy_tags_unfit),
                       ),
                     }),
+                    // A column the catalog locks by lineage shows no text either.
+                    ...(attrs.policy_tags.length === 0 &&
+                      lineageFlags(
+                        "",
+                        attrs.policy_tags_lineage_untagged,
+                        attrs.policy_tags_lineage,
+                      ).length === 0 &&
+                      describedValues(`${model.name}.${field.name}`, name)),
                     ...policyTagState(attrs, names),
                   };
                 }),

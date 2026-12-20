@@ -13205,6 +13205,9 @@ export interface operations {
                 policy_tags_unfit?: string[];
                 primary_key: boolean;
                 type: string | null;
+                value_descriptions?: {
+                  [key: string]: string;
+                };
               }[];
               from_template: boolean;
               id: string;
@@ -25094,6 +25097,9 @@ export interface operations {
             title: string;
             value_names?: {
               [key: string]: {
+                descriptions?: {
+                  [key: string]: string;
+                };
                 /** @constant */
                 key?: true;
                 names?: {
@@ -29809,6 +29815,9 @@ export interface operations {
             };
             value_names?: {
               [key: string]: {
+                descriptions?: {
+                  [key: string]: string;
+                };
                 /** @constant */
                 key?: true;
                 names?: {

@@ -23,7 +23,7 @@ export type Meaning = { name: string; text: string };
  *
  * Inside a button or a link, such as a heading that sorts, the click stays
  * the control's: the text opens on hover, on keyboard focus and, on a button,
- * while a finger holds it. With `alone` the name is a button of its own, and
+ * while a finger holds it. A label's control is its input. With `alone` the name is a button of its own, and
  * a click or a tap opens the text. Either way the control is described by it.
  */
 export function Explained({
@@ -96,9 +96,12 @@ function Name({
 
   // The control around the name has the keyboard and the finger.
   useEffect(() => {
+    // A row that is a label around a checkbox or radio has that input for its
+    // control: the tap stays the input's.
     const control = alone
       ? name.current
-      : wrapper.current?.closest<HTMLElement>("a[href], button");
+      : (wrapper.current?.closest<HTMLElement>("a[href], button") ??
+        wrapper.current?.closest("label")?.control);
     if (control == null) return;
     // A card's label repeats its column's heading, out of a screen reader's way:
     // a finger reaches it, the keyboard passes it by.

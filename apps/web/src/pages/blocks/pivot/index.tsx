@@ -42,6 +42,7 @@ import {
   pivotPartQuery,
   type PivotCell,
 } from "./data";
+import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import "./pivot.css";
 
@@ -333,6 +334,7 @@ export function PivotGrid({
   rowsOf?: (groups: readonly RowsFilter[]) => RowsTarget | null;
   meanings?: Meanings;
 }) {
+  const labelOf = usePageLabelOf();
   const nameOf = usePageNameOf();
   const valueNames = usePageValueNames();
   /** A cell's number, opening its rows when its labels can find them. */
@@ -439,7 +441,7 @@ export function PivotGrid({
                 </th>
                 {grid.columns.map((column) => (
                   <th key={column} role="columnheader" scope="col">
-                    {nameOf(column, pivot.columns)}
+                    {labelOf(column, pivot.columns, { alone: true })}
                   </th>
                 ))}
                 {totals && (
@@ -457,7 +459,7 @@ export function PivotGrid({
               {grid.rows.map((row) => (
                 <tr key={row} role="row">
                   <th role="rowheader" scope="row">
-                    {nameOf(row, pivot.rows)}
+                    {labelOf(row, pivot.rows, { alone: true })}
                   </th>
                   {grid.columns.map((column) => {
                     const label = nameOf(column, pivot.columns);

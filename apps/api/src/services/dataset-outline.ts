@@ -40,7 +40,7 @@ export function datasetOutline(answer: DatasetAnswer) {
         measure_policy_tags_unfit: model.measure_policy_tags_unfit,
         ...origin(model, answer),
       }),
-      fields: model.fields.map((field) => {
+      fields: model.fields.map(({ value_descriptions, ...field }) => {
         const text = texts.get(`${model.name}.${field.name}`);
         return filled({
           ...field,
@@ -49,7 +49,11 @@ export function datasetOutline(answer: DatasetAnswer) {
           primary_key: field.primary_key || null,
           summary: text?.summary,
           aliases: text?.aliases,
-          more: text?.details === undefined ? null : true,
+          // What each value means is read by name, like any longer text.
+          more:
+            text?.details === undefined && value_descriptions === undefined
+              ? null
+              : true,
           ...(text && origin(text, model)),
         });
       }),

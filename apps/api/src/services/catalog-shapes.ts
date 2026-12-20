@@ -513,6 +513,8 @@ export const modelField = z.object({
   policy_tags: z.array(policyTagNote).optional(),
   /** True when this caller gets a mask for at least one of the field's tags. */
   masked: z.boolean().optional(),
+  /** What each stored value means (value_descriptions), for a field with none masked or row-ruled away. */
+  value_descriptions: z.record(z.string(), z.string()).optional(),
   ...policyTagState,
 });
 export type ModelField = z.infer<typeof modelField>;
