@@ -860,14 +860,6 @@ def named_fields(
         for field in block.fields
         if field.kind == "dimension"
     }
-    # A dimension a dataset writes is also known by its model, which is how
-    # pages and the catalog name it; only descriptions are read by that name.
-    for block in blocks:
-        for field in block.fields:
-            if field.kind == "dimension" and field.model:
-                alias = f"{field.model}.{field.name}"
-                if alias in described:
-                    fields.setdefault(alias, field)
     named: list[dict[str, Any]] = []
     for name, field in sorted(fields.items()):
         key = field.type in ("text", "truefalse") and field.primary_key

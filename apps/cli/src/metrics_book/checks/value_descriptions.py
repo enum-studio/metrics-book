@@ -76,7 +76,7 @@ def _shape(
             key if isinstance(key, str) else repr(key),
             f"{reason}. Keys are stored values and each text is one or two "
             f"sentences of at most {MAX_LENGTH} characters.",
-            f"Write the key in quotes: `{str(key).lower()!r}`."
+            "Write the key in quotes, as the stored value is spelled."
             if unquoted
             else 'Write `value_descriptions: {stored_value: "What it means."}`.',
         )
@@ -104,7 +104,7 @@ def findings(root: Path) -> Iterator[Finding]:
             raw = inherited_raw(block, field.name, fields)
             if raw is None:
                 continue
-            name = f"{field.model or block.name}.{field.name}"
+            name = f"{block.name}.{field.name}"
             file = (
                 str(field.path.relative_to(root))
                 if field.path.is_absolute()
@@ -143,13 +143,11 @@ def findings(root: Path) -> Iterator[Finding]:
     if not isinstance(own, dict):
         return
     text = path.read_text()
-    # A dimension a dataset writes goes by its model's name or the dataset's.
     dimensions = {
-        f"{owner}.{field.name}": (block, field)
+        f"{block.name}.{field.name}": (block, field)
         for block in blocks
         for field in block.fields
         if field.kind == "dimension"
-        for owner in {block.name, field.model or block.name}
     }
     for name, declared in sorted(own.items()):
         line = _line_under(text, KEY, name)

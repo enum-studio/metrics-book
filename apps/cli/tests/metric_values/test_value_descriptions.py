@@ -303,33 +303,3 @@ def test_a_hidden_dimension_and_a_number_column_are_refused(tmp_path: Path) -> N
 
     assert "value_descriptions.hidden" in codes
     assert "value_descriptions.not_text" in codes
-
-
-DATASET = """
-Dataset shop {
-  label: 'Shop'
-  models: [orders]
-  dimension band {
-    model: orders
-    label: 'Band' type: 'text'
-    definition: @sql {{ case when #SOURCE.total > 5 then 'big' else 'small' end }} ;;
-  }
-}
-"""
-
-
-def test_a_dimension_a_dataset_writes_is_described_by_its_models_name(
-    tmp_path: Path,
-) -> None:
-    root = project(tmp_path, "value_descriptions:\n  orders.band: {big: Over 5.}\n")
-    (root / "semantic" / "shop.dataset.aml").write_text(DATASET)
-
-    assert codes_of(root) == []
-    blocks = read_repo(root / "semantic")
-    values = read_metric_values(root / "semantic")
-    described = value_descriptions(root, values, blocks)
-    entries = named_fields(values, blocks, described)
-
-    assert described["orders.band"] == {"big": "Over 5."}
-    assert [e["field"] for e in entries if "descriptions" in e] == ["orders.band"]
-    assert entries[0]["datasets"] == ["shop"]

@@ -40,14 +40,12 @@ def inherited_raw(
     field = next((f for f in block.fields if f.name == name), None)
     if field is None or field.kind != "dimension" or field.aql:
         return None
-    # A dimension a dataset writes stands for a column of the model it names.
-    model = field.model or block.name
-    if block.kind != "model" and field.model is None:
+    if block.kind != "model":
         return None
     reads = passes_through(field.definition, field.name)
     if reads is None:
         return None
-    column = fields.column_of(model, reads[0])
+    column = fields.column_of(block.name, reads[0])
     if column is None:
         return None
     declared = usable(meta_value_descriptions(column.meta))
@@ -77,7 +75,7 @@ def described_fields(
         for field in block.fields:
             if field.kind != "dimension" or field.hidden:
                 continue
-            name = f"{field.model or block.name}.{field.name}"
+            name = f"{block.name}.{field.name}"
             if fields.dimension_tags(name):
                 continue
             taken = inherited(block, field.name, fields)

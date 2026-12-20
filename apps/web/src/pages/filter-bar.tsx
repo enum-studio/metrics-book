@@ -315,9 +315,7 @@ function ValueList({
               );
             }}
           />
-          <span className="min-w-0 truncate">
-            {labelOf(each, field, { alone: true })}
-          </span>
+          <span className="min-w-0 truncate">{labelOf(each, field)}</span>
           {marked.includes(each) && <span className="opt-stale">no match</span>}
         </label>
       ))}
@@ -388,9 +386,7 @@ function NeededList({
                 );
               }}
             />
-            <span className="min-w-0 truncate">
-              {labelOf(key, dimension, { alone: true })}
-            </span>
+            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
             {mark}
           </label>
         ) : (
@@ -404,9 +400,7 @@ function NeededList({
               choose([key]);
             }}
           >
-            <span className="min-w-0 truncate">
-              {labelOf(key, dimension, { alone: true })}
-            </span>
+            <span className="min-w-0 truncate">{labelOf(key, dimension)}</span>
             {mark}
             {held && (
               <Check size={16} aria-hidden="true" className="opt-check" />
