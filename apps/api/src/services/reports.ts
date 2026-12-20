@@ -29,7 +29,7 @@ import {
 import type { ReadPool } from "./catalog.js";
 import { linked, type LinkTarget } from "./links.js";
 import type { Ui } from "./ui.js";
-import { metricText } from "./metric-text.js";
+import { metricText, shortTextFor } from "./metric-text.js";
 
 export interface ReportLookup {
   names(): string[];
@@ -249,7 +249,11 @@ export function createReportService({
     const client = await pool.connect();
     try {
       await client.query("begin isolation level repeatable read read only");
-      return await metricText(client, [visible, reportIds]);
+      const allowed: [string[], string[]] = [visible, reportIds];
+      return {
+        text: await metricText(client, allowed),
+        short: await shortTextFor(client, allowed),
+      };
     } finally {
       await client.query("rollback").then(
         () => {
@@ -264,11 +268,15 @@ export function createReportService({
     }
   }
 
+  /** A description's first sentence, the line a list shows. */
+  const firstLine = (text: string) =>
+    text.trim().match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? text.trim();
+
   function describe(
     principal: Principal,
     report: Report,
     visible: string[],
-    text: Awaited<ReturnType<typeof metricText>>,
+    { text, short }: Awaited<ReturnType<typeof textFor>>,
   ): ReportAnswer {
     const datasets = report.datasets.filter((dataset) =>
       visible.includes(dataset),
@@ -291,9 +299,12 @@ export function createReportService({
         label: report.path.split("/").at(-2) ?? "Reports",
         order: 0,
       },
-      answers:
-        description.trim().match(/^.*?[.!?](?=\s|$)/s)?.[0] ??
-        description.trim(),
+      // One line people read: its [[key]] references as names.
+      answers: short(
+        firstLine(report.description),
+        reportResource(report.path).id,
+        true,
+      ),
       datasets,
       metrics: report.metrics.filter((metric) =>
         datasets.includes(metric.slice(0, metric.lastIndexOf("."))),

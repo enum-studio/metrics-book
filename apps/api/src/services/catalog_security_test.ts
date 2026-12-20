@@ -476,6 +476,10 @@ it("redacts hidden metric links in lineage descriptions", async () => {
     "update catalog_node set description = $2 where id = $1",
     [fixture.id.stg, `See [[${key}]].`],
   );
+  await fixture.db.query(
+    "update catalog_node set label = 'Finance margin' where id = $1",
+    [fixture.id.margin],
+  );
   const answer = await service().traceLineage(caller(["sales_viewer"]), {
     node: fixture.id.stg,
     direction: "up",
@@ -486,15 +490,17 @@ it("redacts hidden metric links in lineage descriptions", async () => {
     { description: "See another metric." },
   );
   expect(JSON.stringify(answer)).not.toContain(key);
+  expect(JSON.stringify(answer)).not.toContain("Finance margin");
   const allowed = await service().traceLineage(caller(["finance_viewer"]), {
     node: fixture.id.stg,
     direction: "up",
     level: "table",
     depth: 1,
   });
+  // A reader who may see the metric reads its name, never its brackets.
   expect(
     allowed.nodes.find((node) => node.id === fixture.id.stg),
-  ).toMatchObject({ description: `See [[${key}]].` });
+  ).toMatchObject({ description: "See Finance margin." });
 });
 
 it.each(["sales_viewer", "finance_viewer"])(
@@ -551,12 +557,19 @@ it.each(["sales_viewer", "finance_viewer"])(
     const term = await service().getTerm(principal, {
       name: fixture.ask.cohort,
     });
+    // What a page's tiles and charts explain their names with.
+    const described = await service().pageDescriptions(principal, {
+      metrics: [own.slice("metric:".length)],
+      dimensions: [],
+    });
+    expect(Object.keys(described.metrics)).toHaveLength(1);
     for (const surface of [
       answer,
       datasetAnswer,
       datasetAnswer.metrics.find((a) => a.id === own),
       found.anchors.find((a) => a.id === own),
       term,
+      described,
     ]) {
       const text = JSON.stringify(surface);
       expect(text).toContain("another metric");

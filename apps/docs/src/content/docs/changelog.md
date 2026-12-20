@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**What changes without a choice**
+
+- A metric link in a description reads as the metric's name wherever the description is
+  shown as one line: the hover on a tile, chart or table name, search results, catalog
+  lists, lineage, report lists and the Markdown export. It used to show `[[metric_key]]`.
+  The MCP `search` and `get_dataset` summaries read the same way; `get_metric` still
+  gives the full description with its keys.
 
 ## 0.5.26 (2026-12-19)
 

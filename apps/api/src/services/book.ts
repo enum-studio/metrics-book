@@ -1,3 +1,4 @@
+import { namedReferences } from "@metrics-book/charts";
 import { catalogUi, type PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
 import type { Logger } from "../log.js";
@@ -410,6 +411,14 @@ export function createBookService(deps: {
         metric: metric.name,
         label: metric.label,
       }));
+    // A summary is one line people read: its links read as names.
+    const summaryNames = new Map(
+      tree.domains
+        .flatMap((domain) => domain.metrics)
+        .flatMap((metric) =>
+          metric.label === null ? [] : [[metric.name, metric.label] as const],
+        ),
+    );
     const tiers = TIER_HEADINGS.map(([tier, heading]) => ({
       tier,
       heading,
@@ -419,7 +428,10 @@ export function createBookService(deps: {
           dataset: metric.dataset,
           metric: metric.name,
           label: metric.label,
-          summary: metric.summary ?? null,
+          summary:
+            metric.summary == null
+              ? null
+              : namedReferences(metric.summary, (key) => summaryNames.get(key)),
           importance: tag(metric, "importance"),
         }))
         .sort((left, right) => rank(left.importance) - rank(right.importance)),

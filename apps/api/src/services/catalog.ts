@@ -101,6 +101,7 @@ import {
   firstSentence,
   metricText,
   aliasLookup,
+  shortTextFor,
 } from "./metric-text.js";
 import {
   MODEL_BUILDS_STATEMENT,
@@ -668,13 +669,19 @@ const sameEnd = (a: RelationshipEnd, b: RelationshipEnd) =>
 const anchorOf = (
   row: NodeRow,
   text: Awaited<ReturnType<typeof metricText>>,
+  short: Awaited<ReturnType<typeof shortTextFor>>,
 ): Anchor => {
   const attrs = nodeAttrs.parse(row.attrs);
   return anchor.parse({
     kind: row.kind,
     id: row.id,
     name: row.name,
-    summary: (text(summaryOf(row, attrs), row.id) ?? "").slice(0, 240),
+    // A preview people and agents read as words: each [[key]] is its name.
+    summary: short(
+      (text(summaryOf(row, attrs), row.id) ?? "").slice(0, 240),
+      row.id,
+      true,
+    ),
     aliases: attrs.aliases.map((alias) => text(alias, row.id)),
     labels: attrs.labels,
     from_template: row.template !== null || row.id.startsWith("template:"),
@@ -684,10 +691,12 @@ const anchorOf = (
 /** What a dimension's description says after the summary its anchor carries. */
 const detailsOf = (
   row: NodeRow,
-  summary: string,
   text: Awaited<ReturnType<typeof metricText>>,
 ): { details?: string } => {
-  if (isOneDatasetsDimension(row, nodeAttrs.parse(row.attrs))) return {};
+  const attrs = nodeAttrs.parse(row.attrs);
+  if (isOneDatasetsDimension(row, attrs)) return {};
+  // The summary as stored, before its anchor named its references.
+  const summary = (text(summaryOf(row, attrs), row.id) ?? "").slice(0, 240);
   const whole = (text(row.description, row.id) ?? "").trim();
   const details = whole.startsWith(summary)
     ? whole.slice(summary.length).trim()
@@ -722,11 +731,11 @@ type DescribedRow = {
 /** A name's label and one sentence, in this reader's words; undefined without one. */
 const describe = (
   row: DescribedRow,
-  text: Awaited<ReturnType<typeof metricText>>,
+  short: Awaited<ReturnType<typeof shortTextFor>>,
 ): NameDescription | undefined => {
   const attrs = nodeAttrs.safeParse(row.attrs);
   if (!attrs.success) return undefined;
-  const said = firstSentence(text(summaryOf(row, attrs.data), row.id));
+  const said = short(summaryOf(row, attrs.data), row.id);
   return said === "" ? undefined : { label: row.label, text: said };
 };
 
@@ -1549,7 +1558,8 @@ function catalogService(
           }
           // Descriptions, policy annotations, marts and source freshness belong to the catalog detail.
           const text = await metricText(db, allowed);
-          const anchor = (node: NodeRow) => anchorOf(node, text);
+          const short = await shortTextFor(db, allowed);
+          const anchor = (node: NodeRow) => anchorOf(node, text, short);
           const stamp = await catalogSync(db);
           const served = await servedRun(db);
           const marts = await db.query<{ id: string; name: string }>(
@@ -1630,10 +1640,10 @@ function catalogService(
             labels: attrs.labels,
             models: modelAnswers,
             relationships,
-            dimensions: dimensions.slice(0, LIST_LIMIT).map((node) => {
-              const listed = anchor(node);
-              return { ...listed, ...detailsOf(node, listed.summary, text) };
-            }),
+            dimensions: dimensions.slice(0, LIST_LIMIT).map((node) => ({
+              ...anchor(node),
+              ...detailsOf(node, text),
+            })),
             metrics: metrics.slice(0, LIST_LIMIT).map((node) => ({
               ...anchor(node),
               ...distinctionOf(nodeAttrs.parse(node.attrs), node.id, text),
@@ -1741,7 +1751,7 @@ function catalogService(
         "page-descriptions",
         (allowed) =>
           snapshot(async (db) => {
-            const text = await metricText(db, allowed);
+            const short = await shortTextFor(db, allowed);
             const { rows } = await db.query<DescribedRow>(
               CATALOG_STATEMENTS.pageDescriptions,
               [
@@ -1757,7 +1767,7 @@ function catalogService(
             const answer: PageDescriptions = { metrics: {}, dimensions: {} };
             let shown = 0;
             for (const row of rows) {
-              const described = describe(row, text);
+              const described = describe(row, short);
               if (described === undefined) continue;
               const list =
                 row.kind === "metric" ? answer.metrics : answer.dimensions;
@@ -1883,7 +1893,8 @@ function catalogService(
             };
           return snapshot(async (db) => {
             const text = await metricText(db, allowed);
-            const anchor = (node: NodeRow) => anchorOf(node, text);
+            const short = await shortTextFor(db, allowed);
+            const anchor = (node: NodeRow) => anchorOf(node, text, short);
             const found = await resolve(db, allowed, name, "metric");
             if (!("row" in found)) return unresolved(found, "metric", fallback);
             const { row } = found;
@@ -2099,7 +2110,7 @@ function catalogService(
                   ).rows.map((dimension) => ({
                     name: dimension.id.slice("dimension:".length),
                     attrs: nodeAttrs.parse(dimension.attrs),
-                    described: describe(dimension, text),
+                    described: describe(dimension, short),
                   }))
                 : undefined;
             // One decision for the metric's tags and its dimensions' tags.
@@ -2420,7 +2431,8 @@ function catalogService(
           };
         return snapshot(async (db) => {
           const text = await metricText(db, allowed);
-          const anchor = (node: NodeRow) => anchorOf(node, text);
+          const short = await shortTextFor(db, allowed);
+          const anchor = (node: NodeRow) => anchorOf(node, text, short);
           const found = await resolve(db, allowed, name, "term");
           if (!("row" in found)) return unresolved(found, "term", fallback);
           const { row } = found;
@@ -2648,8 +2660,8 @@ function catalogService(
                 row.raw_table?.description,
             );
             const text = hasDescription
-              ? await metricText(db, allowed)
-              : (description: string | null) => description;
+              ? await shortTextFor(db, allowed)
+              : () => "";
             const answer = groupSources(rows, text);
             for (const source of answer.sources)
               source.owner = sourceOwnerFor(principal, source.owner);
@@ -2877,6 +2889,7 @@ function catalogService(
               TREE_LIMIT + 1,
             ]);
             const text = await metricText(db, allowed);
+            const short = await shortTextFor(db, allowed);
             const answer: CatalogTreeWithDates = catalogTreeAnswer(
               rows,
               await catalogSync(db),
@@ -2908,8 +2921,7 @@ function catalogService(
                   name: model.name,
                   label: model.label,
                   layer: model.layer,
-                  description:
-                    firstSentence(text(model.description, model.id)) || null,
+                  description: short(model.description, model.id) || null,
                   materialization: attrs.materialization,
                   from_template: model.template !== null,
                   ...(projectPath === undefined

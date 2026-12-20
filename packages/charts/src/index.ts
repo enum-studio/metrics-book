@@ -478,6 +478,35 @@ export const sentence = (name: string) => {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
 
+/**
+ * A `[[key]]`, and one a cut at a length left open at the very end of the
+ * text, such as `[[orders_so`. A lone `[` or `[1]` is not one.
+ */
+const REFERENCE = /\[\[([^[\]\n]*)\]\]|\[\[([\w.:/@-]*)$/gu;
+
+/**
+ * Description text as plain words: each `[[key]]` reads as the name `name`
+ * gives it, else as words made from its key, never with its brackets.
+ *
+ * The api has already replaced a reference the reader may not see with
+ * "another metric", so every key left is the reader's. `name` answers only
+ * for what the reader's own list shows: a hidden or unknown key reads as its
+ * words, which say no more than the key the text already holds.
+ */
+export function namedReferences(
+  text: string,
+  name: (key: string) => string | null | undefined = () => undefined,
+): string {
+  return text.replace(
+    REFERENCE,
+    (_, closed: string | undefined, open: string | undefined) => {
+      const key = (closed ?? open ?? "").trim();
+      if (key === "") return "";
+      return name(key) ?? sentence(key.replace(/^.*[/:.]/u, ""));
+    },
+  );
+}
+
 const DATE_PARTS = {
   day: { day: "numeric", month: "short" },
   week: { day: "numeric", month: "short" },

@@ -1,3 +1,4 @@
+import { namedReferences } from "@metrics-book/charts";
 import {
   catalogGraph,
   visibilityKey,
@@ -142,6 +143,57 @@ function textFor(graph: CatalogGraph, allowed: CatalogVisibility) {
   return graph.kept(`metric text\u0000${visibilityKey(allowed)}`, () =>
     redactionOf(metricTextParts(graph, allowed)),
   );
+}
+
+/**
+ * A metric's name by its `[[key]]` for one reader: only a metric this
+ * visibility shows and AML does not hide, in the scope of the text it is
+ * written in, preferring the text's own dataset.
+ */
+function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
+  return graph.kept(`metric names\u0000${visibilityKey(allowed)}`, () => {
+    const named = new Map<
+      string,
+      { dataset: string | null; label: string }[]
+    >();
+    for (const node of graph.visible(allowed)) {
+      if (node.kind !== "metric" || node.hidden || node.label === null)
+        continue;
+      const key = `${scopeOf(node.id)}\u0000${node.name.toLowerCase()}`;
+      named.set(key, [
+        ...(named.get(key) ?? []),
+        { dataset: node.dataset, label: node.label },
+      ]);
+    }
+    return (key: string, id: string) => {
+      const found = named.get(`${scopeOf(id)}\u0000${key.toLowerCase()}`);
+      const dataset = graph.byId.get(id)?.dataset;
+      return (found?.find((each) => each.dataset === dataset) ?? found?.[0])
+        ?.label;
+    };
+  });
+}
+
+/**
+ * Prose for one reader as plain short text: redacted, cut to its first
+ * sentence, and each `[[key]]` read as the metric's name. For a summary, an
+ * anchor or a hint people read as words; a full description keeps its links
+ * for a renderer that draws them.
+ */
+export async function shortTextFor(db: Queryable, allowed: CatalogVisibility) {
+  const graph = await catalogGraph(db);
+  return shortTextOf(graph, allowed);
+}
+
+function shortTextOf(graph: CatalogGraph, allowed: CatalogVisibility) {
+  const redact = textFor(graph, allowed);
+  const names = namesFor(graph, allowed);
+  /** `whole` keeps every sentence: a text already as short as it should be. */
+  return (text: string | null, id: string, whole = false) =>
+    namedReferences(
+      whole ? (redact(text, id) ?? "") : firstSentence(redact(text, id)),
+      (key) => names(key, id),
+    );
 }
 
 /** Only nodes with withheld aliases need a replacement for their stored aliases. */
