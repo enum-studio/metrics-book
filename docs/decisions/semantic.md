@@ -52,7 +52,7 @@ metric average_order_value_excl_vat {
   lists the model can use it in a metric: `fct_orders_base__order_lines.total_net_sales_excl_vat`.
   A metric and a measure may share a name; anfra keeps them apart, the
   metric bare and the measure behind its model. Queried on the dev build
-  below: the metric over the measure answers 25,764.63 for September 2026.
+  below: the metric over the measure answers 24,984.96 for September 2026.
 - Folders under `models/` and `datasets/` are fine: anfra reads every
   `.aml` file in the repo; `.model` and `.dataset` are our naming convention.
 - `anfra validate` needs no warehouse and no network, and answers in under a
@@ -342,10 +342,10 @@ it.
 - **Period comparison**: `m | relative_period(dim_ecommerce_high_level__dates.calendar_date, interval(-1 year))`.
   It shifts a filter on the field it names, whether the reader's date control
   or a `filters { ... }` line in the explore: with `calendar_date | month() ==
-  @2026-09-01` the shifted column reads September 2025 (27,465.93 against
-  25,764.63). **A filter on any other field is not shifted.** One on the fact's
+  @2026-09-01` the shifted column reads September 2025 (30,762.61 against
+  24,984.96). **A filter on any other field is not shifted.** One on the fact's
   own date, `fct_orders_base__orders.order_created_date | month() ==
-  @2026-09-01`, gave 25,764.63 in both columns, so the year earlier silently
+  @2026-09-01`, gave 24,984.96 in both columns, so the year earlier silently
   read as this year. A filter on `channel` applies to both columns unchanged.
   So filter on the dates dimension's `calendar_date`, never on a fact's date
   column, in a query that compares periods. Tried 2026-10-26 on the dev build
@@ -503,7 +503,7 @@ credential that writes `audit_event`, not a watched folder.
 sample data (seed 42, scale 0.1, last day 2026-10-24), serves the marts as
 the duckdb warehouse does, and runs any `anfra` command on the template's
 semantic layer over them, or `anfra serve` at http://127.0.0.1:7878. On that
-build, September 2026's net sales excl VAT through anfra is 25,764.63 EUR,
+build, September 2026's net sales excl VAT through anfra is 24,984.96 EUR,
 the figure the marts design reconciles.
 
 ## Store one run, then page or download it

@@ -21,7 +21,7 @@ HISTORY_DAYS = 1095
 # Over 1,095 days on the curve.
 ORDERS_AT_SCALE_ONE = 85_300
 # An order number is the day and its ordinal, with room for 9,999 orders a day.
-# The busiest day holds about 390 orders at scale 1, so 10 keeps well clear.
+# The busiest day holds about 370 orders at scale 1, so 10 keeps well clear.
 MAX_SCALE = 10.0
 # A customer's last order comes at most this long after their first.
 CUSTOMER_LIFETIME_DAYS = 730

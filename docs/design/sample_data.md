@@ -79,7 +79,7 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
   product's launch, and sells none it does not carry.
 - `scale` is above 0 and at most 10; `source()` refuses any other. An order's
   number is its day and a four-digit number within the day, and the busiest
-  day holds about 400 orders at scale 1.
+  day holds about 370 orders at scale 1.
 - The catalog is fixed: products launch from 2 January 2023 to 30 June 2026
   and are discontinued up to 30 September 2026. A window that ends later shows
   no newer launches or discontinuations, so it holds fewer launches than the

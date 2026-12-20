@@ -1019,9 +1019,9 @@ left join refunds on order_lines.order_line_id = refunds.order_line_id
 ```
 
 On the data `dev_build.sh` generates (seed 42, scale 0.1, last day 2026-10-24)
-September 2026 has 200 orders that went ahead, 485 sold lines, net sales before
-refunds of 28,170.14, refunds of 2,405.51, and `total_net_sales_excl_vat` of
-**25,764.63** EUR. The same total from `fct_orders_base__order_lines`, sum
+September 2026 has 195 orders that went ahead, net sales before refunds of
+26,857.73, refunds of 1,872.77, and `total_net_sales_excl_vat` of
+**24,984.96** EUR. The same total from `fct_orders_base__order_lines`, sum
 `net_sales_excl_vat_eur` less sum `refunds_excl_vat_eur` where `is_sold_item`
 and `order_created_date` in September, must match it on both warehouses.
 Rerun on 26 October 2026 on the three-year history, the raw tables and the
@@ -1031,14 +1031,14 @@ The same month splits the way the template's metric tree needs, each part
 summed from the sold lines in the marts and, for the money, from the raw
 lines with each step cast as the model does:
 
-- Discounts of 827.16 are markdowns of 380.76 (list price less sale price)
-  plus promotional discounts of 446.40 (codes and bundle deals), on gross
-  sales of 28,997.30.
-- Net sales splits by `customer_type` into 5,586.67 `new`, 15,149.67
-  `returning` and 5,028.29 `unidentified`. The 200 orders hold 35 first
-  orders and 165 with an identified customer.
+- Discounts of 770.73 are markdowns of 324.70 (list price less sale price)
+  plus promotional discounts of 446.03 (codes and bundle deals), on gross
+  sales of 27,628.46.
+- Net sales splits by `customer_type` into 7,309.01 `new`, 14,266.31
+  `returning` and 3,409.64 `unidentified`. The 195 orders hold 58 first
+  orders and 168 with an identified customer.
 - Refunds of sold items paid in September, on the day each was paid
   (`fct_orders_base__refund_lines` by `refund_created_date`), come to
-  2,213.60. Over the whole history the refunds by the day paid equal the
-  refunds on the order lines, 76,865.93, and the refunds on returns equal the
-  refund lines with reason `return`, 71,446.97.
+  2,257.73. Over the whole history the refunds by the day paid equal the
+  refunds on the order lines, 73,744.23, and the refunds on returns equal the
+  refund lines with reason `return`.

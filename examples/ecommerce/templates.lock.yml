@@ -45,7 +45,7 @@ templates:
       pipelines/sample_ecommerce/catalog.py: 2e0f2c6fae6d1e962708be091d8a08ed7c8560fab0b39b4c46bb8d4defc18091
       pipelines/sample_ecommerce/cities.py: 036cbb1d348ef30932cfed7bfc9e7f49f689c0a60341466af485544f9c4341f1
       pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
-      pipelines/sample_ecommerce/history.py: 55583d0fa38ed376eced852e7bea04da840d260bf126a7925a77bc378020f109
+      pipelines/sample_ecommerce/history.py: 79916c6b3dee101f0cc1769998f1cecdfce1fddb1bdce2c2f255f2019dfb846a
       pipelines/sample_ecommerce/inventory.py: d3468e354cdede1408d91c3daa027d775003964b871808d8b86a05620d3630e6
       pipelines/sample_ecommerce/marketing.py: 46d36d328a93fa2cd836b6148a4b4ff9127df7a5d6592b14d3444b6f64970554
       pipelines/sample_ecommerce/orders.py: bd73d411354d685bd792892ad71c712e544e020b55776971df6050e7488f61f5
@@ -107,9 +107,9 @@ templates:
       semantic/models/templates/ecommerce/stores_base/fct_stores_base__daily_store_visits.model.aml: fd47843de3afbc95ceb22d126be453dbbbb0ab67dd5d445449589970dea55342
       semantic/models/templates/ecommerce/web_analytics_base/fct_web_analytics_base__daily_sessions.model.aml: 5803f3d613af8d0ae9d76c034eecd6f72d0b0ba8365cccdf6a8889b53d30f52c
       terms/templates/ecommerce/attribution.md: 4a3dc4af35a564957279f8f7a3b0ac3d7c0d50a167dd55718a7e6c32ab018e77
-      terms/templates/ecommerce/cohort.md: 932f6a0f54baa0c56bb9982cc2bb33574302a0f6d56ba0b7f07787b37d737c52
-      terms/templates/ecommerce/contribution_margin_ladder.md: e9d52c751628f89b8e21c4ab6916d04ed6d32c208ae8cb6f9f5ae7eca4a96cc0
-      terms/templates/ecommerce/expected_returns.md: 57d483840817e3791246fb34fd6abbb8973d18b090b10bc43246cced680d1282
+      terms/templates/ecommerce/cohort.md: 05c2b9ba997ba4720abf99ae53fdc2d1e21b214d83c4ac71f170babd4027b822
+      terms/templates/ecommerce/contribution_margin_ladder.md: 45aead03750cf2543793985bab9f470424db338571b5bef4b01bcc251447d927
+      terms/templates/ecommerce/expected_returns.md: 7e12db6f9370c8d4e6e798d29f1d20daae7d662b3f17d7d16d55b2d4d817c610
       terms/templates/ecommerce/metric_naming_pattern.md: 764a55613aac14341ad3a7eab6a9a28118d1f7e86200b572662ce36396b27c22
       transform/macros/adapter_id.sql: 6a2c88a6ec46c37c8f7fe630267cb6e24e5da2a219752c1da03d3955c4c95fcd
       transform/macros/templates/ecommerce/changed_rows_incremental.sql: 684f0a5c6143b7e0114d6c4f1c1ac533e3bb92802b01c734053579cd47cbb204

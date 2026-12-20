@@ -317,8 +317,8 @@ the report with a browser error page, so reports scroll with script instead.
 
 **Dates and numbers follow the browser's locale.** Every report builds its
 formats with `new Intl.NumberFormat(undefined, ...)` and
-`new Intl.DateTimeFormat(undefined, ...)`, so a Danish reader sees `25.764,63`
-and a British one `25,764.63`. The currency is fixed at EUR, because the marts
+`new Intl.DateTimeFormat(undefined, ...)`, so a Danish reader sees `24.984,96`
+and a British one `24,984.96`. The currency is fixed at EUR, because the marts
 carry `_eur` amounts. The project's `brand.locale` (`docs/design/brand.md`)
 reaches the web app and the api, not these files: anfra gives a report no
 setting to read.

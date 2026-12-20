@@ -73,13 +73,12 @@ one to watch. That is a choice you make when you add the edge.
 Start at the root the question is about, then walk down to the child that
 moved. Take "why did net sales fall in September 2026?":
 
-1. Net sales were 25,764.63 EUR against 27,465.93 last year, down 6.2%.
+1. Net sales were 24,984.96 EUR against 30,762.61 last year, down 18.8%.
 2. Net sales before refunds is orders times average order value. Orders were
-   200 against 221 (down 9.5%). Average order value was 140.85 against 134.90
-   (up 4.4%). Fewer orders explain the fall.
-3. `number_of_orders` has `influences` children. New customers were 35 against
-   70. Returning customers made up part of the gap: the returning customer
-   rate rose from 60.5% to 78.5%.
+   195 against 212 (down 8.0%). Average order value was 137.73 against 151.29
+   (down 9.0%). Both fell, by about as much each.
+3. `number_of_orders` has `influences` children. New customers were 58 against
+   77 (down 24.7%), more than the 17 orders the month lost.
 4. New customers times CAC is marketing spend, so the next question is what
    acquisition cost and spend did.
 
@@ -242,26 +241,26 @@ word, states it in the metric's description, and names the other answer in
 
 **Net sales** is items sold at their selling price, excl VAT and shipping,
 after markdowns, promotional discounts and refunds. Gift cards, cancelled
-orders and test orders are out. The chain: gross sales of 28,997.30, less
-markdowns of 380.76 and promotional discounts of 446.40, is net sales before
-refunds of 28,170.14. Less refunds of 2,405.51 is net sales of 25,764.63.
+orders and test orders are out. The chain: gross sales of 27,628.46, less
+markdowns of 324.70 and promotional discounts of 446.03, is net sales before
+refunds of 26,857.73. Less refunds of 1,872.77 is net sales of 24,984.96.
 Gross sales starts at list price, so markdowns show. Shopify starts after the
 sale price.
 
 **Refunds** are dated to the order's day, so a month's net sales is what its
 orders turned out to be. Shopify dates a refund to the day it was paid.
-`total_refunds_processed_excl_vat` gives that view for the ledger: 2,213.60
-paid in September against 2,405.51 on September's orders.
+`total_refunds_processed_excl_vat` gives that view for the ledger: 2,257.73
+paid in September against 1,872.77 on September's orders.
 
-**Average order value** is before refunds, as Shopify counts it: 140.85. After
-refunds it would read 128.82.
+**Average order value** is before refunds, as Shopify counts it: 137.73. After
+refunds it would read 128.13.
 
-**MER** is net sales over marketing spend: 4.73. Triple Whale's MER, COS and
+**MER** is net sales over marketing spend: 4.75. Triple Whale's MER, COS and
 PNO are spend over revenue, the inverse. If your number is 0.21, it is the
 same fact turned upside down.
 
-**CAC** is all marketing spend over new customers: 5,450.04 over 35 is
-155.72. Divide by all 163 customers who ordered and it reads 33.44, which says
+**CAC** is all marketing spend over new customers: 5,263.14 over 58 is
+90.74. Divide by all 167 customers who ordered and it reads 31.52, which says
 nothing about winning customers.
 
 **ROAS** counts last click by landing UTM. The platforms' own ROAS is a
@@ -269,8 +268,8 @@ separate metric, because each platform counts in its own window and together
 they claim more orders than happened. The term file `attribution` has the
 three views.
 
-**Conversion rate** is sessions with a purchase over sessions: 2.38% on 6,671
-sessions. Orders over sessions would read 3.00% because it counts store and
+**Conversion rate** is sessions with a purchase over sessions: 2.48% on 6,050
+sessions. Orders over sessions would read 3.22% because it counts store and
 marketplace orders that had no session.
 
 **The contribution ladder** puts marketing in CM3.
@@ -289,13 +288,13 @@ Every order carries `customer_type`, with three values:
   the marketplace owns the buyer. So are store orders paid with no receipt
   email or loyalty card.
 
-September 2026 had 200 orders: 35 new (5,586.67 EUR), 130 returning (15,149.67)
-and 35 unidentified (5,028.29). The new and returning rates count identified
+September 2026 had 195 orders: 58 new (7,309.01 EUR), 110 returning (14,266.31)
+and 27 unidentified (3,409.64). The new and returning rates count identified
 customers only, so read them beside
-`share_of_orders_with_identified_customer`, which was 82.5%.
+`share_of_orders_with_identified_customer`, which was 86.2%.
 
-In that month 163 customers ordered and 128 of them were returning, a
-`returning_customer_rate` of 78.5%. Over the whole history every customer is
+In that month 167 customers ordered and 109 of them were returning, a
+`returning_customer_rate` of 65.3%. Over the whole history every customer is
 new once, so returning customers read 0 there. Rates that need a period say
 so in `Formula`.
 
@@ -304,14 +303,14 @@ so in `Formula`.
 The ladder runs from net sales to what the shop keeps. Each step is the one
 above it plus or minus named amounts, and each is a node in the tree. The
 term file `contribution_margin_ladder` walks September 2026: net sales
-25,764.63, gross profit (CM1) 15,832.76, contribution before marketing (CM2)
-12,703.64, contribution profit (CM3) 7,253.60.
+24,984.96, gross profit (CM1) 15,461.83, contribution before marketing (CM2)
+12,522.98, contribution profit (CM3) 7,259.84.
 
 Returns that have not happened yet are in CM2 and CM3 as expected returns,
 only while an order's return window is open. The window is 60 days. After it
 closes, an order expects nothing, so a closed month stops moving and shows
 what happened. June 2026 expects 0.00, while September 2026 still expects
-2,289.17 back. That is why the metrics are named `total_expected_...`. The
+2,069.24 back. That is why the metrics are named `total_expected_...`. The
 term file `expected_returns` has the rest.
 
 ## Lifetime value and payback
@@ -321,9 +320,9 @@ days, in net sales or in gross profit. A window the shop picks per question is
 not one metric. Only cohorts that have finished the window count, so the
 newest months read blank.
 
-- `average_90_day_net_sales_per_new_customer_excl_vat`: 214.78 over the whole
+- `average_90_day_net_sales_per_new_customer_excl_vat`: 209.45 over the whole
   history.
-- `average_365_day_gross_profit_per_new_customer_excl_vat`: 210.42 over the
+- `average_365_day_gross_profit_per_new_customer_excl_vat`: 210.84 over the
   whole history. Its aliases are LTV and CLV.
 
 Lifetime value to acquisition cost does not divide the first by a period's
@@ -331,10 +330,10 @@ CAC. That would set one cohort's year against another month's spend. The
 template matches each cohort with the spend of its own month:
 `customer_lifetime_value_to_acquisition_cost_ratio` is a cohort's 365 day
 gross profit over the marketing spend of its acquisition month. The September
-2025 cohort earned 292.92 EUR a customer in its first year, 3.72 times its
-cost, and paid back in month 1 (`acquisition_cost_payback_period_in_months`,
+2025 cohort earned 174.03 EUR a customer in its first year, 2.53 times its
+cost, and paid back in month 0 (`acquisition_cost_payback_period_in_months`,
 where month 0 is the month of the first order). Across all cohorts that have
-finished their year, the ratio is 2.25 and the payback 1.84 months. September
+finished their year, the ratio is 2.26 and the payback 2.28 months. September
 2026 reads blank, because no cohort has finished its year yet. The term file
 `cohort` explains the grid.
 
@@ -473,9 +472,9 @@ controls choose the dates. For example, the two series contain these values:
 
 | Month          | Net sales | Last year |
 | -------------- | --------: | --------: |
-| July 2026      | 23,099.33 | 16,513.60 |
-| August 2026    | 34,680.04 | 29,445.24 |
-| September 2026 | 25,764.63 | 27,465.93 |
+| July 2026      | 15,267.83 | 15,247.13 |
+| August 2026    | 22,629.75 | 23,648.79 |
+| September 2026 | 24,984.96 | 30,762.61 |
 
 The tiles use the same shape for the change: `safe_divide(m, m |
 relative_period(...)) - 1`. Contribution profit can be negative, so its change
@@ -578,13 +577,12 @@ With no dates chosen, the plan includes its whole published
 period. A day with no plan reads blank. Shared country and channel columns
 align actuals and plans; unrelated fact columns do not allocate the plan.
 
-The expected change to the sample's unfiltered net-sales plan is from
-697664.4092 to 814818.1400: the calendar now includes every published budget
-day. The full 2026 plan is 419571.7100. Date-filtered closed periods and the
+The sample's unfiltered net-sales plan is 775335.1900: the calendar includes
+every published budget day. The full 2026 plan is 405052.7000. Date-filtered closed periods and the
 actual-history calculations retain their existing values.
 
-September 2026 shows both numbers: net sales of 25,764.63 against a plan of
-31,657.62, a variance of -18.6%.
+September 2026 shows both numbers: net sales of 24,984.96 against a plan of
+35,059.14, a variance of -28.7%.
 
 The executive flash puts the plan on the five tiles that have one. When the plan covers every day
 the dates hold, the tile shows the plan and the variance. When it covers
