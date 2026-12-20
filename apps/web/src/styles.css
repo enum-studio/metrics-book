@@ -410,12 +410,18 @@
   }
 
   /* The kit draws the segmented control (mb-segmented). On a phone a long
-     set of choices scrolls sideways in one row instead of wrapping into a
-     block. min-w-0 lifts a fieldset's default min-content floor, which
-     would otherwise outrank max-w-full and widen the page. */
+     set of choices wraps onto a second line, so nothing scrolls sideways;
+     its ground is as round as one line of buttons, so a second line sits
+     inside the corners. A control that measures its one line and turns into
+     a menu (a trend's metrics) keeps flex-nowrap. min-w-0 lifts a fieldset's
+     default min-content floor, which would otherwise outrank max-w-full and
+     widen the page. */
   @media (width < 640px) {
     .mb-segmented {
-      @apply min-w-0 flex-nowrap!;
+      @apply min-w-0;
+      flex-wrap: wrap;
+      overflow-x: visible;
+      border-radius: calc(var(--tap, 44px) / 2 + var(--mb-space-1) / 2);
     }
   }
 

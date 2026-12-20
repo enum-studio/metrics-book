@@ -7,7 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**What changes without a choice**
+
+- On a phone, a pivot lists each row's values under its name, each beside its column's
+  name and in its colour, instead of scrolling sideways. A pivot narrower than 480 px
+  does the same wherever it stands, such as in a map's panel. A wider one keeps its grid.
+- On a phone, a set of choices drawn as one control, such as a pivot's metrics or a
+  table's groupings and segments, wraps onto a second line instead of scrolling
+  sideways. A table's groupings wrap at every width.
 
 ## 0.5.26 (2026-12-19)
 
