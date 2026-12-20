@@ -1,22 +1,29 @@
 // @vitest-environment node
 import { chromium, type Browser } from "@playwright/test";
+import { mkdirSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sampleLook } from "../shell/test-palettes";
 import { startTestVite } from "../test-vite-server";
 
 let browser: Browser | undefined;
 let vite: Awaited<ReturnType<typeof startTestVite>> | undefined;
+const PAGES = {
+  "/row-height-test": "/src/pages/row-height.fixture.ts",
+  "/row-height-page": "/src/pages/row-height-page.fixture.tsx",
+  "/row-height-blocks": "/src/pages/row-height-blocks.fixture.tsx",
+} as const;
 beforeAll(async () => {
-  const path = "/row-height-test";
-  const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head><body><div id="root"></div><script type="module" src="/src/pages/row-height.fixture.ts"></script></body></html>`;
   vite = await startTestVite({
     name: "row-height-test",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        if (request.url !== path) {
+        const path = request.url?.split("?")[0] ?? "";
+        const script = (PAGES as Record<string, string | undefined>)[path];
+        if (script === undefined) {
           next();
           return;
         }
+        const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${sampleLook()}</head><body><div id="root"></div><script type="module" src="${script}"></script></body></html>`;
         response.setHeader("content-type", "text/html");
         void server
           .transformIndexHtml(path, html)
@@ -67,3 +74,144 @@ it("leaves stacked blocks at their own heights on a phone", async () => {
   expect(short).toBeLessThan(tall - 100);
   expect(frame).toBe(160);
 });
+
+it("leaves the boxes inside a card as they are", async () => {
+  if (!browser || !vite) throw new Error("Browser setup incomplete");
+  const page = await browser.newPage({
+    viewport: { width: 1920, height: 850 },
+  });
+  try {
+    await page.goto(vite.origin + "/row-height-test");
+    const read = await page.evaluate(() => {
+      const style = (selector: string) => {
+        const element = document.querySelector(selector);
+        if (element === null) throw new Error(selector);
+        const { display, flexDirection, flexGrow } = getComputedStyle(element);
+        return { display, flexDirection, flexGrow };
+      };
+      return {
+        card: style("[data-nested]"),
+        grid: style("[data-inner-grid]"),
+        row: style("[data-inner-row]"),
+        wrap: style("[data-inner-wrap]"),
+        table: style("[data-inner-table]"),
+      };
+    });
+    // The outermost card grows and keeps its own display.
+    expect(read.card).toMatchObject({ display: "block", flexGrow: "1" });
+    expect(read.grid).toMatchObject({ display: "grid", flexGrow: "0" });
+    expect(read.row).toMatchObject({
+      display: "flex",
+      flexDirection: "row",
+      flexGrow: "0",
+    });
+    expect(read.wrap).toMatchObject({ display: "block", flexGrow: "0" });
+    expect(read.table).toMatchObject({ display: "block", flexGrow: "0" });
+  } finally {
+    await page.close();
+  }
+});
+
+/** Every box of every block, in page order, as the browser computes it. */
+const SNAPSHOT = () =>
+  [...document.querySelectorAll("[data-block] *")].map((element) => {
+    const { display, flexDirection, flexGrow } = getComputedStyle(element);
+    return {
+      name: `${element.tagName.toLowerCase()}.${(element.getAttribute("class") ?? "").slice(0, 40)}`,
+      display,
+      flexDirection,
+      flexGrow,
+      inside:
+        element.parentElement?.closest(
+          ".mb-card, .mb-table, .mb-kpi-row, .mb-pivot-frame, .mb-pl-frame, .mb-notice",
+        ) != null,
+      path: element.matches("div, section, figure, article"),
+    };
+  });
+
+const READY = {
+  "/row-height-page": ["[data-block=trend] svg", "[data-notice]"],
+  "/row-height-blocks": ["[data-block=waterfall] .mb-card", ".mb-pivot-frame"],
+} as const;
+for (const path of ["/row-height-page", "/row-height-blocks"] as const) {
+  it(`changes no box inside a card, and no wrapper of a row or grid, on ${path}`, async () => {
+    if (!browser || !vite) throw new Error("Browser setup incomplete");
+    const page = await browser.newPage({
+      viewport: { width: 1920, height: 1200 },
+    });
+    try {
+      await page.goto(vite.origin + path);
+      for (const selector of READY[path])
+        await page.locator(selector).first().waitFor({ timeout: 30_000 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.evaluate(() => {
+        for (const sheet of document.querySelectorAll("style"))
+          sheet.disabled = (
+            sheet.getAttribute("data-vite-dev-id") ?? ""
+          ).endsWith("row-height.css");
+      });
+      const before = await page.evaluate(SNAPSHOT);
+      await page.evaluate(() => {
+        for (const sheet of document.querySelectorAll("style"))
+          sheet.disabled = false;
+      });
+      const after = await page.evaluate(SNAPSHOT);
+      expect(after.length).toBe(before.length);
+      expect(before.some((box) => box.flexGrow === "0")).toBe(true);
+      const changed = after.flatMap((box, index) => {
+        const was = before[index];
+        if (was === undefined) return [];
+        return was.display === box.display &&
+          was.flexDirection === box.flexDirection
+          ? []
+          : [{ was, now: box }];
+      });
+      // Inside a card, nothing changes at all.
+      expect(changed.filter(({ now }) => now.inside)).toEqual([]);
+      // A box on the way to a card was a block: a row or a grid never turns
+      // into a column.
+      for (const { was } of changed)
+        expect(["block", "flex-column"]).toContain(
+          was.display === "flex" ? `flex-${was.flexDirection}` : was.display,
+        );
+      // It did change something: the rule found the cards.
+      expect(changed.length).toBeGreaterThan(0);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
+}
+
+// Pictures of the real blocks, taken when ROW_HEIGHT_PICTURES names a folder.
+const pictures = process.env.ROW_HEIGHT_PICTURES;
+it.skipIf(pictures === undefined)(
+  "draws the pages at 1920 and 375 px, light and dark",
+  async () => {
+    if (!browser || !vite || pictures === undefined)
+      throw new Error("Browser setup incomplete");
+    mkdirSync(pictures, { recursive: true });
+    for (const path of ["/row-height-page", "/row-height-blocks"] as const)
+      for (const width of [1920, 375])
+        for (const scheme of ["light", "dark"]) {
+          const page = await browser.newPage({
+            viewport: { width, height: 900 },
+          });
+          try {
+            await page.goto(vite.origin + path);
+            for (const selector of READY[path])
+              await page.locator(selector).first().waitFor({ timeout: 30_000 });
+            await page.evaluate((dark) => {
+              document.documentElement.classList.toggle("dark", dark);
+              return document.fonts.ready.then(() => undefined);
+            }, scheme === "dark");
+            await page.screenshot({
+              path: `${pictures}/${path.slice(12)}-${String(width)}-${scheme}.png`,
+              fullPage: true,
+            });
+          } finally {
+            await page.close();
+          }
+        }
+  },
+  240_000,
+);

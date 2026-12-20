@@ -1,8 +1,11 @@
 /* Blocks side by side in one row of a page show cards of one height. The
    grid already gives each cell the row's height; here the cell's card
    follows it. The cell becomes a column, and each box on the way down to the
-   card, and the card itself, takes the room left over, so the card reaches
-   the cell's foot while its content keeps the top. A drawing's frame keeps
+   outermost card, and that card itself, takes the room left over, so the
+   card reaches the cell's foot while its content keeps the top (extra height
+   falls below a block's last line). Nothing inside a card is touched: a
+   card's own boxes keep the display they have, so a grid or a row of tiles
+   in it stays one. A drawing's frame keeps
    its own height as its least and grows beside it. Where blocks stack (under
    1024px), in a guide, and in a PDF or a print, nothing here applies. */
 @media screen and (min-width: 1024px) {
@@ -29,25 +32,23 @@
     flex: 0 0 auto;
   }
 
+  /* The outermost card and each box on the way down to it take the room
+     left over. A box inside a card (the second :not) is never listed, so a
+     card's own layout is its own. A card keeps its own display: extra
+     height falls below its last line. */
   .report-section-blocks:not([data-pdf] *, .guide-reading *)
-    > [data-block]:not([data-width="full"]):has(
-      .mb-card,
-      .mb-table,
-      .mb-kpi-row,
-      .mb-pivot-frame,
-      .mb-pl-frame,
-      .mb-notice,
-      iframe[data-custom-settled]
-    )
+    > [data-block]:not([data-width="full"])
     :is(
       :is(div, section, figure, article):not([hidden]):has(
-          .mb-card,
-          .mb-table,
-          .mb-kpi-row,
-          .mb-pivot-frame,
-          .mb-pl-frame,
-          .mb-notice,
-          iframe[data-custom-settled]
+          :is(
+            .mb-card,
+            .mb-table,
+            .mb-kpi-row,
+            .mb-pivot-frame,
+            .mb-pl-frame,
+            .mb-notice,
+            iframe[data-custom-settled]
+          ):not(dialog *)
         ),
       .mb-card,
       .mb-table,
@@ -56,21 +57,53 @@
       .mb-pl-frame,
       .mb-notice,
       iframe[data-custom-settled]
-    ):not(dialog *) {
+    ):not(
+      dialog *,
+      :is(
+          .mb-card,
+          .mb-table,
+          .mb-kpi-row,
+          .mb-pivot-frame,
+          .mb-pl-frame,
+          .mb-notice
+        )
+        *
+    ) {
     flex: 1 0 auto;
   }
 
+  /* A box on the way down to a card becomes a column so that its card can
+     grow. Not the card itself, and nothing inside one (display stays). */
   .report-section-blocks:not([data-pdf] *, .guide-reading *)
     > [data-block]:not([data-width="full"])
     :is(div, section, figure, article):not([hidden]):has(
+      :is(
+        .mb-card,
+        .mb-table,
+        .mb-kpi-row,
+        .mb-pivot-frame,
+        .mb-pl-frame,
+        .mb-notice,
+        iframe[data-custom-settled]
+      ):not(dialog *)
+    ):not(
+      dialog *,
       .mb-card,
       .mb-table,
       .mb-kpi-row,
       .mb-pivot-frame,
       .mb-pl-frame,
       .mb-notice,
-      iframe[data-custom-settled]
-    ):not(dialog *) {
+      :is(
+          .mb-card,
+          .mb-table,
+          .mb-kpi-row,
+          .mb-pivot-frame,
+          .mb-pl-frame,
+          .mb-notice
+        )
+        *
+    ) {
     display: flex;
     flex-direction: column;
   }
