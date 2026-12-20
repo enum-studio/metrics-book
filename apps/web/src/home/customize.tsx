@@ -22,7 +22,7 @@ export type Choice = {
   target: string;
   label: string;
   area: string | null;
-  /** Pinned once, and no longer the person's to open: it draws no number. */
+  /** Pinned, with its number hidden for the person: it draws no number. */
   gone?: boolean;
 };
 
@@ -142,12 +142,7 @@ export function CustomizeKeyNumbers({
         known?.label ??
         held.find((each) => each.target === target)?.label ??
         target,
-      area:
-        pin === undefined
-          ? null
-          : pin.state === "hidden"
-            ? "Hidden for you"
-            : "No longer available",
+      area: pin === undefined ? null : "Hidden for you",
       gone: pin !== undefined,
     };
   };

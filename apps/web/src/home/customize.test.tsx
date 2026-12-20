@@ -29,14 +29,14 @@ const METRICS: Choice[] = [
   { target: "shop.stock", label: "Stock value", area: "Warehouse" },
 ];
 const STANDARD = ["shop.sales", "shop.orders"];
-const pin = (target: string, position: number, gone = false): Pin => ({
+const pin = (target: string, position: number, hidden = false): Pin => ({
   kind: "metric",
   target,
   position,
   label: METRICS.find((each) => each.target === target)?.label ?? target,
-  href: gone ? null : `/catalog/metrics/${target.replace(".", "/")}`,
+  href: `/catalog/metrics/${target.replace(".", "/")}`,
   link_target: null,
-  state: gone ? "moved_or_removed" : "ok",
+  state: hidden ? "hidden" : "ok",
 });
 
 /** The pins as the api keeps them, and each write it was sent. */
@@ -268,10 +268,10 @@ it("changes nothing on Cancel", () => {
 });
 
 it("keeps the choice open with the reason when the api refuses it", async () => {
-  open([pin("shop.sales", 0), pin("shop.gone", 1, true)]);
+  open([pin("shop.sales", 0), pin("shop.hidden", 1, true)]);
   expect(
-    document.querySelector("[data-chosen='shop.gone']")?.textContent,
-  ).toContain("No longer available");
+    document.querySelector("[data-chosen='shop.hidden']")?.textContent,
+  ).toContain("Hidden for you");
   type("stock");
   key("Enter");
   refuse = "POST";
@@ -282,7 +282,7 @@ it("keeps the choice open with the reason when the api refuses it", async () => 
     );
   });
   expect(closed).not.toHaveBeenCalled();
-  expect(chosen()).toEqual(["shop.sales", "shop.gone", "shop.stock"]);
+  expect(chosen()).toEqual(["shop.sales", "shop.hidden", "shop.stock"]);
 });
 
 it("stops at the 8 numbers the home draws, until one is removed", () => {

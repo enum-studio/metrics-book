@@ -283,25 +283,20 @@ it("adds a block with its filters, lists it at its place and finds it again afte
     block: { place: "1.1" },
   });
 
-  // Gone from the page: the "No longer available" card, which names nothing
-  // of the page, keeps its place and is still counted.
+  // Gone from the page: left out and not counted, its section kept. The row
+  // stays, since the page is still there.
   definitions.set("sales/overview", {
     ...page,
     sections: [{ blocks: [tiles(open, "orders")] }],
   });
   space = await readSpace(me);
-  expect(space.items).toEqual([
-    expect.objectContaining({
-      target: added.target,
-      folder_id: monday,
-      position: 0,
-      label: "A saved block",
-      state: "moved_or_removed",
-      href: null,
-      block: null,
-    }),
-  ]);
-  expect(space.folders.find((one) => one.id === monday)?.count).toBe(1);
+  expect(space.items).toEqual([]);
+  expect(space.folders.find((one) => one.id === monday)?.count).toBe(0);
+  const stored = await migrator.query(
+    "select 1 from saved_item where user_id=$1 and target=$2",
+    [me.id, added.target],
+  );
+  expect(stored.rowCount).toBe(1);
   const audited = await migrator.query<{ action: string; decision: string }>(
     "select action, decision from audit_event where principal_id=$1 and action='save_block'",
     [me.id],
@@ -309,7 +304,7 @@ it("adds a block with its filters, lists it at its place and finds it again afte
   expect(audited.rows).toEqual([{ action: "save_block", decision: "allow" }]);
 });
 
-it("shows a block whose page or dataset the person may no longer see as the same card as a deleted one", async () => {
+it("leaves out a block whose page or dataset the person may no longer see like a deleted one", async () => {
   const me = await person();
   const shelf = await section(me, "Shelf");
   openPages = new Set(["sales/overview", "finance/costs"]);
@@ -321,15 +316,13 @@ it("shows a block whose page or dataset the person may no longer see as the same
     return response.text();
   };
 
-  // finance/costs closed: its block is the card, at its place, counted.
+  // finance/costs closed: its block is left out, and not counted.
   openPages = new Set(["sales/overview"]);
   const pageHidden = await raw();
   const space = await readSpace(me);
   expect(space.items.map((one) => [one.state, one.label])).toEqual([
     ["ok", "Revenue"],
-    ["moved_or_removed", "A saved block"],
   ]);
-  expect(space.items[1]).toMatchObject({ href: null, block: null });
   expect(space.folders.find((one) => one.id === shelf)?.count).toBe(1);
   // Deleted from the project: byte for byte the same answer, so whether
   // finance/costs still exists cannot be watched from outside it.

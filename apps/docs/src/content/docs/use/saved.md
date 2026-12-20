@@ -25,7 +25,7 @@ In a data app, each block has an "Add to Your space" button in its corner. Pick 
 
 ## When you can no longer open something
 
-Something you saved or pinned that you can no longer open shows as "No longer available", under the name you saved it with, in its place on your home and in your space. It looks the same whether it was deleted or your access changed. Press Remove to clear it. It cannot be added back, so there is no Undo.
+Something you saved or pinned that you can no longer open is left out: it is not on your home, under Pinned or in your space, and no count includes it. That is the same whether it was removed from the project or your access changed. If your access comes back, it shows again in its place. Once a deploy that removes it has run and the catalog has refreshed, it is deleted for everyone who kept it. A section that held only such things stays, empty.
 
 A pinned metric that you can still open, but whose number is hidden from your role, shows as "Hidden for you" instead of an empty tile. Press Remove to clear it, or leave it: the number comes back if your access does.
 

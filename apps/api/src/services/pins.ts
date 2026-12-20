@@ -45,17 +45,17 @@ export const pinOrder = z.strictObject({
   order: z.array(pinTarget).max(PIN_LIMIT),
   revision: z.string().min(1).max(64),
 });
-export const pinState = z.enum(["ok", "moved_or_removed"]);
 export const pinItemShape = z.object({
   kind: z.enum(PIN_KINDS),
   target: z.string(),
+  /** Its place among the pins the person may open, from 0. */
   position: z.number().int(),
   label: z.string(),
   href: z.string().nullable(),
   /** The resource the link names, so a custom frontend can build its own. */
   link_target: linkTarget.nullable(),
   /** `hidden`: a metric the person finds in the catalog and may not see the number of. */
-  state: z.enum([...pinState.options, "hidden"]),
+  state: z.enum(["ok", "hidden"]),
 });
 export const pinsShape = z.object({
   items: z.array(pinItemShape),
@@ -72,20 +72,9 @@ export type Resolved = {
   label: string;
   href: string | null;
   link_target: LinkTarget | null;
-  state: z.infer<typeof pinState>;
+  /** `gone`: no reader may open it, since the project no longer has it. */
+  state: "ok" | "gone";
 };
-/**
- * What a person reads of a pin or saved item they may no longer open, hidden
- * from them or deleted from the project alike: the one "No longer
- * available" card, built only from what they stored, so the two answers are
- * the same and nothing says which it is.
- */
-export const noLongerAvailable = (label: string): Resolved => ({
-  label,
-  href: null,
-  link_target: null,
-  state: "moved_or_removed",
-});
 export const targetKey = (kind: string, target: string) =>
   `${kind}\u0000${target}`;
 
@@ -248,10 +237,9 @@ type ViewRow = {
 /**
  * Resolves what a pin or saved item points at, through the visibility the
  * catalog uses. A target the person may not see is left out of the answer,
- * and one that is gone shows as moved_or_removed under its target, so the
- * answer tells the two apart: a caller must treat everything that is not
- * `ok` alike, as one `noLongerAvailable` card or by leaving it out, as the
- * pins, saved, recents and home readers do. Cerbos is asked before a
+ * and one that is gone answers `gone`, so the answer tells the two apart: a
+ * caller must treat everything that is not `ok` alike and leave it out, as
+ * the pins, saved, recents and home readers do. Cerbos is asked before a
  * connection is taken.
  */
 export function createTargetResolver(deps: {
@@ -288,7 +276,7 @@ export function createTargetResolver(deps: {
         label: target,
         href: null,
         link_target: null,
-        state: "moved_or_removed",
+        state: "gone",
       });
     const wantsDatasets = items.some((item) =>
       ["metric", "dataset", "model", "term", "source"].includes(item.kind),
@@ -531,7 +519,7 @@ export function createPins(deps: {
   const { pool, resolve } = deps;
   const { decide, transaction } = createGate(deps);
   const lock = (principal: Principal) => `pin:${principal.id}`;
-  const change = (rows: readonly PinRow[], changed: boolean) =>
+  const change = (rows: readonly Target[], changed: boolean) =>
     pinChangeShape.parse({
       changed,
       count: rows.length,
@@ -547,19 +535,23 @@ export function createPins(deps: {
       .catch((cause: unknown) => {
         throw unavailable(cause);
       });
-  /** The names a person gave their pinned views: what a view's card shows. */
-  const namesOfViews = async (user: string, rows: readonly PinRow[]) => {
-    const ids = rows.filter((row) => isView(row)).map((row) => row.target);
-    if (ids.length === 0) return new Map<string, string>();
-    const { rows: views } = await pool
-      .query<{ id: string; name: string }>(
-        "select id::text as id, name from saved_view where user_id=$1 and id::text = any($2::text[])",
-        [user, ids],
-      )
-      .catch((cause: unknown) => {
-        throw unavailable(cause);
-      });
-    return new Map(views.map((view) => [view.id, view.name]));
+  /**
+   * Which of the person's pins they may open now, with `also` resolved too.
+   * A pin they may not open, hidden from them or gone from the project, is in
+   * no answer of theirs: not listed, counted, in the revision or removable.
+   * So nothing they read changes when such a pin is deleted for everyone
+   * (saved-prune.ts), and they cannot tell the two cases apart.
+   */
+  const opened = async (
+    principal: Principal,
+    requestId: string,
+    also: readonly Target[] = [],
+  ) => {
+    const rows = await readAll(pool, principal.id);
+    const found = await resolve(principal, [...rows, ...also], requestId);
+    const open = (row: Target) =>
+      found.get(targetKey(row.kind, row.target))?.state === "ok";
+    return { rows, found, open };
   };
   return {
     list(principal: Principal, requestId: string) {
@@ -570,44 +562,34 @@ export function createPins(deps: {
         "describe",
         "list",
         async (allow) => {
-          const rows = await readAll(pool, principal.id);
-          const [found, viewNames] = await Promise.all([
-            resolve(principal, rows, requestId),
-            namesOfViews(principal.id, rows),
-          ]);
+          const { rows, found, open } = await opened(principal, requestId);
+          const shown = rows.filter(open);
           // A pinned metric the person may open and not see the number of
           // says so, so their home draws no empty tile and they can unpin it.
-          const open = rows.filter(
-            (row) =>
-              row.kind === "metric" &&
-              found.get(targetKey(row.kind, row.target))?.state === "ok",
-          );
           const unseen = await deps.hidden?.(
             principal,
-            open.map(({ target }) => numberRef(target)),
+            shown
+              .filter((row) => row.kind === "metric")
+              .map(({ target }) => numberRef(target)),
             requestId,
           );
-          // Every pin keeps its place: one the person may no longer open,
-          // hidden or deleted, is the same card under the name they stored.
-          const items = rows.map((row) => {
+          const items = shown.map((row, position) => {
             const resolved = found.get(targetKey(row.kind, row.target));
             return pinItemShape.parse({
-              ...row,
-              ...(resolved?.state === "ok"
-                ? {
-                    ...resolved,
-                    ...(row.kind === "metric" &&
-                      unseen?.has(row.target) && { state: "hidden" }),
-                  }
-                : noLongerAvailable(
-                    isView(row)
-                      ? (viewNames.get(row.target) ?? "A saved view")
-                      : row.target,
-                  )),
+              kind: row.kind,
+              target: row.target,
+              position,
+              label: resolved?.label,
+              href: resolved?.href,
+              link_target: resolved?.link_target,
+              state:
+                row.kind === "metric" && unseen?.has(row.target)
+                  ? "hidden"
+                  : "ok",
             });
           });
           await allow();
-          return pinsShape.parse({ items, revision: revisionOf(rows) });
+          return pinsShape.parse({ items, revision: revisionOf(shown) });
         },
       );
     },
@@ -620,9 +602,8 @@ export function createPins(deps: {
         "new",
         async (allow) => {
           if (isView(input) && !UUID.test(input.target)) throw viewCheck();
-          const found = await resolve(principal, [input], requestId);
-          if (found.get(targetKey(input.kind, input.target))?.state !== "ok")
-            throw notFound("saved.target_unavailable");
+          const { open } = await opened(principal, requestId, [input]);
+          if (!open(input)) throw notFound("saved.target_unavailable");
           return transaction(lock(principal), async (client) => {
             const rows = await readAll(client, principal.id);
             if (
@@ -631,7 +612,7 @@ export function createPins(deps: {
               )
             ) {
               await allow(`${input.kind}:${input.target}`);
-              return change(rows, false);
+              return change(rows.filter(open), false);
             }
             const position =
               Math.max(-1, ...rows.map((row) => row.position)) + 1;
@@ -650,7 +631,7 @@ export function createPins(deps: {
                 throw REFUSALS[constraintOf(cause)]?.() ?? unavailable(cause);
               });
             await allow(`${input.kind}:${input.target}`);
-            return change([...rows, { ...input, position }], true);
+            return change([...rows, input].filter(open), true);
           });
         },
       );
@@ -660,91 +641,114 @@ export function createPins(deps: {
       requestId: string,
       input: z.infer<typeof pinOrder>,
     ) {
-      return decide("pin", principal, requestId, "reorder", "order", (allow) =>
-        transaction(lock(principal), async (client) => {
-          const rows = await readAll(client, principal.id);
-          const current = revisionOf(rows);
-          if (input.revision !== current)
-            throw new ServiceError(
-              409,
-              "pins.revision_conflict",
-              "Your pins changed since you read them. Read them again, then reorder.",
-              undefined,
-              {
-                field: "revision",
-                value: current,
-                rule: "the revision must match the pins as they are now",
-                suggestion: "GET /api/v1/me/pins and send its revision.",
-              },
+      return decide(
+        "pin",
+        principal,
+        requestId,
+        "reorder",
+        "order",
+        async (allow) => {
+          const { open } = await opened(principal, requestId);
+          return transaction(lock(principal), async (client) => {
+            const rows = await readAll(client, principal.id);
+            const shown = rows.filter(open);
+            const current = revisionOf(shown);
+            if (input.revision !== current)
+              throw new ServiceError(
+                409,
+                "pins.revision_conflict",
+                "Your pins changed since you read them. Read them again, then reorder.",
+                undefined,
+                {
+                  field: "revision",
+                  value: current,
+                  rule: "the revision must match the pins as they are now",
+                  suggestion: "GET /api/v1/me/pins and send its revision.",
+                },
+              );
+            const wanted = input.order.map((one) =>
+              targetKey(one.kind, one.target),
             );
-          const wanted = input.order.map((one) =>
-            targetKey(one.kind, one.target),
-          );
-          const have = new Set(
-            rows.map((row) => targetKey(row.kind, row.target)),
-          );
-          if (
-            new Set(wanted).size !== wanted.length ||
-            wanted.some((key) => !have.has(key))
-          )
-            throw new ServiceError(
-              400,
-              "pins.order_invalid",
-              "List each of your pins at most once.",
-              undefined,
-              {
-                field: "order",
-                value: wanted.length,
-                rule: "each entry is one of your pins, with no repeats",
-                suggestion:
-                  "Send the kind and target of pins GET /api/v1/me/pins listed.",
-              },
+            const have = new Set(
+              shown.map((row) => targetKey(row.kind, row.target)),
             );
-          // Pins left out of the order keep their relative order after the listed ones.
-          const listed = new Set(wanted);
-          const next = [
-            ...input.order,
-            ...rows.filter(
-              (row) => !listed.has(targetKey(row.kind, row.target)),
-            ),
-          ];
-          await client
-            .query(
-              `update pin p set position = v.position
-                   from unnest($2::text[], $3::text[], $4::int[]) as v(kind, target, position)
-                  where p.user_id = $1 and p.kind = v.kind and p.target = v.target`,
-              [
-                principal.id,
-                next.map((row) => row.kind),
-                next.map((row) => row.target),
-                next.map((_, position) => position),
-              ],
+            if (
+              new Set(wanted).size !== wanted.length ||
+              wanted.some((key) => !have.has(key))
             )
-            .catch((cause: unknown) => {
-              throw unavailable(cause);
-            });
-          await allow();
-          return change(next as PinRow[], true);
-        }),
+              throw new ServiceError(
+                400,
+                "pins.order_invalid",
+                "List each of your pins at most once.",
+                undefined,
+                {
+                  field: "order",
+                  value: wanted.length,
+                  rule: "each entry is one of your pins, with no repeats",
+                  suggestion:
+                    "Send the kind and target of pins GET /api/v1/me/pins listed.",
+                },
+              );
+            // Pins left out of the order keep their relative order after the
+            // listed ones, those the person may not open among them.
+            const listed = new Set(wanted);
+            const next = [
+              ...input.order,
+              ...rows.filter(
+                (row) => !listed.has(targetKey(row.kind, row.target)),
+              ),
+            ];
+            await client
+              .query(
+                `update pin p set position = v.position
+                     from unnest($2::text[], $3::text[], $4::int[]) as v(kind, target, position)
+                    where p.user_id = $1 and p.kind = v.kind and p.target = v.target`,
+                [
+                  principal.id,
+                  next.map((row) => row.kind),
+                  next.map((row) => row.target),
+                  next.map((_, position) => position),
+                ],
+              )
+              .catch((cause: unknown) => {
+                throw unavailable(cause);
+              });
+            await allow();
+            return change(next.filter(open), true);
+          });
+        },
       );
     },
     remove(principal: Principal, requestId: string, input: Target) {
-      return decide("pin", principal, requestId, "remove", "target", (allow) =>
-        transaction(lock(principal), async (client) => {
-          const deleted = await client
-            .query(
-              "delete from pin where user_id=$1 and kind=$2 and target=$3",
-              [principal.id, input.kind, input.target],
-            )
-            .catch((cause: unknown) => {
-              throw unavailable(cause);
-            });
-          // Another person's pin answers exactly like a missing one.
-          if (deleted.rowCount !== 1)
-            throw notFound("saved.target_unavailable");
-          await allow(`${input.kind}:${input.target}`);
-          return change(await readAll(client, principal.id), true);
-        }),
+      return decide(
+        "pin",
+        principal,
+        requestId,
+        "remove",
+        "target",
+        async (allow) => {
+          // A pin the person may not open answers exactly like a missing one.
+          const { open } = await opened(principal, requestId, [input]);
+          if (!open(input)) throw notFound("saved.target_unavailable");
+          return transaction(lock(principal), async (client) => {
+            const deleted = await client
+              .query(
+                "delete from pin where user_id=$1 and kind=$2 and target=$3",
+                [principal.id, input.kind, input.target],
+              )
+              .catch((cause: unknown) => {
+                throw unavailable(cause);
+              });
+            // Another person's pin answers exactly like a missing one.
+            if (deleted.rowCount !== 1)
+              throw notFound("saved.target_unavailable");
+            await allow(`${input.kind}:${input.target}`);
+            return change(
+              (await readAll(client, principal.id)).filter(open),
+              true,
+            );
+          });
+        },
       );
     },
   };

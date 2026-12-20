@@ -1,7 +1,7 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   BASE,
   build,
@@ -20,12 +20,14 @@ import { apiKeyRuntime } from "../auth/api-keys.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createPins, createTargetResolver } from "../services/pins.js";
 import { createSaved } from "../services/saved.js";
+import { createSavedPrune } from "../services/saved-prune.js";
 
-// A saved or pinned item the person may no longer open answers one and the
-// same "No longer available" card whether it is hidden from them or deleted
-// from the project: the answers are byte for byte the same, so a person who
-// lost something cannot watch whether it still exists. The card carries only
-// what the person stored, and it keeps its place and its count.
+// A saved or pinned item the person may no longer open is in no answer of
+// theirs, whether it is hidden from them or deleted from the project: not
+// listed, counted, in the state route, removable or movable. The answers are
+// byte for byte the same in both cases, and stay so once the cleanup deletes
+// the rows of what the project no longer has, so a person who lost something
+// cannot watch whether it still exists.
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
 const audit = createAuditLog(auditPool, pool);
@@ -55,6 +57,25 @@ const resolve = createTargetResolver({
   linkPages: () =>
     Promise.resolve([{ path: "sales/overview", title: "Sales overview" }]),
 });
+/** The commit the api serves, and a passed catalog sync of it. */
+const sha = "c".repeat(40);
+const prune = createSavedPrune({
+  pool,
+  gitSha: sha,
+  served: {
+    datasets: () => datasets,
+    reports: () => [...reports.keys()],
+    pages: () => ["sales/overview"],
+  },
+});
+let sync = "";
+beforeAll(async () => {
+  const { rows } = await migrator.query<{ id: string }>(
+    "insert into catalog_sync(git_sha,status,finished_at) values($1,'passed',now()) returning id",
+    [sha],
+  );
+  sync = rows[0]?.id ?? "";
+});
 const built = build([]);
 const app = createApp({
   pool,
@@ -68,6 +89,7 @@ const app = createApp({
 const nodes: string[] = [];
 afterAll(async () => {
   await migrator.query("delete from catalog_node where id = any($1)", [nodes]);
+  await migrator.query("delete from catalog_sync where id=$1", [sync]);
   await auditPool.end();
 });
 
@@ -80,13 +102,39 @@ async function person() {
   return { cookie, id: session.user.id };
 }
 type Person = Awaited<ReturnType<typeof person>>;
-async function read(who: Person, path: string) {
+async function call(who: Person, path: string, method = "GET", body?: object) {
   const response = await from(app, `/api/v1/me/${path}`, {
-    headers: { cookie: who.cookie, origin: BASE },
+    method,
+    headers: {
+      cookie: who.cookie,
+      origin: BASE,
+      ...(body && { "content-type": "application/json" }),
+    },
+    ...(body && { body: JSON.stringify(body) }),
   });
-  const text = await response.text();
-  expect(response.status, text).toBe(200);
-  return text;
+  return `${String(response.status)} ${await response.text()}`;
+}
+/**
+ * Everything the person can learn of one stored target: their pins, their
+ * saved items, the state route, and what unpinning, moving and removing it
+ * answer. None of the writes may land: each must answer like a missing item.
+ */
+async function answers(who: Person, kind: string, target: string) {
+  const query = `kind=${kind}&target=${encodeURIComponent(target)}`;
+  return {
+    pins: await call(who, "pins"),
+    saved: await call(who, "saved"),
+    state: await call(who, `saved/state?${query}`),
+    unpin: await call(who, `pins?${query}`, "DELETE"),
+    ...(kind !== "view" && {
+      move: await call(who, "saved/items", "PATCH", {
+        kind,
+        target,
+        index: 0,
+      }),
+      remove: await call(who, `saved/items?${query}`, "DELETE"),
+    }),
+  };
 }
 
 /** A catalog row the closed dataset holds, as the catalog sync writes it. */
@@ -187,7 +235,7 @@ const cases: {
 ];
 
 it.each(cases)(
-  "shows a $kind the person may no longer open as one card, the same whether hidden or deleted",
+  "leaves out a $kind the person may no longer open, the same whether hidden, deleted or cleaned up",
   async (item) => {
     const me = await person();
     const box = z(
@@ -207,6 +255,8 @@ it.each(cases)(
             ),
           )
         : item.target;
+    // What the person reads before they keep anything of it.
+    const unstored = await answers(me, item.kind, target);
     await migrator.query(
       "insert into pin(user_id,kind,target,saved_view_id,position) values($1,$2,$3::text,$4::uuid,0)",
       [me.id, item.kind, target, item.kind === "view" ? target : null],
@@ -216,53 +266,48 @@ it.each(cases)(
         "insert into saved_item(user_id,kind,target,folder_id,name) values($1,$2,$3,$4,'Kept for later')",
         [me.id, item.kind, target, box],
       );
-    const hiddenPins = await read(me, "pins");
-    const hiddenSaved = await read(me, "saved");
+    const hidden = await answers(me, item.kind, target);
+    expect(hidden).toEqual(unstored);
     try {
       await item.remove();
-      expect(await read(me, "pins")).toBe(hiddenPins);
-      expect(await read(me, "saved")).toBe(hiddenSaved);
+      expect(await answers(me, item.kind, target)).toEqual(hidden);
+      // Gone for everyone, its rows are deleted, and the person reads the same.
+      expect(await prune.prune()).toMatchObject({ status: "pruned" });
+      expect(await answers(me, item.kind, target)).toEqual(hidden);
     } finally {
       item.restore?.();
     }
+    const left = await migrator.query<{ pins: number; items: number }>(
+      `select (select count(*)::int from pin where user_id=$1) as pins,
+              (select count(*)::int from saved_item where user_id=$1) as items`,
+      [me.id],
+    );
+    expect(left.rows[0]).toEqual({ pins: 0, items: 0 });
 
-    // The card: the name the person stored, no link, its place and count kept.
-    const card = {
-      kind: item.kind,
-      target,
-      href: null,
-      link_target: null,
-      state: "moved_or_removed",
-    };
-    expect(JSON.parse(hiddenPins)).toMatchObject({
-      items: [
+    // Nothing of it in any answer: no item, no count, a folder kept empty.
+    expect(JSON.parse(hidden.pins.slice(4))).toMatchObject({ items: [] });
+    expect(JSON.parse(hidden.saved.slice(4))).toEqual({
+      folders: [
         {
-          ...card,
+          id: box,
+          name: "Box",
+          parent_id: null,
           position: 0,
-          label: item.kind === "view" ? "Old Nordics" : target,
+          count: 0,
         },
       ],
+      items: [],
+      pinned_count: 0,
     });
-    const saved = JSON.parse(hiddenSaved) as {
-      folders: { id: string; count: number }[];
-      pinned_count: number;
-    };
-    expect(saved.pinned_count).toBe(1);
-    if (item.kind !== "view") {
-      expect(saved).toMatchObject({
-        items: [
-          {
-            ...card,
-            folder_id: box,
-            label: "Kept for later",
-            name: "Kept for later",
-            block: null,
-          },
-        ],
-      });
-      expect(saved.folders.find(({ id }) => id === box)?.count).toBe(1);
-    }
-    expect(hiddenPins + hiddenSaved).not.toContain("Secret label");
+    expect(hidden.state).toBe(
+      `200 ${JSON.stringify({ pinned: false, saved: false, folder_id: null })}`,
+    );
+    for (const write of [hidden.unpin, hidden.move, hidden.remove])
+      if (write !== undefined)
+        expect(JSON.parse(write.slice(4))).toMatchObject({
+          code: "saved.target_unavailable",
+        });
+    expect(Object.values(hidden).join()).not.toContain("Secret label");
   },
 );
 
