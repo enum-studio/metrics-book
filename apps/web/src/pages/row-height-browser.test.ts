@@ -220,7 +220,7 @@ const sheets = (page: Awaited<ReturnType<typeof openPage>>, off: boolean) =>
         );
   }, off);
 /** Per tile of a section: its box and where its figures and line lie. */
-const TILES = (section: number) => () =>
+const TILES = (section: number) =>
   [
     ...(document
       .querySelectorAll(".report-section-blocks")
@@ -273,10 +273,10 @@ it("keeps a notice at its own height beside taller tiles", async () => {
 it("anchors each sparkline to the foot of a stretched tile", async () => {
   const page = await openPage();
   try {
-    const tiles = await page.evaluate(TILES(0));
+    const tiles = await page.evaluate(TILES, 0);
     expect(tiles.length).toBeGreaterThan(1);
     await sheets(page, true);
-    const plain = await page.evaluate(TILES(0));
+    const plain = await page.evaluate(TILES, 0);
     for (const [index, tile] of tiles.entries()) {
       const was = plain[index];
       // The row is stretched: the tile grew, and the line moved to its foot.
@@ -294,10 +294,10 @@ it("anchors each sparkline to the foot of a stretched tile", async () => {
 it("leaves a sparkline where it was in the tallest row", async () => {
   const page = await openPage();
   try {
-    const tiles = await page.evaluate(TILES(1));
+    const tiles = await page.evaluate(TILES, 1);
     expect(tiles.length).toBeGreaterThan(1);
     await sheets(page, true);
-    const plain = await page.evaluate(TILES(1));
+    const plain = await page.evaluate(TILES, 1);
     expect(tiles).toEqual(plain);
   } finally {
     await page.close();
