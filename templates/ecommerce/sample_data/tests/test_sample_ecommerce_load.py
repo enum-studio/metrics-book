@@ -150,3 +150,42 @@ def test_a_pipeline_loads_every_table_into_raw_sample_ecommerce(
     assert types["orders", "created_at"] == "TIMESTAMP WITH TIME ZONE"
     assert types["inventory_snapshots", "snapshot_date"] == "DATE"
     assert orders == expected_orders
+
+
+def test_a_load_on_the_next_day_holds_only_that_days_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A daily chain moves end_date by a day. Each table then holds exactly the
+    newest run's rows: none of the earlier history stays behind."""
+    from sample_ecommerce import source
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RUNTIME__DLTHUB_TELEMETRY", "false")
+    pipeline = dlt.pipeline(
+        pipeline_name="sample_ecommerce",
+        destination="duckdb",
+        dataset_name="raw_sample_ecommerce",
+        pipelines_dir=str(tmp_path / "pipelines"),
+    )
+    first, second = "2026-10-24", "2026-10-25"
+    pipeline.run(source(seed=42, scale=0.01, end_date=first))
+    pipeline.run(source(seed=42, scale=0.01, end_date=second))
+    expected = {
+        name: len(list(resource))
+        for name, resource in source(
+            seed=42, scale=0.01, end_date=second
+        ).resources.items()
+    }
+    with pipeline.sql_client() as client:
+        for name, count in expected.items():
+            assert client.execute_sql(f"select count(*) from {name}") == [(count,)], (
+                name
+            )
+        oldest = client.execute_sql(
+            "select min(snapshot_date) from inventory_snapshots"
+        )
+    previous = source(seed=42, scale=0.01, end_date=first).resources[
+        "inventory_snapshots"
+    ]
+    assert oldest is not None
+    assert oldest[0][0] > min(row["snapshot_date"] for row in previous)

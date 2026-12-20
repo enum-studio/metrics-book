@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- The sample shop's data stays right when its chain runs on another day. Each run regenerates the whole history up to yesterday, and the sample now replaces its raw tables instead of merging into them, so no rows of an earlier day's history stay behind.
+
+To upgrade a project that runs the sample, take `pipelines/sample_ecommerce/__init__.py` from `templates/ecommerce/sample_data/sample_ecommerce/__init__.py` at the new version, and its README beside it. An open demo must take both: its `anonymous_access` check compares them byte for byte with the installed template. The next chain then holds exactly one history.
 
 ## 0.5.26 (2026-12-19)
 
