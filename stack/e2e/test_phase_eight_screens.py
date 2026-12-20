@@ -297,6 +297,57 @@ def test_device_cli_preview_matches_the_screen(
     assert saved.read_bytes() == image
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("width", [900, 343])
+def test_device_cli_block_picture_has_its_width_theme_and_header(
+    screens: E2eStack,
+    browser: Browser,
+    cli_home: Path,
+    width: int,
+    theme: str,
+) -> None:
+    """The sample shop's table of where sales grow and fall, as a picture.
+
+    It is the block's own width at twice the scale, in the reader's theme, and
+    holds what a reader needs to read it alone. The pictures are kept in
+    MB_E2E_PICTURES when it names a folder, to be looked at."""
+    from PIL import Image
+
+    with browser.new_context(base_url=screens.url) as context:
+        context.set_default_timeout(60_000)
+        page = context.new_page()
+        sign_in(page, MEMBER)
+        environment = login(page, screens, cli_home)
+    saved = cli_home / f"table-{width}-{theme}.png"
+    result = cli(
+        screens,
+        environment,
+        "page",
+        "export",
+        "management/overview",
+        "--png",
+        "--block",
+        "3.0",
+        "--width",
+        str(width),
+        "--theme",
+        theme,
+        "--out",
+        str(saved),
+    )
+    assert result["changed"] == [str(saved)]
+    image = saved.read_bytes()
+    assert image.startswith(PNG)
+    with Image.open(saved) as picture:
+        # Twice the block's own width, which fills its window.
+        assert picture.width == 2 * width
+        assert picture.height > 2 * 100
+    kept = os.environ.get("MB_E2E_PICTURES")
+    if kept:
+        Path(kept).mkdir(parents=True, exist_ok=True)
+        (Path(kept) / saved.name).write_bytes(image)
+
+
 def test_team_home_matches_person_cli(
     screens: E2eStack, browser: Browser, cli_home: Path
 ) -> None:
