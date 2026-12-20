@@ -316,7 +316,8 @@ def test_device_cli_block_picture_has_its_width_theme_and_header(
     with browser.new_context(base_url=screens.url) as context:
         context.set_default_timeout(60_000)
         page = context.new_page()
-        sign_in(page, MEMBER)
+        # The development admin reads every page of the sample shop.
+        sign_in(page, "dev@metrics-book.test")
         environment = login(page, screens, cli_home)
     saved = cli_home / f"table-{width}-{theme}.png"
     result = cli(
