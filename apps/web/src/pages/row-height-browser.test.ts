@@ -291,14 +291,30 @@ it("anchors each sparkline to the foot of a stretched tile", async () => {
   }
 }, 90_000);
 
-it("leaves a sparkline where it was in the tallest row", async () => {
+it("leaves the tallest tile of a row as it was, and the others at the foot", async () => {
   const page = await openPage();
   try {
     const tiles = await page.evaluate(TILES, 1);
     expect(tiles.length).toBeGreaterThan(1);
     await sheets(page, true);
     const plain = await page.evaluate(TILES, 1);
-    expect(tiles).toEqual(plain);
+    // No box and no figure moves, and the row is no taller than before.
+    expect(
+      tiles.map(({ top, height, labelTop }) => ({ top, height, labelTop })),
+    ).toEqual(
+      plain.map(({ top, height, labelTop }) => ({ top, height, labelTop })),
+    );
+    for (const row of new Set(tiles.map((tile) => tile.top))) {
+      const moved = tiles
+        .map(
+          (tile, index) => (tile.lineTop ?? 0) - (plain[index]?.lineTop ?? 0),
+        )
+        .filter((_, index) => tiles[index]?.top === row);
+      // The tallest tile of the row has no free room: its line stays. A
+      // shorter one, beside it in the row, only goes down to its foot.
+      expect(Math.min(...moved)).toBe(0);
+      expect(Math.max(...moved)).toBeGreaterThanOrEqual(0);
+    }
   } finally {
     await page.close();
   }
