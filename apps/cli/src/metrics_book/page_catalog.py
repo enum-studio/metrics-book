@@ -860,6 +860,15 @@ def named_fields(
         for field in block.fields
         if field.kind == "dimension"
     }
+    # A dimension a dataset writes is held by that dataset alone, even where a
+    # model shares the dataset's name.
+    written = {
+        f"{block.name}.{field.name}"
+        for block in blocks
+        if block.kind == "dataset"
+        for field in block.fields
+        if field.kind == "dimension"
+    }
     named: list[dict[str, Any]] = []
     for name, field in sorted(fields.items()):
         key = field.type in ("text", "truefalse") and field.primary_key
@@ -873,7 +882,9 @@ def named_fields(
         named.append(
             {
                 "field": name,
-                "datasets": sorted(datasets_holding(blocks, name)),
+                "datasets": [name.split(".")[0]]
+                if name in written
+                else sorted(datasets_holding(blocks, name)),
                 **({"key": True} if key else {}),
                 **({"names": own[name]} if name in own else {}),
                 **({"order": orders[name]} if name in orders else {}),

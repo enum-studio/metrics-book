@@ -149,7 +149,7 @@ models:
         tags: ["template:ecommerce"]
         meta:
           # What each stored value means: a reader sees it beside the value's
-          # name, on hover or tap, in a pivot, a table, a tile and a filter.
+          # name, on hover or keyboard focus, in a pivot, a table, a tile and a filter.
           value_descriptions:
             fulfilled: Every line of the order has shipped.
             partial: Some lines have shipped and the rest are still to go.

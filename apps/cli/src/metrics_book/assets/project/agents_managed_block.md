@@ -1288,7 +1288,7 @@ dimension (`value_descriptions.hidden`, `value_descriptions.not_text`), a key YA
 as a boolean such as `yes` (`value_descriptions.unquoted_key`: quote it), text that is empty, too
 long or not text (`value_descriptions.text`, `value_descriptions.shape`), and any
 over a field with a policy tag (`policy_tags.value_descriptions_tagged`). A reader
-sees it beside the value's name on hover and tap in pivot headings, table rows,
+sees it beside the value's name on hover and keyboard focus in pivot headings, table rows,
 tile breakdowns and filter lists; `get_page` lists it under "What values mean" and
 `get_dataset` gives it for a field named in `fields`. `title` puts a small
 heading above the block's tiles. The tile picks the form: shares of one bar for

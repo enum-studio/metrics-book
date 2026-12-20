@@ -1763,13 +1763,16 @@ it("draws a breakdown part's name as something to read when its value has a desc
   act(() => {
     toggleOf().click();
   });
-  const [sales] = document.querySelectorAll(".kpi-parts");
-  const described = [...(sales?.querySelectorAll(".explained") ?? [])];
-  expect(described.map((each) => each.textContent)).toEqual(["Gym"]);
-  // The choice is kept for the page: fold it again for the next test.
-  act(() => {
-    toggleOf().click();
-  });
+  try {
+    const [sales] = document.querySelectorAll(".kpi-parts");
+    const described = [...(sales?.querySelectorAll(".explained") ?? [])];
+    expect(described.map((each) => each.textContent)).toEqual(["Gym"]);
+  } finally {
+    // The choice is kept for the page: fold it again for the next test.
+    act(() => {
+      toggleOf().click();
+    });
+  }
 });
 
 it("unfolds every tile of a section from one toggle, in one order and the form each metric asks for", async () => {

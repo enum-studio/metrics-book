@@ -1012,10 +1012,13 @@ an `int_` model, with the tests on its targets, and selects the mart from it, so
 name values a policy tag masks, and they reach readers of a page as written. The
 suggestion is to remove them.
 
-`value_descriptions.shape`: field `<file>:value_descriptions.<key>`. A value
+`value_descriptions.shape`: field `semantic/metric_values.yml:value_descriptions.<model.field>[.<key>]`
+for a declaration there, or `<file>:<model>.<column>[.<key>]` for a dbt column's
+`meta.value_descriptions`. A value
 description is a map of stored value to text, and a stored value is a non-empty
 text key. `value_descriptions.text`: the text is empty, over 300 characters,
-holds a control character or line break, or has space around it.
+holds a control character, line break or invisible direction mark, or has space
+around it.
 `value_descriptions.unknown_field` and `value_descriptions.not_text`: the
 declaration in `semantic/metric_values.yml` names no dimension, or one that is
 not text or true/false. `value_descriptions.two_sources`: the dimension passes a
@@ -1280,8 +1283,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   title, no hint but the page's own, and no `width`.
 - 2026-12-20: `value_descriptions.shape`, `value_descriptions.text`,
   `value_descriptions.unknown_field`, `value_descriptions.not_text`,
-  `value_descriptions.two_sources` and `policy_tags.value_descriptions_tagged`
-  added for value descriptions on dbt columns and in `metric_values.yml`.
+  `value_descriptions.two_sources`, `value_descriptions.key_collision`,
+  `value_descriptions.hidden`, `value_descriptions.unquoted_key` and
+  `policy_tags.value_descriptions_tagged` added for value descriptions on dbt columns and in `metric_values.yml`.
 - 2026-12-16: `policy_tags.value_names_tagged` added. `mb check` refuses
   `value_names` in `semantic/metric_values.yml` over a dimension carrying a
   policy tag, since the names are sent with the page unmasked.

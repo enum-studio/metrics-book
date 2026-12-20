@@ -1564,7 +1564,7 @@ function catalogService(
               (each) => each.field === field && each.datasets.includes(dataset),
             )?.descriptions;
             return held !== undefined &&
-              (deps.catalog.rowRules?.(dataset) ?? []).length === 0
+              deps.catalog.rowRules?.(dataset).length === 0
               ? { value_descriptions: held }
               : {};
           };

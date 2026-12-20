@@ -504,4 +504,13 @@ it("draws a filter value that has a description as something to hover, and one w
   expect(rows.map((each) => each.textContent)).toEqual(["DK", "SE"]);
   expect(rows[0]?.querySelector(".explained")).not.toBeNull();
   expect(rows[1]?.querySelector(".explained")).toBeNull();
+  // The row's checkbox is the control: it is described by the meaning, and the
+  // row's own title no longer covers the panel.
+  const boxes = rows.map((each) => each.querySelector("input"));
+  expect(boxes[0]?.getAttribute("aria-description")).toContain(
+    "Denmark, the home market.",
+  );
+  expect(boxes[1]?.getAttribute("aria-description")).toBeNull();
+  expect(rows[0]?.getAttribute("title")).toBeNull();
+  expect(rows[1]?.getAttribute("title")).toBe("SE");
 });

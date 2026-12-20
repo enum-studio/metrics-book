@@ -302,7 +302,11 @@ function ValueList({
           <p className="pop-note">No value matches.</p>
         )}
       {shown.map((each) => (
-        <label key={each} title={each} className="opt-row">
+        <label
+          key={each}
+          title={typeof labelOf(each, field) === "string" ? each : undefined}
+          className="opt-row"
+        >
           <input
             type="checkbox"
             checked={chosen.includes(each)}
@@ -369,7 +373,13 @@ function NeededList({
         return filter.needed === "several" ? (
           <label
             key={key}
-            title={last ? "The page needs at least one" : key}
+            title={
+              last
+                ? "The page needs at least one"
+                : typeof labelOf(key, dimension) === "string"
+                  ? key
+                  : undefined
+            }
             className="opt-row"
           >
             <input
@@ -393,7 +403,9 @@ function NeededList({
           <button
             key={key}
             type="button"
-            title={key}
+            title={
+              typeof labelOf(key, dimension) === "string" ? key : undefined
+            }
             className="opt-row"
             aria-pressed={held}
             onClick={() => {

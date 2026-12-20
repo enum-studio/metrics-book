@@ -19,7 +19,6 @@ from metrics_book.project.policy_tags import dbt_columns
 from metrics_book.project.value_descriptions import (
     KEY,
     MAX_LENGTH,
-    UNQUOTED,
     collisions,
     meta_value_descriptions,
     problems,
@@ -59,9 +58,9 @@ def _finding(
 def _shape(
     root: Path, file: str, line: int | None, where: str, declared: object
 ) -> Iterator[Finding]:
-    for key, reason in problems(declared):
-        text = reason.startswith("A description")
-        unquoted = reason == UNQUOTED
+    for key, kind, reason in problems(declared):
+        text = kind == "text"
+        unquoted = kind == "unquoted"
         yield _finding(
             root,
             file,

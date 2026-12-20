@@ -93,13 +93,6 @@ export function valueMatches(
 }
 
 /**
- * The one place a description's text becomes what a reader sees. It is plain
- * text for now; a `[[metric]]` or `[[term]]` link becomes a display name here
- * once the shared reader of short texts is on this branch's base.
- */
-const readableDescription = (text: string): string => text;
-
-/**
  * What a stored value means, as the project wrote it for the field, or
  * undefined. A description belongs to the stored value, never to its name.
  */
@@ -109,9 +102,7 @@ export function valueDescription(
   fields: ValueNames = {},
 ): string | undefined {
   const about = Object.hasOwn(fields, field) ? fields[field] : undefined;
-  const text =
-    about?.descriptions && Object.hasOwn(about.descriptions, value)
-      ? about.descriptions[value]
-      : undefined;
-  return text === undefined ? undefined : readableDescription(text);
+  return about?.descriptions && Object.hasOwn(about.descriptions, value)
+    ? about.descriptions[value]
+    : undefined;
 }

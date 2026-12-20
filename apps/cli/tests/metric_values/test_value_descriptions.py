@@ -10,10 +10,10 @@ from metrics_book.checks.value_descriptions import findings
 from metrics_book.page_catalog import named_fields, value_descriptions
 from metrics_book.project.metric_values import read_metric_values
 from metrics_book.project.value_descriptions import (
-    UNQUOTED,
     as_stored,
     passes_through,
     problems,
+    text_problem,
     usable,
 )
 from metrics_book.semantic_rules.aml import read_repo
@@ -95,6 +95,8 @@ def test_a_column_passed_through_gives_its_values(
         "{{ coalesce(#SOURCE.a, #SOURCE.b) }}",
         "{{ substr(#SOURCE.a, 1, 2) }}",
         "lower({{ #SOURCE.a }}) || upper({{ #SOURCE.b }})",
+        "{{ #SOURCE.a }}::text || {{ #SOURCE.b }}",
+        "{{ #SOURCE.a }}::timestamp with time zone",
         "cast({{ #SOURCE.a }} as varchar(10)) || cast({{ #SOURCE.b }} as varchar(10))",
     ],
 )
@@ -122,7 +124,7 @@ def test_keys_follow_the_case_a_dimension_stores() -> None:
 def test_a_description_nobody_could_read_is_refused(
     declared: object, said: str
 ) -> None:
-    (_, reason), *_ = problems(declared)
+    (_, _, reason), *_ = problems(declared)
     assert said in reason
 
 
@@ -132,7 +134,7 @@ def test_only_what_passes_is_used() -> None:
 
 def test_a_yaml_boolean_key_is_refused_never_read_as_text() -> None:
     assert usable({True: "Yes it is."}) == {}
-    assert [reason for _, reason in problems({False: "No."})] == [UNQUOTED]
+    assert [kind for _, kind, _ in problems({False: "No."})] == ["unquoted"]
     assert problems({"false": "No."}) == []
 
 
@@ -303,3 +305,27 @@ def test_a_hidden_dimension_and_a_number_column_are_refused(tmp_path: Path) -> N
 
     assert "value_descriptions.hidden" in codes
     assert "value_descriptions.not_text" in codes
+
+
+def test_a_bad_key_in_a_column_is_refused_with_its_own_code(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    models = root / "transform" / "models" / "orders.yml"
+    models.write_text(
+        DBT.replace(
+            "            Open: Nothing has shipped yet.\n",
+            "            Open: Nothing has shipped yet.\n"
+            "            yes: Said yes.\n"
+            "            1: A number.\n",
+        )
+    )
+
+    refused = {str(f["code"]): f for f in findings(root)}
+
+    assert "value_descriptions.unquoted_key" in refused
+    assert "value_descriptions.shape" in refused
+    assert "quotes" in str(refused["value_descriptions.unquoted_key"]["suggestion"])
+
+
+def test_text_that_hides_or_reorders_is_refused() -> None:
+    for mark in ("\u200b", "\u202e", "\u2066"):
+        assert text_problem(f"Open{mark}ed") is not None

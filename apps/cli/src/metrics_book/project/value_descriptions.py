@@ -16,7 +16,8 @@ from typing import Any
 KEY = "value_descriptions"
 # The longest text one value has. A hover is for a sentence or two.
 MAX_LENGTH = 300
-CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# Controls, and the invisible marks that reorder or hide text.
+CONTROL = re.compile("[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
 _TEMPLATE = re.compile(r"^\{\{\s*(.+?)\s*\}\}$", re.DOTALL)
 _COLUMN = re.compile(r'^(?:\{\{\s*)?#SOURCE\."?(\w+)"?(?:\s*\}\})?$')
@@ -54,21 +55,24 @@ def text_problem(text: object) -> str | None:
     return None
 
 
-def problems(declared: object) -> list[tuple[object, str]]:
-    """Each key of a declaration with what is wrong with it: (key, reason). The
-    key `""` stands for the declaration itself."""
+def problems(declared: object) -> list[tuple[object, str, str]]:
+    """Each key of a declaration with what is wrong with it: (key, kind, reason),
+    where kind is `shape`, `text` or `unquoted`. The key `""` stands for the
+    declaration itself."""
     if not isinstance(declared, Mapping):
-        return [("", "value_descriptions is a map of stored value to description")]
-    found: list[tuple[object, str]] = []
+        return [
+            ("", "shape", "value_descriptions is a map of stored value to description")
+        ]
+    found: list[tuple[object, str, str]] = []
     if len(declared) > MAX_VALUES:
-        found.append(("", f"A column describes at most {MAX_VALUES} values"))
+        found.append(("", "shape", f"A column describes at most {MAX_VALUES} values"))
     for key, text in declared.items():
         if isinstance(key, bool):
-            found.append((key, UNQUOTED))
+            found.append((key, "unquoted", UNQUOTED))
         elif not isinstance(key, str) or not key:
-            found.append((key, "A stored value is a non-empty text key"))
+            found.append((key, "shape", "A stored value is a non-empty text key"))
         elif (reason := text_problem(text)) is not None:
-            found.append((key, reason))
+            found.append((key, "text", reason))
     return found
 
 
