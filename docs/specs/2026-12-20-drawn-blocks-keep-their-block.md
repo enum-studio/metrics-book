@@ -87,7 +87,7 @@ Three things follow:
   from a reader's click on a mark (a bar opens its parts, a legend entry picks
   the metric). The host checks the value against what the block offers, writes
   the address and reads again; the script is drawn again with the new answer.
-  It needs a recent click, as `mb.open` does.
+  It needs a recent click in the drawing.
 - `mb.fit()`: the frame takes the height of the drawing's document, between
   160 and 2000 px. See Sizing.
 - `data.withheld`: the columns or series withheld from this reader, so a

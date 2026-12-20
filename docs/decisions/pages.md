@@ -488,8 +488,10 @@ rule named as its end. The host takes it only for 1.5 seconds after the
 drawing has drawn or got a new answer, or right after a click in the drawing: a drawing that
 could resize itself at any time could move another block's button under the
 reader's pointer, or change after an export took its picture. A block with
-`height` keeps it. `mb.choose` takes one choice per click in the drawing; a click elsewhere on
-the page counts for neither.
+`height` keeps it. `mb.choose` takes a choice from a recent click or key in the drawing, one a
+quarter second at most; a click elsewhere on the page counts for neither. A
+reader who tabs into a drawing gives it a recent key: the drawing still offers
+only the table's own choices.
 Its `link` names the one entity page it may open. `mb.open(key)` gives
 the host a key, and the host builds the page's path and navigates, as a table's
 row does, so the address is the page's own. A frame cannot change the address

@@ -163,8 +163,9 @@ a title, a switch, a search box or a CSV button.
 - `mb.choose(name, value)` makes one of those choices from a click on the
   drawing, as the table's own button would: `mb.choose("split",
   "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
-  `mb.choose("sort", "net_sales")`. One click in the drawing makes one choice; a click elsewhere on the page makes
-  none. The table
+  `mb.choose("sort", "net_sales")`. A click or key in the drawing makes a choice, and
+  another a quarter second later while it is recent, a few seconds; a click
+  elsewhere on the page makes none. The table
   writes the address and draws again with the new answer. A name or value the table does not offer is
   refused with the ones it does.
 - `mb.onData(draw)` draws each later answer, choice or filter in place: the

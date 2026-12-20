@@ -230,11 +230,11 @@ export function CustomFrame({
           if (!drawn) setError(new Error("Custom block script failed"));
         },
         onSettled(state) {
-          if (state === "passed") {
-            drawn = true;
-            // The window to fit opens when it has drawn, as the export waits.
-            line.settling = performance.now();
-          }
+          // The window to fit opens when it first draws, as the export waits.
+          // Only the first: the frame sends this signal itself, so a later one
+          // could reopen the window at will.
+          if (state === "passed" && !drawn) line.settling = performance.now();
+          if (state === "passed") drawn = true;
           frame.current?.setAttribute("data-custom-settled", state);
           // Loading until it has drawn, which an export checks (pages/settled.ts),
           // and in an export until it may no longer fit its height.

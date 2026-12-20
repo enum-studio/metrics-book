@@ -1392,7 +1392,11 @@ function SplitTable({
         {hiddenNote}
         {drawing}
         {partsState !== null && (
-          <p className="text-meta text-ink-secondary" data-parts-state>
+          <p
+            className="text-meta text-ink-secondary"
+            data-parts-state
+            data-loading={folded.isPending || undefined}
+          >
             {partsState}
           </p>
         )}

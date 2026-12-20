@@ -25,8 +25,19 @@ const SCRIPT = `
   document.body.append(button);
   void call("load", () => mb.choose("split", "orders.campaign"));
   void call("fit", () => mb.fit(5000));
-  // Long after it drew, with no click: the page must not move.
-  setTimeout(() => void call("late", () => mb.fit(400)), 2500);
+  // Long after it drew, with no click, even saying it drew again: the page
+  // must not move.
+  setTimeout(() => {
+    for (const payload of ["pending", "passed"])
+      parent.postMessage({ type: "anfra:event", name: "preview-settled.state", payload }, "*");
+    void call("late", () => mb.fit(400));
+  }, 2500);
+  // Asked after a click elsewhere on the page.
+  window.addEventListener("message", (event) => {
+    if (event.data !== "try") return;
+    void call("outside", () => mb.choose("split", "orders.country"));
+    void call("outside fit", () => mb.fit(300));
+  });
 `;
 
 it("takes a drawing's choice only from a click and only one the block offers, and bounds the height it fits to", async () => {
@@ -156,6 +167,28 @@ it("takes a drawing's choice only from a click and only one the block offers, an
       ["split", "orders.campaign"],
       ["split", "orders.campaign"],
     ]);
+    // A click on the page beside the drawing gives it nothing.
+    await page.waitForTimeout(500);
+    await page.mouse.click(2, 2);
+    const outside = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("drawn outside: "),
+    });
+    const outsideFit = page.waitForEvent("console", {
+      predicate: (message) => message.text().startsWith("drawn outside fit: "),
+    });
+    const drawing = page
+      .frames()
+      .find((frame) => frame.parentFrame()?.parentFrame() != null);
+    if (drawing === undefined) throw new Error("No drawing frame");
+    await drawing.evaluate(() => {
+      window.postMessage("try", "*");
+    });
+    expect((await outside).text()).toBe(
+      "drawn outside: A choice requires transient user activation on the page",
+    );
+    expect((await outsideFit).text()).toBe(
+      "drawn outside fit: A drawing fits its height as it draws an answer, or after a click",
+    );
   } finally {
     await browser?.close();
     await vite.close();

@@ -98,7 +98,7 @@ export function blockPlugin(
     fit,
     stream,
     pending = false,
-    inFrame = () => true,
+    inFrame = () => false,
   } = drawn;
   // A click that counts is one in this drawing, not anywhere on the page.
   const clicked = () => navigator.userActivation.isActive && inFrame();
@@ -106,8 +106,8 @@ export function blockPlugin(
   const offeredNow = () => stream?.current.choices ?? choices;
   // When the drawing started, for one that streams no updates.
   const started = performance.now();
-  // One choice per click: the calls of one handler make one, and the next
-  // click a moment later makes the next.
+  // A choice at a time: the calls of one handler make one, and another needs
+  // a quarter second more while the click is still recent, a few seconds.
   let choosing = false;
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
