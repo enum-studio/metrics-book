@@ -460,13 +460,13 @@ Inside the parts, the counts decide:
 | Step | Adds | Column | Blocks complete after it |
 |---|---|---|---|
 | 1 (1.3) | `mb.metric(name)`: meaning, format, unit, rollup, direction and adds-up for every drawn block, a `custom` block's own datasets by name under the reader's access; `mb.format`, `mb.meaning` and `mb.tone` then work everywhere | a | none alone: every script that formats a number itself can stop |
-| 2 (1.4) | Companions, targets and trees handed over by name; `through` and withheld for every block; rows behind a number | a | 4 if their rows come from the block's own queries: ranking, work list, profile, why a number moved |
+| 2 (1.4) | The trend gets the full contract after the table (step, comparison, plan line, which points are unfinished), as it is the shape most free blocks imitate; `mb.tip`, the shared hover, which most scripts now carry a copy of; companions, targets and trees handed over by name; `through` and withheld for every block; rows behind a number | a | 4 if their rows come from the block's own queries: ranking, work list, profile, why a number moved |
 | 3 (1.5) | Few data points and estimate against actual: one setting per metric, then handed over | b | the same 4, now with their warnings |
 | 4 (1.6) | Declared `reads` with roles, completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and a text version | c | 5: and the journey |
 | 5 (1.7) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | c | 10 |
 | 6 (1.8) | Saved scenarios and what moved since; agents run the calculation | c | deepens the 5 that use inputs |
 
-**Step 1 is built** (the pull request that accompanies this section): no new line
+**Step 1 is built** (the pull request that accompanies this section), and it works in a free `custom` block from the first version, where most hand-written number formatting lives: no new line
 in a page file, a name the reader may not see answers `undefined`, a drawing may
 look up at most 100 names, and the formula, the AQL, owners and policy tags are
 never given. It needs a security review because it hands definitions into the
