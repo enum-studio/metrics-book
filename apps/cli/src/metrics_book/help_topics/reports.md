@@ -137,6 +137,117 @@ page (`report.unknown_page`).
 In a block, `Anfra.block.action`, `Anfra.block.open` and `Anfra.block.actions`
 are the same and keep working.
 
+## A drawn table keeps its table
+
+A `table` with `draw:` keeps Download CSV and the large view. What else stands
+around the drawing depends on its script.
+
+**A script that listens**, by calling `mb.onData(draw)`, keeps the whole table:
+its split buttons or segments, search, Open all, notes and (?), a "Sort by"
+control above the drawing, and the table's Total row and row count under it, on
+a phone and in a file too. It draws the marks alone: never a title, a switch, a
+search box, a sort control, a Total or a CSV button. Write new scripts this way.
+The controls come when the frame says it listens. Call `mb.onData` as the
+script starts, or within three seconds of its first draw, as after a library has loaded:
+the table keeps their room so long where the script's text names `mb.onData`,
+and the drawing does not move. Later still works, but the drawing moves down,
+and a script whose text names `mb.onData` has been started once more by then.
+
+**A script that never calls it** stands alone, as every drawn table did before
+`mb.onData` was there: it sorts, counts and totals its own rows and says what
+it leaves out. Its rows come in the order they were read, which is no set order;
+`chosen` and `choices` are empty and `mb.choose` refuses, naming `mb.onData`; a
+table with a number withheld from the reader is refused whole; an empty answer
+reaches the script as no rows; and each new answer starts the script again. A
+table with several `rows`, `segments`, `search` or a `breakdown` needs a script that
+listens, or nobody can use them.
+
+A table's frame is 320 pixels high until its script calls `mb.fit()`: call it when you
+have drawn, listening or not, so a short drawing leaves no empty space below it
+and a long one is not cut off. A `custom` block may set `height` instead. The rest of this section is about a script that listens.
+
+- `Anfra.block.data.rows` is every row the table would list, searched and in
+  its order, not one page of them. `csv` links the table's whole answer, as
+  its own download does, before the search. `totals`, `formats`, `tags` and
+  `key` are as the table reads them.
+- The rows arrive in the order the table shows them: the page's `sort` and
+  `direction`, else a metric high to low or a dimension A to Z, and the reader's
+  own sort over both. `Anfra.block.chosen.sort` and `direction` say which. The
+  table orders them once, for itself and for the drawing, so the two never
+  differ. Draw the rows in the order given; sort again only to draw something
+  else.
+- `columns` describes each column once, so a script never works anything out
+  from a name. Every column has `name`, `kind` (`dimension`, `metric`, `change`
+  or `record`), `heading` (the words the table writes above it: the page's
+  `label`, else the metric's short name, else its name) and `full_name` (the
+  governed name in full, for hover). A dimension column adds `field`
+  (`orders.country`). A metric column adds `format` (its number format),
+  `unit` (`count`, `quantity`, `money`, `rate`, ...), `rollup` (`sum`, `ratio`,
+  `average`, `last`, ...), `direction` (`higher_is_better`, `lower_is_better`
+  or null), `tags`, and `adds_up`: true for a count, quantity or amount whose
+  groups add up to the whole, false for a rate, share, average or amount per
+  something. Scale marks that share one axis, such as bars, by a column with
+  `adds_up: true`, and compare a column with `adds_up: false` on its own scale
+  or as a mark's position, never as a share of a total. `mb blocks list --json`
+  states these fields under the table's `drawing`.
+- `mb.format(value, name)` writes a number in full, by the metric
+  column's `name`: `mb.format(row.net_sales, "net_sales")`. `mb.format(value,
+  name, true)` writes it short as a tile without room does: `1.2m` for
+  1,234,567, and a number under 10,000 in full. It runs in the frame, so hovering costs
+  no message to the host. A name with no format shows the plain number, a null
+  shows "No value". `mb.meaning(name)` gives `{name, text}`, the governed name
+  and first sentence the table shows on hover, or undefined for a name that has
+  none or that the reader may not see.
+- A number withheld from the reader is left out of `rows`, `columns` and
+  `totals`, and named in `withheld` with its `heading`. Say so in the drawing
+  rather than reading what is left as the whole.
+- With `breakdown`, `parts` holds the parts of each open row by its key, and
+  `partsBy` the field they are split by. Where the parts of an open row
+  overlap, do not add up or cannot be checked, the table says so beside the
+  drawing: one line for all the rows whose parts overlap.
+- `Anfra.block.chosen` holds the reader's choices: `split`, `segment`, `sort`,
+  `direction`, `open`, `openAll` (`"true"` or `"false"`) and `search`, where
+  the table offers them. `Anfra.block.choices` lists the values each takes.
+  The search is the reader's to type in the table's own box: a drawing reads
+  it and cannot set it.
+- `mb.choose(name, value)` makes one of those choices from a click on the
+  drawing, as the table's own button would: `mb.choose("split",
+  "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
+  `mb.choose("sort", "net_sales")`. Each click, tap or key in the drawing makes at most one
+  choice, within a few seconds. A key counts once the reader has clicked in the
+  drawing or moved into it with Tab, not because the script took the focus: Tab
+  stops beside the drawing first, and the next Tab goes in. Once the reader
+  presses or moves to anything else on the page, the drawing makes none until
+  they press in it or Tab into it again. The table
+  writes the address and draws again with the new answer. A name or value the table does not offer is
+  refused with the ones it does.
+- `mb.onData(draw)` draws each later answer, choice or filter in place: the
+  table calls `draw(block)` with the new `data`, `chosen`, `choices`,
+  `filters` and `inputs`, in the same
+  document, so nothing reloads and the page does not move. Draw once at load,
+  then pass the same function: `draw(Anfra.block); mb.onData(draw)`. A script
+  that does not listen is started again for each answer, as before. Where
+  `draw` throws, or the promise it returns rejects, an error stands in place
+  of the drawing, an export fails, and the next answer starts the script again.
+- `Anfra.block.pending` is true while a newer answer is read; `data` is still
+  the last one, whole, with the `filters` and `inputs` it was read under, while
+  `chosen` is already what the reader chose. It is also true while the table's
+  record columns or an open row's parts are read. Dim the marks rather than
+  clearing them. While another filter or split is read, the table dims the
+  drawing itself and says it is loading.
+- `mb.fit()` sets the drawing's height to what its document holds, from 160
+  to 2000 pixels, so it grows with its rows. Call it when you have drawn an
+  answer, or from a click that changed what you show: the table takes it for
+  1.5 seconds after the drawing first draws or is sent a new answer, or while
+  the reader's latest press is a recent one in the drawing, so a drawing never
+  moves the page under the reader. In a `custom` block a reader who uses only the
+  keyboard cannot give that press, so after the first 1.5 seconds it takes a click or
+  a tap. An export waits until those 1.5 seconds are over. The window runs from when the answer is sent, not from when a
+  script's own queries finish: fit again from a click after a slow query. Do not set
+  `height: 100vh` on what you measure. A block with `height` keeps that height.
+- `mb.contract` and `Anfra.block.contract` name the version of all this. It
+  only grows: a key is never renamed, removed or given another meaning.
+
 ## Notes on a trend in a custom draw
 
 A page's `draw:` function reads a trend's notes in

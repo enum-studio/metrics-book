@@ -9,8 +9,20 @@ import {
   type Confirm,
 } from "../../../reports/calls";
 import type { BlockProps } from "../types";
+import {
+  choiceRefusal,
+  DRAWING_CONTRACT,
+  FIT_LEAST,
+  FIT_MOST,
+  FIT_SETTLES_MS,
+  offersChoice,
+  type DrawingStream,
+  type DrawnChoices,
+  type FrameFigures,
+} from "../drawn-marks";
 
 export { pageOpener };
+export type { DrawnChoices, Offered } from "../drawn-marks";
 
 export const runBlockAction = (
   actions: readonly string[],
@@ -52,6 +64,194 @@ export function scriptInputs(inputs: BlockProps["inputs"]) {
   );
 }
 
+/**
+ * The reader's latest press on the page: the drawing it landed in and whether a
+ * choice was made from it, or undefined for a press on the page itself. One for
+ * the page, as each press takes the turn from every other drawing.
+ */
+let latest: { drawing: object; used: boolean } | undefined;
+/**
+ * The drawing the reader is in: they pressed the pointer in it, or moved into it
+ * with Tab. A script can take the focus, and with it the keys meant for the page,
+ * so only here is a key in a drawing a press. One for the page, as `latest` is.
+ */
+let entered: object | undefined;
+/**
+ * When the reader last pressed anywhere or moved the focus on the page. A script
+ * can hold its frame up, so that a press there is told once the reader is
+ * elsewhere: one older than this counts for nothing. The focus coming back with the
+ * reader from outside the page is no move (hearPresses).
+ */
+let moved = 0;
+/**
+ * When an event of this window happened, on the clock its frames share: its age,
+ * taken from the time now. Two windows' own `performance.timeOrigin` stand apart
+ * by as long as the computer slept between their starts.
+ */
+const happened = (event: Event, { performance }: Window) =>
+  Date.now() - (performance.now() - event.timeStamp);
+/** The frames of every drawing: one taking the focus is no move of the reader's. */
+const frames = new Set<EventTarget | null>();
+/** The page's stops beside its drawings (hearPresses). */
+const beside = new Set<HTMLElement>();
+/**
+ * Lets go of every stop but the one the reader is on. A document may keep its
+ * active element when the focus goes to another one, and a drawing that focuses
+ * the document around it would then put the reader back on a stop they left. The
+ * stop is taken out and put back, which moves no focus: `blur` would take it to
+ * this document, out of the drawing the reader has just pressed in.
+ */
+const leaveStops = (at?: EventTarget | null) => {
+  for (const stop of beside) {
+    if (stop === at || stop.ownerDocument.activeElement !== stop) continue;
+    const { parentNode, nextSibling } = stop;
+    stop.remove();
+    parentNode?.insertBefore(stop, nextSibling);
+  }
+};
+const PRESSES = "block:presses";
+
+/**
+ * Hears where the reader presses. A press on the page is seen here. One inside
+ * the sandboxed frame is not, and a script can take the focus or say anything on
+ * the frame's own channel, so the plugin's code in the frame, which runs before
+ * the script, counts the browser's own events and tells them, each with the time
+ * it happened, on a port the script never holds. Nothing is ever sent back on
+ * that port: a message to it would make it the target of an event the script can
+ * read. A second one carries the answers, and nothing said on it is heard here.
+ * Only the first two ports count, as that code is the first to run.
+ *
+ * No event tells the page that Tab moved into a frame rather than that a script
+ * took the focus, so `stops` puts a stop of the page's own on each side of the
+ * drawing: from the one before it Tab can only go in, and from the one after it
+ * Shift+Tab can. The key is heard on the stop. No drawing can put the focus on
+ * one, but it can put it on the document around it, from where the reader's next
+ * Tab reaches a stop: a stop reached that way lets nobody in. One reached from the
+ * drawing itself or from another does, which two Tabs meant for the page can do
+ * where a script holds the focus: docs/security/threat_model.md accepts that.
+ */
+function hearPresses(drawing: object, frame: HTMLIFrameElement) {
+  const edges: { stop: HTMLElement; back: boolean }[] = [];
+  const view = frame.ownerDocument.defaultView ?? window;
+  let port: MessagePort | undefined;
+  let answers: MessagePort | undefined;
+  let astray = false;
+  // What had the focus when the reader left for another window or the browser's own
+  // bars. The browser tells of that focus again as they come back, later than the
+  // very click in the drawing that brought them.
+  let left: EventTarget | null = null;
+  const take = (event: MessageEvent<{ type?: unknown } | null>) => {
+    const [given, second] = event.ports;
+    if (
+      port !== undefined ||
+      given === undefined ||
+      second === undefined ||
+      event.source !== frame.contentWindow ||
+      event.data?.type !== PRESSES
+    )
+      return;
+    port = given;
+    answers = second;
+    port.onmessage = ({
+      data: [pointer, at],
+    }: MessageEvent<[pointer: boolean, at: number]>) => {
+      second.postMessage(true);
+      if (at < moved) return;
+      moved = at;
+      if (pointer) entered = drawing;
+      latest = entered === drawing ? { drawing, used: false } : undefined;
+      leaveStops();
+    };
+  };
+  const onPage = (event: Event) => {
+    const { target } = event;
+    moved = happened(event, event.currentTarget as Window);
+    latest = undefined;
+    leaveStops(target);
+    const on = edges.find(({ stop }) => stop === target);
+    if (on === undefined)
+      astray = (target as Node).ownerDocument === frame.ownerDocument;
+    // Moving in is no press yet: the next key in the drawing is.
+    entered =
+      !astray &&
+      event instanceof view.KeyboardEvent &&
+      event.isTrusted &&
+      event.key === "Tab" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      event.shiftKey === on?.back
+        ? drawing
+        : undefined;
+  };
+  // The focus landing on the page ends it too, as when Tab leaves the drawing.
+  const onFocus = (event: Event) => {
+    const back = event.target === left;
+    left = null;
+    // A drawing's frame taking it is no leaving, and enters nobody either: only a
+    // press in the drawing or a Tab on its stop does.
+    if (frames.has(event.target)) return;
+    if (!back) moved = happened(event, event.currentTarget as Window);
+    entered = undefined;
+    leaveStops(event.target);
+  };
+  const onBlur = ({ currentTarget }: Event) => {
+    // The page keeps the focus when it goes into a drawing: coming back from there
+    // is a move.
+    if (!document.hasFocus())
+      left = (currentTarget as Window).document.activeElement;
+  };
+  view.addEventListener("message", take);
+  const own = [frame, view.frameElement];
+  for (const each of own) frames.add(each);
+  const pages = new Set([window, view]);
+  for (const page of pages) {
+    for (const press of ["pointerdown", "keydown"])
+      page.addEventListener(press, onPage, true);
+    page.addEventListener("focusin", onFocus, true);
+    page.addEventListener("blur", onBlur);
+  }
+  /** Lets a reader Tab into the drawing; put there once it listens and offers a choice. */
+  const stops = () => {
+    if (edges.length > 0) return;
+    for (const back of [false, true]) {
+      const stop = frame.ownerDocument.createElement("div");
+      stop.tabIndex = 0;
+      stop.setAttribute("role", "group");
+      stop.setAttribute(
+        "aria-label",
+        back
+          ? "End of the drawing. Press Shift and Tab to go back into it."
+          : "Drawing. Press Tab to use it with the keyboard.",
+      );
+      // Over the drawing, so its focus ring is drawn around it; it takes no
+      // room and no click.
+      stop.style.cssText =
+        "position:absolute;inset:0;pointer-events:none;outline-offset:-2px";
+      if (back) frame.after(stop);
+      else frame.before(stop);
+      edges.push({ stop, back });
+      beside.add(stop);
+    }
+  };
+  const deaf = () => {
+    port?.close();
+    answers?.close();
+    view.removeEventListener("message", take);
+    for (const each of own) frames.delete(each);
+    for (const page of pages) {
+      for (const press of ["pointerdown", "keydown"])
+        page.removeEventListener(press, onPage, true);
+      page.removeEventListener("focusin", onFocus, true);
+      page.removeEventListener("blur", onBlur);
+    }
+    for (const { stop } of edges) {
+      beside.delete(stop);
+      stop.remove();
+    }
+  };
+  return { stops, deaf };
+}
+
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
@@ -68,14 +268,51 @@ export function blockPlugin(
     /** The actions this reader may run, of those the page declares. */
     offered?: readonly string[];
   } = {},
+  drawn: DrawnChoices & {
+    /** Takes the height the drawing asks for; absent, the frame keeps its own. */
+    fit?: (height: number) => void;
+    /** Told each time the script says it listens. */
+    listens?: () => void;
+    /** Carries later answers and choices to a drawing that listens. */
+    stream?: DrawingStream;
+    pending?: boolean;
+    /** What `mb.format` and `mb.meaning` read, and the source that writes a number by it. */
+    figures?: FrameFigures & { writer: string };
+  } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
+  const {
+    chosen = {},
+    choices = {},
+    choose,
+    fit,
+    listens,
+    stream,
+    pending = false,
+    figures,
+  } = drawn;
+  // A press that counts is the reader's latest, in this drawing.
+  const drawing = {};
+  const pressed = () =>
+    navigator.userActivation.isActive && latest?.drawing === drawing;
+  // The choices the drawing sees now, which a streamed update may have moved.
+  const offeredNow = () => stream?.current.choices ?? choices;
+  // When the drawing started, for one that streams no updates.
+  const started = performance.now();
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
     ...props,
     data,
     actions: offered,
+    contract: DRAWING_CONTRACT,
+    chosen,
+    choices,
+    pending,
+  }).replaceAll("<", "\\u003c");
+  const names = JSON.stringify({
+    formats: figures?.formats ?? {},
+    meanings: figures?.meanings ?? {},
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
@@ -84,6 +321,45 @@ export function blockPlugin(
     host: {
       events: {
         failure: (value: unknown) => (value === true ? true : undefined),
+        listening: (value: unknown) => (value === true ? true : undefined),
+        undrawn: (value: unknown) => (value === true ? true : undefined),
+      },
+      mount(context) {
+        const { stops, deaf } = hearPresses(drawing, context.frame);
+        // Not in a file, which nobody Tabs through, nor beside a script that
+        // has not said it listens, which stands as it did before it could.
+        let listening = false;
+        const offer = () => {
+          if (
+            listening &&
+            props.snapshot !== true &&
+            choose !== undefined &&
+            Object.keys(offeredNow()).length > 0
+          )
+            stops();
+        };
+        const detach = stream?.attach((update) => {
+          context.emit("block.data", update);
+          offer();
+        });
+        // The SDK takes an event only from this drawing's own frame, and the
+        // script there may say this itself: it puts its own block's controls
+        // around it and gives no press, which a choice still needs.
+        const stop = context.on("block.listening", () => {
+          listening = true;
+          if (stream !== undefined) stream.listening = true;
+          listens?.();
+          offer();
+        });
+        const stopUndrawn = context.on("block.undrawn", () => {
+          if (stream !== undefined) stream.undrawn = true;
+        });
+        return () => {
+          stop();
+          stopUndrawn();
+          detach?.();
+          deaf();
+        };
       },
       calls: {
         action: {
@@ -113,6 +389,51 @@ export function blockPlugin(
           frame: true,
           handler: pageOpener(props.inputs?.link, open, props.inputs?.links),
         },
+        // A choice is the reader's: it takes their click on the drawing, as
+        // opening a page does, and the block decides it as its own buttons.
+        choose: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request) || typeof request.name !== "string")
+              throw forbidden("A choice needs a name and a value");
+            const now = offeredNow();
+            if (!offersChoice(now, request.name) || choose === undefined)
+              throw forbidden(choiceRefusal(now, request.name));
+            if (!arrived() || !pressed() || latest === undefined)
+              throw forbidden(
+                "A choice requires transient user activation on the page",
+              );
+            // The calls of one handler, or of a loop, make one choice.
+            if (latest.used) throw forbidden("One choice at a time");
+            latest.used = true;
+            const refused = choose(request.name, request.value);
+            if (refused !== undefined) throw forbidden(refused);
+            return true;
+          },
+        },
+        fit: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (
+              !record(request) ||
+              typeof request.height !== "number" ||
+              !Number.isFinite(request.height)
+            )
+              throw forbidden("A fit needs a height in pixels");
+            // While it settles, or from a click that changed what it shows.
+            const since = stream?.settling ?? started;
+            if (performance.now() - since > FIT_SETTLES_MS && !pressed())
+              throw forbidden(
+                "A drawing fits its height as it draws an answer, or after a click",
+              );
+            const height = Math.min(
+              FIT_MOST,
+              Math.max(FIT_LEAST, Math.ceil(request.height)),
+            );
+            fit?.(height);
+            return height;
+          },
+        },
       },
       middleware: [
         {
@@ -132,6 +453,9 @@ export function blockPlugin(
     },
     frame: {
       setup: `var __anfraPlugin = { default(context) {
+      // Strict, so a function the script puts in place of a built-in cannot read
+      // which function called it and take the listeners below.
+      "use strict";
       // A resize observer that runs out of time in a frame is no fault of the script.
       context.window.addEventListener("error", event => { if (!String(event.message).startsWith("ResizeObserver loop")) context.emit("failure", true); });
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
@@ -140,9 +464,88 @@ export function blockPlugin(
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
+      // The reader's presses in this frame, told on a port that stays in this
+      // closure (hearPresses). This runs before the script, whose own events are
+      // not trusted, so what it needs is taken now, before the script can
+      // replace it. A call waits until the host has heard the press before it.
+      // It hears that on another port: what runs in an event can read its target,
+      // so the port that tells has no listener here and is sent nothing.
+      let heard = Promise.resolve();
+      if (typeof context.window.MessageChannel === "function") {
+        const presses = new context.window.MessageChannel();
+        const answers = new context.window.MessageChannel();
+        const tell = presses.port1.postMessage.bind(presses.port1);
+        const { apply } = Reflect;
+        const reader = (type, name) => {
+          const { get } = Object.getOwnPropertyDescriptor(context.window[type].prototype, name);
+          return event => apply(get, event, []);
+        };
+        const pointer = reader("PointerEvent", "pointerType");
+        const key = reader("KeyboardEvent", "key");
+        const repeat = reader("KeyboardEvent", "repeat");
+        const stamp = reader("Event", "timeStamp");
+        const { performance } = context.window;
+        const since = performance.now.bind(performance);
+        const { now } = context.window.Date;
+        const told = [];
+        answers.port1.onmessage = () => { told.shift()?.(); };
+        // What the browser counts as a gesture: a mouse pressed, a finger or
+        // pen lifted without scrolling, or a key. Tab only passes through, as
+        // does the Shift held with it. The host is told which of the two it was,
+        // as a key counts only from a reader who is in the drawing, and when it
+        // was (happened): a script can hold this frame up until the reader is
+        // elsewhere. It is told before anything the script may have replaced runs.
+        const on = (type, counts) => context.window.addEventListener(type, event => {
+          if (event.isTrusted !== true || !counts(event)) return;
+          tell([type !== "keydown", now() - (since() - stamp(event))]);
+          heard = new Promise(resolve => { told.push(resolve); });
+        }, true);
+        on("pointerdown", event => pointer(event) === "mouse");
+        on("pointerup", event => pointer(event) !== "mouse");
+        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab" && key(event) !== "Shift");
+        context.window.parent.postMessage({type: "${PRESSES}"}, "*", [presses.port2, answers.port2]);
+      }
+      const choose = async (name, value) => { await heard; return context.call("block.choose", {name, value}); };
+      // The drawing's own height, unless it names one: the body holds what it drew.
+      const fit = async height => {
+        const asked = typeof height === "number" ? height : context.window.document.body.scrollHeight;
+        await heard;
+        return context.call("block.fit", {height: asked});
+      };
       const data = ${settings};
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList });
-      context.provide({ ...data, action, open });
+      // Written in the frame, so hovering over marks costs no message to the host.
+      const writer = ${figures?.writer ?? "(() => value => String(value))"};
+      let figures = ${names};
+      let writeNumber = writer(figures.formats);
+      const format = (value, name, short) => writeNumber(value, String(name), short === true || (short !== null && typeof short === "object" && short.short === true));
+      const meaning = name => Object.hasOwn(figures.meanings, String(name)) ? { ...figures.meanings[String(name)] } : undefined;
+      const block = { ...data, action, open };
+      // A drawing that listens draws each later answer in place, in the same
+      // document, so nothing reloads and the page does not move.
+      const listeners = [];
+      const onData = draw => {
+        if (typeof draw !== "function") throw new TypeError("mb.onData takes the function that draws");
+        listeners.push(draw);
+        if (listeners.length === 1) context.emit("listening", true);
+      };
+      // The SDK swallows what a listener throws, so a draw that fails is told
+      // here, first as a draw and then as any fault; the others still draw.
+      const run = async draw => {
+        try { await draw(block); }
+        catch { context.emit("undrawn", true); context.emit("failure", true); }
+      };
+      context.on("data", update => {
+        Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
+        if (update.figures !== undefined) {
+          figures = update.figures;
+          writeNumber = writer(figures.formats);
+        }
+        if (update.filters !== undefined) block.filters = update.filters;
+        if (update.inputs !== undefined) block.inputs = update.inputs;
+        for (const draw of [...listeners]) void run(draw);
+      });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, contract: data.contract });
+      context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
         context.window.document.documentElement.classList.toggle("dark", theme.scheme === "dark");

@@ -96,6 +96,14 @@ def test_capture_reads_visible_blocks_native_cells_and_2x_images() -> None:
                 assert both.closing == 2
                 assert both.cells[-2][0] == "Total"
             page.locator("tr.added").evaluate("row => row.remove()")
+            # Drawn by a script over its Total, the block is one picture.
+            page.locator('[data-block="table"]').evaluate(
+                "block => block.insertAdjacentHTML('afterbegin',"
+                " '<iframe data-custom-settled=\"passed\"></iframe>')"
+            )
+            drawn = capture_page(page).sections[0].blocks[0]
+            assert drawn.cells == ()
+            assert drawn.png.startswith(b"\x89PNG")
             # Capturing an empty/failure tile retains its visible state as an image.
             page.locator('[data-block="kpi_tiles"]').evaluate(
                 "block => block.innerHTML = '<div data-kpi-tile>No value</div>'"

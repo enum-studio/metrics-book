@@ -379,7 +379,9 @@ says. Without a mouse it is in View large, one button by keyboard or tap: a stop
 at every cell would put hundreds between a reader and the next block. Every file
 shows it too, since a file has no hover. A `profit_and_loss` block keeps whole
 units, as a statement is checked line by line, and the tables behind a trend and
-a waterfall stay whole, as they are there to give the exact numbers.
+a waterfall stay whole, as they are there to give the exact numbers. A script
+that draws a table writes its numbers whole, so the Total row and the changes
+beside its drawing do too: one block has one way of writing.
 
 This stops being right when a table is read to match exact amounts, such as
 invoices, more often than to compare. Then a table needs a setting for it.
@@ -505,10 +507,63 @@ there was nothing. An export then pins no dates for the block's datasets, for
 the whole page, since pins are per dataset; the datasets, the page's other
 filters, row rules and masks still bound it.
 An optional `actions` list declares actions alongside table actions on the page.
-Its `height` is the project's number in pixels, 320 without one. The frame never
-asks for its own height: an untrusted drawing that could resize itself could push
-the page around, and an export would have to wait for it to stop. This stops
-being right when a drawing's height depends on how many rows it reads.
+Its `height` is the project's number in pixels, 320 without one. A drawing
+without one may ask for its own height with `mb.fit()`, from 160 to 2000
+pixels: a drawn table's height depends on how many rows it reads, the case this
+rule named as its end. The host takes it only for 1.5 seconds after the
+drawing has drawn or got a new answer, or while the reader's latest press is a
+recent one in the drawing: a drawing that could resize itself at any time could
+move another block's button under the reader's pointer, or change after an
+export took its picture. An export holds the page unsettled until that window
+has closed. A block with `height` keeps it.
+
+`mb.choose` makes one choice per press in the drawing. The page's activation and
+its focused element cannot say where a press landed: a click anywhere activates
+the page for about five seconds, and a script can take the focus. So the host
+notes each press on the page itself, and the plugin's own code in the frame,
+which runs before the script, counts the browser's trusted presses there and
+tells them on a message port only it holds. That port is sent nothing, not even
+an answer: the first version answered on it, and a script that replaced
+`Array.prototype.shift` read the port from the answer's event and told presses of
+its own. The answers come on a second port, and what a script says on that one is
+not heard. Each press is told with the time it happened, as a script can hold its
+frame up until the reader is elsewhere: one older than the latest press or move
+of the focus on the page counts for nothing. One such focus is no move: when the
+reader comes back from another window or the browser's own bars, the browser tells
+again of the focus on the element that had it, later than the click that brought
+them back, and that click in a drawing was ignored. That time is the wall clock less the event's age,
+not `performance.timeOrigin`, which differs between two frames by as long as the
+computer slept between their starts. The latest press on the page decides:
+one on the page or in another drawing ends this drawing's turn. A finger that
+scrolls and a Tab that passes through count for nothing.
+A key counts only in a drawing the reader entered, by a pointer press in it or by
+moving into it with Tab or Shift+Tab. Decided 21 December 2026: before, a drawing
+that kept taking the focus heard a key typed in the page's search and got a
+choice from it. A press on the page, the focus landing on the page or a pointer
+press in another drawing ends it. No browser event tells the page that Tab moved
+into a frame rather than that a script took the focus. So a drawing that listens
+and offers choices has a stop of the page's own on each side, on the screen and
+never in an export: a reader who Tabs reaches the stop, sees its ring around the drawing, and the next Tab goes in. The host hears
+that Tab on the stop itself. A drawing cannot focus a stop itself. It may focus
+the document around it, where a browser may keep the last stop active, so the host
+lets go of a stop once the reader presses or focuses anything else. A Tab from that
+document reaches a stop too, so a stop reached from there lets nobody in until the
+reader comes from the page again. A Tab from the drawing's own frame, or from a
+neighbouring drawing's, reaches a stop as well, and a script may have put the focus
+in that frame. So two Tabs meant for the page, such as Tab and then Shift+Tab, can
+still let the reader in, and the next key counts. Accepted as a known limit on 21
+December 2026: the script gains one sort, split or open row in its own block, or a
+height, and no data, no write and no access. This is
+tested in Chromium alone. It costs a keyboard reader two more stops for each such drawing. A drawing that offers no
+choice has no stops, so a key in it lets it fit only after a pointer press. A drawing that reloads
+its own document loses its port, and with it its choices. A click made by
+assistive technology without a pointer or key makes no choice in the drawing; the table's own
+controls around it do. This stops being right when browsers tell a page which
+frame a gesture was in, or how the focus came into one.
+
+The first window opens when the frame says it
+has drawn, which a script can say itself: within a minute of the start it can
+move the page once that way, while the page is still loading, and never after.
 Its `link` names the one entity page it may open. `mb.open(key)` gives
 the host a key, and the host builds the page's path and navigates, as a table's
 row does, so the address is the page's own. A frame cannot change the address
@@ -913,7 +968,9 @@ tile's breakdown and a table the read leaves to the browser refuse as one
 query. A map over streets then drops that metric from its picker and filters and
 shows the next one the reader may see. A block a script draws still fails when one of its metrics is withheld:
 its script knows nothing of a missing number and would draw the rest as the
-whole. The
+whole. A table drawn by a script that listens is the exception: it keeps its frame (below), which
+names each withheld column beside the drawing, so a reader never takes the
+rest for the whole, and its script reads the column's name in `withheld`. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
 block out, as before.
 
@@ -1349,3 +1406,47 @@ than it. No block states that they add up to it. A period that holds no whole
 step keeps its days, and its last step says how many it holds, "(1 of 7 days)".
 
 This stops being right if a reader must see the days the whole steps leave out.
+
+## A drawn block keeps its block
+
+Decided 20 December 2026, for tables first
+(`docs/specs/2026-12-20-drawn-blocks-keep-their-block.md`).
+
+A block with `draw:` used to be swapped for the custom block's frame, so a
+drawing lost its block's switches, change columns, notices, CSV, (?) and large
+view, and `mb check` refused the ones it could not carry. Now a table keeps its
+own component and hands its script only the space where it lists rows: what the
+table does around them reaches every drawing without being copied into a
+drawn path, and a feature added to the table later reaches drawings the same
+day. The script reads the rows the table would list and the reader's choices,
+and asks for a choice with `mb.choose`, which needs a press in the drawing and is decided
+by the table as its own button is; the choice lives in the address as before.
+The Total row and a sort control stand around the drawing, so a script that
+ignores them loses the reader nothing.
+
+All this stands only around a script that listens with `mb.onData`. Decided 21
+December 2026: the first version put it around every drawn table, and a check of
+34 tables drawn in real projects showed 13 with two totals, 33 whose own order
+made the sort control do nothing, and one that drew 4 lines over "8 rows". A script written
+before `mb.onData` draws for a frame with nothing around it, so it gets what it had:
+its answer as it was read, in the same order, refused whole when a number is
+withheld, started again for each answer, and nothing beside it on the screen,
+in print, in a slide or in a preview. Only Download CSV and the large view are
+added. No page setting says which a script is, as it would be one more thing to
+get wrong: the frame says it when the script calls `mb.onData`. The script's text is read only
+to guess what to start it with and to keep the room its controls will take. A script
+that names `mb.onData` and has not called it three seconds after it drew, as where
+only a comment names it, is started again as one that does not listen. The
+message is believed from the drawing's own frame alone and only turns its own
+block's controls on, once; a script may send it itself, and gains no press, so
+`mb.choose` still needs one. `mb.choose` before that is refused, naming
+`mb.onData`. This stops being right when no project has a script that does not listen.
+
+While another filter or split is read the
+drawing keeps the last answer, whole and with the inputs it was read under; the
+table dims it and says it is loading, as a script may ignore `pending`. It is
+kept only for the same reader, page and entity.
+What a drawing reads only grows (`contract` names its version), so a script
+written today keeps drawing as the core changes. The other blocks follow in
+stages; until then they are drawn as before.
+

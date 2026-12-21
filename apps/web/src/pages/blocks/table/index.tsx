@@ -10,8 +10,10 @@ import {
 } from "@tanstack/react-router";
 import {
   Fragment,
+  useCallback,
   useContext,
   useId,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -26,6 +28,7 @@ import {
 } from "@metrics-book/charts";
 import {
   figureMetric,
+  numberKind,
   orderTableRows,
   partNames,
   qualifiedField,
@@ -112,6 +115,17 @@ import {
 } from "./data";
 import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
+import {
+  choiceRefusal,
+  CHOOSING_LISTENS,
+  drawingScript,
+  namesListening,
+  offersChoice,
+  offeredValue,
+  scriptWithheld,
+  type Offered,
+} from "../drawn-marks";
+import { DrawnTable } from "./drawn";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
 import { partSource, useBlockRead } from "../../page-read";
@@ -140,7 +154,12 @@ const withheldTitle = (error: PartRefusal | undefined) =>
 /** A line under an open row: one of its parts, or what to know of them. */
 type PartLine =
   | { part: TableRow; id: string; name: string; label?: ReactNode }
-  | { note: string; kind: PartsNote["kind"] | "gap" | "more" | "state" };
+  | {
+      note: string;
+      kind: PartsNote["kind"] | "gap" | "more" | "state";
+      /** The columns the note names, where it names some. */
+      columns?: readonly string[] | null;
+    };
 /**
  * The longest address the open rows may make, in characters as it is sent. The
  * api refuses one over 2,048, its own origin included.
@@ -148,6 +167,10 @@ type PartLine =
 const OPEN_ADDRESS = 1800;
 /** The longest text a cell holds on one line where the block is narrow, in characters. */
 const SHORT_TEXT = 40;
+/** The choices a drawing holds that does not listen. */
+const NOTHING = {};
+/** A drawing that runs and is not shown: it may still say that it listens. */
+const UNSEEN = "invisible h-0 overflow-hidden";
 /**
  * A table at the split its reader chose. The page's own read holds the split
  * that stood when it started; one chosen later is read by the table alone.
@@ -172,9 +195,35 @@ export default function Table(given: BlockProps) {
 function SplitTable({
   splits,
   choose,
-  ...props
+  ...asked
 }: BlockProps & Pick<ReturnType<typeof useTableSplit>, "splits" | "choose">) {
-  const { inputs, filters, parameter, place } = props;
+  const { parameter, place } = asked;
+  // A script that listens (mb.onData) keeps the table's controls and notes
+  // around its drawing. One that does not gets what a drawing had before them:
+  // its answer as it was read, and nothing said around it but the download and
+  // the large view. Only its frame says which it is, and not back again.
+  const script = drawingScript(asked.inputs);
+  const [heard, setHeard] = useState<{ script: string; listens: boolean }>();
+  const onListening = useCallback(
+    (listens: boolean) => {
+      if (script === undefined) return;
+      setHeard((before) =>
+        before?.script === script && (before.listens || !listens)
+          ? before
+          : { script, listens },
+      );
+    },
+    [script],
+  );
+  const silent = heard?.script === script && heard?.listens === false;
+  const listens = heard?.script === script && heard?.listens === true;
+  // What the script is started with is a guess from its text, put right where
+  // it turns out to listen after all, or not to.
+  const named = script !== undefined && namesListening(script);
+  const told = listens || (named && !silent);
+  const plain = script !== undefined && !told;
+  /** Whether the table's own controls and notes stand here. */
+  const around = script === undefined || listens;
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
@@ -188,26 +237,61 @@ function SplitTable({
   const pdf = usePdfLayout();
   const person = useQuery({ ...accountQueryReference, enabled: false });
   const brand = useQuery(brandQuery);
-  const declared = columnsOf(inputs, filters.comparison !== null).filter(
-    (column) => privateViewer !== null || column.kind !== "record",
-  );
   const recordKey = tableRecordKey(
-    inputs,
+    asked.inputs,
     page?.record_types,
     privateViewer === null,
   );
   const read = useBlockRead();
-  const query = tableQuery(
-    inputs,
-    filters,
+  const askedQuery = tableQuery(
+    asked.inputs,
+    asked.filters,
     parameter,
     recordKey,
     viewer ?? undefined,
     descriptors,
     partSource(read ?? undefined, partNames.table),
   );
-  const answer = useQuery(
-    viewer == null || read === null ? { ...query, enabled: false } : query,
+  const live = useQuery(
+    viewer == null || read === null
+      ? { ...askedQuery, enabled: false }
+      : askedQuery,
+  );
+  // While another filter or split is read, one that listens keeps the last answer whole,
+  // with the inputs and filters it was read under, marked as the old one: only
+  // for the same reader, page and entity, and only one that has rows.
+  const reader = JSON.stringify([viewer, page?.path, place, parameter]);
+  const lastRead = useRef<{
+    reader: string;
+    inputs: BlockProps["inputs"];
+    filters: BlockProps["filters"];
+    query: typeof askedQuery;
+    data: NonNullable<typeof live.data>;
+  }>(undefined);
+  if (live.data !== undefined)
+    lastRead.current = {
+      reader,
+      inputs: asked.inputs,
+      filters: asked.filters,
+      query: askedQuery,
+      data: live.data,
+    };
+  const stale =
+    told &&
+    live.data === undefined &&
+    live.error === null &&
+    lastRead.current?.reader === reader &&
+    lastRead.current.data.rows.length > 0
+      ? lastRead.current
+      : undefined;
+  const { inputs, filters } = stale ?? asked;
+  const query = stale?.query ?? askedQuery;
+  const answer =
+    stale === undefined
+      ? live
+      : { ...live, data: stale.data, isPlaceholderData: true };
+  const declared = columnsOf(inputs, filters.comparison !== null).filter(
+    (column) => privateViewer !== null || column.kind !== "record",
   );
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
@@ -350,6 +434,24 @@ function SplitTable({
   // reader does not jump.
   const box = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<number>();
+  const pickSplit = (rows: string) => {
+    if (rows === asked.inputs.rows || choose === undefined) return;
+    setHeld(box.current?.offsetHeight);
+    setBlankToggled(false);
+    // A search and a page are of these rows, and so is a sort by the column
+    // that names them; one by a number carries over.
+    choose(rows, [
+      `${prefix}search`,
+      `${prefix}segment`,
+      `${prefix}page`,
+      `${prefix}open`,
+      `${prefix}openall`,
+      `${prefix}closed`,
+      ...(sortColumn === undefined || sortColumn.kind === "dimension"
+        ? [`${prefix}sort`, `${prefix}direction`]
+        : []),
+    ]);
+  };
   const buttons =
     splits.length > 1 && choose !== undefined ? (
       <div className="min-w-0 max-w-full">
@@ -365,25 +467,9 @@ function SplitTable({
               <button
                 key={rows}
                 type="button"
-                aria-pressed={rows === inputs.rows}
+                aria-pressed={rows === asked.inputs.rows}
                 onClick={() => {
-                  if (rows === inputs.rows) return;
-                  setHeld(box.current?.offsetHeight);
-                  setBlankToggled(false);
-                  // A search and a page are of these rows, and so is a sort by
-                  // the column that names them; one by a number carries over.
-                  choose(rows, [
-                    `${prefix}search`,
-                    `${prefix}segment`,
-                    `${prefix}page`,
-                    `${prefix}open`,
-                    `${prefix}openall`,
-                    `${prefix}closed`,
-                    ...(sortColumn === undefined ||
-                    sortColumn.kind === "dimension"
-                      ? [`${prefix}sort`, `${prefix}direction`]
-                      : []),
-                  ]);
+                  pickSplit(rows);
                 }}
               >
                 <Explained meaning={meanings.dimension(rows, name)}>
@@ -396,10 +482,10 @@ function SplitTable({
       </div>
     ) : null;
   /** The table's place while it has no rows to show, its buttons in reach. */
-  const without = (state: ReactNode, height?: number) => (
+  const without = (state: ReactNode, height?: number, reach = around) => (
     <LargeBlock {...frame}>
       {(whole) =>
-        buttons === null ? (
+        buttons === null || !reach ? (
           state
         ) : (
           <div className="space-y-3" style={{ minHeight: height }}>
@@ -511,6 +597,7 @@ function SplitTable({
       ? undefined
       : `${String(place.section)}.${String(place.block)}`,
     print !== null &&
+      !plain &&
       answer.data !== undefined &&
       (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
   );
@@ -552,8 +639,13 @@ function SplitTable({
   const pageCount = `Page ${String(current + 1)} of ${String(last + 1)} · ${rowCount}`;
   const offset = current * size;
   const pageRows = sorted.slice(offset, offset + size);
+  // A drawing reads every row, so it reads every row's records.
   const keys = (
-    sort.startsWith("record:") || print !== null ? selected : pageRows
+    plain
+      ? rows
+      : sort.startsWith("record:") || print !== null || script !== undefined
+        ? selected
+        : pageRows
   ).map((row) => text(row[key]));
   const recordColumns = declared.filter((column) => column.kind === "record");
   const reads = [
@@ -591,9 +683,13 @@ function SplitTable({
       );
     }
   }
-  const byRecord = sort.startsWith("record:")
-    ? ordered(selected, (row) => recordValues.get(`${sort}:${text(row[key])}`))
-    : sorted;
+  const byRecord = plain
+    ? rows
+    : sort.startsWith("record:")
+      ? ordered(selected, (row) =>
+          recordValues.get(`${sort}:${text(row[key])}`),
+        )
+      : sorted;
   const shown =
     print !== null
       ? byRecord
@@ -619,6 +715,18 @@ function SplitTable({
     large,
     title: section ?? page?.title ?? label(text(inputs.rows)),
   };
+  // A drawing reads its rows' file as a link: written once for an answer,
+  // not again on every render of the table.
+  const answered = answer.data;
+  const drawnCsv = useMemo(
+    () =>
+      script === undefined || answered === undefined
+        ? undefined
+        : typeof answered.csv === "string"
+          ? answered.csv
+          : `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answered))}`,
+    [script, answered],
+  );
   if (error instanceof TableJoinError)
     return without(
       <p role="alert" data-refusal className="text-ink-secondary">
@@ -634,12 +742,33 @@ function SplitTable({
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";
-  if (!rows.length)
+  const loadingRecords = records.some((record) => record.isLoading);
+  // A script that does not listen has its own words for no rows, reads its
+  // records with its rows and may not see a number missing.
+  if (plain && loadingRecords) return without(<Loading what="row records" />);
+  const refusal =
+    script !== undefined &&
+    !listens &&
+    answer.data.withheld !== undefined &&
+    (plain ? (
+      // An export fails on it, as on any drawing that failed.
+      <div data-custom-settled="failed">
+        <BlockFailure error={scriptWithheld()} />
+      </div>
+    ) : (
+      <Loading what="the drawing" />
+    ));
+  // One that names mb.onData runs on unseen, as it may still say it listens.
+  if (!named && refusal !== false) return without(refusal);
+  if (!rows.length && !plain)
     return print === null
       ? without(
           <BlockEmpty filtered>
             {undated ? "No rows across all dates." : "No rows in this period."}
           </BlockEmpty>,
+          undefined,
+          // Its script has no rows to say it listens with.
+          true,
         )
       : null;
   // A note or a long text wraps; everything else keeps one line.
@@ -711,8 +840,9 @@ function SplitTable({
       {shown}
     </RowsNumber>
   );
+  // A script writes its numbers whole, so what stands around its drawing does.
   const isShort = (column: TableColumn) =>
-    answer.data.short?.includes(column.name) === true;
+    script === undefined && answer.data.short?.includes(column.name) === true;
   const changed = (column: TableColumn, value: unknown) => {
     if (column.change === undefined) return "";
     const { of, as } = column.change;
@@ -1098,7 +1228,7 @@ function SplitTable({
         row,
         own,
         (name) => answer.data.tags?.[name] ?? [],
-      ).map((note) => ({ note: noteText(row, note), kind: note.kind })),
+      ).map((note) => ({ ...note, note: noteText(row, note) })),
       ...missed.map((gap) => ({
         note: gapText(row, gap),
         kind: "gap" as const,
@@ -1128,6 +1258,24 @@ function SplitTable({
               )
             : null,
         );
+  /** What to know of an open row's parts, under the row or beside a drawing. */
+  const partsWarning = ({
+    note,
+    kind,
+  }: Extract<PartLine, { note: string }>) => (
+    <p
+      key={note}
+      data-parts-note={kind}
+      className={
+        kind === "gap"
+          ? "flex items-center gap-1.5 text-meta font-semibold text-ink"
+          : "text-meta text-ink-secondary"
+      }
+    >
+      {kind === "gap" && <TriangleAlert size={14} aria-hidden="true" />}
+      {note}
+    </p>
+  );
   const partsOf = (row: TableRow): ReactNode =>
     partLines(row)?.map((line) =>
       "part" in line ? (
@@ -1167,19 +1315,7 @@ function SplitTable({
               {line.note}
             </p>
           ) : (
-            <p
-              data-parts-note={line.kind}
-              className={
-                line.kind === "gap"
-                  ? "flex items-center gap-1.5 text-meta font-semibold text-ink"
-                  : "text-meta text-ink-secondary"
-              }
-            >
-              {line.kind === "gap" && (
-                <TriangleAlert size={14} aria-hidden="true" />
-              )}
-              {line.note}
-            </p>
+            partsWarning(line)
           )}
         </DataNote>
       ),
@@ -1199,34 +1335,375 @@ function SplitTable({
               ? (readParts.parts.get(partsKey(row, key)) ?? [])
               : undefined,
         };
+  // A drawing has every row, not only the table's first page.
+  const listed = script === undefined ? shown : byRecord;
   // Nobody opens a row on paper, so a file says which parts it leaves out.
   const said =
     breakdown === undefined || (preview === undefined && print === null && !pdf)
       ? undefined
       : partsText.left(partWords, {
-          closed: shown.filter((row) => !isOpen(row)).length,
-          shown: shown.length,
+          closed: listed.filter((row) => !isOpen(row)).length,
+          shown: listed.length,
           missing: allOpen
             ? 0
             : opened.named.filter(
-                (name) => !shown.some((row) => text(row[key]) === name),
+                (name) => !listed.some((row) => text(row[key]) === name),
               ).length,
         });
   // The screen reads the page again after a publish; a file cannot, so it says so.
   const leftOut =
     [
-      preview !== undefined && readParts?.moved === true && shown.some(isOpen)
+      preview !== undefined && readParts?.moved === true && listed.some(isOpen)
         ? partsText.moved()
         : undefined,
       said,
     ]
       .filter((line) => line !== undefined)
       .join(" ") || undefined;
-  const loadingRecords = records.some((record) => record.isLoading);
+  // A number withheld from this reader leaves its column out of a drawing,
+  // which says so beside it, as the table blanks the column.
+  const hidden =
+    script === undefined
+      ? []
+      : declared.filter((column) => withheld(column) !== undefined);
+  const hiddenNote = hidden.length > 0 && (
+    <p className="text-meta text-ink-secondary" data-drawn-withheld>
+      Left out of the drawing, as you may not see{" "}
+      {hidden.length === 1 ? "it" : "them"}:{" "}
+      {hidden.map((column, index) => (
+        <Fragment key={column.name}>
+          {index > 0 && ", "}
+          <span title={withheldTitle(withheld(column))}>
+            {heading(column, declared.indexOf(column))}
+          </span>
+        </Fragment>
+      ))}
+    </p>
+  );
+  // An open row's parts that are loading, refused or cut stand beside the
+  // drawing, as they stand under the row in the table.
+  const partsNote = partsState !== null && (
+    <p className="text-meta text-ink-secondary" data-parts-state>
+      {partsState}
+      {folded.error !== null && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="mb-button"
+            onClick={() => void folded.refetch()}
+          >
+            Try again
+          </button>
+        </>
+      )}
+    </p>
+  );
+  // What the table says under an open row stands beside the drawing. A
+  // difference is a row's own and names it; that parts overlap or could not be
+  // checked is one line for all the rows it holds of.
+  const drawnWarnings = (() => {
+    if (!listens) return [];
+    const own: Extract<PartLine, { note: string }>[] = [];
+    const shared = new Map<
+      PartsNote["kind"],
+      { note: string; rows: number; columns: Set<string> }
+    >();
+    for (const row of listed)
+      for (const line of partLines(row) ?? []) {
+        if ("part" in line || line.kind === "state" || line.kind === "more")
+          continue;
+        if (line.kind === "gap") {
+          own.push({ ...line, note: `${rowName(row)}: ${line.note}` });
+          continue;
+        }
+        const { note } = line;
+        const held = shared.get(line.kind) ?? {
+          note,
+          rows: 0,
+          columns: new Set(),
+        };
+        held.rows += 1;
+        for (const name of line.columns ?? []) held.columns.add(name);
+        shared.set(line.kind, held);
+      }
+    return [
+      ...[...shared].map(([kind, { note, rows, columns }]) => ({
+        kind,
+        note:
+          rows === 1
+            ? note
+            : partsText.note(
+                kind,
+                partWords,
+                "their row",
+                columns.size === 0
+                  ? undefined
+                  : [...columns].map(headed).join(", "),
+              ),
+      })),
+      ...own,
+    ].map(partsWarning);
+  })();
+  // Rows opened while their parts are read again have none yet: they are
+  // left out of `parts` until the read is in, never drawn as having none.
+  const partsPending =
+    breakdown !== undefined &&
+    rows.some(isOpen) &&
+    folded.error === null &&
+    (folded.data === undefined || folded.isPlaceholderData);
+  const drawing =
+    script === undefined
+      ? null
+      : (() => {
+          // What the reader may choose here, as the table's own controls offer it.
+          const offered: Record<string, Offered> = {};
+          const chosen: Record<string, unknown> = {
+            sort,
+            direction: descending ? "desc" : "asc",
+          };
+          if (splits.length > 1 && choose !== undefined) {
+            offered.split = {
+              options: splits.map(({ rows, button }) => ({
+                value: rows,
+                label: button ?? label(rows),
+              })),
+            };
+            chosen.split = asked.inputs.rows;
+          } else if (choices.length > 1) {
+            offered.segment = {
+              options: choices.map((entry) => ({
+                value: entry.value,
+                label: entry.title,
+              })),
+            };
+            chosen.segment = segment;
+          }
+          offered.sort = {
+            options: declared.flatMap((column, index) =>
+              withheld(column) !== undefined
+                ? []
+                : [
+                    {
+                      value: sortName(column, index),
+                      label: heading(column, index),
+                    },
+                  ],
+            ),
+          };
+          offered.direction = {
+            options: [
+              { value: "asc", label: "Ascending" },
+              { value: "desc", label: "Descending" },
+            ],
+          };
+          if (breakdown !== undefined) {
+            offered.open = { by: breakdown.by };
+            offered.openAll = {
+              options: [
+                { value: "true", label: "Open all" },
+                { value: "false", label: "Close all" },
+              ],
+            };
+            chosen.open = byRecord.filter(isOpen).map((row) => text(row[key]));
+            chosen.openAll = allOpen ? "true" : "false";
+          }
+          if (inputs.search === true) chosen.search = term;
+          // The rows shown are the last split's while another one is read, and
+          // the key of one would open a row of the new split.
+          const leaving = inputs.rows !== asked.inputs.rows;
+          const pick = (name: string, value: unknown): string | undefined => {
+            if (!listens) return CHOOSING_LISTENS;
+            if (!offersChoice(offered, name))
+              return choiceRefusal(offered, name);
+            const given = offered[name];
+            if (name === "open") {
+              if (leaving)
+                return "These rows are of another split. Open a row once the new ones are drawn.";
+              const asked =
+                typeof value === "string" ||
+                typeof value === "number" ||
+                typeof value === "boolean"
+                  ? text(value)
+                  : undefined;
+              const row =
+                asked === undefined
+                  ? undefined
+                  : byRecord.find((each) => text(each[key]) === asked);
+              if (row === undefined)
+                return "Open a row by the key of one of the rows drawn.";
+              toggle(row);
+              return undefined;
+            }
+            const asked = typeof value === "boolean" ? String(value) : value;
+            if (!offeredValue(given, asked))
+              return `${JSON.stringify(value)} is not one of the values ${name} takes.`;
+            const at = String(asked);
+            if (name === "split") pickSplit(at);
+            else if (name === "segment") set({ segment: at, page: undefined });
+            else if (name === "sort") set({ sort: at, page: undefined });
+            else if (name === "direction") set({ direction: at });
+            else if (name === "openAll") {
+              setBlankToggled(false);
+              set({
+                open: undefined,
+                closed: undefined,
+                openall: at === "true" ? "1" : undefined,
+              });
+            }
+            return undefined;
+          };
+          // What each column is, worked out here once for the table and its
+          // drawing alike: its name in full, and for a metric its format and
+          // what kind of number it is (numberKind), so a script never guesses
+          // from a name whether figures add up.
+          const describedColumn = (column: TableColumn, index: number) => {
+            const meaning = meaningOf(column, index);
+            if (column.kind === "metric") {
+              const described =
+                descriptors?.[
+                  `${column.dataset ?? ""}.${figureMetric(column.name)}`
+                ];
+              const tags = described?.tags ?? answer.data.tags?.[column.name];
+              return {
+                full_name:
+                  meaning?.name ??
+                  described?.label ??
+                  readable(figureMetric(column.name)),
+                format:
+                  answer.data.formats[column.name] ?? described?.format ?? null,
+                tags: tags ?? [],
+                ...numberKind(tags ?? []),
+              };
+            }
+            return {
+              full_name: meaning?.name ?? heading(column, index),
+              ...(column.kind === "dimension" && {
+                field: fieldOf(
+                  index === 0 && shownLabel !== undefined
+                    ? shownLabel
+                    : column.name,
+                ),
+              }),
+            };
+          };
+          const away = new Set(hidden.map((column) => column.name));
+          const kept = (values: Readonly<Record<string, unknown>>) =>
+            Object.fromEntries(
+              Object.entries(values).filter(([name]) => !away.has(name)),
+            );
+          const parts =
+            breakdown === undefined || readParts === undefined
+              ? undefined
+              : Object.fromEntries(
+                  byRecord
+                    .filter(
+                      (row) =>
+                        isOpen(row) &&
+                        (!folded.isPlaceholderData ||
+                          readParts.parts.has(partsKey(row, key))),
+                    )
+                    .map((row) => [
+                      text(row[key]),
+                      (readParts.parts.get(partsKey(row, key)) ?? []).map(kept),
+                    ]),
+                );
+          const data = {
+            ...answer.data,
+            // How the table itself writes, and no part of what a script reads.
+            short: undefined,
+            // A withheld column's format, type and tags stay behind as its
+            // values do; its name and heading stand in `withheld`.
+            formats: kept(answer.data.formats),
+            types: kept(answer.data.types),
+            ...(answer.data.tags !== undefined && {
+              tags: kept(answer.data.tags),
+            }),
+            rows: byRecord.map((row) => ({
+              ...kept(row),
+              ...Object.fromEntries(
+                recordColumns.map((column) => [
+                  column.name,
+                  recordValues.get(`${column.name}:${text(row[key])}`) ?? "",
+                ]),
+              ),
+            })),
+            totals:
+              answer.data.totals === undefined
+                ? undefined
+                : kept(answer.data.totals),
+            columns: declared.flatMap((column, index) =>
+              away.has(column.name)
+                ? []
+                : [
+                    {
+                      ...column,
+                      heading: heading(column, index),
+                      ...describedColumn(column, index),
+                    },
+                  ],
+            ),
+            withheld: hidden.map((column) => ({
+              name: column.name,
+              heading: heading(column, declared.indexOf(column)),
+            })),
+            // A script reads a link: the stored result's, or else the rows
+            // written out here, as for a joined table or one with a total.
+            csv: drawnCsv,
+            ...(parts !== undefined && { parts, partsBy: breakdown?.by }),
+          };
+          return (
+            <DrawnTable
+              {...asked}
+              inputs={inputs}
+              filters={filters}
+              script={script}
+              data={data}
+              chosen={plain ? NOTHING : chosen}
+              choices={plain ? NOTHING : offered}
+              choose={pick}
+              onListening={onListening}
+              figures={{
+                formats: Object.fromEntries(
+                  declared.flatMap((column) =>
+                    column.kind === "metric" && !away.has(column.name)
+                      ? [
+                          [
+                            column.name,
+                            answer.data.formats[column.name] ??
+                              descriptors?.[
+                                `${column.dataset ?? ""}.${figureMetric(column.name)}`
+                              ]?.format ??
+                              null,
+                          ],
+                        ]
+                      : [],
+                  ),
+                ),
+                meanings: Object.fromEntries(
+                  declared.flatMap((column, index) => {
+                    const meaning = meaningOf(column, index);
+                    return meaning === undefined || away.has(column.name)
+                      ? []
+                      : [[column.name, meaning]];
+                  }),
+                ),
+              }}
+              pending={
+                answer.isPlaceholderData || partsPending || loadingRecords
+              }
+            />
+          );
+        })();
   if (print !== null || pdf) {
     // A statement can omit a section with no values. An ordinary PDF keeps
     // the same columns, rows and record reads as its interactive table.
-    if (print !== null && declared.length > 1 && printed.length === 1)
+    if (
+      drawing === null &&
+      print !== null &&
+      declared.length > 1 &&
+      printed.length === 1
+    )
       return null;
     // A date reads on one line: a break at its hyphens would split it.
     const kept = (column: TableColumn) =>
@@ -1250,7 +1727,7 @@ function SplitTable({
         className={
           staticGrouped ? "print-table print:break-inside-avoid" : "print-table"
         }
-        aria-label="Rows"
+        aria-label={drawing === null ? "Rows" : "Total"}
       >
         <thead>
           <tr>
@@ -1262,7 +1739,7 @@ function SplitTable({
           </tr>
         </thead>
         <tbody>
-          {shown.map((row) => {
+          {(drawing === null ? shown : []).map((row) => {
             const path = print === null ? rowPage(row) : null;
             return (
               <Fragment key={text(row[key])}>
@@ -1319,7 +1796,7 @@ function SplitTable({
               ))}
             </tr>
           )}
-          {leftOut !== undefined && (
+          {drawing === null && leftOut !== undefined && (
             <tr className="data-note">
               <td colSpan={printed.length} data-parts-left>
                 {leftOut}
@@ -1329,6 +1806,37 @@ function SplitTable({
         </tbody>
       </table>
     );
+    // A drawing stands where the rows would, over the same Total row.
+    if (drawing !== null)
+      return (
+        <>
+          {listens && missingTotalNote}
+          {listens && cappedNote}
+          {listens && dates}
+          {listens && hiddenNote}
+          {refusal}
+          {/* The same place whether it listens or not, or it starts again. */}
+          <div className={refusal === false ? undefined : UNSEEN}>
+            {drawing}
+          </div>
+          {listens && totals !== undefined && table}
+          {listens && partsState !== null && (
+            <p
+              className="text-meta text-ink-secondary"
+              data-parts-state
+              data-loading={folded.isPending || undefined}
+            >
+              {partsState}
+            </p>
+          )}
+          {drawnWarnings}
+          {listens && leftOut !== undefined && (
+            <p className="text-meta text-ink-secondary" data-parts-left>
+              {leftOut}
+            </p>
+          )}
+        </>
+      );
     return (
       <>
         {print === null && missingTotalNote}
@@ -1358,286 +1866,370 @@ function SplitTable({
       actions={actions.length ? "" : undefined}
     />
   );
+  const head = [
+    ...declared.map((column, index): Column => {
+      const name = sortName(column, index);
+      const meaning =
+        withheld(column) === undefined ? meaningOf(column, index) : undefined;
+      return {
+        label: heading(column, index),
+        card: meaning && (
+          <Explained alone meaning={meaning} note={limit(column)}>
+            {heading(column, index)}
+          </Explained>
+        ),
+        className: column.bar
+          ? "whitespace-nowrap"
+          : column.kind === "metric" ||
+              column.kind === "change" ||
+              column.show === "count"
+            ? "mb-table-num"
+            : index > 0 && long(column)
+              ? "data-long"
+              : undefined,
+        sort:
+          sort === name ? (descending ? "descending" : "ascending") : undefined,
+        heading:
+          withheld(column) !== undefined ? (
+            <span title={withheldTitle(withheld(column))}>
+              {heading(column, index)}
+            </span>
+          ) : (
+            <button
+              // A change column stands beside its own metric: it reads
+              // only the comparison, and says the whole name to a screen
+              // reader and on hover.
+              aria-label={
+                column.change === undefined ? undefined : heading(column, index)
+              }
+              title={
+                column.change !== undefined
+                  ? [heading(column, index), about(column)]
+                      .filter((line) => line !== undefined)
+                      .join(". ")
+                  : meaning === undefined
+                    ? about(column)
+                    : undefined
+              }
+              onClick={() => {
+                set({
+                  sort: name,
+                  direction: sort === name && !descending ? "desc" : "asc",
+                  page: undefined,
+                });
+              }}
+            >
+              <Explained meaning={meaning} note={limit(column)}>
+                {column.change === undefined
+                  ? heading(column, index)
+                  : against(filters.compare)}
+              </Explained>
+            </button>
+          ),
+      };
+    }),
+    ...(actions.length ? ["Actions"] : []),
+  ];
+  // A drawing has no headings to sort by, so its table sorts here at any width.
+  const sortBy = (
+    <label
+      className={`flex min-w-0 items-center gap-2 whitespace-nowrap ${drawing === null ? "sm:hidden" : ""}`}
+    >
+      Sort by
+      <Select
+        className="min-w-0 flex-1"
+        aria-label="Sort rows"
+        value={sort}
+        onChange={(event) => {
+          set({ sort: event.target.value, page: undefined });
+        }}
+      >
+        <option value="">Default order</option>
+        {declared.map(
+          (column, index) =>
+            withheld(column) === undefined && (
+              <option key={column.name} value={sortName(column, index)}>
+                {heading(column, index)}
+              </option>
+            ),
+        )}
+      </Select>
+      <button
+        className="mb-button"
+        onClick={() => {
+          set({ direction: descending ? "asc" : "desc" });
+        }}
+      >
+        {descending ? "Descending" : "Ascending"}
+      </button>
+    </label>
+  );
+  // Until the frame has said whether its script listens, one that names
+  // mb.onData keeps the room its controls will take, so the drawing stays put.
+  const awaited =
+    told && !listens && preview === undefined && refusal === false;
+  /** The table's own controls and notes, where they stand beside a drawing. */
+  const beside = (className: string, held: ReactNode) =>
+    drawing === null ? (
+      held
+    ) : listens || awaited ? (
+      <div className={listens ? className : `invisible ${className}`}>
+        {held}
+      </div>
+    ) : null;
+  // A picture has nothing to press, and a drawing alone never had controls in one.
+  const bare = drawing !== null && !listens && preview !== undefined;
   const view = (whole: boolean) => (
     <div className="space-y-3" ref={whole ? undefined : box}>
       {/* Slide notes read the CSV link even when the controls are hidden. */}
-      <div
-        data-table-toolbar={!whole || undefined}
-        className={
-          staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
-        }
-      >
-        {splits.length > 0
-          ? buttons
-          : choices.length > 1 && (
-              <div className="min-w-0 max-w-full">
-                <fieldset
-                  className="mb-segmented flex-wrap"
-                  aria-label="Segments"
-                >
-                  {choices.map((entry) => (
-                    <button
-                      key={entry.value}
-                      aria-current={
-                        segment === entry.value ? "page" : undefined
-                      }
-                      onClick={() => {
-                        set({ segment: entry.value, page: undefined });
-                      }}
-                    >
-                      {entry.title} ({searched.filter(entry.matches).length})
-                    </button>
-                  ))}
-                </fieldset>
-              </div>
-            )}
-        {!staticGrouped && dates}
-        {breakdown !== undefined && (
-          <p role="status" className="sr-only">
-            {partsState}
-          </p>
-        )}
-        {breakdown !== undefined && (
-          <button
-            type="button"
-            className="mb-button"
-            onClick={() => {
-              setBlankToggled(false);
-              set({
-                open: undefined,
-                closed: undefined,
-                openall: allOpen ? undefined : "1",
-              });
-            }}
-          >
-            {allOpen ? "Close all" : "Open all"}
-          </button>
-        )}
-        {inputs.search === true && (
-          <input
-            className="field min-w-0"
-            type="search"
-            aria-label="Search rows"
-            placeholder="Search rows"
-            value={term}
-            onChange={(event) => {
-              set({ search: event.target.value, page: undefined });
-            }}
-          />
-        )}
-        {csv &&
-          (answer.data.csv === null || openedCsv !== undefined ? (
-            <DownloadText
-              name={`${label(text(inputs.rows))}.csv`}
-              text={() => tableCsv(answer.data, openedCsv)}
-              waits={
-                openedCsv !== undefined &&
-                (folded.isPending || folded.isPlaceholderData)
-              }
-            />
-          ) : (
-            <DownloadCsv csv={answer.data.csv} />
-          ))}
-        {!whole && (
-          <div className="ml-auto flex items-center gap-2">
-            <BlockToolsHint />
-            <LargeViewButton large={large} />
-          </div>
-        )}
-      </div>
-      {staticGrouped && dates}
-      {missingTotalNote}
-      {cappedNote}
-      {/* A table sorts by its headings, which a phone's cards hide. */}
-      {!whole && !staticGrouped && (
-        <label className="flex min-w-0 items-center gap-2 whitespace-nowrap sm:hidden">
-          Sort by
-          <Select
-            className="min-w-0 flex-1"
-            aria-label="Sort rows"
-            value={sort}
-            onChange={(event) => {
-              set({ sort: event.target.value, page: undefined });
-            }}
-          >
-            <option value="">Default order</option>
-            {declared.map(
-              (column, index) =>
-                withheld(column) === undefined && (
-                  <option key={column.name} value={sortName(column, index)}>
-                    {heading(column, index)}
-                  </option>
-                ),
-            )}
-          </Select>
-          <button
-            className="mb-button"
-            onClick={() => {
-              set({ direction: descending ? "asc" : "desc" });
-            }}
-          >
-            {descending ? "Descending" : "Ascending"}
-          </button>
-        </label>
-      )}
-      <DataTable
-        label="Rows"
-        matrix
-        grouped={breakdown !== undefined}
-        give={whole ? undefined : give}
-        keep={!large.offered}
-        onAway={whole ? undefined : setAway}
-        head={[
-          ...declared.map((column, index): Column => {
-            const name = sortName(column, index);
-            const meaning =
-              withheld(column) === undefined
-                ? meaningOf(column, index)
-                : undefined;
-            return {
-              label: heading(column, index),
-              card: meaning && (
-                <Explained alone meaning={meaning} note={limit(column)}>
-                  {heading(column, index)}
-                </Explained>
-              ),
-              className: column.bar
-                ? "whitespace-nowrap"
-                : column.kind === "metric" ||
-                    column.kind === "change" ||
-                    column.show === "count"
-                  ? "mb-table-num"
-                  : index > 0 && long(column)
-                    ? "data-long"
-                    : undefined,
-              sort:
-                sort === name
-                  ? descending
-                    ? "descending"
-                    : "ascending"
-                  : undefined,
-              heading:
-                withheld(column) !== undefined ? (
-                  <span title={withheldTitle(withheld(column))}>
-                    {heading(column, index)}
-                  </span>
-                ) : (
-                  <button
-                    // A change column stands beside its own metric: it reads
-                    // only the comparison, and says the whole name to a screen
-                    // reader and on hover.
-                    aria-label={
-                      column.change === undefined
-                        ? undefined
-                        : heading(column, index)
-                    }
-                    title={
-                      column.change !== undefined
-                        ? [heading(column, index), about(column)]
-                            .filter((line) => line !== undefined)
-                            .join(". ")
-                        : meaning === undefined
-                          ? about(column)
-                          : undefined
-                    }
-                    onClick={() => {
-                      set({
-                        sort: name,
-                        direction:
-                          sort === name && !descending ? "desc" : "asc",
-                        page: undefined,
-                      });
-                    }}
-                  >
-                    <Explained meaning={meaning} note={limit(column)}>
-                      {column.change === undefined
-                        ? heading(column, index)
-                        : against(filters.compare)}
-                    </Explained>
-                  </button>
-                ),
-            };
-          }),
-          ...(actions.length ? ["Actions"] : []),
-        ]}
-      >
-        {shown.map((row, at) => {
-          const page = rowPage(row);
-          const name = text(row[key]);
-          const id = `${foldId}-${whole ? "whole" : "block"}-${String(at)}`;
-          const parts = `${rowName(row)} by ${partWords}`;
-          const under = partsOf(row);
-          const drawn = (
-            <DataRow
-              key={name}
-              linked={page !== null}
-              fold={
-                breakdown && {
-                  open: isOpen(row),
-                  label: parts,
-                  // With every row open one state stands for all, under one.
-                  controls: under === undefined ? undefined : id,
-                  toggle: () => {
-                    toggle(row);
-                  },
-                }
-              }
-              cells={declared.map((column, index) =>
-                index === 0 && page !== null
-                  ? rowLink(page, cell(row, column, index), true)
-                  : cell(row, column, index),
-              )}
-              actions={
-                actions.length ? (
-                  <div className="flex flex-wrap gap-2">
-                    {actions.map((entry) => (
-                      <button
-                        className="mb-button"
-                        key={entry.name}
-                        onClick={() => {
-                          if (privateViewer !== null)
-                            setAction({
-                              definition: entry,
-                              key: text(row[key]),
-                              viewer: privateViewer,
-                            });
-                        }}
+      {!bare && (
+        <div
+          data-table-toolbar={!whole || undefined}
+          className={
+            staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
+          }
+        >
+          {beside(
+            "contents",
+            <>
+              {splits.length > 0
+                ? buttons
+                : choices.length > 1 && (
+                    <div className="min-w-0 max-w-full">
+                      <fieldset
+                        className="mb-segmented flex-wrap"
+                        aria-label="Segments"
                       >
-                        {entry.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : undefined
-              }
-            />
-          );
-          return breakdown === undefined ? (
-            drawn
-          ) : (
-            <DataParts key={name} id={id} label={parts} row={drawn}>
-              {under}
-            </DataParts>
-          );
-        })}
-        {totals !== undefined &&
-          (breakdown === undefined ? (
-            totalRow
-          ) : (
-            <tbody role="rowgroup">{totalRow}</tbody>
-          ))}
-        {leftOut !== undefined && (
-          <tbody role="rowgroup">
-            <DataNote>
-              <p className="text-meta text-ink-secondary" data-parts-left>
-                {leftOut}
-              </p>
-            </DataNote>
-          </tbody>
+                        {choices.map((entry) => (
+                          <button
+                            key={entry.value}
+                            aria-current={
+                              segment === entry.value ? "page" : undefined
+                            }
+                            onClick={() => {
+                              set({ segment: entry.value, page: undefined });
+                            }}
+                          >
+                            {entry.title} (
+                            {searched.filter(entry.matches).length})
+                          </button>
+                        ))}
+                      </fieldset>
+                    </div>
+                  )}
+              {!staticGrouped && dates}
+              {breakdown !== undefined && (
+                <p role="status" className="sr-only">
+                  {partsState}
+                </p>
+              )}
+              {breakdown !== undefined && (
+                <button
+                  type="button"
+                  className="mb-button"
+                  onClick={() => {
+                    setBlankToggled(false);
+                    set({
+                      open: undefined,
+                      closed: undefined,
+                      openall: allOpen ? undefined : "1",
+                    });
+                  }}
+                >
+                  {allOpen ? "Close all" : "Open all"}
+                </button>
+              )}
+              {drawing !== null && !staticGrouped && sortBy}
+              {inputs.search === true && (
+                <input
+                  className="field min-w-0"
+                  type="search"
+                  aria-label="Search rows"
+                  placeholder="Search rows"
+                  value={term}
+                  onChange={(event) => {
+                    set({ search: event.target.value, page: undefined });
+                  }}
+                />
+              )}
+            </>,
+          )}
+          {csv &&
+            refusal === false &&
+            (answer.data.csv === null ||
+            openedCsv !== undefined ||
+            stale !== undefined ? (
+              <DownloadText
+                name={`${label(text(inputs.rows))}.csv`}
+                text={() => tableCsv(answer.data, openedCsv)}
+                waits={
+                  stale !== undefined ||
+                  (openedCsv !== undefined &&
+                    (folded.isPending || folded.isPlaceholderData))
+                }
+              />
+            ) : (
+              <DownloadCsv csv={answer.data.csv} />
+            ))}
+          {!whole && (
+            <div className="ml-auto flex items-center gap-2">
+              {beside("contents", <BlockToolsHint />)}
+              <LargeViewButton large={large} />
+            </div>
+          )}
+        </div>
+      )}
+      {staticGrouped && beside("", dates)}
+      {(missingTotalNote || cappedNote || hiddenNote) &&
+        beside(
+          "space-y-3",
+          <>
+            {missingTotalNote}
+            {cappedNote}
+            {hiddenNote}
+          </>,
         )}
-      </DataTable>
-      {loadingRecords && <Loading what="row records" />}
+      {drawing !== null && (
+        <>
+          {/* The last answer while another is read: a script may ignore
+              `pending`, so the table itself says it is not the current one. */}
+          <div
+            aria-busy={stale !== undefined || undefined}
+            data-table-stale={stale !== undefined || undefined}
+            className={
+              stale === undefined ? "space-y-3" : "space-y-3 opacity-50"
+            }
+          >
+            {refusal}
+            <div className={refusal === false ? undefined : UNSEEN}>
+              {drawing}
+            </div>
+            {totals !== undefined &&
+              beside(
+                "mb-drawn-total",
+                <DataTable
+                  label="Total"
+                  matrix
+                  give={whole ? undefined : give}
+                  keep={!large.offered}
+                  head={head}
+                >
+                  {totalRow}
+                </DataTable>,
+              )}
+          </div>
+          {beside(
+            "space-y-3",
+            <>
+              {partsNote}
+              {drawnWarnings}
+              {leftOut !== undefined && (
+                <p className="text-meta text-ink-secondary" data-parts-left>
+                  {leftOut}
+                </p>
+              )}
+              {loadingRecords && <Loading what="row records" />}
+              {stale === undefined ? (
+                <p className="text-meta text-ink-muted tabular-nums">
+                  {rowCount}
+                </p>
+              ) : (
+                <Loading what="the table" />
+              )}
+            </>,
+          )}
+        </>
+      )}
+      {/* A table sorts by its headings, which a phone's cards hide. */}
+      {drawing === null && !whole && !staticGrouped && sortBy}
+      {drawing === null && (
+        <DataTable
+          label="Rows"
+          matrix
+          grouped={breakdown !== undefined}
+          give={whole ? undefined : give}
+          keep={!large.offered}
+          onAway={whole ? undefined : setAway}
+          head={head}
+        >
+          {shown.map((row, at) => {
+            const page = rowPage(row);
+            const name = text(row[key]);
+            const id = `${foldId}-${whole ? "whole" : "block"}-${String(at)}`;
+            const parts = `${rowName(row)} by ${partWords}`;
+            const under = partsOf(row);
+            const drawn = (
+              <DataRow
+                key={name}
+                linked={page !== null}
+                fold={
+                  breakdown && {
+                    open: isOpen(row),
+                    label: parts,
+                    // With every row open one state stands for all, under one.
+                    controls: under === undefined ? undefined : id,
+                    toggle: () => {
+                      toggle(row);
+                    },
+                  }
+                }
+                cells={declared.map((column, index) =>
+                  index === 0 && page !== null
+                    ? rowLink(page, cell(row, column, index), true)
+                    : cell(row, column, index),
+                )}
+                actions={
+                  actions.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {actions.map((entry) => (
+                        <button
+                          className="mb-button"
+                          key={entry.name}
+                          onClick={() => {
+                            if (privateViewer !== null)
+                              setAction({
+                                definition: entry,
+                                key: text(row[key]),
+                                viewer: privateViewer,
+                              });
+                          }}
+                        >
+                          {entry.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : undefined
+                }
+              />
+            );
+            return breakdown === undefined ? (
+              drawn
+            ) : (
+              <DataParts key={name} id={id} label={parts} row={drawn}>
+                {under}
+              </DataParts>
+            );
+          })}
+          {totals !== undefined &&
+            (breakdown === undefined ? (
+              totalRow
+            ) : (
+              <tbody role="rowgroup">{totalRow}</tbody>
+            ))}
+          {leftOut !== undefined && (
+            <tbody role="rowgroup">
+              <DataNote>
+                <p className="text-meta text-ink-secondary" data-parts-left>
+                  {leftOut}
+                </p>
+              </DataNote>
+            </tbody>
+          )}
+        </DataTable>
+      )}
+      {drawing === null && loadingRecords && <Loading what="row records" />}
       {/* One page needs no pager, only its count. */}
-      {last === 0 ? (
+      {drawing !== null ? null : last === 0 ? (
         <p className="text-meta text-ink-muted tabular-nums">
           {rowCount}
           {whole ? "" : columns}
