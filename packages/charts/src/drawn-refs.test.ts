@@ -26,20 +26,35 @@ describe("drawnRefsOf", () => {
     ).toEqual([sales("net_sales")]);
   });
 
-  it("takes the lines of a statement, the terms of a waterfall, and nothing for an unknown kind", () => {
+  it("takes the lines of a statement, and nothing for a kind a drawing never reads", () => {
     expect(
       drawnRefsOf("profit_and_loss", {
         lines: [{ metric: sales("net_sales"), label: "Net" }],
       }).map(({ metric }) => metric),
     ).toContain("net_sales");
+    // A block that cannot be drawn names nothing a drawing is told of.
     expect(
-      drawnRefsOf("waterfall", {
-        count: sales("stock"),
-        steps: [{ terms: [{ dataset: "sales", metric: "received" }] }],
-      }).map(({ metric }) => metric),
-    ).toEqual(["stock", "received"]);
-    expect(drawnRefsOf("custom", { metrics: [sales("net_sales")] })).toEqual(
-      [],
+      drawnRefsOf("waterfall", { count: sales("stock"), steps: [] }),
+    ).toEqual([]);
+  });
+
+  it("takes a custom block's own metrics key, at most 30, and nothing without it", () => {
+    expect(drawnRefsOf("custom", { metrics: [sales("net_sales")] })).toEqual([
+      sales("net_sales"),
+    ]);
+    expect(drawnRefsOf("custom", {})).toEqual([]);
+    expect(drawnRefsOf("custom", { metrics: [] })).toEqual([]);
+    // The settings and the datasets a block lists name no metric.
+    expect(
+      drawnRefsOf("custom", {
+        datasets: ["sales"],
+        settings: [{ name: "metric", value: "net_sales" }],
+      }),
+    ).toEqual([]);
+    const many = Array.from({ length: 31 }, (_, index) => sales(`m${index}`));
+    expect(drawnRefsOf("custom", { metrics: many })).toHaveLength(30);
+    expect(drawnRefsOf("custom", { metrics: many }).at(-1)).toEqual(
+      sales("m29"),
     );
   });
 });

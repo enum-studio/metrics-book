@@ -3385,22 +3385,51 @@ describe("what a drawing is told of its metrics", () => {
     }
   });
 
-  it("leaves out a metric that a lineage lock withholds", async () => {
+  it("still describes a metric whose column the catalog locks by lineage, as the catalog does", async () => {
+    // Only a column node carries a lineage lock; its numbers stay refused by
+    // the query service. A name and a first sentence are no number.
     const { sales } = ids();
     const reader = caller(["sales_viewer"]);
-    expect(Object.keys(await service().drawnMetrics(reader, [sales]))).toEqual([
-      sales,
-    ]);
     await fixture.db.query(
       "update catalog_node set attrs = attrs || jsonb_build_object('policy_tags_lineage_untagged', jsonb_build_object('tag', 'pii')) where id = $1",
       [fixture.id.netSales],
     );
     try {
-      expect(await service().drawnMetrics(reader, [sales])).toEqual({});
+      expect(
+        Object.keys(await service().drawnMetrics(reader, [sales])),
+      ).toEqual([sales]);
     } finally {
       await fixture.db.query(
         "update catalog_node set attrs = attrs - 'policy_tags_lineage_untagged' where id = $1",
         [fixture.id.netSales],
+      );
+    }
+  });
+
+  it("describes nothing of a dataset with row rules, whoever may query it", async () => {
+    const { sales } = ids();
+    const eu = fixture.id.euSales.slice("metric:".length);
+    const reader = caller(["sales_viewer"]);
+    // The reader may query both; only the ordinary one is described.
+    expect(
+      Object.keys(await service().drawnMetrics(reader, [sales, eu])).sort(),
+    ).toEqual([eu, sales].sort());
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || '{\"row_scoped\":true}'::jsonb where id = $1",
+      [fixture.id.euDataset],
+    );
+    try {
+      expect(
+        Object.keys(await service().drawnMetrics(reader, [sales, eu])),
+      ).toEqual([sales]);
+      // Not even an administrator is told of it: the rules decide the rows.
+      expect(
+        Object.keys(await service().drawnMetrics(caller(["admin"]), [eu])),
+      ).toEqual([]);
+    } finally {
+      await fixture.db.query(
+        "update catalog_node set attrs = attrs - 'row_scoped' where id = $1",
+        [fixture.id.euDataset],
       );
     }
   });

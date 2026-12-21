@@ -3,6 +3,7 @@ import { drawnRefsOf, type DrawnRef } from "@metrics-book/charts/drawn-refs";
 import {
   changeText,
   formatDifference,
+  isDecimal,
   percentFormat,
   pointsText,
   relativeChange,
@@ -106,12 +107,12 @@ export function figuresOfDrawn(
   return { formats, meanings, metrics };
 }
 
-/** A number as a query answers it: a number, or the decimal text of one (`"120.50"`). */
+/** A number as a query answers it: a number, or the decimal text of one (`"120.50"`, `"8.5e-05"`). */
 const numeric = (value: unknown): number | undefined => {
   const number =
     typeof value === "number"
       ? value
-      : typeof value === "string" && /^-?\d+(?:\.\d+)?$/u.test(value.trim())
+      : typeof value === "string" && isDecimal(value.trim())
         ? Number(value)
         : Number.NaN;
   return Number.isFinite(number) ? number : undefined;

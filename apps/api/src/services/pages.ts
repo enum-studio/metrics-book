@@ -517,7 +517,10 @@ function namedFigures(
           kind,
           {
             ...inputs,
-            ...(inputs.text === undefined &&
+            // A script's own `metrics` are names it asks about, never a line
+            // to word: it reads what the reader may see with `mb.metric`.
+            ...(kind !== "custom" &&
+              inputs.text === undefined &&
               inputs.metrics !== undefined && {
                 metrics: inputs.metrics.map(named),
               }),

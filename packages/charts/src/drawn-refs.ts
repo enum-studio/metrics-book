@@ -1,5 +1,4 @@
 import { statementLines } from "@metrics-book/charts/profit-and-loss";
-import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 
 /** A metric a block names, as the page file wrote it. */
 export type DrawnRef = { dataset: string; metric: string };
@@ -25,8 +24,7 @@ const listOf = (value: unknown): DrawnRef[] =>
  * for the page read (what to describe) and the browser (what a drawing is
  * handed), so the two never name different metrics. Tiles, trends, pivots and
  * maps name them in `metrics`; a notice, metric card and equation in `metric`;
- * a table in its metric columns; a statement in its lines; a waterfall in its
- * count, start and step terms; a `custom` block in the `metrics` its page file
+ * a table in its metric columns; a statement in its lines; a `custom` block in the `metrics` its page file
  * lists (at most 30), and in nothing else: a block that names none is told of none.
  */
 export function drawnRefsOf(
@@ -50,10 +48,6 @@ export function drawnRefsOf(
         return listOf(inputs.columns);
       case "profit_and_loss":
         return statementLines(inputs).flatMap(({ ref }) => ref ?? []);
-      case "waterfall": {
-        const spec = waterfallOf(inputs);
-        return spec === null ? [] : waterfallRefs(spec);
-      }
       default:
         return [];
     }

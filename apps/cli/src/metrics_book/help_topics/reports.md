@@ -215,7 +215,7 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   writes a change as the table does: `{change, text, arrow, tone, flat}`, a share of the
   comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
   `better`, `worse` or `neither` from the metric's direction; colour a change with it,
-  never with a guess from the sign.
+  never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. Each metric a `custom` block names must belong to a dataset it lists in `datasets`.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.
