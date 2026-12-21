@@ -22,6 +22,11 @@ function node(name, attributes = {}, text) {
   return element;
 }
 
+// Gains and losses in the kit's better and worse roles, eased towards the
+// surface so they sit calmly beside the page's teal in light and dark.
+const better = "color-mix(in oklab, var(--mb-better) 60%, var(--mb-surface))";
+const worse = "color-mix(in oklab, var(--mb-worse) 60%, var(--mb-surface))";
+
 const figure = document.createElement("figure");
 figure.style.cssText =
   "margin:0;height:100vh;display:flex;flex-direction:column";
@@ -32,12 +37,7 @@ const plot = node("svg", {
   width: "100%",
 });
 plot.style.cssText = "display:block;flex:1 1 0;min-height:0";
-const caption = document.createElement("figcaption");
-caption.style.cssText =
-  "margin:0 var(--mb-space-3) var(--mb-space-2);" +
-  "font-size:var(--mb-type-meta);line-height:var(--mb-leading-meta);" +
-  "color:var(--mb-ink-secondary)";
-figure.append(plot, caption);
+figure.append(plot);
 document.body.append(figure);
 
 const sum = (points) =>
@@ -148,7 +148,6 @@ function draw() {
 
   if (!walk.compared && entries.length === 4) {
     const empty = "Choose a comparison period to see what moved.";
-    caption.textContent = empty;
     description.textContent = empty;
     plot.append(
       node(
@@ -197,8 +196,8 @@ function draw() {
       ? "var(--mb-current)"
       : each.kind === "move"
         ? each.to >= each.from
-          ? "var(--mb-better)"
-          : "var(--mb-worse)"
+          ? better
+          : worse
         : "color-mix(in oklab, var(--mb-current) 35%, var(--mb-surface))";
     const group = node("g");
     const signed = each.to - each.from;
@@ -261,7 +260,6 @@ function draw() {
     entries.length === 4
       ? `Net sales went from ${numbers.format(rows[0].to)} to ${numbers.format(last.to)}.`
       : `Of ${numbers.format(rows[0].to)} in gross sales, ${numbers.format(last.to)} stayed as net sales.`;
-  caption.textContent = summary;
   description.textContent = `Rows from one sales figure to the next. ${summary}`;
 }
 

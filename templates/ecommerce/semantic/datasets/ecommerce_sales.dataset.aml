@@ -178,6 +178,7 @@ Dataset ecommerce_sales {
       - Shipping and VAT excluded.
 
       **Why it matters:** Promotional cost must earn enough additional demand to justify the price concession.
+      **Short name:** Discounts and deals
       **Also called:** promo discounts, voucher discounts
       **Not the same as:** [[total_markdowns_excl_vat]] covers sale prices, while this covers codes and bundle deals.
       **Caveats:** Only price taken off items counts; shipping is excluded, so a free shipping code adds nothing here. Gift cards, cancelled and test orders are left out.
@@ -253,6 +254,7 @@ Dataset ecommerce_sales {
       - Refunds not subtracted.
 
       **Why it matters:** A stable order-time baseline separates the strength of new demand from later return behavior.
+      **Short name:** Net sales before refunds
       **Also called:** net sales before returns, sales after discounts
       **Not the same as:** [[total_net_sales_excl_vat]] also takes refunds off.
       **Caveats:** Refunds are not subtracted, so later refunds do not lower the original order period. Gift cards, cancelled and test orders, shipping and VAT are left out.
@@ -595,6 +597,7 @@ Dataset ecommerce_sales {
       - A discount code can still apply to a full-price item.
 
       **Why it matters:** Full-price demand is evidence that the assortment can sell at its intended economics.
+      **Short name:** Share sold at full price
       **Also called:** full-price share
       **Not the same as:** [[markdown_rate]] shows how much of list price sale prices took, while this shows the share of sales sold without any.
       **Caveats:** A discount code can still apply to a full-price item. Shipping, VAT and refunds are excluded from both sides.
@@ -670,6 +673,7 @@ Dataset ecommerce_sales {
       - No money amount is used.
 
       **Why it matters:** Code dependence helps distinguish organic buying from demand supported by promotions.
+      **Short name:** Orders with a code
       **Also called:** discount code usage, promo code share, discount penetration
       **Not the same as:** [[total_promotional_discounts_excl_vat]] counts the price taken off, while this counts orders.
       **Caveats:** No money amount is used, so a free shipping code counts as a code. Orders of only gift cards count.
@@ -706,6 +710,7 @@ Dataset ecommerce_sales {
       - Shipping and VAT excluded.
 
       **Why it matters:** Sales concentration identifies the channels or categories whose weakness would matter most.
+      **Short name:** Share of net sales
       **Also called:** sales mix, share of sales, percent of total sales, revenue share
       **Not the same as:** [[total_net_sales_excl_vat]] is the amount, while this is its share of the grand total.
       **Caveats:** The share depends on which rows and filters are in the query, so the same row reads differently when others are added or removed. Without a breakdown it reads 100%.
@@ -899,6 +904,7 @@ Dataset ecommerce_sales {
       - Budget records may split by country and channel. Totals and budgets split at another level appear in the null member, labelled No budget at this level.
 
       **Why it matters:** It is the net sales target for the period, so actual sales can be judged against it.
+      **Short name:** Planned net sales
       **Also called:** net sales budget, net sales target
       **Not the same as:** [[total_net_sales_excl_vat]] is what was sold, while this is what the budget planned.
       **Caveats:** The period target is spread evenly over the days, so it misses seasons and weekdays. Days with no plan are blank, and country and channel splits follow their conformed dimensions; a total or another split uses the null member, No budget at this level. The page channel filter is on fct_orders_base__orders.channel, so it does not cut this plan; read the plan by dim_ecommerce_high_level__channels.channel instead.
@@ -941,6 +947,7 @@ Dataset ecommerce_sales {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** The sales gap identifies when trading performance needs intervention against the agreed plan.
+      **Short name:** Net sales vs plan
       **Also called:** net sales plan variance
       **Not the same as:** [[plan_total_net_sales_excl_vat]] is the target itself, while this is the gap as a share of it.
       **Caveats:** A positive value means ahead of plan. Days before the plan starts read high. Other-table fields repeat the plan and give wrong rates.
@@ -1029,6 +1036,7 @@ Dataset ecommerce_sales {
       - Other-table fields repeat plan and give wrong rates.
 
       **Why it matters:** The order gap separates demand shortfalls from price and basket effects in the sales plan.
+      **Short name:** Orders vs plan
       **Also called:** orders plan variance
       **Not the same as:** [[plan_number_of_orders]] is the target itself, while this is the gap as a share of it.
       **Caveats:** A positive value means ahead of plan. Days before the plan starts read high. Other-table fields repeat the plan and give wrong rates.

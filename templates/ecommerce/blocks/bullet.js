@@ -37,6 +37,11 @@ for (let index = 0; index + 2 < entries.length; index += 3)
     variance: entries[index + 2],
   });
 
+// Gains and losses in the kit's better and worse roles, eased towards the
+// surface so they sit calmly beside the page's teal in light and dark.
+const better = "color-mix(in oklab, var(--mb-better) 60%, var(--mb-surface))";
+const worse = "color-mix(in oklab, var(--mb-worse) 60%, var(--mb-surface))";
+
 const figure = document.createElement("figure");
 figure.style.cssText =
   "margin:0;height:100vh;display:flex;flex-direction:column";
@@ -55,12 +60,7 @@ const plot = node("svg", {
   width: "100%",
 });
 plot.style.cssText = "display:block;flex:1 1 0;min-height:0";
-const caption = document.createElement("figcaption");
-caption.style.cssText =
-  "margin:0 var(--mb-space-3) var(--mb-space-2);" +
-  "font-size:var(--mb-type-meta);line-height:var(--mb-leading-meta);" +
-  "color:var(--mb-ink-secondary)";
-figure.append(plot, caption);
+figure.append(plot);
 document.body.append(figure);
 
 function formatter(format, compact = false) {
@@ -126,7 +126,6 @@ function draw() {
   const shown = steps.filter((step) => measured(step) || step.plan != null);
   if (shown.length === 0) {
     const empty = "No values in this period.";
-    caption.textContent = empty;
     description.textContent = empty;
     plot.append(
       node(
@@ -158,8 +157,8 @@ function draw() {
   const top = 28;
   // The key, one row when it fits and two when it does not.
   const key = [
-    { text: "On or above plan", color: "var(--mb-better)" },
-    { text: "Below plan", color: "var(--mb-worse)" },
+    { text: "On or above plan", color: better },
+    { text: "Below plan", color: worse },
     { text: "Plan", tick: true },
   ];
   const keyWidth = key.reduce(
@@ -173,15 +172,17 @@ function draw() {
   const barWidth = Math.max(4, Math.min(40, slot * 0.6));
 
   const axis = node("g", { class: "mb-chart-axis" });
+  axis.append(
+    node("line", {
+      x1: left,
+      x2: right,
+      y1: y(0),
+      y2: y(0),
+      stroke: "color-mix(in oklab, var(--mb-ink) 14%, var(--mb-surface))",
+    }),
+  );
   for (const tick of scale)
     axis.append(
-      node("line", {
-        x1: left,
-        x2: right,
-        y1: y(tick),
-        y2: y(tick),
-        stroke: "var(--mb-chart-grid)",
-      }),
       node(
         "text",
         { x: left - 8, y: y(tick), dy: ".35em", "text-anchor": "end" },
@@ -240,8 +241,8 @@ function draw() {
             step.plan == null
               ? "var(--mb-current)"
               : ahead(step)
-                ? "var(--mb-better)"
-                : "var(--mb-worse)",
+                ? better
+                : worse,
         }),
       );
     if (step.plan != null)
@@ -319,7 +320,6 @@ function draw() {
       ? `The latest value was ${numbers.format(latest.value)} in ${fullDate.format(new Date(latest.date))}, with no plan set.`
       : `The latest value was ${numbers.format(latest.value)} in ${fullDate.format(new Date(latest.date))}, ${ahead(latest) ? "on or above" : "below"} a plan of ${numbers.format(latest.plan)}.`
     : "There is no value in the selected period.";
-  caption.textContent = summary;
   description.textContent = `Bars of each ${grain} against its plan. ${summary}`;
 }
 

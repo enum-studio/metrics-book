@@ -120,7 +120,9 @@ it("draws what moved net sales as gains and losses between two figures", () => {
   expect(fills[0]).toBeUndefined();
   expect(fills[4]).toBeUndefined();
   for (const fill of fills.slice(1, 4))
-    expect(["var(--mb-better)", "var(--mb-worse)"]).toContain(fill);
+    expect(fill).toMatch(/--mb-(better|worse)/u);
+  // No sentence over or under the drawing: the first and last rows say it.
+  expect(document.querySelector("figcaption")).toBeNull();
 });
 
 it("asks for a comparison when none is chosen", () => {
@@ -129,7 +131,7 @@ it("asks for a comparison when none is chosen", () => {
     moved().map((each) => ({ ...each, previous: [] as typeof each.previous })),
   );
   expect(rows()).toHaveLength(0);
-  expect(document.querySelector("figcaption")?.textContent).toMatch(
+  expect(document.querySelector("svg text")?.textContent).toMatch(
     /comparison/u,
   );
 });

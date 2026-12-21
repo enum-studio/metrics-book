@@ -9,6 +9,7 @@ filters:
   - period
   - compare
   - channel
+  - delivery
 sections:
   - blocks:
       - kpi_tiles:
@@ -18,7 +19,7 @@ sections:
             - median_time_to_ship_in_hours
             - median_time_to_deliver_in_days
   - title: Deliveries by city
-    hint: Dots show the chosen measure by city, over a glow where most orders go, so a late city with many orders stands out from one with few. Pick the number of orders to size the dots by volume.
+    hint: Dots show the chosen measure by city. Zoom out to see cities grouped, and switch on last year to compare. The Delivery filter narrows the map to one outcome. The table starts with the worst city.
     blocks:
       - map:
           points: dim_orders_base__shipping_cities.city
@@ -30,17 +31,10 @@ sections:
             - late_delivery_rate
             - failed_delivery_rate
             - median_time_to_deliver_in_days
-            - number_of_delivered_orders
           views:
             - points
             - clusters
           compare: true
-          heat:
-            points: dim_orders_base__shipping_cities.city
-            latitude: dim_orders_base__shipping_cities.latitude
-            longitude: dim_orders_base__shipping_cities.longitude
-            label: dim_orders_base__shipping_cities.shipping_city
-            metric: number_of_delivered_orders
           places:
             - name: Copenhagen
               bounds: { west: 12.45, south: 55.62, east: 12.70, north: 55.74 }
@@ -54,7 +48,6 @@ sections:
           dataset: ecommerce_operations
           columns:
             - dimension: shipping_country_code
-            - number_of_delivered_orders
             - late_delivery_rate
             - failed_delivery_rate
             - median_time_to_deliver_in_days

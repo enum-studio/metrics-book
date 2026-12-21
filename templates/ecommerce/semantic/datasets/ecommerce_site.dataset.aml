@@ -290,6 +290,7 @@ Dataset ecommerce_site {
       - Refunds are not subtracted, so this value does not fall as refunds arrive.
 
       **Why it matters:** It combines the buying rate and order value into the sales earned from each tracked visit.
+      **Short name:** Sales per session
       **Also called:** revenue per session, revenue per visit
       **Not the same as:** [[average_order_value_excl_vat]] divides sales by orders across sales channels, while this divides web and app sales by sessions.
       **Caveats:** Only date breakdowns reach both sales and sessions. Refunds are not subtracted, so this overstates sales customers keep.

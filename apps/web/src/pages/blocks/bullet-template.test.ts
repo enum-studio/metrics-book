@@ -97,7 +97,8 @@ it("colours a bar by the variance and says so on hover", () => {
   const fills = bars()
     .slice(0, 2)
     .map((bar) => bar.getAttribute("fill"));
-  expect(fills).toEqual(["var(--mb-worse)", "var(--mb-better)"]);
+  expect(fills[0]).toMatch(/--mb-worse/u);
+  expect(fills[1]).toMatch(/--mb-better/u);
   const titles = [...document.querySelectorAll("svg g > title")].map(
     (title) => title.textContent,
   );
@@ -124,7 +125,6 @@ it("offers a choice when the page lists more than one set", () => {
 it("says so when the period holds no value", () => {
   width = 375;
   draw([entry("Net sales", []), entry("Plan", []), entry("Variance", [])]);
-  expect(document.querySelector("figcaption")?.textContent).toMatch(
-    /No values/u,
-  );
+  expect(document.querySelector("svg text")?.textContent).toMatch(/No values/u);
+  expect(document.querySelector("figcaption")).toBeNull();
 });
