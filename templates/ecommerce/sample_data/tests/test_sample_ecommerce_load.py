@@ -188,6 +188,7 @@ def test_a_load_on_the_next_day_holds_only_that_days_history(
         dates = {
             row[0]
             for row in client.execute_sql("select distinct date from web_sessions")
+            or []
         }
 
     def days(end_date: str) -> set[object]:
