@@ -340,6 +340,9 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
       columns: { name: string }[];
       withheld: unknown;
       csv: string;
+      formats: object;
+      types: object;
+      tags: object;
     };
     chosen: Record<string, unknown>;
     choices: Record<string, { options: { value: string }[] }>;
@@ -359,7 +362,11 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
   ])
     expect(held).not.toHaveProperty("net_sales");
   expect(data.columns.map(({ name }) => name)).not.toContain("net_sales");
-  // Nor how its numbers are written, or what it means.
+  // Nor how its numbers are written, what kind they are or what it means.
+  expect(Object.keys(data.formats)).toEqual(["customers", "rating"]);
+  expect(Object.keys(data.tags)).toEqual(["customers", "rating"]);
+  expect(data.types).toHaveProperty("customers");
+  expect(data.types).not.toHaveProperty("net_sales");
   expect(Object.keys(figures.formats)).toEqual(["customers", "rating"]);
   expect(Object.keys(figures.meanings)).toEqual(["customers"]);
   // Named, so the script never takes what is left for the whole.

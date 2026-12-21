@@ -262,6 +262,33 @@ it("takes a script that listens late: its room is kept where its text says so, a
   await other.close();
 }, 120_000);
 
+it("starts a script whose text names mb.onData once more when it has not listened after three seconds, and takes it when it does", async () => {
+  if (!browser || !vite) throw new Error("No browser");
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 1000 },
+  });
+  let starts = 0;
+  page.on("console", (message) => {
+    if (message.text() === "drawing starts") starts += 1;
+  });
+  await page.goto(`${vite.origin}${path}#later`);
+  await drawn(page);
+  expect(starts).toBe(1);
+  await expect.poll(() => starts).toBe(2);
+  // Alone until it listens: the answer in the order it came.
+  await drawn(page);
+  expect((await rowsDrawn(page)).map(([name]) => name)[0]).toBe("Fjord Supply");
+  expect((await surroundings(page)).controls).toEqual(ALONE.controls);
+  await block(page).getByRole("combobox", { name: "Sort rows" }).waitFor();
+  await expect
+    .poll(async () => (await rowsDrawn(page)).map(([name]) => name)[0])
+    .toBe("Amber Lane");
+  // In the same document, and for good.
+  await page.waitForTimeout(3500);
+  expect(starts).toBe(2);
+  await page.close();
+}, 120_000);
+
 it("hears that a script listens from its own frame alone, and takes no choice for it", async () => {
   const page = await open(1280, "#deaf");
   await drawn(page, 5);
