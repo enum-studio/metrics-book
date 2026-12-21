@@ -325,10 +325,10 @@ again, from live systems, so loads, dbt builds and dbt docs are refused. Nothing
 removed, no source was read, and what is published stays served.
 
 1. Find the catalog: moved by hand, or in an image of the build volume or the server. Put
-   back one that is as old as the data files or newer than the last load, with owner and
-   group 1000 and mode 640, and run the chain. An older one is safe to try only when no
-   weekly copy ran after it, for a copy starts a new data folder: `lake.option_refused`
-   says it names another.
+   it back with owner and group 1000 and mode 640, and run the chain. An older one works
+   too: each load goes on from the place that catalog holds and reads again what came
+   after it. One from before the last weekly copy names a data folder that is gone, and
+   is refused (`lake.option_refused`).
 2. Without a catalog the data files cannot be read. First check what a load of each
    source from its start costs that system, and what the source no longer holds: those
    rows are lost. Then stop the jobs container, remove the whole `raw_lake` folder, start
