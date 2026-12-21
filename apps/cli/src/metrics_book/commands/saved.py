@@ -138,7 +138,7 @@ def _listing_text(data: JsonObject) -> str:
 def saved(
     ctx: typer.Context, url: UrlOption = None, json_output: JsonOption = False
 ) -> None:
-    """List your pins, folders and saved items; hidden targets are left out.
+    """List your pins, folders and saved items; what you cannot open is left out.
 
     Example: mb saved --json
     """
@@ -215,8 +215,7 @@ def _item_line(item: JsonObject) -> str:
             else ", ".join(f"{k}={v}" for k, v in filters.items()) or "no filters"
         )
         where = f"  ({block.get('page')} {block.get('place')}, {kept})"
-    said = {"ok": "", "hidden": "  [hidden for you]"}
-    state = said.get(str(item.get("state")), "  [no longer available]")
+    state = "  [hidden for you]" if item.get("state") == "hidden" else ""
     return f"{item.get('kind')}  {item.get('label')}{where}{state}"
 
 

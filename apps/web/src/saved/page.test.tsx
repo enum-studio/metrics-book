@@ -63,7 +63,7 @@ it("lists each section in the sidebar as a group, with no second list", async ()
   expect(document.querySelector("h1")?.textContent).toBe("Your space");
 });
 
-it("draws every section in order with its items and sub-sections, a removed one named", async () => {
+it("draws every section in order with its items and sub-sections", async () => {
   await show();
   expect(sections()).toEqual(["Q4 review", "Board pack", "To read"]);
   expect(
@@ -73,9 +73,7 @@ it("draws every section in order with its items and sub-sections, a removed one 
   ).toEqual(["H2 Q4 review", "H3 Board pack", "H2 To read"]);
   expect(text("#section-f1 > ul .sv-text")).toEqual(["Sales overviewPage"]);
   expect(text("#section-f2 .sv-text")).toEqual(["SalesMetric"]);
-  expect(text("#section-f3 .sv-text")).toEqual([
-    "No longer availablegone.htmlRemove",
-  ]);
+  expect(text("#section-f3 .sv-text")).toEqual(["Q4 reportReport"]);
   expect(
     document.querySelector("#section-f2 a.font-medium")?.getAttribute("href"),
   ).toBe("/catalog/metrics/shop/sales");
@@ -93,7 +91,7 @@ it("keeps the order the person gave, and lists what sits in no section last", as
     ],
   });
   expect(text("#section-f3 .sv-text")).toEqual([
-    "No longer availablegone.htmlRemove",
+    "Q4 reportReport",
     "SalesMetric",
   ]);
   expect(sections().at(-1)).toBe("Not in a section");
@@ -303,33 +301,17 @@ it("removes an item, and Undo files it back in its section", async () => {
   });
 });
 
-it("removes an item the person may no longer open in one press, with no Undo", async () => {
-  const del = vi
-    .spyOn(api, "DELETE")
-    .mockResolvedValue(answer(200, { removed: true }));
-  await show();
-  const card = document.querySelector("#section-f3 [data-unavailable]");
-  await click(card?.querySelector("button[aria-label='Remove gone.html']"));
-  expect(del).toHaveBeenCalledWith("/api/v1/me/saved/items", {
-    params: { query: { kind: "report", target: "gone.html" } },
-  });
-  expect(document.querySelector(".saved-undo")?.textContent).toBe(
-    "Removed gone.html",
-  );
-  expect(document.querySelector(".saved-undo button")).toBeNull();
-});
-
-it("unpins a pin the person may no longer open from Pinned, with no Undo", async () => {
+it("unpins a metric whose number is hidden from Pinned, with no Undo", async () => {
   mockReads(NONE, SAVED, {
     items: [
       {
-        kind: "report",
-        target: "gone.html",
+        kind: "metric",
+        target: "shop.cost",
         position: 0,
-        label: "gone.html",
-        href: null,
+        label: "Cost",
+        href: "/catalog/metrics/shop/cost",
         link_target: null,
-        state: "moved_or_removed",
+        state: "hidden",
       },
     ],
     revision: "r",
@@ -341,12 +323,12 @@ it("unpins a pin the person may no longer open from Pinned, with no Undo", async
     seedSaved(client);
   });
   await settle();
-  await click(document.querySelector("button[aria-label='Remove gone.html']"));
+  await click(document.querySelector("button[aria-label='Remove Cost']"));
   expect(del).toHaveBeenCalledWith("/api/v1/me/pins", {
-    params: { query: { kind: "report", target: "gone.html" } },
+    params: { query: { kind: "metric", target: "shop.cost" } },
   });
   expect(document.querySelector(".saved-undo")?.textContent).toBe(
-    "Removed gone.html",
+    "Removed Cost",
   );
 });
 
@@ -366,7 +348,7 @@ it("moves a section down, renames it, and deletes it with Undo", async () => {
   const undo = {
     folder: { id: "f3", name: "To read", parent_id: null, position: 1 },
     folder_ids: ["f3"],
-    items: [{ kind: "report", target: "gone.html" }],
+    items: [{ kind: "report", target: "q4.html" }],
   };
   const patch = vi
     .spyOn(api, "PATCH")
@@ -484,7 +466,7 @@ it("will not make a section inside one that is three deep", async () => {
   expect(inside?.disabled).toBe(true);
 });
 
-it("lists the pins under Pinned, with the removed one named", async () => {
+it("lists the pins under Pinned, a metric whose number is hidden named so", async () => {
   mockReads(NONE, SAVED, {
     items: [
       {
@@ -496,12 +478,12 @@ it("lists the pins under Pinned, with the removed one named", async () => {
         state: "ok",
       },
       {
-        kind: "report",
-        target: "gone.html",
+        kind: "metric",
+        target: "shop.cost",
         position: 1,
-        label: "gone.html",
-        href: null,
-        state: "moved_or_removed",
+        label: "Cost",
+        href: "/catalog/metrics/shop/cost",
+        state: "hidden",
       },
     ],
     revision: "r",
@@ -513,7 +495,7 @@ it("lists the pins under Pinned, with the removed one named", async () => {
   expect(document.querySelector("h1")?.textContent).toBe("Pinned");
   expect(text(".sv-list .sv-text")).toEqual([
     "Salesmetric",
-    "gone.htmlNo longer available",
+    "CostHidden for you",
   ]);
 });
 

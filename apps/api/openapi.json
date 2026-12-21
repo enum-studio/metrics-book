@@ -24063,6 +24063,15 @@
                                 },
                                 "type": {
                                   "type": ["string", "null"]
+                                },
+                                "value_descriptions": {
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  },
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "type": "object"
                                 }
                               },
                               "required": [
@@ -33871,7 +33880,7 @@
                             "type": "integer"
                           },
                           "state": {
-                            "enum": ["ok", "moved_or_removed", "hidden"],
+                            "enum": ["ok", "hidden"],
                             "type": "string"
                           },
                           "target": {
@@ -34863,7 +34872,7 @@
                         "additionalProperties": false,
                         "properties": {
                           "count": {
-                            "description": "Saved items in this folder and every folder below it, including ones no longer available.",
+                            "description": "Saved items in this folder and every folder below it that the person may open.",
                             "maximum": 9007199254740991,
                             "minimum": -9007199254740991,
                             "type": "integer"
@@ -35001,7 +35010,7 @@
                             "type": "integer"
                           },
                           "state": {
-                            "enum": ["ok", "moved_or_removed"],
+                            "const": "ok",
                             "type": "string"
                           },
                           "target": {
@@ -35467,7 +35476,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "count": {
-                      "description": "Saved items in this folder and every folder below it, including ones no longer available.",
+                      "description": "Saved items in this folder and every folder below it that the person may open.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -35757,7 +35766,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "count": {
-                          "description": "Saved items in this folder and every folder below it, including ones no longer available.",
+                          "description": "Saved items in this folder and every folder below it that the person may open.",
                           "maximum": 9007199254740991,
                           "minimum": -9007199254740991,
                           "type": "integer"
@@ -36275,7 +36284,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "count": {
-                      "description": "Saved items in this folder and every folder below it, including ones no longer available.",
+                      "description": "Saved items in this folder and every folder below it that the person may open.",
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -47815,6 +47824,15 @@
                       "additionalProperties": {
                         "additionalProperties": false,
                         "properties": {
+                          "descriptions": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "key": {
                             "const": true,
                             "type": "boolean"
@@ -56717,6 +56735,15 @@
                       "additionalProperties": {
                         "additionalProperties": false,
                         "properties": {
+                          "descriptions": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "key": {
                             "const": true,
                             "type": "boolean"

@@ -327,8 +327,15 @@ Tests: `apps/api/src/auth/anonymous_security_test.ts` and
 Crossing: people's browsers, MCP clients, the CLI and service accounts.
 
 Catalog, tree, lineage, search, dataset-describe and report metadata text share
-one tokeniser and per-snapshot Set lookups. Report descriptions are redacted
-before their first sentence becomes `answers`, for both REST and MCP reads.
+one tokeniser and per-snapshot Set lookups. A report's `answers` is its
+description's first sentence, redacted as the description is, for both REST
+and MCP reads. Short text (`shortTextFor`: summaries, anchors, page hover
+sentences, lineage, sources, models, label resources and `answers`) redacts
+the stored text once, then cuts it, then names each `[[key]]` left with the
+label of a metric the same visibility shows and AML does not hide, in the
+text's own scope, else with the key in words. It never redacts text twice:
+redacting "another metric" again could tell whether a hidden metric with
+that name exists.
 Catalog keys never become regex source, and
 replacement text is not scanned again. Structured metric references (`[[...]]`,
 full `metric:` and template ids, and known-dataset-qualified keys) are removed
@@ -3132,8 +3139,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   Metric keys are unique in the project. Every surface that
   returns a metric's text redacts a link to a metric the caller cannot see to
   "another metric"; the four relation lists read through `VISIBLE` on the
-  neighbour in both directions, with no count; search text and embeddings
-  name only same-dataset labels. Lineage walks, summaries, search provenance
+  neighbour in both directions, with no count; the runner's search text and
+  embeddings name only same-dataset labels. Short text the api serves names a
+  link left after redaction by a visible metric's label (above), and full
+  descriptions keep their keys. Lineage walks, summaries, search provenance
   and dataset propagation skip both kinds. Tests: `catalog_security_test.ts`
   and `metric_links_security_test.py`.
 - Metric descriptions are Markdown from the repository, which a template or
@@ -12396,16 +12405,43 @@ the cross-site origin check; every answer is `no-store`.
   the catalog uses (`visibleDatasets`, report view decisions, the page list,
   `catalog_node` rows filtered by those datasets). A pin or saved item the
   person may no longer open, hidden from them or deleted from the project,
-  answers one and the same card: `state: "moved_or_removed"`, no link, and
-  a label built only from what the person stored (their own name for it,
-  else its stored target, a view's own name, or "A saved block"), at its
-  place and in every count and `pinned_count`. The personal readers never
-  pass on the resolver's answer for such an item, so the two cases are byte
-  for byte the same and a person cannot watch whether something they lost
-  still exists (`saved-unavailable_security_test.ts`, per kind). The row is
-  never deleted for them. A write that names a target the person cannot see
-  answers the same 404 as one that never existed. Cerbos is asked before a
-  database connection is taken.
+  is in no answer of theirs: not listed, not counted in a folder's `count`
+  or `pinned_count`, not in the pins' `revision` or `count`, not numbered in
+  any `position` (each is its place among the items the person may open),
+  not named in a folder's undo and ignored by a restore whose undo names it,
+  stored or not, `pinned: false, saved: false` from the state route, and
+  every write naming it (remove, move, rename, file, unpin) answers the same
+  404 as a target that never existed. So the two cases are
+  byte for byte the same, and deleting such a row for everyone changes
+  nothing the person reads (`saved-unavailable_security_test.ts`, per kind).
+  Cerbos is asked before a database connection is taken.
+- **Rows are deleted only when the target is gone for everyone.** The api's
+  cleanup (`services/saved-prune.ts`) deletes a pin or saved item whose
+  target is not in the definitions the api serves (datasets, reports, pages,
+  a view's page, a block's page) or has no `catalog_node` row of its kind at
+  all, hidden or template rows included. It runs only when the latest passed
+  `catalog_sync` is of the commit the api runs, in one repeatable-read
+  transaction, so a running, failed or other commit's sync, or a failed read,
+  deletes nothing. It never judges by one reader's access, so a row someone
+  lost access to stays and shows again if access returns. A block whose page
+  still exists stays: its key was taken from the page as its reader saw it.
+  Folders stay (`saved-prune_security_test.ts`).
+- **Residual risk: the limits count stored rows.** The limits (50 pins, 500
+  items) are enforced by the database on every stored row, the ones the
+  person may not open included. So the limit is the one answer that does
+  depend on them. A person can fill their own slots on purpose, with pins of
+  their own views or saved blocks, until `pins.limit` or
+  `saved.item_limit`, and so count the rows they cannot see. Counting again
+  after a deploy's catalog sync tells them how many of the targets they lost
+  were removed for everyone: those were deleted, the hidden ones stay. With
+  one lost target, they learn which case it is. They learn nothing of what a
+  target is, only that it left the project. The same person also cannot
+  free a slot a hidden row holds, since a write that names it answers like a
+  missing item; a block that left a page that still exists keeps its slot
+  for good. Accepted: making room by deleting the rows a person may not open
+  would delete because one reader lost access, which the cleanup must never
+  do. Counting only what the person may open would need the limit out of the
+  database, which is the authority on what is valid.
 - **Writes are audited before commit.** Each change runs under a
   per-person advisory lock and records one allow row (resource kind `pin` or
   `saved`) through the audit writer's own connection before it commits; if

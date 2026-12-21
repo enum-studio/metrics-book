@@ -1,3 +1,4 @@
+import { namedReferences } from "@metrics-book/charts";
 import {
   catalogGraph,
   visibilityKey,
@@ -142,6 +143,85 @@ function textFor(graph: CatalogGraph, allowed: CatalogVisibility) {
   return graph.kept(`metric text\u0000${visibilityKey(allowed)}`, () =>
     redactionOf(metricTextParts(graph, allowed)),
   );
+}
+
+/**
+ * A metric's name by its `[[key]]` for one reader: only a metric this
+ * visibility shows and AML does not hide, in the scope of the text it is
+ * written in, preferring the text's own dataset.
+ */
+function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
+  return graph.kept(`metric names\u0000${visibilityKey(allowed)}`, () => {
+    const named = new Map<
+      string,
+      { dataset: string | null; label: string }[]
+    >();
+    for (const node of graph.visible(allowed)) {
+      if (node.kind !== "metric" || node.hidden || node.label === null)
+        continue;
+      const key = `${scopeOf(node.id)}\u0000${node.name.toLowerCase()}`;
+      named.set(key, [
+        ...(named.get(key) ?? []),
+        { dataset: node.dataset, label: node.label },
+      ]);
+    }
+    return (key: string, id: string) => {
+      // `dataset.metric` names one dataset's metric; a bare key prefers the
+      // text's own dataset. A template's full id reads as its key in words.
+      if (key.includes(":")) return undefined;
+      const dot = key.lastIndexOf(".");
+      const found = named.get(
+        `${scopeOf(id)}\u0000${key.slice(dot + 1).toLowerCase()}`,
+      );
+      if (dot >= 0)
+        return found?.find(
+          (each) =>
+            each.dataset?.toLowerCase() === key.slice(0, dot).toLowerCase(),
+        )?.label;
+      const dataset = graph.byId.get(id)?.dataset;
+      return (found?.find((each) => each.dataset === dataset) ?? found?.[0])
+        ?.label;
+    };
+  });
+}
+
+/**
+ * How much of a text short text keeps: its first sentence, as a list's
+ * summary; its first 240 characters, as an anchor; or all of it, for a text
+ * already as short as it should be.
+ */
+export type ShortCut = "sentence" | "anchor" | "whole";
+
+/** The most a summary or an anchor holds, as their schemas allow. */
+const SHORT_LIMIT = 240;
+
+/**
+ * Prose for one reader as plain short text: redacted once, on the text as
+ * stored, then cut, then each `[[key]]` read as the metric's name. Never pass
+ * it text that is already redacted: redacting "another metric" again can tell
+ * whether a hidden metric of that name exists. A name longer than its key can
+ * pass the limit, so the named text is cut again at a whole word.
+ *
+ * For a summary, an anchor or a hint people read as words; a full
+ * description keeps its links for a renderer that draws them.
+ */
+export async function shortTextFor(db: Queryable, allowed: CatalogVisibility) {
+  const graph = await catalogGraph(db);
+  const redact = textFor(graph, allowed);
+  const names = namesFor(graph, allowed);
+  return (text: string | null, id: string, cut: ShortCut = "sentence") => {
+    const shown = redact(text, id) ?? "";
+    const kept =
+      cut === "sentence"
+        ? firstSentence(shown)
+        : cut === "anchor"
+          ? shown.slice(0, SHORT_LIMIT)
+          : shown;
+    const named = namedReferences(kept, (key) => names(key, id));
+    return cut === "whole" || named.length <= SHORT_LIMIT
+      ? named
+      : `${named.slice(0, SHORT_LIMIT - 1).replace(/\s+\S*$/u, "")}…`;
+  };
 }
 
 /** Only nodes with withheld aliases need a replacement for their stored aliases. */

@@ -36,7 +36,14 @@ def read_values(folder: Path, blocks: tuple[AmlBlock, ...]) -> Values:
         document, warnings = {}, warnings + 1
     warnings += len(
         document.keys()
-        - {"defaults", "datasets", "metrics", "value_names", "value_order"}
+        - {
+            "defaults",
+            "datasets",
+            "metrics",
+            "value_names",
+            "value_order",
+            "value_descriptions",
+        }
     )
     validator = Draft202012Validator(json.loads(SCHEMA.read_text()))
     levels: dict[str, dict[str, Any]] = {}

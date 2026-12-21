@@ -9,6 +9,7 @@ import { sentence } from "../shell/text";
 import { KindLink } from "../shell/ui";
 import { inputsOf, metricRef } from "./blocks/types";
 import type { Page } from "./data";
+import { ShortText } from "../catalog/short-text";
 import { throughOf } from "./freshness";
 import { Hinted, HintsDrawn, HintText, plainHint } from "./hint";
 import { PreviewIdentity } from "./preview-context";
@@ -139,7 +140,9 @@ function Numbers({ page }: { page: Pick<Page, "header" | "sections"> }) {
                 {label ?? sentence(words(name))}
               </KindLink>
               {summary != null && summary !== "" && (
-                <p className="text-ink-secondary">{summary}</p>
+                <p className="text-ink-secondary">
+                  <ShortText text={summary} />
+                </p>
               )}
             </li>
           ))}

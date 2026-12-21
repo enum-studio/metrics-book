@@ -51,9 +51,10 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
   stocks fewer variants and warehouses: a variant is on the shelf from a few
   weeks before its first sale, and one never bought is never stocked.
 - No network access, no secrets.
-- Every resource is `write_disposition="merge"` on the primary key below,
-  with column hints for every money column (`decimal`, precision 18, scale
-  4), every exchange rate (`decimal`, precision 18, scale 6), every
+- Every resource is `write_disposition="replace"`, since every run
+  regenerates the whole history, with the primary key below and column
+  hints for every money column (`decimal`, precision 18, scale 4), every
+  exchange rate (`decimal`, precision 18, scale 6), every
   timestamp (`timestamp`, UTC) and every date (`date`).
 - No real personal data: no names, addresses or phone numbers. The one personal
   column is the invented `customers.email`, `customer_<n>@example.com`, which the

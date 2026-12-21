@@ -96,3 +96,23 @@ it("asks who may query, not who may describe, before the shell carries a name", 
     "products.category": { names },
   });
 });
+
+it("sends a field's descriptions only where its names would be sent", () => {
+  const descriptions = { gift_card: "A card that buys anything in the shop." };
+  const described = {
+    value_names: [
+      { field: "products.category", datasets: ["sales"], descriptions },
+    ],
+  };
+  expect(readableValueNames(described, rules(), new Set(["sales"]))).toEqual({
+    "products.category": { descriptions },
+  });
+  // A reader who may not query the dataset gets none.
+  expect(readableValueNames(described, rules(), new Set(["stock"]))).toEqual(
+    {},
+  );
+  // Row rules may hide one of the values, so the descriptions go with them.
+  expect(
+    readableValueNames(described, rules("sales"), new Set(["sales"])),
+  ).toEqual({});
+});

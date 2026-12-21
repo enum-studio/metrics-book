@@ -27,8 +27,8 @@ import { visibleSections } from "../services/pages.js";
 // A person's space (docs/specs/2026-12-10-your-space.md): blocks of pages
 // filed in their saved folders. A block is found again by what it reads when
 // its page is edited; a block whose page or dataset the person may no longer
-// see, or that was deleted, shows as one and the same "No longer available"
-// card, so the answer never tells the two apart; nobody else can list,
+// see, or that was deleted, is left out of every answer alike, so the answer
+// never tells the two apart; nobody else can list,
 // move, rename or remove it; and every read and change is audited.
 
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -283,25 +283,20 @@ it("adds a block with its filters, lists it at its place and finds it again afte
     block: { place: "1.1" },
   });
 
-  // Gone from the page: the "No longer available" card, which names nothing
-  // of the page, keeps its place and is still counted.
+  // Gone from the page: left out and not counted, its section kept. The row
+  // stays, since the page is still there.
   definitions.set("sales/overview", {
     ...page,
     sections: [{ blocks: [tiles(open, "orders")] }],
   });
   space = await readSpace(me);
-  expect(space.items).toEqual([
-    expect.objectContaining({
-      target: added.target,
-      folder_id: monday,
-      position: 0,
-      label: "A saved block",
-      state: "moved_or_removed",
-      href: null,
-      block: null,
-    }),
-  ]);
-  expect(space.folders.find((one) => one.id === monday)?.count).toBe(1);
+  expect(space.items).toEqual([]);
+  expect(space.folders.find((one) => one.id === monday)?.count).toBe(0);
+  const stored = await migrator.query(
+    "select 1 from saved_item where user_id=$1 and target=$2",
+    [me.id, added.target],
+  );
+  expect(stored.rowCount).toBe(1);
   const audited = await migrator.query<{ action: string; decision: string }>(
     "select action, decision from audit_event where principal_id=$1 and action='save_block'",
     [me.id],
@@ -309,7 +304,7 @@ it("adds a block with its filters, lists it at its place and finds it again afte
   expect(audited.rows).toEqual([{ action: "save_block", decision: "allow" }]);
 });
 
-it("shows a block whose page or dataset the person may no longer see as the same card as a deleted one", async () => {
+it("leaves out a block whose page or dataset the person may no longer see like a deleted one", async () => {
   const me = await person();
   const shelf = await section(me, "Shelf");
   openPages = new Set(["sales/overview", "finance/costs"]);
@@ -321,15 +316,13 @@ it("shows a block whose page or dataset the person may no longer see as the same
     return response.text();
   };
 
-  // finance/costs closed: its block is the card, at its place, counted.
+  // finance/costs closed: its block is left out, and not counted.
   openPages = new Set(["sales/overview"]);
   const pageHidden = await raw();
   const space = await readSpace(me);
   expect(space.items.map((one) => [one.state, one.label])).toEqual([
     ["ok", "Revenue"],
-    ["moved_or_removed", "A saved block"],
   ]);
-  expect(space.items[1]).toMatchObject({ href: null, block: null });
   expect(space.folders.find((one) => one.id === shelf)?.count).toBe(1);
   // Deleted from the project: byte for byte the same answer, so whether
   // finance/costs still exists cannot be watched from outside it.
@@ -439,6 +432,9 @@ it("orders, moves and renames items, and no one else can list, move, rename or r
       name: "Weekly revenue",
     }),
   );
+  // A write decides on every figure: a read that cannot have them all
+  // answers 503 rather than taking the blocks for gone.
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   space = await readSpace(me);
   expect(
     space.items.map((one) => [
@@ -512,6 +508,15 @@ it("orders, moves and renames items, and no one else can list, move, rename or r
     404,
     "saved.folder_unavailable",
   );
+  // Deleting and restoring a section with the block read exactly too.
+  const removed = z
+    .object({ undo: z.unknown() })
+    .parse(await ok(await call(me, "DELETE", `saved/folders/${second}`)));
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
+  await ok(
+    await call(me, "POST", "saved/folders/restore", { undo: removed.undo }),
+  );
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   await ok(
     await call(
       me,
@@ -519,6 +524,7 @@ it("orders, moves and renames items, and no one else can list, move, rename or r
       `saved/items?kind=block&target=${encodeURIComponent(a)}`,
     ),
   );
+  expect(blockReads.at(-1)).toEqual({ exact: true, labels: "authored" });
   expect((await readSpace(me)).items.map((one) => one.kind)).toEqual(["page"]);
 });
 

@@ -42,6 +42,7 @@ import {
   pivotPartQuery,
   type PivotCell,
 } from "./data";
+import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import "./pivot.css";
 
@@ -291,8 +292,11 @@ export function MetricPicker({
 
 /**
  * The grid: a table that scrolls sideways inside its card, its row headings
- * held at the left edge. A cell with no answer row stays empty, never 0, and
- * only numbers take a colour.
+ * held at the left edge. Narrow, as on a phone, each row is a list of its
+ * columns' values instead (pivot.css), so nothing scrolls sideways. A cell
+ * with no answer row stays empty, never 0, and only numbers take a colour.
+ * The roles are spelled out because a table drawn as a list loses them in
+ * some browsers.
  */
 export function PivotGrid({
   pivot,
@@ -330,6 +334,7 @@ export function PivotGrid({
   rowsOf?: (groups: readonly RowsFilter[]) => RowsTarget | null;
   meanings?: Meanings;
 }) {
+  const labelOf = usePageLabelOf();
   const nameOf = usePageNameOf();
   const valueNames = usePageValueNames();
   /** A cell's number, opening its rows when its labels can find them. */
@@ -426,31 +431,38 @@ export function PivotGrid({
           role="region"
           aria-label={caption}
         >
-          <table data-heat={pivot.heat ? "on" : "off"}>
+          <table role="table" data-heat={pivot.heat ? "on" : "off"}>
             <caption className="sr-only">{caption}</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="mb-pivot-corner">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col" className="mb-pivot-corner">
                   {axis(pivot.rows)}
                   {axis(pivot.columns)}
                 </th>
                 {grid.columns.map((column) => (
-                  <th key={column} scope="col">
-                    {nameOf(column, pivot.columns)}
+                  <th key={column} role="columnheader" scope="col">
+                    {labelOf(column, pivot.columns, { alone: true })}
                   </th>
                 ))}
                 {totals && (
-                  <th scope="col" className="mb-pivot-total">
+                  <th
+                    role="columnheader"
+                    scope="col"
+                    className="mb-pivot-total"
+                  >
                     Total
                   </th>
                 )}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {grid.rows.map((row) => (
-                <tr key={row}>
-                  <th scope="row">{nameOf(row, pivot.rows)}</th>
+                <tr key={row} role="row">
+                  <th role="rowheader" scope="row">
+                    {labelOf(row, pivot.rows, { alone: true })}
+                  </th>
                   {grid.columns.map((column) => {
+                    const label = nameOf(column, pivot.columns);
                     const cell = grid.cell(row, column);
                     const value = cell?.v;
                     // A cell with no answer row, or a null one, takes no heat
@@ -459,7 +471,13 @@ export function PivotGrid({
                     // its name say it is empty.
                     if (value == null)
                       return (
-                        <td key={column} data-empty="" aria-label="No value">
+                        <td
+                          key={column}
+                          role="cell"
+                          data-label={label}
+                          data-empty=""
+                          aria-label="No value"
+                        >
                           <span aria-hidden="true">-</span>
                         </td>
                       );
@@ -467,6 +485,8 @@ export function PivotGrid({
                     return (
                       <td
                         key={column}
+                        role="cell"
+                        data-label={label}
                         data-step={step ?? undefined}
                         data-text={pivotNumber(value) === null ? "" : undefined}
                       >
@@ -475,7 +495,11 @@ export function PivotGrid({
                     );
                   })}
                   {totals && (
-                    <td className="mb-pivot-total">
+                    <td
+                      role="cell"
+                      data-label="Total"
+                      className="mb-pivot-total"
+                    >
                       {number(byRow.get(row), "rows")}
                     </td>
                   )}
@@ -483,15 +507,22 @@ export function PivotGrid({
               ))}
             </tbody>
             {totals && (
-              <tfoot>
-                <tr>
-                  <th scope="row">Total</th>
+              <tfoot role="rowgroup">
+                <tr role="row">
+                  <th role="rowheader" scope="row">
+                    Total
+                  </th>
                   {grid.columns.map((column) => (
-                    <td key={column} className="mb-pivot-total">
+                    <td
+                      key={column}
+                      role="cell"
+                      data-label={nameOf(column, pivot.columns)}
+                      className="mb-pivot-total"
+                    >
                       {number(byColumn.get(column), "columns")}
                     </td>
                   ))}
-                  <td className="mb-pivot-total">
+                  <td role="cell" data-label="Total" className="mb-pivot-total">
                     {number(totals.grand[0], "grand")}
                   </td>
                 </tr>
