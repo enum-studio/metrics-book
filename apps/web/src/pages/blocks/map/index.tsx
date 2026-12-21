@@ -415,6 +415,9 @@ function PlainMap(
         inputs.compare === true && filters.comparison !== null && !answer.dated,
     }),
     heat?.note ?? "",
+    answer.points.length === 0 && (heat?.answer?.points.length ?? 0) > 0
+      ? "The heat is not shown: there are no points to lay it under."
+      : "",
   ]
     .filter(Boolean)
     .join(" ");

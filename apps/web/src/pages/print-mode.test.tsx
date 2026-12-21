@@ -4,14 +4,14 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { pageQuery, type Page } from "./data";
-import { pageFilters } from "./filters";
+import { pageFilters, type FilterSearch } from "./filters";
 import {
   cssString,
   issuedOn,
   periodText,
   printsAsDocument,
 } from "./print-mode";
-import { tableQuery } from "./blocks/table/data";
+import { tableQuery, type TableAnswer } from "./blocks/table/data";
 import { record } from "./blocks/records/fixtures";
 import { recordsQuery } from "./blocks/records/data";
 import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
@@ -225,87 +225,102 @@ it("leaves out a printed section whose blocks read nothing, and keeps one that r
   expect(document.querySelector("[data-sections-empty]")).toBeNull();
 });
 
-it("prints a section that is empty while a filter is set, as the screen shows it", async () => {
-  const narrowed = pageFilters(
-    SHELL.filters,
-    { country: "DK" },
-    { today: TODAY, weekStarts: "monday" },
+const VENUES = {
+  rows: "shop.venue",
+  columns: [
+    { metric: "child_places", dataset: "shop", hide_when_all_zero: true },
+  ],
+};
+const ZEROS = ["Harbour", "Lakeside", "Station"].map((venue) => ({
+  "shop.venue": venue,
+  child_places: 0,
+}));
+/** A statement's PDF with one table in a section named Venues. */
+const printVenues = async (
+  table: Readonly<Record<string, unknown>>,
+  answer: TableAnswer,
+  { search = {} }: { search?: FilterSearch } = {},
+) => {
+  const query = Object.entries(search).map(
+    ([name, value]) => `&${name}=${String(value)}`,
   );
-  const document_ = page(
-    { blocks: [STATEMENT] },
-    { title: "Gaps", blocks: [{ table: EMPTY }] },
+  await openAt(
+    `/pages/sales/overview?export=pdf${query.join("")}`,
+    (client) => {
+      seed(
+        page(
+          { blocks: [STATEMENT] },
+          { title: "Venues", blocks: [{ table: table as Block }] },
+        ),
+      )(client);
+      client.setQueryData(
+        tableQuery(
+          table,
+          pageFilters(SHELL.filters, search, {
+            today: TODAY,
+            weekStarts: "monday",
+          }),
+          null,
+          undefined,
+          "person:viewer",
+        ).queryKey,
+        answer,
+      );
+    },
   );
-  await openAt("/pages/sales/overview?export=pdf&country=DK", (client) => {
-    seed(document_)(client);
-    client.setQueryData(
-      tableQuery(EMPTY, narrowed, null, undefined, "person:viewer").queryKey,
-      result([], "shop.gap"),
-    );
-  });
-  const gaps = [...document.querySelectorAll(".block-stack > section")][1];
-  expect(gaps?.hasAttribute("hidden")).toBe(false);
-  expect(gaps?.querySelector("[data-empty-state]")).not.toBeNull();
-});
+  const section = [...document.querySelectorAll(".block-stack > section")][1];
+  if (section === undefined) throw new Error("no section");
+  return section;
+};
 
-it("prints a table of rows without a value as one without rows", async () => {
-  const GAPS = {
-    rows: "shop.gap",
-    columns: [{ metric: "visits", dataset: "shop" }],
-  };
-  const blank = result([{ "shop.gap": "One", visits: null }], "shop.gap");
-  const document_ = page(
-    { blocks: [STATEMENT] },
-    { title: "Gaps", blocks: [{ table: GAPS }] },
-  );
-  const gaps = () =>
-    [...document.querySelectorAll(".block-stack > section")][1];
-  await openAt("/pages/sales/overview?export=pdf", (client) => {
-    seed(document_)(client);
-    client.setQueryData(
-      tableQuery(GAPS, FILTERS, null, undefined, "person:viewer").queryKey,
-      blank,
-    );
-  });
-  expect(gaps()?.hasAttribute("hidden")).toBe(true);
-  close();
-  const narrowed = pageFilters(
-    SHELL.filters,
-    { country: "DK" },
-    { today: TODAY, weekStarts: "monday" },
-  );
-  await openAt("/pages/sales/overview?export=pdf&country=DK", (client) => {
-    seed(document_)(client);
-    client.setQueryData(
-      tableQuery(GAPS, narrowed, null, undefined, "person:viewer").queryKey,
-      blank,
-    );
-  });
-  // The heading keeps its section, so something stands under it.
-  expect(gaps()?.hasAttribute("hidden")).toBe(false);
-  expect(gaps()?.querySelector("[data-empty-state]")).not.toBeNull();
-  close();
-  // The other split may have values, so this one says it has none.
-  const split = {
-    ...GAPS,
-    splits: [
-      { rows: "shop.day", button: "Day" },
-      { rows: "shop.gap", button: "Gap" },
+it.each<[string, Readonly<Record<string, unknown>>, { search?: FilterSearch }]>(
+  [
+    ["the page's dates", VENUES, {}],
+    ["all dates", { ...VENUES, period: false }, {}],
+    ["a filter", VENUES, { search: { country: "DK" } }],
+    [
+      "a split",
+      {
+        ...VENUES,
+        splits: [
+          { rows: "shop.day", button: "Day" },
+          { rows: "shop.venue", button: "Venue" },
+        ],
+      },
+      {},
     ],
-  };
-  await openAt("/pages/sales/overview?export=pdf", (client) => {
-    seed(
-      page(
-        { blocks: [STATEMENT] },
-        { title: "Gaps", blocks: [{ table: split }] },
-      ),
-    )(client);
-    client.setQueryData(
-      tableQuery(split, FILTERS, null, undefined, "person:viewer").queryKey,
-      blank,
-    );
+  ],
+)(
+  "leaves out a table with nothing to print for %s, and never says that it has no rows",
+  async (_, table, options) => {
+    // Three venues whose only column is left out, and then no venue at all.
+    for (const rows of [ZEROS, []]) {
+      const section = await printVenues(
+        table,
+        result(rows, "shop.venue"),
+        options,
+      );
+      expect(section.hasAttribute("hidden")).toBe(true);
+      expect(text()).not.toMatch(/No rows|No data|Nothing to show/u);
+      close();
+    }
+  },
+);
+
+it("prints a table with a withheld column and no rows, with its message under the heading", async () => {
+  const section = await printVenues(VENUES, {
+    ...result([], "shop.venue"),
+    dataset: "shop",
+    withheld: [
+      {
+        dataset: "shop",
+        name: "child_places",
+        error: { status: 403, code: "masked_field_use", message: "Masked." },
+      },
+    ],
   });
-  expect(gaps()?.hasAttribute("hidden")).toBe(false);
-  expect(gaps()?.querySelector("[data-empty-state]")).not.toBeNull();
+  expect(section.hasAttribute("hidden")).toBe(false);
+  expect(section.textContent).toContain("No rows in this period.");
 });
 
 it("prints ordinary PDFs without controls, keeping the table's order, page size and links", async () => {

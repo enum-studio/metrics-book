@@ -435,12 +435,9 @@ function ReportSection({
 
 /** The page's header and sections. A page with a statement, exported as a PDF, is drawn as a printed document. */
 export function PageContent(props: ComponentProps<typeof PageBody>) {
-  const { page, exportFormat: format, filters } = props;
-  const paper = printsAsDocument(page, format);
-  const narrowed = narrowedByFilter(page, filters);
-  const state = useMemo(() => (paper ? { narrowed } : null), [paper, narrowed]);
+  const paper = printsAsDocument(props.page, props.exportFormat);
   return (
-    <PrintMode value={state}>
+    <PrintMode value={paper ? "paper" : null}>
       <PdfLayout value={props.exportFormat === "pdf"}>
         <PageBody {...props} />
       </PdfLayout>

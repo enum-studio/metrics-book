@@ -188,15 +188,20 @@ it("leaves out a map without points whose heat has no places either", async () =
   expectLeftOut();
 });
 
-it.each<[string, MapAnswer | ApiError, boolean]>([
-  ["has places", { ...POINTS, points: [PLACE] }, false],
-  ["is masked", { ...POINTS, masked: true }, true],
-  ["failed", new ApiError(503, "unavailable", "No answer"), true],
-])("keeps a map without points whose heat %s", async (_, answer, noted) => {
-  await showHeat(answer);
-  expectKept();
-  expect(passes()?.querySelector("[data-map-note]") !== null).toBe(noted);
-});
+it.each<[string, MapAnswer | ApiError, string]>([
+  ["has places", { ...POINTS, points: [PLACE] }, "there are no points"],
+  ["is masked", { ...POINTS, masked: true }, "is masked for you"],
+  ["failed", new ApiError(503, "unavailable", "No answer"), "No answer"],
+])(
+  "keeps a map without points whose heat %s, and says why it shows none",
+  async (_, answer, why) => {
+    await showHeat(answer);
+    expectKept();
+    const note = passes()?.querySelector("[data-map-note]")?.textContent;
+    expect(note).toContain("The heat is not shown: ");
+    expect(note).toContain(why);
+  },
+);
 
 it("leaves out a profit and loss without a value, and keeps one with a line withheld", async () => {
   const inputs = { lines: [{ metric: SALES }] };

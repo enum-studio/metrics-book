@@ -1169,15 +1169,20 @@ what the entity has, numbered without a gap, and names the rest in one line.
 - **The rule needs no setting.** The `statement` block already says that the page
   is one entity's report. An ordinary dashboard keeps every section: its reader
   learns where things stand, and an empty list there can be the answer.
-- **One rule serves the screen and the PDF** (`apps/web/src/pages/empty-sections.ts`).
-  A block says that it still reads or that it read nothing. A block that says
-  neither is drawn, so a failure, a refusal, a withheld value and a new kind of
-  block are all shown without a line of code.
+- **The screen and the PDF hear the same words from the blocks**
+  (`apps/web/src/pages/empty-sections.ts`). A block says that it still reads or
+  that it read nothing. A block that says neither is drawn, so a failure, a
+  refusal, a withheld value and a new kind of block are all shown without a line
+  of code.
 - **A filter other than the dates keeps every section.** The section may hold
   something without the filter, and the reader needs the message that offers to
   clear it. The dates do not count: the line says "in this period". A filter the
   page needs does not count either, since it names what the page is about. A
   table that reads all dates stays, since the line would be untrue of it.
+- **The PDF leaves out whatever has nothing to print**, under a filter and for a
+  table of all dates too. Its reader has no filter to clear. A column of zeros
+  that is left out on paper leaves a table with rows and nothing to print, and
+  "No rows" would be false of it.
 - **The page never shrinks under the reader.** On the first load a section shows
   once all above it have answered. The cost is that one slow section holds back
   those below it. After a change of dates the page changes once, when every

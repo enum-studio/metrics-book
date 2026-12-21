@@ -4,12 +4,8 @@ import { isStatement } from "./empty-sections";
 import type { ExportFormat } from "./export-formats";
 import type { Page } from "./data";
 
-/** What a page drawn as a printed document knows; null everywhere else. */
-export type PrintState = {
-  /** A filter is set, so an empty section stays and says it is empty. */
-  narrowed: boolean;
-};
-export const PrintMode = createContext<PrintState | null>(null);
+/** Whether the page is drawn as a printed document; null everywhere else. */
+export const PrintMode = createContext<"paper" | null>(null);
 export const usePrintMode = () => use(PrintMode);
 
 /** Paper layout for every PDF, independent of statement-specific row selection. */

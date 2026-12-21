@@ -89,8 +89,9 @@ const NONE: ReadonlySet<number> = new Set();
 const SHOWN: SectionsLeft = { empty: NONE, held: NONE, reading: false };
 
 /**
- * Which sections a page with a statement leaves out, one rule for the screen
- * and the PDF: every block in the section read nothing, and no filter is set.
+ * Which sections a page with a statement leaves out: those in which every block
+ * read nothing. The screen keeps one while a filter is set, as the reader may
+ * clear it; the PDF leaves out whatever has nothing to print.
  *
  * On the screen nothing moves while the page reads. The first time, sections
  * appear from the top, each once those above it have answered, so the page
@@ -124,9 +125,8 @@ export function useSectionsLeft({
   if (reports === null) return SHOWN;
   const states = sections.map((section) => sectionState(section, reports));
   const emptyAt = (at: number) =>
-    !narrowed &&
     states[at] === "empty" &&
-    (paper || Boolean(sections[at]?.title));
+    (paper || (!narrowed && Boolean(sections[at]?.title)));
   const indexes = (keep: (at: number) => boolean) =>
     new Set(sections.flatMap(({ index }, at) => (keep(at) ? [index] : [])));
   if (paper) return { ...SHOWN, empty: indexes(emptyAt) };

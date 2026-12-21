@@ -1460,7 +1460,7 @@
           "examples": [["partners.currency_code"]]
         }
       },
-      "description": "A printable entity statement. A page with a statement leaves out each titled section with nothing to show, numbers the others without a gap and names the ones left out in one line at the end. A section that failed, that the reader may not see, that is empty while a filter other than the dates is set, or whose table reads all dates stays with its message. Exported as a PDF, the page prints as a document by the same rule: its tables in order with no controls, empty columns left out, no line at the end, and the brand's statement_footer on every page.",
+      "description": "A printable entity statement. A page with a statement leaves out each titled section with nothing to show, numbers the others without a gap and names the ones left out in one line at the end. A section that failed, that the reader may not see, that is empty while a filter other than the dates is set, or whose table reads all dates stays with its message. Exported as a PDF, the page prints as a document: its tables in order with no controls, empty columns and every section with nothing to print left out, no line at the end, and the brand's statement_footer on every page.",
       "examples": [{}]
     },
     "map": {
