@@ -142,7 +142,8 @@ Run `mb check`, the light set, once on your branch. Never start a full run
 tests only what it changes, a few minutes, and gets one server run (`test-vm.sh proof`);
 never run `mb check` on a server. Tests run against real Postgres, never a mock. A skipped
 test is a failed test. Nothing is done before its area's check passes. The whole
-text is in `docs/agents/checking.md`.
+text is in `docs/agents/checking.md`. The check cache lives outside the checkout:
+never edit it to get a pass.
 
 ## This repository is public
 
@@ -170,6 +171,8 @@ what you write before you commit or push it, and leave out:
   decision goes in `docs/decisions/`, a design in `docs/specs/`.
 
 The enforcement of these rules is in `docs/agents/public-repository.md`.
+Never commit the maintainers' private list of terms, and never copy its terms
+into a file, a commit or a pull request.
 
 Found something private already pushed? Do not push a commit that quotes
 it. Tell a maintainer, who decides whether the history must be rewritten.
