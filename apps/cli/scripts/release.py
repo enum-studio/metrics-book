@@ -383,6 +383,8 @@ def checks_run(root: Path, version: str, *, run: Runner) -> dict[str, object]:
     )
     try:
         runs: list[dict[str, str]] = json.loads(listed)
+        if not isinstance(runs, list):
+            raise TypeError("a list of runs")
         on_head = sorted(
             (found for found in runs if found["headSha"] == head),
             key=lambda found: found["createdAt"],
