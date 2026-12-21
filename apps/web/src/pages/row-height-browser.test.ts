@@ -209,9 +209,12 @@ async function openPage(width = 1920, search = "") {
   if (!browser || !vite) throw new Error("Browser setup incomplete");
   const page = await browser.newPage({ viewport: { width, height: 1200 } });
   await page.goto(vite.origin + "/row-height-page" + search);
+  // The dashboard case has tiles only, no trend.
   for (const selector of search === ""
     ? READY["/row-height-page"]
-    : ["[data-block=trend] [data-line-chart] svg", "[data-kpi-tile] svg"])
+    : search.startsWith("?case=dashboard")
+      ? ["[data-kpi-tile] svg"]
+      : ["[data-block=trend] [data-line-chart] svg", "[data-kpi-tile] svg"])
     await page.locator(selector).first().waitFor({ timeout: 30_000 });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   return page;
@@ -732,8 +735,8 @@ it("keeps the line of a tile with no breakdown level with its unfolded neighbour
 }, 90_000);
 
 /**
- * The page wears the scheme and every chart on it is drawn in that scheme's
- * gridline colour: the theme's attribute is set, and each line chart has a
+ * The page wears the scheme and every trend on it is drawn in that scheme's
+ * gridline colour: the theme's attribute is set, and each trend has a
  * stroke equal to --mb-chart-grid as that scheme gives it.
  */
 const CHARTS_DRAWN = (scheme: string) => {
@@ -751,7 +754,10 @@ const CHARTS_DRAWN = (scheme: string) => {
   const grid = colour(
     getComputedStyle(root).getPropertyValue("--mb-chart-grid").trim(),
   );
-  const charts = [...document.querySelectorAll("[data-line-chart] svg")];
+  // Trends have gridlines; the tiles' sparklines have none.
+  const charts = [
+    ...document.querySelectorAll("[data-block=trend] [data-line-chart] svg"),
+  ];
   return charts.every((chart) =>
     [...chart.querySelectorAll("path, line")].some(
       (each) => getComputedStyle(each).stroke === grid,
