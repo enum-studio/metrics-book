@@ -47,17 +47,6 @@ async function open(width: number, search = "", dark = false) {
   const page = await browser.newPage({
     viewport: { width, height: width < 640 ? 812 : 1000 },
   });
-  let said = 0;
-  page.on("console", (message) => {
-    said += 1;
-    if (said <= 12) console.log("page said:", message.text().slice(0, 300));
-  });
-  page.on("requestfailed", (request) => {
-    console.log("request failed:", request.url());
-  });
-  page.on("pageerror", (error) => {
-    console.log("page failed:", error.message.slice(0, 400));
-  });
   await page.goto(`${vite.origin}${path}${search}`);
   if (dark)
     await page.evaluate(() => {
@@ -70,18 +59,7 @@ async function open(width: number, search = "", dark = false) {
 const drawing = (page: Page) =>
   page.frameLocator("[data-block=table] iframe").frameLocator("iframe");
 
-const rowsDrawn = async (page: Page) => {
-  const found = await rowsIn(page);
-  if (found.length === 0)
-    console.log(
-      "page shows:",
-      (await page.locator("body").innerText()).slice(0, 600),
-      String(await page.locator("[data-block=table]").count()) + " tables",
-      String(await page.locator("iframe").count()) + " frames",
-    );
-  return found;
-};
-const rowsIn = (page: Page) =>
+const rowsDrawn = (page: Page) =>
   drawing(page)
     .locator("[data-row]")
     .evaluateAll((rows) =>
@@ -91,9 +69,24 @@ const rowsIn = (page: Page) =>
       ]),
     );
 
+/** Waits for the drawing's rows; the first load of the app's modules is slow. */
+async function drawn(page: Page, count = 6) {
+  try {
+    await expect
+      .poll(async () => (await rowsDrawn(page)).length, { timeout: 90_000 })
+      .toBe(count);
+  } catch (error) {
+    console.log(
+      "page shows:",
+      (await page.locator("body").innerText()).slice(0, 800),
+    );
+    throw error;
+  }
+}
+
 it("draws the table's rows in its order, each number as the table writes it", async () => {
   const page = await open(1280);
-  await expect.poll(() => rowsDrawn(page)).toHaveLength(6);
+  await drawn(page);
   const rows = (await rowsDrawn(page)).map(([name]) => name);
   // A metric opens high to low.
   expect(rows).toEqual([
@@ -117,20 +110,22 @@ it("draws the table's rows in its order, each number as the table writes it", as
       .getAttribute("title"),
   ).toBe("What shops sold after returns, without VAT.");
   await page.close();
-});
+}, 120_000);
 
 it("draws the reader's sort, in the table's order", async () => {
   const page = await open(
     1280,
     "?table.0.0.sort=return_rate&table.0.0.direction=desc",
   );
-  await expect.poll(() => rowsDrawn(page)).toHaveLength(6);
+  await drawn(page);
   expect((await rowsDrawn(page)).map(([name]) => name)[0]).toBe("Fjord Supply");
   await expect
-    .poll(() => drawing(page).locator("body").getAttribute("data-sorted"))
+    .poll(() => drawing(page).locator("body").getAttribute("data-sorted"), {
+      timeout: 30_000,
+    })
     .toBe("return_rate desc");
   await page.close();
-});
+}, 120_000);
 
 it.skipIf(SHOTS === undefined)(
   "is shot at 1920 and 375, in light and dark",
@@ -140,7 +135,7 @@ it.skipIf(SHOTS === undefined)(
     for (const width of [1920, 375])
       for (const dark of [false, true]) {
         const page = await open(width, "", dark);
-        await expect.poll(() => rowsDrawn(page)).toHaveLength(6);
+        await drawn(page);
         // The frame takes the height of what it drew before the picture.
         await page.waitForTimeout(2000);
         await page.screenshot({
