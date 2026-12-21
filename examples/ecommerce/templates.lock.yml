@@ -22,7 +22,7 @@ templates:
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: 2fe1e7ae4296b0700d4be812660d7676151772b9fb5d152dcff24393eb3c9668
       pages/management/area/[city].yml: 60bf9d08a3f4aae490b544c3a6845da176298dee28101e0c4259f4987d636ae9
-      pages/management/areas.yml: 40d5452711ee3023458395ca8ab3d292a0597405988bfd24eac0e0ab4191ecb5
+      pages/management/areas.yml: a7121d89c86f2f64980fb85f1e4f007d3c17bf5320039d6e5f50f12fb9b14cab
       pages/management/funnel.yml: ebd85c818468f3c46ab177f07a50e975199b5b05def085236fb20bfacd2633db
       pages/management/overview.yml: c37ff131ca41b258c916c1282fbb9e303d079af5af965c714b595d3c15f38f52
       pages/management/profit.yml: 44008da85026faeca2a4ff907e94b8ab80bf74d46a2fc041f0767baa72182c66

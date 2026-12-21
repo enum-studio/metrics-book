@@ -176,7 +176,7 @@ const show = async (
   const inputs = {
     ...INPUTS,
     ...(opens === undefined ? {} : { opens }),
-    ...(mix === undefined ? {} : { mix: MIX }),
+    ...(mix === undefined ? {} : { mix: MIX, category: undefined }),
   };
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
@@ -553,6 +553,12 @@ const mixed = (masked = false): MixAnswer => ({
 
 it("shows what each place has more of, and every part's difference in an open one", async () => {
   await show(VISITED, { mix: mixed() });
+  // A few choices on a map without types stand as buttons on it.
+  expect(
+    [...document.querySelectorAll(".city-switch button")].map(
+      ({ textContent }) => textContent,
+    ),
+  ).toEqual(["Number of store visits", "Store rating", "Buys more of"]);
   await press("Buys more of");
   expect(map.last?.points.map(({ key, category }) => [key, category])).toEqual([
     ["1", "shoes"],

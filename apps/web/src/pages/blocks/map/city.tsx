@@ -154,6 +154,8 @@ export type CityProps = {
   /** Places drawn as heat under the points, and its switch; null when the map has none. */
   heat?: CityHeat | null;
   actions: ReactNode;
+  /** The metrics stand as buttons on the map, not only under Sort by. */
+  switches?: boolean;
   /** What a point is made of, drawn above its page; null when the map has no mix. */
   mix?: ((point: MapPoint) => ReactNode) | null;
   /** The page a point opens, drawn in the panel; null when points open nothing. */
@@ -190,6 +192,7 @@ export function City({
   notes,
   heat = null,
   actions,
+  switches = false,
   mix = null,
   page,
   still,
@@ -443,6 +446,23 @@ export function City({
           }}
         />
       </label>
+      {switches && (
+        <div className="city-switch" role="group" aria-label="Show">
+          {metrics.map(({ value, name, meaning }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={value === chosen}
+              title={meaning?.text}
+              onClick={() => {
+                onMetric(value);
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {/* The heat's switch comes before the types, so a narrow bar shows it. */}
       {heatSwitch}
       {kinds.length > 1 && (

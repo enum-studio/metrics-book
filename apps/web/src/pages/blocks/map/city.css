@@ -280,6 +280,32 @@
 .city[data-folded] .city-bar {
   left: var(--space-2);
 }
+/* What the map shows, one of a few: the same shape as the place beside it. */
+.city-switch {
+  display: flex;
+  flex: none;
+  height: 36px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--mb-surface-raised, var(--mb-surface));
+  box-shadow: var(--shadow-float);
+}
+.city-switch button {
+  padding-inline: 12px;
+  border-radius: var(--radius-pill);
+  color: var(--mb-ink-secondary);
+  cursor: pointer;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.city-switch button:hover {
+  background: var(--mb-sunken);
+  color: var(--mb-ink);
+}
+.city-switch button[aria-pressed="true"] {
+  background: var(--mb-accent);
+  color: var(--mb-accent-ink);
+}
 .city-chips {
   display: flex;
   flex: none;
