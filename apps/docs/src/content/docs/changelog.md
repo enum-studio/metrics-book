@@ -28,8 +28,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
   the filter chips say them, and the period with its comparison. It is drawn on the
   server as you, as a PDF is, so a masked value stays masked in the picture.
   It shows the block as you have it: the metric you chose, the chart or the table, a
-  table's sort, search and page, open breakdowns and closed groups. A block without
-  numbers, such as an equation or a drawing without `mb.csv`, offers the image alone.
+  table's sort, search and page, open breakdowns and closed groups. A table, pivot or
+  statement with more columns than fit is drawn as wide as its columns. A block without
+  numbers, such as a drawing without `mb.csv`, offers the image alone. A guide's blocks,
+  such as `equation` and `bridge`, have no picture.
 - The api takes `format: png` with `block`, `width` (160 to 2000),
   `theme` and an optional `window_width` (320 to 4000), the window the block is laid
   out in. How a reader has the block goes in `filters`, such as `trend.0.1.metric` or

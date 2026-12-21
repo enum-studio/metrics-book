@@ -1,4 +1,5 @@
 import type * as apiClient from "../../api/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -61,7 +62,7 @@ function show(
   root ??= createRoot(document.body.appendChild(document.createElement("div")));
   const page = { csv, exports } as Page;
   // As the page's content offers it: only a block the page lets out as png.
-  const picture = picturable(page, {})
+  const picture = picturable(page, "kpi_tiles", {})
     ? { place: "0.1", name: "Visits" }
     : undefined;
   act(() => {
@@ -381,7 +382,9 @@ it.each(["service_account", "person"] as const)(
             <BlockCsv name="Visits" inputs={{}}>
               <CsvLines headings={["metric"]} lines={[["Visits"]]} />
             </BlockCsv>
-            <DownloadCsv csv="/api/v1/query-results/stored.csv" />
+            <QueryClientProvider client={new QueryClient()}>
+              <DownloadCsv csv="/api/v1/query-results/stored.csv" />
+            </QueryClientProvider>
           </PreviewIdentity.Provider>
         </PageDefinition.Provider>,
       );

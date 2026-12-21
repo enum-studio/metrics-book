@@ -933,8 +933,9 @@ it("queues three of six file exports one person asks for at once", async () => {
 });
 
 it("keeps how a picture's reader has the block, and its renderer reads the page so", async () => {
+  const session = await signIn(fixture.built, ["viewer", "finance_viewer"]);
   const other = {
-    dataset: RULE.metric.dataset,
+    dataset: "ecommerce_profit",
     metric: "total_cost_of_goods_sold_excl_vat",
   };
   await withBlocks(
@@ -953,7 +954,7 @@ it("keeps how a picture's reader has the block, and its renderer reads the page 
           "trend.0.1.view": ["table"],
           "trend.0.1.metric": [`${RULE.metric.dataset}.${RULE.metric.metric}`],
         },
-        cookie,
+        session,
         { block: "0.1", width: 560, theme: "light" },
       );
       const { rows } = await migrator.query<{ filters: unknown }>(

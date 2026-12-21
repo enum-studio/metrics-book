@@ -12,6 +12,26 @@ import { statementLines } from "@metrics-book/charts/profit-and-loss";
 
 type Inputs = Readonly<Record<string, unknown>>;
 
+/** A guide's figures: they show the guide's own period, not the page's. */
+export const GUIDE_FIGURES: readonly string[] = [
+  "equation",
+  "bridge",
+  "drivers",
+  "metric_card",
+  "areas",
+  "metrics",
+  "metric_list",
+];
+/** A guide's own words and word tables. */
+export const GUIDE_WORDS: readonly string[] = ["prose", "glossary", "naming"];
+
+/**
+ * Whether a block of this kind can be a picture of its own. A guide's blocks
+ * cannot: they read as part of the text around them.
+ */
+export const drawnAlone = (kind: string) =>
+  !GUIDE_FIGURES.includes(kind) && !GUIDE_WORDS.includes(kind);
+
 /**
  * What a reader may choose: one of the values the block's own definition
  * offers, several of them, or, where only the data knows them, any text of

@@ -1,3 +1,4 @@
+import { drawnAlone } from "@metrics-book/charts/block-view";
 import { createContext, useContext, type ReactNode } from "react";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
@@ -89,9 +90,14 @@ export const PicturedBlock = createContext<PicturedBlock | undefined>(
   undefined,
 );
 
-/** Whether the page and the block both list png among their exports. */
-export function picturable(page: Page | undefined, inputs: unknown) {
-  if (page === undefined || !page.exports.includes("png")) return false;
+/** Whether a block of this kind can be a picture, and the page and the block both list png among their exports. */
+export function picturable(
+  page: Page | undefined,
+  kind: string,
+  inputs: unknown,
+) {
+  if (page === undefined || !page.exports.includes("png") || !drawnAlone(kind))
+    return false;
   const own = inputsOf(inputs).exports;
   return own === undefined
     ? true

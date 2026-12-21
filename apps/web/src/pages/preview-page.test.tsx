@@ -173,15 +173,19 @@ async function draw(
   sections: Page["sections"],
   parameters: { block: string; width?: number; filters?: FilterSearch },
   lines: string,
+  /** What a query of a block's own is answered; without it, no block may ask one. */
+  own?: (aql: string) => object,
 ) {
-  served.answer = (request) => {
+  served.answer = async (request) => {
     const path = new URL(request.url).pathname;
+    if (own !== undefined && path === "/api/v1/query") {
+      const { aql } = (await request.json()) as { aql: string };
+      return Response.json({ masked_fields: [], ...own(aql) });
+    }
     if (path !== READ) throw new Error(`The preview asked for ${path}`);
-    return Promise.resolve(
-      new Response(lines + line({ done: true, queries: 1, timings: [] }), {
-        headers: { "content-type": "application/x-ndjson" },
-      }),
-    );
+    return new Response(lines + line({ done: true, queries: 1, timings: [] }), {
+      headers: { "content-type": "application/x-ndjson" },
+    });
   };
   const items = {
     "shop.net_sales": { ...DESCRIBED, label: "Net sales" },
@@ -286,9 +290,54 @@ it("draws a block's picture alone in its frame, with its title and the words of 
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
 });
 
+it("draws a picture as wide as the columns a reader would scroll to", async () => {
+  let resized: () => void = () => undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const style = document.head.appendChild(document.createElement("style"));
+  style.textContent = "[data-kpi-value] { overflow-x: auto }";
+  const wide = vi
+    .spyOn(Element.prototype, "scrollWidth", "get")
+    .mockReturnValue(543);
+  const seen = vi
+    .spyOn(Element.prototype, "clientWidth", "get")
+    .mockReturnValue(343);
+  try {
+    await draw(
+      [{ blocks: [{ kpi_tiles: { metrics: [SALES] } }] }],
+      { block: "0.0", width: 343 },
+      line({ block: "0.0", part: "tile:0:current", answer: answer(1200) }) +
+        line({ block: "0.0", part: "tile:0:comparison", answer: answer(1000) }),
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-kpi-value]")).not.toBeNull();
+    });
+    const frame = () =>
+      document.querySelector<HTMLElement>("[data-picture-frame]")?.style.width;
+    act(resized);
+    expect(frame()).toBe("591px");
+    // What does not follow the frame widens it once, not without end.
+    act(resized);
+    expect(frame()).toBe("591px");
+  } finally {
+    wide.mockRestore();
+    seen.mockRestore();
+    style.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 const ORDERS = { dataset: "shop", metric: "orders" };
 
-it("keeps a picture's frame outside the tiles' grid, whose rules count its own blocks", async () => {
+it("draws tiles' picture as one row of the kit, in one frame under its section's title", async () => {
   await draw(
     [
       {
@@ -317,12 +366,12 @@ it("keeps a picture's frame outside the tiles' grid, whose rules count its own b
     expect(document.querySelectorAll("[data-kpi-value]")).toHaveLength(3);
   });
   expect(document.querySelectorAll("[data-picture-frame]")).toHaveLength(1);
-  // Three tiles lead with a full one by this rule (dashboard.css).
+  // Three tiles lead with a full one by the kit's rule, which counts the
+  // row's own tiles; no picture has the dashboard's grid.
   expect(
-    document.querySelector(
-      '[data-picture-frame] > .dashboard-metrics[data-metric-count="3"] > [data-block]:first-child .mb-kpi',
-    ),
-  ).not.toBeNull();
+    document.querySelectorAll("[data-picture-frame] .mb-kpi-row > .mb-kpi"),
+  ).toHaveLength(3);
+  expect(document.querySelector(".dashboard-metrics")).toBeNull();
   expect(
     document.querySelector("[data-picture-header]")?.textContent,
   ).toContain("Headline");
@@ -357,21 +406,13 @@ it("draws a trend's picture with the metric and the table its reader chose", asy
         "trend.0.0.view": ["table"],
       },
     },
-    [111, 222]
-      .map(
-        (value, index) =>
-          line({
-            block: "0.0",
-            part: `trend:${String(index)}:current`,
-            answer: points(value),
-          }) +
-          line({
-            block: "0.0",
-            part: `trend:${String(index)}:comparison`,
-            answer: points(1),
-          }),
-      )
-      .join(""),
+    // The page read answers a trend's first metric alone.
+    line({ block: "0.0", part: "trend:0:current", answer: points(111) }) +
+      line({ block: "0.0", part: "trend:0:comparison", answer: points(1) }),
+    (aql) => {
+      expect(aql).toContain("orders");
+      return points(222);
+    },
   );
   await vi.waitFor(() => {
     expect(document.querySelector("table")?.textContent).toContain("222");

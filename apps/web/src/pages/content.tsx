@@ -1,9 +1,11 @@
 import { valueName } from "@metrics-book/charts";
+import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
 import {
   Fragment,
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useId,
   useState,
@@ -93,21 +95,9 @@ const saidAbove = (
 type SectionBlock = { name: string; inputs: unknown; index: number };
 
 /** A guide's figures the app draws: each sits on the prose's grey panel. */
-export const GUIDE_PANEL_BLOCKS: ReadonlySet<string> = new Set([
-  "equation",
-  "bridge",
-  "drivers",
-  "metric_card",
-  "areas",
-  "metrics",
-  "metric_list",
-]);
+export const GUIDE_PANEL_BLOCKS: ReadonlySet<string> = new Set(GUIDE_FIGURES);
 /** A guide's blocks that read as the prose itself: its text and its tables. */
-export const GUIDE_PROSE_BLOCKS: ReadonlySet<string> = new Set([
-  "prose",
-  "glossary",
-  "naming",
-]);
+export const GUIDE_PROSE_BLOCKS: ReadonlySet<string> = new Set(GUIDE_WORDS);
 
 /**
  * How a block sits in a guide's prose: a figure on the panel, text in the
@@ -234,11 +224,19 @@ function PictureHeader({
   );
 }
 
+/** How many pixels of the widest thing in `frame` that scrolls sideways are out of sight. */
+const scrolledAway = (frame: HTMLElement) =>
+  Math.max(
+    0,
+    ...[...frame.querySelectorAll<HTMLElement>("*")]
+      .filter((each) => /auto|scroll/u.test(getComputedStyle(each).overflowX))
+      .map((each) => each.scrollWidth - each.clientWidth),
+  );
+
 /**
  * The element the renderer takes for a block's picture: the block at its own
  * width in a margin, so no rule of the page or the block has a say in either.
- * On a page on screen and in every other file, what it holds alone. Tiles in a
- * dashboard's grid take it around the grid, whose rows count its own children.
+ * On a page on screen and in every other file, what it holds alone.
  */
 function PictureFrame({
   title,
@@ -248,12 +246,32 @@ function PictureFrame({
   children: ReactNode;
 }) {
   const picture = useContext(PictureSheet);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const [hidden, setHidden] = useState(0);
+  // A picture does not scroll, so one of a table, a pivot or a statement with
+  // more columns than fit is as wide as its columns.
+  useEffect(() => {
+    if (frame === null || !("ResizeObserver" in window)) return;
+    let last = 0;
+    const observer = new ResizeObserver(() => {
+      const left = scrolledAway(frame);
+      // As much out of sight as before: it does not follow the frame.
+      if (left === last) return;
+      last = left;
+      setHidden((wider) => wider + left);
+    });
+    observer.observe(frame);
+    return () => {
+      observer.disconnect();
+    };
+  }, [frame]);
   if (picture === undefined) return children;
   return (
     <div
+      ref={setFrame}
       data-picture-frame
       className="col-span-full"
-      style={{ width: picture.width + 2 * PICTURE_MARGIN }}
+      style={{ width: picture.width + hidden + 2 * PICTURE_MARGIN }}
     >
       <PictureHeader title={title} words={picture.words} />
       {children}
@@ -300,7 +318,6 @@ function PageBlock({
   const controls = useContext(BlockControls);
   const control =
     controls === undefined || id === undefined ? null : controls(id, name);
-  const inGrid = useContext(DashboardTiles);
   const sectionTitle = useContext(PictureSection);
   // Tiles that draw their own title show it once, not again above them.
   const heading = ownHint
@@ -340,8 +357,7 @@ function PageBlock({
               name={typeof title === "string" ? title : readable(name)}
               inputs={blockInputs}
               picture={
-                // Prose is the page's own words, not a figure to carry off.
-                id !== undefined && name !== "prose" && picturable(page, inputs)
+                id !== undefined && picturable(page, name, inputs)
                   ? {
                       place: id,
                       name: typeof title === "string" ? title : readable(name),
@@ -358,7 +374,7 @@ function PageBlock({
       )}
     </div>
   );
-  return inGrid ? drawn : <PictureFrame title={heading}>{drawn}</PictureFrame>;
+  return <PictureFrame title={heading}>{drawn}</PictureFrame>;
 }
 
 /** The sections whose breakdowns the reader unfolded, so they stay so until the app is reloaded. */
@@ -677,7 +693,11 @@ function PageBody({
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
   // Dates as the filter bar writes them: "1 Jan – 20 Dec 2026".
-  const { data: brand } = useQuery(brandQuery);
+  // Only a file says them, so only a file asks for the brand's date words.
+  const { data: brand } = useQuery({
+    ...brandQuery,
+    enabled: exportFormat !== undefined,
+  });
   const dateWords = (start: string, end: string) =>
     periodText(start, end, brand?.locale ?? "en-GB", "short");
   const filterWords = [
@@ -900,7 +920,7 @@ function PageBody({
                               const gridPicture =
                                 alone !== undefined &&
                                 others.length === 0 &&
-                                picturable(page, alone.inputs)
+                                picturable(page, alone.name, alone.inputs)
                                   ? {
                                       place: `${String(section.index)}.${String(alone.index)}`,
                                       name: section.title ?? "Numbers",
@@ -915,24 +935,14 @@ function PageBody({
                                   picture={gridPicture}
                                   className="col-span-full -mb-2"
                                 >
-                                  <PictureFrame
-                                    title={
-                                      // Tiles draw a title of their own.
-                                      inputsOf(alone?.inputs).title ===
-                                      undefined
-                                        ? section.title
-                                        : undefined
-                                    }
+                                  <div
+                                    data-metric-count={row.metrics}
+                                    className="dashboard-metrics col-span-full"
                                   >
-                                    <div
-                                      data-metric-count={row.metrics}
-                                      className="dashboard-metrics col-span-full"
-                                    >
-                                      <DashboardTiles.Provider value={true}>
-                                        {rendered}
-                                      </DashboardTiles.Provider>
-                                    </div>
-                                  </PictureFrame>
+                                    <DashboardTiles.Provider value={true}>
+                                      {rendered}
+                                    </DashboardTiles.Provider>
+                                  </div>
                                 </BlockCsv>
                               ) : (
                                 rendered

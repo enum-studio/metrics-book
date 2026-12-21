@@ -70,9 +70,7 @@ describe("the address a file is drawn at", () => {
       expect(error).toMatchObject({
         code: "pages.filters_too_long",
         message: "The filters are too long for a picture.",
-        detail: {
-          suggestion: "Choose fewer filter values, or download the CSV.",
-        },
+        suggestion: "Choose fewer filter values, or download the CSV.",
       });
     }
   });

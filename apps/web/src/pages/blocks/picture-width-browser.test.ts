@@ -42,7 +42,17 @@ beforeAll(async () => {
     },
   });
   browser = await chromium.launch();
-}, 60_000);
+  // Each page's code is compiled on its first visit, which no test should pay.
+  for (const first of [path, `${framePath}?kind=guide&width=560`]) {
+    const page = await browser.newPage();
+    await page.goto(`${vite.origin}${first}`);
+    await page
+      .locator("[data-block-id]")
+      .first()
+      .waitFor({ state: "attached" });
+    await page.close();
+  }
+}, 120_000);
 afterAll(async () => {
   await browser?.close();
   await vite?.close();

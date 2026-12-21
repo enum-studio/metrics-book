@@ -1,5 +1,6 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -801,6 +802,50 @@ it("refuses a picture without a theme, and a theme that is neither light nor dar
   expect(sepia.status).toBe(400);
   expect(await sepia.json()).toMatchObject({ error: "invalid_input" });
 });
+
+// One list, whatever page the block stands on: a guide's figures and words.
+it.each([...GUIDE_FIGURES, ...GUIDE_WORDS])(
+  "refuses a picture of a %s block, and audits the denial",
+  async (kind) => {
+    const page = pages.pages.find(({ path }) => path === "sales/pictures");
+    if (page === undefined) throw new Error("Missing test page");
+    const { sections } = page;
+    const inputs = {
+      metric: RULE.metric,
+      metrics: [RULE.metric],
+      text: "Public prose",
+      exports: ["png" as const],
+    };
+    page.sections = [{ blocks: [{ [kind]: inputs }] }];
+    try {
+      const { app } = application();
+      const denials = async () =>
+        Number(
+          (
+            await migrator.query<{ count: string }>(
+              "select count(*) from audit_event where action='export' and decision='deny' and resource_id='page:sales/pictures' and status='pages.export_block_left_out'",
+            )
+          ).rows[0]?.count,
+        );
+      const before = await denials();
+      const refused = await picture(app, {
+        format: "png",
+        block: "0.0",
+        width: 900,
+        theme: "light",
+      });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        error: "pages.export_block_left_out",
+        field: "block",
+        value: "0.0",
+      });
+      expect(await denials()).toBe(before + 1);
+    } finally {
+      page.sections = sections;
+    }
+  },
+);
 
 it("refuses a picture of a block the reader may not query, and one of a page without png", async () => {
   const policy = startCerbosPolicy({

@@ -145,6 +145,7 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/table-breakdown", "services/page-asks.ts", "tableBreakdownQueries"],
     // What a block offers its reader, against what a picture names. Text in, text out.
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOf"],
+    ["@metrics-book/charts/block-view", "services/page-exports.ts", "drawnAlone"],
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOffer"],
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "offersView"],
     ["@metrics-book/charts/page-queries", "packages/charts/src/block-view.ts", "columnsOf"],

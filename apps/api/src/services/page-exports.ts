@@ -18,6 +18,7 @@ import {
   withBlockChoices,
   type Range,
 } from "@metrics-book/charts/page-filters";
+import { drawnAlone } from "@metrics-book/charts/block-view";
 import { pageExport } from "../db/schema.js";
 import { randomUUID } from "node:crypto";
 import type { Authorizer } from "../access/authorize.js";
@@ -195,12 +196,13 @@ const pictured = (
     ),
   );
 
-/** Whether a PNG may draw this block: its exports allow it and the reader may query what it reads. */
+/** Whether a PNG may draw this block: it is no guide block, its exports allow it and the reader may query what it reads. */
 const blockPictured = (
   block: Sections[number]["blocks"][number],
   exports: readonly string[],
   allowed: ReadonlySet<string>,
 ) =>
+  Object.keys(block).every((kind) => drawnAlone(kind)) &&
   (Object.values(block)[0]?.exports ?? exports).includes("png") &&
   readDatasets(block).every((dataset) => allowed.has(dataset));
 
@@ -212,7 +214,7 @@ const placesSuggestion = (places: readonly string[]) =>
     ? `Use one of ${places.join(", ")}.`
     : "No block of this page can be downloaded as a picture; export the page as a PDF.";
 
-/** A block the picture may not draw: its exports leave png out, or it reads data the reader may not query. */
+/** A block the picture may not draw: a guide's, one whose exports leave png out, or one that reads data the reader may not query. */
 const leftOut = (place: string, suggestion: string) =>
   new ServiceError(
     403,
@@ -222,7 +224,7 @@ const leftOut = (place: string, suggestion: string) =>
     {
       field: "block",
       value: place,
-      rule: "A picture draws a block whose exports, or else its page's, list png, and only from data you may query.",
+      rule: "A picture draws a block whose exports, or else its page's, list png, never a guide's text or figures, and only from data you may query.",
       suggestion,
     },
   );
