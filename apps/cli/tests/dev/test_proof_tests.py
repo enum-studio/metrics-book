@@ -269,3 +269,31 @@ def test_a_skip_under_xdist_is_found() -> None:
     proof_tests.run_group([sys.executable, "-c", code], lambda _: None, skipped=skipped)
 
     assert [line.split("::")[0].split()[-1] for line in skipped] == ["a/b.py", "a/b.py"]
+
+
+@pytest.mark.parametrize("named_status", [0, 1])
+def test_the_named_files_run_first_and_a_failure_there_stops_the_proof(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    named_status: int,
+) -> None:
+    named = "apps/cli/tests/z_test.py"
+    security = "apps/cli/tests/a_security_test.py"
+    tracked_repo(tmp_path, {named: "x\n", security: "x\n"})
+    calls: list[list[str]] = []
+
+    def fake(command: list[str], *_: object, **__: object) -> int:
+        calls.append(command)
+        return named_status if named in command else 0
+
+    monkeypatch.setattr(proof_tests, "run_group", fake)
+    monkeypatch.chdir(tmp_path)
+
+    status = proof_tests.main(["--areas", "apps/cli", named])
+
+    ran = [[part for part in call if part.endswith("_test.py")] for call in calls]
+    assert status == named_status
+    assert ran == ([[named]] if named_status else [[named], [security]])
+    stopped = "stopped before the 1 security test files" in capsys.readouterr().out
+    assert stopped == bool(named_status)

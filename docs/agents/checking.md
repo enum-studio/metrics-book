@@ -160,10 +160,11 @@ A pull request gets one server run, `test-vm.sh proof --tests SHA --areas A
 FILE...`, stopped after 10 minutes (`--minutes N` sets up to 60); merging `main`
 is no reason for another unless it conflicted in your own code. It refuses, before
 running anything, a file that is not a tracked test file, an area it does not know
-and a run with nothing in it. It runs the files and the security tests of the
-areas, one call for each suite root, because `stack/e2e` and `stack/tests` cannot
-share a pytest call. The log names every test as it starts, and a call quiet for 3
-minutes says so with its last line. A skipped test fails the proof and is listed.
+and a run with nothing in it. It runs the files first and stops there when one
+fails, then runs the security tests of the areas. Each suite root gets its own
+call, because `stack/e2e` and `stack/tests` cannot share a pytest call. The log
+names every test, and a call quiet for 3 minutes says so with its last line. A
+skipped test fails the proof and is listed.
 `proof SHA -- CMD` still works: name the test files in the command, as a folder or
 a script hides what runs. The run's `receipt:` line says the files named and the
 minutes used against the limit. A branch proof is not the full

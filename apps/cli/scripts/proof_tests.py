@@ -6,12 +6,15 @@
 
 stack/dev/test-vm.sh proof --tests starts this in the clone. It adds the
 security test files of the areas it is given by release.py's own rule, and
-never leaves one out. It then runs the files in groups, one call each, because
-some groups cannot share one pytest call: stack/e2e's conftest stops a call
-that also collects stack/tests. Python files run with pytest -v -n 2, the form
-the release uses for the security files, so a proof is no slower than the gate
-it prepares for; the log names every test, and when a group is quiet for 180
-seconds it says so, with the last line, long before the proof's time limit.
+never leaves one out. The named files run first, and a failure there stops the
+proof before the security files, which can take most of an hour. Each part runs
+in groups, one call each, because some groups cannot share one pytest call:
+stack/e2e's conftest stops a call that also collects stack/tests.
+
+Python files run with pytest -v -n 2, the form the release uses for the security
+files, so a proof is no slower than the gate it prepares for. The log names every
+test, and when a group is quiet for 180 seconds it says so, with the last line,
+long before the proof's time limit.
 
 It refuses, with exit 2 and before running anything, a file that is not a tracked
 test file, an area it does not know and a run with nothing in it, so a green
@@ -194,8 +197,9 @@ def main(argv: list[str]) -> int:
         if options.areas:
             check_areas(root, options.areas)
         extra = floor_files(root, options.areas) if options.areas else []
-        wanted = sorted({*options.files, *extra})
-        if not wanted:
+        named = sorted(set(options.files))
+        floor = sorted(set(extra) - set(named))
+        if not named and not floor:
             raise RefusedError(
                 "no test file named and no security test file in the areas"
             )
@@ -214,17 +218,24 @@ def main(argv: list[str]) -> int:
     outcome = 0
     report: list[str] = []
     skipped: list[str] = []
-    for (kind, where), files in groups(wanted).items():
-        say(f"== {kind} {where}: {len(files)} files")
-        before = len(skipped)
-        started = time.monotonic()
-        status = run_group(command_of(kind, where, files), say, skipped=skipped)
-        seconds = int(time.monotonic() - started)
-        report.append(
-            f"{kind} {where}: exit {status}, {len(files)} files, "
-            f"{len(skipped) - before} skipped, {seconds} s"
-        )
-        outcome = outcome or status
+    for part in (named, floor):
+        if part and (outcome or skipped):
+            say(
+                f"stopped before the {len(floor)} security test files of the "
+                "areas: a named test failed or was skipped"
+            )
+            break
+        for (kind, where), files in groups(part).items():
+            say(f"== {kind} {where}: {len(files)} files")
+            before = len(skipped)
+            started = time.monotonic()
+            status = run_group(command_of(kind, where, files), say, skipped=skipped)
+            seconds = int(time.monotonic() - started)
+            report.append(
+                f"{kind} {where}: exit {status}, {len(files)} files, "
+                f"{len(skipped) - before} skipped, {seconds} s"
+            )
+            outcome = outcome or status
     say("groups: " + "; ".join(report))
     if skipped:
         say(f"{len(skipped)} skipped; a skipped test is a failed test:")
