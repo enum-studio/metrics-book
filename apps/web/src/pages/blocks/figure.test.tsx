@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it } from "vitest";
 import { formatDifference } from "@metrics-book/charts";
-import { gridValue } from "../../charts/compact-value";
+import { gridValue, shortColumn } from "../../charts/compact-value";
 import { useDialogs } from "../../shell/dialog-test";
 import { pageQuery } from "../data";
 import { pageFilters } from "../filters";
@@ -15,6 +15,8 @@ import { tableQuery } from "./table/data";
 useDialogs();
 afterEach(close);
 
+// A block's inputs as the page answer carries them: JSON values.
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 const BRAND = { locale: "en-US", currency: "EUR" };
 const AED = "[$AED] #,##0";
 const plain = (text: string | null) => text?.replaceAll("\u00a0", " ") ?? null;
@@ -25,13 +27,28 @@ it.each([
   [678_190, "AED 678K"],
   [63_034, "AED 63K"],
   [-12_868, "-AED 12.9K"],
-  [999_960, "AED 1M"],
-  // Below 10,000 the number stands in full.
-  [9_999, null],
-  [3_286, null],
+  // One way of writing down a column, so 9,870 is not beside 12.3K.
+  [9_870, "AED 9.87K"],
+  [3_286, "AED 3.29K"],
+  // No longer in full than short.
+  [999, null],
   [0, null],
-])("writes %d of a grid as %s", (value, expected) => {
+])("writes %d of a short column as %s", (value, expected) => {
   expect(plain(gridValue(value, AED, BRAND))).toBe(expected);
+});
+
+it.each([
+  ["an amount", ["unit:money", "rollup:sum"], true],
+  ["a distinct count", ["unit:count", "rollup:distinct"], true],
+  ["a price per visit", ["unit:money", "rollup:ratio"], false],
+  ["an average", ["unit:money", "rollup:average"], false],
+  ["a rate", ["unit:rate", "rollup:ratio"], false],
+  ["a count of days", ["unit:duration", "rollup:sum"], false],
+  ["a metric that does not say its kind", [], false],
+])("shortens a column of %s: %s", (_, tags, expected) => {
+  expect(shortColumn(tags, [null, "12000.5", 3])).toBe(expected);
+  // Its largest number decides, and none here is large.
+  expect(shortColumn(tags, [null, 9_999, -3])).toBe(false);
 });
 
 it("shortens a change without its sign, which its arrow says", () => {
@@ -61,12 +78,14 @@ it("draws the short number on the page and the full one in every file", () => {
     expect(renderToStaticMarkup(file)).toBe("9,025,535");
 });
 
-it("shortens a table's cells, change and total, and shows them in full large", async () => {
-  const table = {
+it("shortens a table's cells, change and total, orders by the whole number and shows it large", async () => {
+  const table: { [key: string]: Json } = {
     rows: "shop.name",
     columns: [
       { metric: "sales", dataset: "shop", bar: true, change: "number" },
+      { metric: "price", dataset: "shop" },
     ],
+    sort: "sales",
     totals: true,
   };
   const filters = pageFilters(
@@ -83,32 +102,71 @@ it("shortens a table's cells, change and total, and shows them in full large", a
       tableQuery(table, filters, null, undefined, "person:viewer").queryKey,
       {
         rows: [
-          { "shop.name": "Amber", sales: 9_025_535, "change:sales": -17_000 },
-        ],
+          ["Amber", 9_031_000, -17_000],
+          ["Birch", 9_034_000, 1_200],
+          ["Cedar", 141, null],
+          ["Dune", null, null],
+        ].map(([name, sales, change]) => ({
+          "shop.name": name,
+          sales,
+          "change:sales": change,
+          price: 12_000,
+        })),
         key: "shop.name",
         types: {},
         data: { columns: [], rows: [] },
-        formats: { sales: "#,##0" },
+        formats: { sales: "#,##0", price: "#,##0" },
+        short: ["sales", "change:sales"],
         csv: "/api/v1/query-results/result.csv",
         capped: false,
         // The warehouse writes a decimal total as text.
-        totals: { sales: "9025535.40", "change:sales": -17_000 },
+        totals: {
+          sales: "18065141.40",
+          "change:sales": -15_800,
+          price: 12_000,
+        },
       },
     );
   });
-  const seen = (within: ParentNode) =>
-    [...within.querySelectorAll("tbody span[title] > [aria-hidden]")].map(
-      (each) => each.textContent.toLowerCase(),
-    );
-  expect(seen(document)).toEqual(["9.03m", "17k", "9.03m", "17k"]);
-  const bar = document.querySelector("[data-bar]");
-  expect(bar?.getAttribute("aria-label")).toContain("9,025,535");
+  const rows = (within: ParentNode, part: string) =>
+    [...within.querySelectorAll("tbody tr")].map((row) => {
+      const copy = row.cloneNode(true) as Element;
+      for (const hidden of copy.querySelectorAll(part)) hidden.remove();
+      return [...copy.querySelectorAll("th, td")].map((cell) =>
+        cell.textContent.toLowerCase().replace(/ (?:up|down)$/u, ""),
+      );
+    });
+  // Two numbers that read the same still stand in their own order.
+  expect(rows(document, ".sr-only")).toEqual([
+    ["birch", "9.03m", "\u2191 1.2k", "12,000"],
+    ["amber", "9.03m", "\u2193 17k", "12,000"],
+    ["cedar", "141", "-", "12,000"],
+    ["dune", "no value", "-", "12,000"],
+    ["total", "18.1m", "\u2193 15.8k", "12,000"],
+  ]);
+  const whole = [
+    ["birch", "9,034,000", "\u2191 1,200", "12,000"],
+    ["amber", "9,031,000", "\u2193 17,000", "12,000"],
+    ["cedar", "141", "-", "12,000"],
+    ["dune", "no value", "-", "12,000"],
+    ["total", "18,065,141", "\u2193 15,800", "12,000"],
+  ];
+  // What a screen reader says: the arrow and the short number are hidden from it.
+  expect(rows(document, "[aria-hidden=true]")).toEqual(
+    whole.map((row) =>
+      row.map((text) => text.replace(/^(?:[\u2191\u2193] |-$)/u, "")),
+    ),
+  );
+  // Without a mouse: View large is a button of its own, by keyboard or tap.
+  const opener = document.querySelector<HTMLElement>("[data-large-view]");
   act(() => {
-    document.querySelector<HTMLElement>("[data-large-view]")?.click();
+    opener?.focus();
+  });
+  expect(document.activeElement).toBe(opener);
+  act(() => {
+    opener?.click();
   });
   const large = document.querySelector("dialog[data-side-sheet]");
   if (large === null) throw new Error("no large view");
-  expect(seen(large)).toEqual([]);
-  expect(large.textContent).toContain("9,025,535");
-  expect(large.textContent).toContain("17,000");
+  expect(rows(large, ".sr-only")).toEqual(whole);
 });

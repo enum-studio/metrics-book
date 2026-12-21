@@ -3,6 +3,7 @@ import {
   formatValue,
   type NumberBrand,
 } from "@metrics-book/charts";
+import { countsUp } from "@metrics-book/charts/page-queries";
 
 /**
  * The significant digits a tick has, so its compact label keeps them all: an
@@ -41,9 +42,21 @@ export function compactValue(
 }
 
 /**
- * A number of a table or pivot at three significant digits, which is what an
- * eye compares down a column: 9.03M, 678K. Null below 10,000, and where the
- * full one is no longer.
+ * Whether a column of a table, or a pivot's cells, stands short: 9.03M, 678K.
+ * Its largest number decides for all of them, so one column has one way of
+ * writing. Only an amount or a count does (`countsUp`): a rate, a duration, an
+ * average and a price per visit are read for their own digits.
+ */
+export const shortColumn = (
+  tags: readonly string[],
+  values: readonly unknown[],
+) =>
+  countsUp(tags) &&
+  values.some((value) => Math.abs(Number(value)) >= COMPACT_FROM);
+
+/**
+ * A number of a short column at three significant digits, which is what an eye
+ * compares down it. Null below 1,000, which is no longer in full.
  */
 export function gridValue(
   value: number,
@@ -51,11 +64,11 @@ export function gridValue(
   options: NumberBrand & Pick<Intl.NumberFormatOptions, "signDisplay">,
   write: typeof formatValue | typeof formatDifference = formatValue,
 ) {
-  if (Math.abs(value) < COMPACT_FROM) return null;
-  const short = write(value, format, {
-    ...options,
-    notation: "compact",
-    maximumSignificantDigits: 3,
-  });
-  return short.length < write(value, format, options).length ? short : null;
+  return Math.abs(value) < 1000
+    ? null
+    : write(value, format, {
+        ...options,
+        notation: "compact",
+        maximumSignificantDigits: 3,
+      });
 }

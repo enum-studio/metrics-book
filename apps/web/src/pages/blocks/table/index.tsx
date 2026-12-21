@@ -711,6 +711,8 @@ function SplitTable({
       {shown}
     </RowsNumber>
   );
+  const isShort = (column: TableColumn) =>
+    answer.data.short?.includes(column.name) === true;
   const changed = (column: TableColumn, value: unknown) => {
     if (column.change === undefined) return "";
     const { of, as } = column.change;
@@ -721,6 +723,7 @@ function SplitTable({
         format={answer.data.formats[of.name] ?? null}
         direction={directionOfTags(answer.data.tags?.[of.name])}
         brand={brand.data}
+        short={isShort(column)}
       />
     );
   };
@@ -793,7 +796,11 @@ function SplitTable({
       column.kind === "metric" && number !== null ? (
         <Figure
           full={formatted}
-          short={gridValue(Number(number), format, brand.data)}
+          short={
+            isShort(column)
+              ? gridValue(Number(number), format, brand.data)
+              : null
+          }
         />
       ) : (
         formatted
@@ -916,7 +923,11 @@ function SplitTable({
       >
         <Figure
           full={formatValue(value, format, brand.data)}
-          short={gridValue(Number(value), format, brand.data)}
+          short={
+            isShort(column)
+              ? gridValue(Number(value), format, brand.data)
+              : null
+          }
         />
       </RowsNumber>
     );

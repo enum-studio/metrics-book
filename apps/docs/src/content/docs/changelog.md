@@ -20,9 +20,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- A number of 10,000 or more in a table or pivot is short, `AED 9.03M` where it was
-  `AED 9,025,535`, so a column is easier to compare. The full number shows on hover and
-  in View large, and the CSV, PDF, PowerPoint and Markdown keep it.
+- A table or pivot column of amounts or counts that reaches 10,000 is short, `AED 9.03M`
+  where it was `AED 9,025,535`, so its rows are easier to compare. Rates, durations and
+  averages stand in full. The full number shows on hover and in View large, and the CSV,
+  PDF, PowerPoint and Markdown keep it.
 - A table's change column now has its heading over its values, aligned the same way, and
   reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
   its own metric. A screen reader and a hover still hear the whole name, as do the CSV,

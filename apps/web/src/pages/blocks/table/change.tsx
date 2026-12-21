@@ -28,12 +28,15 @@ export function Change({
   format,
   direction,
   brand,
+  short = false,
 }: {
   change: number | null;
   as: "percent" | "number";
   format: string | null;
   direction: Direction;
   brand: NumberBrand;
+  /** Whether the column's numbers stand short. */
+  short?: boolean;
 }) {
   if (change === null)
     return (
@@ -68,7 +71,9 @@ export function Change({
       ) : (
         <Figure
           full={formatDifference(change, format, unsigned)}
-          short={gridValue(change, format, unsigned, formatDifference)}
+          short={
+            short ? gridValue(change, format, unsigned, formatDifference) : null
+          }
         />
       )}
       <span className="sr-only">

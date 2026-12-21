@@ -169,6 +169,7 @@ it("keeps the pivot's large view open while another metric reads", async () => {
           partial: false,
           capped: false,
           truncated: false,
+          short: false,
           date: null,
           limit: 5000,
           format: null,

@@ -175,7 +175,9 @@ export default function PivotBlock(props: BlockProps) {
               : null
           }
           format={(value) => pivotText(value, cells.format, numbers)}
-          short={(value) => gridValue(value, cells.format, numbers)}
+          short={(value) =>
+            cells.short ? gridValue(value, cells.format, numbers) : null
+          }
           rowsOf={(groups) => {
             const ref = pivot.metrics[index];
             const dataset = pivotDataset(pivot);
