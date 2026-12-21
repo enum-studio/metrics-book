@@ -199,16 +199,21 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   and first sentence the table shows on hover, or undefined for a name that has
   none or that the reader may not see.
 - `await mb.metric(name)` answers what the semantic layer already says of a metric,
-  for every drawn block, with no line in the page file: `{name, dataset, text,
-  format, unit, rollup, direction, adds_up}`. A tile, trend, pivot, map or notice
-  has its own metrics; a `custom` block that queries its own datasets may ask for
-  any metric of the datasets it lists, as `net_sales` or `sales.net_sales`. A name
-  the reader may not see, or of a dataset the block does not list, answers
-  `undefined`, never a reason. The formula, the owners and the policy tags are
-  never given. After the answer, `mb.format(value, name)` and `mb.meaning(name)`
-  work for the name, and `mb.tone(name, change)` says `better`, `worse` or `neither`
-  from the metric's direction: colour a change with it, never with a guess from the
-  sign. At most 100 names per drawing.
+  for every drawn block, with no line in the page file and no request: `{name,
+  short_name, dataset, text, format, unit, rollup, direction, adds_up}`, in the words a
+  table column reads. A tile, trend, pivot, map, notice or table has its own metrics; a
+  `custom` block has every metric of the datasets it lists. Ask as `sales.net_sales`, or
+  as `net_sales` when only one of the block's metrics has that name; a bare name two
+  datasets share is an error that says to use `dataset.metric`. A name that is not a
+  metric of the block, that is not a plain name, or that the reader may not see answers
+  `undefined`, never a reason. The formula, the owners and the policy tags are never
+  given, and a metric a policy tag withholds is not described. `name`, `short_name` and
+  `text` are text: write them with `textContent`. `mb.format(value, name)` and
+  `mb.meaning(name)` work for the same names, and `await mb.change(name, value, base)`
+  writes a change as the table does: `{change, text, arrow, tone, flat}`, a share of the
+  comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
+  `better`, `worse` or `neither` from the metric's direction; colour a change with it,
+  never with a guess from the sign.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.

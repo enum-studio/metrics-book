@@ -3,6 +3,7 @@ import type { CatalogPage } from "../access/page-catalog.js";
 import {
   describedDimensionNames,
   descriptorMetricNames,
+  drawnMetricWants,
 } from "./page-metric-names.js";
 
 const ref = (metric: string) => ({ dataset: "shop", metric });
@@ -117,4 +118,26 @@ it("names each dimension a table, its label or a pivot shows, in full and once",
     "stores.country",
     "dates.month",
   ]);
+});
+
+it("wants the metrics of each drawn block, and every dataset a custom block lists", () => {
+  const sections = [
+    {
+      blocks: [
+        // Not drawn: its descriptors are the page's own, not a script's.
+        { kpi_tiles: { metrics: [ref("plain")] } },
+        { kpi_tiles: { metrics: [ref("a"), ref("a")], draw: "big" } },
+        { table: { columns: [{ metric: "e", dataset: "shop" }], code: "x" } },
+        { custom: { script: "s", datasets: ["shop", "ops"] } },
+        { custom: { script: "t", datasets: ["ops", 7] } },
+        // A custom block that lists none wants none.
+        { custom: { script: "u" } },
+      ],
+    },
+  ] as unknown as CatalogPage["sections"];
+  expect(drawnMetricWants(sections)).toEqual({
+    metrics: ["shop.a", "shop.e"],
+    datasets: ["shop", "ops"],
+  });
+  expect(drawnMetricWants([])).toEqual({ metrics: [], datasets: [] });
 });

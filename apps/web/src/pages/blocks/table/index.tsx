@@ -135,10 +135,12 @@ import {
   useReportEmpty,
 } from "../../print-mode";
 import {
+  usePageDrawnMetrics,
   usePageMetricDescriptors,
   usePageViewer,
   type SignedInPageViewer,
 } from "../../viewer";
+import { figuresOfDrawn } from "../custom/metric-figures";
 
 /** A metric value the number formats can draw: a number, or decimal text. */
 const numeric = (value: unknown): value is number | `${number}` =>
@@ -225,6 +227,7 @@ function SplitTable({
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
+  const drawnMetrics = usePageDrawnMetrics();
   const meanings = useMeanings(viewer);
   const privateViewer =
     viewer == null || viewer === "anonymous" ? null : viewer;
@@ -1620,6 +1623,22 @@ function SplitTable({
             csv: drawnCsv,
             ...(parts !== undefined && { parts, partsBy: breakdown?.by }),
           };
+          // What the page read says of the metrics of the columns drawn: a
+          // withheld column is not among them.
+          const told = figuresOfDrawn(drawnMetrics, {
+            refs: declared.flatMap((column) =>
+              column.kind === "metric" &&
+              !away.has(column.name) &&
+              column.dataset !== undefined
+                ? [
+                    {
+                      dataset: column.dataset,
+                      metric: figureMetric(column.name),
+                    },
+                  ]
+                : [],
+            ),
+          });
           return (
             <DrawnTable
               {...asked}
@@ -1632,54 +1651,38 @@ function SplitTable({
               choose={pick}
               onListening={onListening}
               figures={{
-                formats: Object.fromEntries(
-                  declared.flatMap((column) =>
-                    column.kind === "metric" && !away.has(column.name)
-                      ? [
-                          [
-                            column.name,
-                            answer.data.formats[column.name] ??
-                              descriptors?.[
-                                `${column.dataset ?? ""}.${figureMetric(column.name)}`
-                              ]?.format ??
-                              null,
-                          ],
-                        ]
-                      : [],
+                formats: {
+                  ...told.formats,
+                  ...Object.fromEntries(
+                    declared.flatMap((column) =>
+                      column.kind === "metric" && !away.has(column.name)
+                        ? [
+                            [
+                              column.name,
+                              answer.data.formats[column.name] ??
+                                descriptors?.[
+                                  `${column.dataset ?? ""}.${figureMetric(column.name)}`
+                                ]?.format ??
+                                null,
+                            ],
+                          ]
+                        : [],
+                    ),
                   ),
-                ),
-                meanings: Object.fromEntries(
-                  declared.flatMap((column, index) => {
-                    const meaning = meaningOf(column, index);
-                    return meaning === undefined || away.has(column.name)
-                      ? []
-                      : [[column.name, meaning]];
-                  }),
-                ),
-                // The same worked-out columns, for mb.metric and mb.tone.
-                metrics: Object.fromEntries(
-                  declared.flatMap((column, index) => {
-                    if (column.kind !== "metric" || away.has(column.name))
-                      return [];
-                    const each = describedColumn(column, index);
-                    if (!("adds_up" in each)) return [];
-                    return [
-                      [
-                        column.name,
-                        {
-                          name: each.full_name,
-                          dataset: column.dataset ?? null,
-                          text: meaningOf(column, index)?.text ?? "",
-                          format: each.format,
-                          unit: each.unit,
-                          rollup: each.rollup,
-                          direction: each.direction,
-                          adds_up: each.adds_up,
-                        },
-                      ],
-                    ];
-                  }),
-                ),
+                },
+                meanings: {
+                  ...told.meanings,
+                  ...Object.fromEntries(
+                    declared.flatMap((column, index) => {
+                      const meaning = meaningOf(column, index);
+                      return meaning === undefined || away.has(column.name)
+                        ? []
+                        : [[column.name, meaning]];
+                    }),
+                  ),
+                },
+                // What each metric is, from the page read, for mb.metric.
+                metrics: told.metrics,
               }}
               pending={
                 answer.isPlaceholderData || partsPending || loadingRecords

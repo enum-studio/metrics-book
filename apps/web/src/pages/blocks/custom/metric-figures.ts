@@ -1,154 +1,164 @@
 import { numberKind } from "@metrics-book/charts/page-queries";
-import { ApiError } from "../../../api/client";
-import type { MetricFigure } from "../drawn-marks";
+import type { DrawnRef } from "@metrics-book/charts/drawn-refs";
+import {
+  changeRoundsToZero,
+  changeText,
+  formatDifference,
+  percentFormat,
+  pointsRoundToZero,
+  pointsText,
+  relativeChange,
+  type NumberBrand,
+} from "@metrics-book/charts";
+import { changeArrow, verdict } from "../../../charts/change";
+import { readable } from "../../../shell/text";
+import type { PageDrawnMetrics } from "../../data";
+import { directionOfTag } from "../data";
+import type { DrawnFigures, MetricChange, MetricFigure } from "../drawn-marks";
 
 /**
  * What a drawing may read of a metric the semantic layer already defines: its
- * name and first sentence, its number format, and what kind of number it is
- * (unit, rollup, direction, whether groups add up). Nothing is declared again
- * in a page file: a block names a metric and this follows. The kind of number
- * is `numberKind`, the one place that decides it.
+ * name (in full, and short where there is a short name), first sentence,
+ * number format, and what kind of number it is (unit, rollup, direction,
+ * whether groups add up), in the words a table column reads. Nothing is
+ * declared again in a page file: a block names a metric and this follows.
  *
- * Never handed on: the formula, the AQL, the metric's owners or its policy
- * tags. A frame is untrusted code.
+ * It comes with the page read, for every block kind, a custom block's own
+ * datasets included, and for every reader and place (the screen, an export, a
+ * stored preview). A metric this reader may not see has no entry, so a
+ * drawing's question answers undefined. Never given: the formula, the AQL,
+ * the metric's owners or its policy tags. A frame is untrusted code.
  */
-export type MetricSource = {
-  name: string;
-  label: string | null;
-  /** The first sentence of the description. */
-  summary?: string | null;
-  dataset: string | null;
-  format: string | null;
-  tags: readonly string[];
-};
-
-export function figureOfMetric(
-  metric: MetricSource,
-  text: string | undefined = metric.summary ?? undefined,
-): MetricFigure {
-  return {
-    name: metric.label ?? metric.name,
-    dataset: metric.dataset,
-    text: text ?? "",
-    format: metric.format,
-    ...numberKind(metric.tags),
-  };
-}
-
-/** The shape of a metric name a script may ask for: `net_sales`, `sales.net_sales`. */
-export const METRIC_NAME =
-  /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)?$/u;
-export const METRIC_NAME_LONGEST = 120;
-
-export const validMetricName = (name: unknown): name is string =>
-  typeof name === "string" &&
-  name.length <= METRIC_NAME_LONGEST &&
-  METRIC_NAME.test(name);
 
 /**
- * The metrics a built-in block names in its inputs, each as the page file
- * wrote it (`dataset` and `metric`), for tiles, trends, pivots, maps, a notice
- * and a table's metric columns.
+ * Which of the metrics a block holds a name means: the key (`dataset.metric`)
+ * of the one, undefined for a name that is not a plain metric name or that no
+ * metric answers to, and an error for a bare name that two datasets share.
+ * The one rule. The frame runs this function's own source, so it names
+ * nothing from outside it.
  */
-export function metricRefsOf(inputs: Readonly<Record<string, unknown>>) {
-  const refs = new Map<string, { dataset: string; metric: string }>();
-  const list = (value: unknown): unknown[] =>
-    Array.isArray(value) ? (value as unknown[]) : [];
-  const entries = [
-    inputs.metric,
-    ...list(inputs.metrics),
-    ...list(inputs.columns),
-  ];
-  for (const entry of entries) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const { metric, dataset } = entry as {
-      metric?: unknown;
-      dataset?: unknown;
-    };
-    if (typeof metric !== "string" || typeof dataset !== "string") continue;
-    refs.set(`${dataset}.${metric}`, { dataset, metric });
-  }
-  return [...refs.values()];
+export function resolveMetricKey(
+  keys: readonly string[],
+  name: unknown,
+): string | undefined {
+  const asked = typeof name === "string" ? name : "";
+  if (
+    asked.length > 120 ||
+    !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)?$/u.test(asked)
+  )
+    return undefined;
+  if (asked.includes(".")) return keys.includes(asked) ? asked : undefined;
+  const found = keys.filter((key) => key.slice(key.indexOf(".") + 1) === asked);
+  if (found.length > 1)
+    throw new Error(
+      `${asked} is in more than one dataset: ask for ${found.join(" or ")}`,
+    );
+  return found[0];
 }
 
+/** The rule's source, for the frame to run. */
+export const resolveMetricSource = () => resolveMetricKey.toString();
+
 /**
- * What a drawing of a built-in block reads about the metrics the block names,
- * from what the page's own read already holds (its descriptors and
- * descriptions): no request of its own. A metric the reader may not see has no
- * descriptor, so it is not here.
+ * What a block's drawing is told, from the page's drawn metrics: the metrics
+ * the block names (`refs`, for a built-in block) and every metric of the
+ * datasets it lists (`datasets`, for a custom block). Each is under its
+ * `dataset.metric` key; a name that only one of them answers to is under its
+ * bare name too, so `mb.format` and `mb.meaning` read it as the data names it.
  */
-export function figuresOfBlock(
-  refs: readonly { dataset: string; metric: string }[],
-  descriptor: (ref: {
-    dataset: string;
-    metric: string;
-  }) =>
-    | { label: string | null; format: string | null; tags: readonly string[] }
-    | undefined,
-  meaning: (ref: {
-    dataset: string;
-    metric: string;
-  }) => { name: string; text: string } | undefined,
-) {
+export function figuresOfDrawn(
+  items: PageDrawnMetrics | undefined,
+  wanted: {
+    refs?: readonly DrawnRef[];
+    datasets?: readonly string[];
+  },
+): { formats: Record<string, string | null> } & Required<
+  Omit<DrawnFigures, "formats">
+> {
   const formats: Record<string, string | null> = {};
   const meanings: Record<string, { name: string; text: string }> = {};
   const metrics: Record<string, MetricFigure> = {};
-  for (const ref of refs) {
-    const described = descriptor(ref);
-    if (described === undefined) continue;
-    const said = meaning(ref);
-    const figure = figureOfMetric(
-      {
-        name: ref.metric,
-        label: said?.name ?? described.label,
-        dataset: ref.dataset,
-        format: described.format,
-        tags: described.tags,
-      },
-      said?.text,
-    );
-    formats[ref.metric] = figure.format;
-    metrics[ref.metric] = figure;
-    if (said !== undefined) meanings[ref.metric] = said;
+  if (items === undefined) return { formats, meanings, metrics };
+  const keys = new Set<string>();
+  for (const { dataset, metric } of wanted.refs ?? []) {
+    const key = `${dataset}.${metric}`;
+    if (Object.hasOwn(items, key)) keys.add(key);
+  }
+  for (const dataset of wanted.datasets ?? [])
+    for (const key of Object.keys(items))
+      if (key.startsWith(`${dataset}.`)) keys.add(key);
+  const bare = new Map<string, number>();
+  for (const key of keys) {
+    const name = key.slice(key.indexOf(".") + 1);
+    bare.set(name, (bare.get(name) ?? 0) + 1);
+  }
+  for (const key of keys) {
+    const item = items[key];
+    if (item === undefined) continue;
+    const dot = key.indexOf(".");
+    const dataset = key.slice(0, dot);
+    const metric = key.slice(dot + 1);
+    const name = item.label ?? readable(metric);
+    metrics[key] = {
+      name,
+      short_name: item.short_name ?? null,
+      dataset,
+      text: item.text,
+      format: item.format,
+      ...numberKind(item.tags),
+    };
+    for (const as of bare.get(metric) === 1 ? [key, metric] : [key]) {
+      formats[as] = item.format;
+      if (item.text !== "") meanings[as] = { name, text: item.text };
+    }
   }
   return { formats, meanings, metrics };
 }
 
 /**
- * Looks a metric up by name, for a block that queries its own datasets, as
- * the reader: through the catalog's own read, so a name the reader may not see
- * answers nothing, as it would in the catalog. A name is `metric` or
- * `dataset.metric`, and the dataset must be one the block lists, so a script
- * reads nothing of a dataset its block did not declare.
+ * A change as a table writes it, for a drawing: a rate changes in points,
+ * anything else in a share of the comparison (or, asked `as: "number"`, in its
+ * own unit); a change that rounds to zero at the shown precision is flat; and
+ * better or worse follows the metric's direction. The same calls as the
+ * table's Change, so a drawing and a table never disagree.
  */
-export async function lookupMetric(
-  name: string,
-  datasets: readonly string[],
-  read: (dataset: string, metric: string) => Promise<MetricSource>,
-): Promise<MetricFigure | undefined> {
-  if (!validMetricName(name)) return undefined;
-  const [first, second] = name.split(".");
-  const tries: [string, string][] =
-    second === undefined
-      ? datasets.map((dataset) => [dataset, first ?? ""])
-      : datasets.includes(first ?? "")
-        ? [[first ?? "", second]]
-        : [];
-  for (const [dataset, metric] of tries) {
-    let answer: MetricSource;
-    try {
-      answer = await read(dataset, metric);
-    } catch (failure) {
-      // Not found and not allowed read the same: nothing, never a reason.
-      if (
-        failure instanceof ApiError &&
-        [400, 401, 403, 404, 409].includes(failure.status)
-      )
-        continue;
-      throw failure;
-    }
-    if (answer.dataset !== dataset) continue;
-    return figureOfMetric(answer);
-  }
-  return undefined;
+export function changeOf(
+  figure: Pick<MetricFigure, "format" | "direction">,
+  value: unknown,
+  base: unknown,
+  as: "percent" | "number",
+  brand: NumberBrand,
+): MetricChange | undefined {
+  if (
+    typeof value !== "number" ||
+    typeof base !== "number" ||
+    !Number.isFinite(value) ||
+    !Number.isFinite(base)
+  )
+    return undefined;
+  const points = percentFormat(figure.format);
+  const change =
+    points || as === "number" ? value - base : relativeChange(value, base);
+  if (change === null) return undefined;
+  const relative = !points && as === "percent" ? change : null;
+  const result = verdict(
+    change,
+    directionOfTag(figure.direction),
+    relative,
+    points
+      ? pointsRoundToZero(change, figure.format)
+      : changeRoundsToZero(change, relative, figure.format, brand),
+  );
+  const signed = { ...brand, signDisplay: "exceptZero" } as const;
+  return {
+    change,
+    text: points
+      ? pointsText(change, figure.format, signed)
+      : relative !== null
+        ? changeText(change, brand)
+        : formatDifference(change, figure.format, signed),
+    arrow: changeArrow(change, result).trim(),
+    tone: result === "better" || result === "worse" ? result : "neither",
+    flat: result === "flat",
+  };
 }

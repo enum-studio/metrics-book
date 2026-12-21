@@ -101,18 +101,20 @@ export type DrawnChoices = {
 export type DrawnFigures = {
   formats: Readonly<Record<string, string | null>>;
   meanings: Readonly<Record<string, { name: string; text: string }>>;
-  /** What each name is, for `mb.metric` and `mb.tone`. */
+  /** What each metric is, by `dataset.metric`, for `mb.metric` and `mb.change`. */
   metrics?: Readonly<Record<string, MetricFigure>>;
 };
 
 /**
- * What the semantic layer says of a metric, as a drawing reads it: its name
- * and first sentence, its format, and what kind of number it is. The same
- * fields a table column carries, for every drawn block.
+ * What the semantic layer says of a metric, as a drawing reads it: its name in
+ * full and the short name where it has one (as a table column words it), its
+ * first sentence, its format, and what kind of number it is. `text` and the
+ * names are written with `textContent`: they are text, never markup.
  */
 export type MetricFigure = {
   name: string;
-  dataset: string | null;
+  short_name: string | null;
+  dataset: string;
   text: string;
   format: string | null;
   unit: string | null;
@@ -121,20 +123,25 @@ export type MetricFigure = {
   adds_up: boolean;
 };
 
+/** A change as the table writes it, from `mb.change`. */
+export type MetricChange = {
+  /** A share of the comparison, a difference, or points of a rate. */
+  change: number;
+  /** Signed, as the table's tooltip writes it: "+20.0%", "-3.1 pp". */
+  text: string;
+  /** "↑", "↓", or "" where the change is flat. */
+  arrow: string;
+  tone: "better" | "worse" | "neither";
+  /** Rounds to zero at the shown precision. */
+  flat: boolean;
+};
+
 /** `DrawnFigures` as the frame reads it: each format parsed by the host. */
 export type FrameFigures = {
   formats: Readonly<Record<string, FormatSpec | null>>;
   meanings: DrawnFigures["meanings"];
   metrics?: DrawnFigures["metrics"];
 };
-
-/** A metric the frame asked for by name: what it is, and its format parsed. */
-export type MetricLookup = (
-  name: string,
-) => Promise<{ figure: MetricFigure; spec: FormatSpec | null } | undefined>;
-
-/** The most names a drawing may look up: more is a loop, not a drawing. */
-export const METRIC_LOOKUPS_MOST = 100;
 
 /** What a running drawing gets when its block has a new answer or choice. */
 export type DrawingUpdate = {

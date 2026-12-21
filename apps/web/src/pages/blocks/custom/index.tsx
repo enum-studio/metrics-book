@@ -3,7 +3,7 @@ import {
   formatterSource,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   useCallback,
   useContext,
@@ -23,6 +23,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { BlockFailure } from "../state";
 import {
+  usePageDrawnMetrics,
   usePageMetricDescriptors,
   usePageViewer,
   type PageViewer,
@@ -30,14 +31,11 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
-import { figuresOfBlock, lookupMetric, metricRefsOf } from "./metric-figures";
-import { metricQuery } from "../../../catalog/metric/queries";
-import { useMeanings } from "../../meanings";
+import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
+import { changeOf, figuresOfDrawn, resolveMetricKey } from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
-  type MetricFigure,
-  type MetricLookup,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
   LISTENS_WITHIN_MS,
@@ -103,7 +101,6 @@ export function CustomFrame({
   choose,
   pending = false,
   figures,
-  lookup,
   onListening,
   ...props
 }: BlockProps &
@@ -112,11 +109,6 @@ export function CustomFrame({
     data: unknown;
     /** The formats and meanings of the names the data uses. */
     figures?: DrawnFigures;
-    /**
-     * Reads a metric by name, as the reader, for a block that queries its own
-     * datasets. Without it `mb.metric` answers the names `figures` holds.
-     */
-    lookup?: (name: string) => Promise<MetricFigure | undefined>;
     /** A newer answer is being read; `data` is the last one. */
     pending?: boolean;
     /** Told that the script listens, or that it first drew or failed without. */
@@ -190,24 +182,23 @@ export function CustomFrame({
     }),
     [figures, brand],
   );
-  // A looked-up metric comes with its format parsed here, for the frame's writer.
-  const looking = useMemo<MetricLookup | undefined>(
+  // A change is written here, from the metrics the page read described and
+  // the same calls as a table's, so the frame needs no request for it.
+  const changing = useMemo(
     () =>
-      lookup === undefined
-        ? undefined
-        : async (name) => {
-            const figure = await lookup(name);
-            return figure === undefined
-              ? undefined
-              : {
-                  figure,
-                  spec:
-                    figure.format === null
-                      ? null
-                      : formatSpec(figure.format, brand),
-                };
-          },
-    [lookup, brand],
+      (
+        name: string,
+        value: unknown,
+        base: unknown,
+        as: "percent" | "number",
+      ) => {
+        const key = resolveMetricKey(Object.keys(figures?.metrics ?? {}), name);
+        const figure = key === undefined ? undefined : figures?.metrics?.[key];
+        return figure === undefined
+          ? undefined
+          : changeOf(figure, value, base, as, brand);
+      },
+    [figures, brand],
   );
   const update = useMemo(
     () => ({
@@ -317,7 +308,7 @@ export function CustomFrame({
               stream: line,
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
-              lookup: looking,
+              change: changing,
             },
           ),
         ],
@@ -529,26 +520,7 @@ export default function CustomBlock(props: BlockProps) {
   const hideMemberBlock = (alerts || records) && !signedIn;
   const unresolved = viewer === undefined || (metrics && viewer === null);
   const descriptors = usePageMetricDescriptors(viewer);
-  const meanings = useMeanings(viewer);
-  const client = useQueryClient();
-  // What the semantic layer says of the metrics the block names, handed over
-  // with no line in the page file: from the page's own descriptors for a
-  // built-in block (the same ones its tiles read), by name for a block that
-  // queries its own datasets. Kept as it is between renders, or the drawing
-  // would start again each time. A table-style answer's own figures, which
-  // `content.data` may carry, come after these.
-  const { inputs } = props;
-  const figures = useMemo<DrawnFigures | undefined>(
-    () =>
-      metrics
-        ? figuresOfBlock(
-            metricRefsOf(inputs),
-            (ref) => descriptors?.[`${ref.dataset}.${ref.metric}`],
-            (ref) => meanings.metric(ref.dataset, ref.metric, ref.metric),
-          )
-        : undefined,
-    [metrics, inputs, descriptors, meanings],
-  );
+  const drawn = usePageDrawnMetrics();
   // A built-in block drawn by a script reads its data from the page read as
   // the block itself would; a custom block reads its own datasets.
   const blockRead = useBlockRead();
@@ -566,23 +538,22 @@ export default function CustomBlock(props: BlockProps) {
       : query,
   );
   const listed = content.data?.datasets;
-  const lookup = useMemo(
-    () =>
-      listed === undefined ||
-      Object.keys(listed).length === 0 ||
-      metrics ||
-      alerts ||
-      records
-        ? undefined
-        : (name: string) =>
-            lookupMetric(name, Object.keys(listed), (dataset, metric) =>
-              client.query({
-                ...metricQuery(dataset, metric),
-                staleTime: 60_000,
-              }),
-            ),
-    [listed, metrics, alerts, records, client],
-  );
+  // What the semantic layer says of the metrics the block names, handed over
+  // with no line in the page file and no request: the page read described
+  // them for this reader. A built-in block gets the metrics it names, a custom
+  // block those of the datasets it lists. Kept as it is between renders, or
+  // the drawing would start again each time.
+  const { inputs } = props;
+  const figures = useMemo<DrawnFigures | undefined>(() => {
+    if (alerts || records) return undefined;
+    if (metrics)
+      return figuresOfDrawn(drawn, {
+        refs: drawnRefsOf(typeof block === "string" ? block : "", inputs),
+      });
+    return listed === undefined
+      ? undefined
+      : figuresOfDrawn(drawn, { datasets: Object.keys(listed) });
+  }, [alerts, records, metrics, block, inputs, drawn, listed]);
   if (hideMemberBlock) return null;
   if (unresolved) return <Loading what="the custom block" />;
   const script = scriptText(props.inputs);
@@ -599,7 +570,6 @@ export default function CustomBlock(props: BlockProps) {
       {...props}
       script={script}
       figures={figures}
-      lookup={lookup}
       {...content.data}
       brand={brand}
       look={look}

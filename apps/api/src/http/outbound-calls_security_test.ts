@@ -163,6 +163,11 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/table-breakdown", "services/page-markdown.ts", "tableRowsStand"],
     ["@metrics-book/charts/page-filters", "services/page-export-periods.ts", "sparkRanges"],
     ["@metrics-book/charts/page-queries", "services/page-export-periods.ts", "figureAql"],
+    // drawn-refs.ts: names the metrics a block uses from its inputs; no I/O.
+    ["@metrics-book/charts/drawn-refs", "services/page-metric-names.ts", "drawnRefsOf"],
+    ["@metrics-book/charts/profit-and-loss", "packages/charts/src/drawn-refs.ts", "statementLines"],
+    ["@metrics-book/charts/waterfall", "packages/charts/src/drawn-refs.ts", "waterfallOf"],
+    ["@metrics-book/charts/waterfall", "packages/charts/src/drawn-refs.ts", "waterfallRefs"],
     ["@metrics-book/charts/waterfall", "access/page-catalog.ts", "waterfallOf"],
     ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallOf"],
     ["@metrics-book/charts/waterfall", "services/page-asks.ts", "waterfallRanges"],

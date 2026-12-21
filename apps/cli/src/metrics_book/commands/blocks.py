@@ -15,20 +15,29 @@ from metrics_book.project.pages import block_catalog
 DRAWING_CONTRACT = "1.3"
 
 # What every drawing, whatever its block, may read of the metrics it uses. It
-# is the semantic layer's own definition, handed over for the reader looking:
-# nothing is declared again in the page file. A name the reader may not see
-# answers undefined.
+# is the semantic layer's own definition, in the words a table column reads,
+# sent with the page's own read for the reader looking: nothing is declared
+# again in the page file, and nothing is asked for.
 METRIC_FIGURES = {
-    "asked": "mb.metric(name) answers a metric's own description, by `metric` or "
-    "`dataset.metric`, for the metrics the block names and, in a custom block "
-    "that queries its own datasets, for any metric of those datasets that the "
-    "reader may see. A name the reader may not see, or of a dataset the block "
-    "does not list, answers undefined, never a reason",
-    "then": "after a metric is known, mb.format(value, name), mb.meaning(name) "
-    "and mb.tone(name, change) work for it; mb.tone says better, worse or "
-    "neither from the metric's own direction tag",
+    "asked": "mb.metric(name) answers a metric's own description, by "
+    "`dataset.metric`, or by `metric` alone when only one of the block's "
+    "metrics has that name, for the metrics the block names and, in a custom "
+    "block, for every metric of the datasets it lists that the reader may see. "
+    "It reads what the page read already described, so it asks for nothing and "
+    "costs no request",
+    "answers": "undefined for a name that is not a plain metric name, that the "
+    "block does not hold, or that the reader may not see (never a reason); an "
+    "error for a bare name two datasets share, which says to ask for "
+    "`dataset.metric`",
+    "then": "mb.format(value, name), mb.meaning(name) and mb.change(name, value, "
+    "base) work for the same names. mb.change writes a change as the table "
+    "does, in a share of the comparison, or in points for a rate (`as: "
+    '"number"` gives the difference), and says better, worse or neither from '
+    "the metric's direction tag; a change that rounds to zero is flat",
     "fields": {
-        "name": "the governed name, or its short name",
+        "name": "the governed name, in full, as a table column words it",
+        "short_name": "its short name, or null; use `short_name ?? name` where "
+        "room is tight",
         "dataset": "the dataset the metric belongs to",
         "text": "the first sentence of its description, empty when it has none",
         "format": "its number format, or null",
@@ -37,7 +46,11 @@ METRIC_FIGURES = {
         "direction": "higher_is_better, lower_is_better, in_band or neutral, or null",
         "adds_up": "true when groups of it add up to the whole",
     },
-    "never_given": "the formula, the AQL, the owners and the policy tags",
+    "text_is_text": "name, short_name and text are text, never markup: write "
+    "them with textContent",
+    "never_given": "the formula, the AQL, the owners and the policy tags; a "
+    "metric a policy tag or a lineage lock withholds from the reader is not "
+    "described at all",
 }
 
 # What a table's drawing reads, beside the block's own frame. A column's
@@ -58,6 +71,8 @@ TABLE_DRAWING = {
         "withheld": "columns left out because the reader may not see them",
         "csv": "a link to the rows' file",
         "formats": "each metric column's number format, by column name",
+        "types": "each column's semantic type (text, number, date, datetime or "
+        "truefalse), by column name",
         "tags": "each metric column's catalog tags, by column name",
         "parts": "each open row's parts, by the row's key; a row whose parts "
         "are still read is not there yet",
@@ -103,7 +118,7 @@ TABLE_DRAWING = {
         "mb.format(value, name, short)",
         "mb.meaning(name)",
         "mb.metric(name)",
-        "mb.tone(name, change)",
+        "mb.change(name, value, base)",
         "mb.valueName(value, field)",
         "mb.action(name, body)",
         "mb.open(key, page)",
@@ -129,6 +144,14 @@ def drawing(name: str, schema: dict[str, Any]) -> dict[str, Any]:
         "contract": DRAWING_CONTRACT,
         "keeps_block": False,
         "metric_figures": METRIC_FIGURES,
+        **(
+            {
+                "datasets": "every metric of the datasets the block lists is "
+                "described, so a script may ask for any of them by name"
+            }
+            if name == "custom"
+            else {}
+        ),
     }
 
 
@@ -147,7 +170,7 @@ def list_blocks(json_output: JsonOption = False) -> None:
             "example": schema["examples"][0],
             **(
                 {"drawing": drawing(name, schema)}
-                if "draw" in schema.get("properties", {})
+                if "draw" in schema.get("properties", {}) or name == "custom"
                 else {}
             ),
         }

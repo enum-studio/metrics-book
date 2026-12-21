@@ -1,146 +1,191 @@
-import { expect, it } from "vitest";
-import { ApiError } from "../../../api/client";
+import { runInNewContext } from "node:vm";
+import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
+import { describe, expect, it } from "vitest";
 import {
-  figureOfMetric,
-  figuresOfBlock,
-  lookupMetric,
-  metricRefsOf,
-  validMetricName,
-  type MetricSource,
+  changeOf,
+  figuresOfDrawn,
+  resolveMetricKey,
+  resolveMetricSource,
 } from "./metric-figures";
 
-const SALES: MetricSource = {
-  name: "net_sales",
-  label: "Net sales",
-  summary: "Sales after returns, before VAT.",
-  dataset: "sales",
-  format: "currency",
-  tags: [
-    "unit:money",
-    "rollup:sum",
-    "direction:higher_is_better",
-    "domain:sales",
-    "owner:finance",
-  ],
+const item = (
+  label: string | null,
+  text: string,
+  tags: string[],
+  format: string | null,
+  short?: string,
+) => ({
+  label,
+  text,
+  tags,
+  format,
+  ...(short === undefined ? {} : { short_name: short }),
+});
+
+const items = {
+  "sales.net_sales": item(
+    "Net sales",
+    "Sales after returns.",
+    ["unit:money", "rollup:sum", "direction:higher_is_better"],
+    "#,##0",
+    "Sales",
+  ),
+  "sales.orders": item("Orders", "Orders placed.", ["unit:count"], "#,##0"),
+  "returns.orders": item("Returned orders", "Sent back.", [], null),
+  "ops.margin": item(null, "", [], null),
 };
 
-it("gives a metric's name, sentence, format and kind of number, and nothing else", () => {
-  expect(figureOfMetric(SALES)).toEqual({
-    name: "Net sales",
-    dataset: "sales",
-    text: "Sales after returns, before VAT.",
-    format: "currency",
-    unit: "money",
-    rollup: "sum",
-    direction: "higher_is_better",
-    adds_up: true,
+describe("figuresOfDrawn", () => {
+  it("words a metric as a table column does, under dataset.metric", () => {
+    const { metrics, formats, meanings } = figuresOfDrawn(items, {
+      refs: [{ dataset: "sales", metric: "net_sales" }],
+    });
+    expect(metrics["sales.net_sales"]).toEqual({
+      name: "Net sales",
+      short_name: "Sales",
+      dataset: "sales",
+      text: "Sales after returns.",
+      format: "#,##0",
+      unit: "money",
+      rollup: "sum",
+      direction: "higher_is_better",
+      adds_up: true,
+    });
+    // A name only one metric answers to is also under its bare name.
+    expect(Object.keys(formats).sort()).toEqual([
+      "net_sales",
+      "sales.net_sales",
+    ]);
+    expect(meanings.net_sales).toEqual({
+      name: "Net sales",
+      text: "Sales after returns.",
+    });
   });
-});
 
-it("decides whether figures add up in numberKind alone", () => {
-  expect(
-    figureOfMetric({ ...SALES, tags: ["unit:rate", "rollup:ratio"] }).adds_up,
-  ).toBe(false);
-});
-
-it("takes only plain names", () => {
-  for (const name of ["net_sales", "sales.net_sales", "A1"])
-    expect(validMetricName(name)).toBe(true);
-  for (const name of [
-    "",
-    "__proto__",
-    "a.b.c",
-    "sales/net",
-    "net sales",
-    "1abc",
-    "x".repeat(200),
-    42,
-    null,
-    { toString: () => "net_sales" },
-  ])
-    expect(validMetricName(name)).toBe(false);
-});
-
-it("looks a bare name up in the datasets the block lists, in order", async () => {
-  const asked: string[] = [];
-  const found = await lookupMetric("net_sales", ["orders", "sales"], (d, m) => {
-    asked.push(`${d}.${m}`);
-    if (d === "orders") return Promise.reject(new ApiError(404, "x", "No"));
-    return Promise.resolve(SALES);
+  it("takes every metric of the datasets a custom block lists, and none of another", () => {
+    const { metrics } = figuresOfDrawn(items, {
+      datasets: ["sales", "returns"],
+    });
+    expect(Object.keys(metrics).sort()).toEqual([
+      "returns.orders",
+      "sales.net_sales",
+      "sales.orders",
+    ]);
   });
-  expect(asked).toEqual(["orders.net_sales", "sales.net_sales"]);
-  expect(found?.name).toBe("Net sales");
-});
 
-it("answers nothing for a dataset the block does not list, without asking", async () => {
-  let asked = 0;
-  const found = await lookupMetric("secret.net_sales", ["sales"], () => {
-    asked += 1;
-    return Promise.resolve(SALES);
+  it("leaves a bare name two datasets share to its qualified keys", () => {
+    const { formats } = figuresOfDrawn(items, {
+      datasets: ["sales", "returns"],
+    });
+    expect(formats).not.toHaveProperty("orders");
+    expect(formats).toHaveProperty("sales.orders");
+    expect(formats).toHaveProperty("returns.orders");
   });
-  expect(found).toBeUndefined();
-  expect(asked).toBe(0);
-});
 
-it("answers the same for a refused, a hidden and a missing metric", async () => {
-  for (const status of [400, 401, 403, 404, 409])
+  it("holds nothing for a metric the page read did not describe, or without a page read", () => {
     expect(
-      await lookupMetric("net_sales", ["sales"], () =>
-        Promise.reject(new ApiError(status, "refused", "No")),
-      ),
-    ).toBeUndefined();
-});
-
-it("does not hide a failure that is not a refusal", async () => {
-  await expect(
-    lookupMetric("net_sales", ["sales"], () =>
-      Promise.reject(new ApiError(503, "unavailable", "Down")),
-    ),
-  ).rejects.toThrow();
-});
-
-it("refuses an answer that belongs to another dataset than the one asked", async () => {
-  expect(
-    await lookupMetric("sales.net_sales", ["sales"], () =>
-      Promise.resolve({ ...SALES, dataset: "orders" }),
-    ),
-  ).toBeUndefined();
-});
-
-it("reads the metrics a built-in block names", () => {
-  expect(
-    metricRefsOf({
-      metrics: [
-        { dataset: "sales", metric: "net_sales" },
-        { dataset: "sales", metric: "net_sales" },
-        "net_sales",
-        { metric: "orders" },
-      ],
-      columns: [{ dataset: "orders", metric: "number_of_orders" }],
-    }),
-  ).toEqual([
-    { dataset: "sales", metric: "net_sales" },
-    { dataset: "orders", metric: "number_of_orders" },
-  ]);
-});
-
-it("hands a built-in block the descriptors its reader has, and no more", () => {
-  const given = figuresOfBlock(
-    [
-      { dataset: "sales", metric: "net_sales" },
-      { dataset: "sales", metric: "margin" },
-    ],
-    (ref) =>
-      ref.metric === "net_sales"
-        ? { label: "Net sales", format: "currency", tags: SALES.tags }
-        : undefined,
-    () => ({ name: "Net sales", text: "Sales after returns." }),
-  );
-  expect(Object.keys(given.metrics)).toEqual(["net_sales"]);
-  expect(Object.keys(given.formats)).toEqual(["net_sales"]);
-  expect(given.meanings.net_sales).toEqual({
-    name: "Net sales",
-    text: "Sales after returns.",
+      figuresOfDrawn(items, { refs: [{ dataset: "sales", metric: "secret" }] })
+        .metrics,
+    ).toEqual({});
+    expect(
+      figuresOfDrawn(undefined, {
+        refs: [{ dataset: "sales", metric: "net_sales" }],
+      }).metrics,
+    ).toEqual({});
   });
-  expect(given.metrics.net_sales?.direction).toBe("higher_is_better");
+
+  it("falls back to a readable name where the metric has no label", () => {
+    expect(
+      figuresOfDrawn(items, { datasets: ["ops"] }).metrics["ops.margin"]?.name,
+    ).toBe("Margin");
+  });
+});
+
+describe("resolveMetricKey", () => {
+  const keys = ["sales.net_sales", "sales.orders", "returns.orders"];
+  it("answers a qualified name, and a bare one only when it is unique", () => {
+    expect(resolveMetricKey(keys, "sales.net_sales")).toBe("sales.net_sales");
+    expect(resolveMetricKey(keys, "net_sales")).toBe("sales.net_sales");
+    expect(resolveMetricKey(keys, "returns.orders")).toBe("returns.orders");
+  });
+  it("refuses a shared bare name and asks for dataset.metric", () => {
+    expect(() => resolveMetricKey(keys, "orders")).toThrow(
+      "sales.orders or returns.orders",
+    );
+  });
+  it("answers undefined, never an error, for what is not a plain name", () => {
+    for (const name of [
+      "__proto__",
+      "../secrets",
+      "net_sales | where(x)",
+      "",
+      42,
+      null,
+      "x".repeat(500),
+      "a.b.c",
+      "ops.net_sales",
+      "missing",
+    ])
+      expect(resolveMetricKey(keys, name), String(name)).toBeUndefined();
+  });
+  it("is the same rule in the frame: its source runs alone", () => {
+    const run = runInNewContext(
+      `(${resolveMetricSource()})`,
+    ) as typeof resolveMetricKey;
+    expect(run(keys, "net_sales")).toBe("sales.net_sales");
+    expect(run(keys, "nope")).toBeUndefined();
+    expect(() => run(keys, "orders")).toThrow("sales.orders");
+  });
+});
+
+describe("changeOf", () => {
+  const up = { format: "#,##0", direction: "higher_is_better" };
+  const brand = DEFAULT_NUMBER_BRAND;
+  it("writes a share of the comparison, better by the metric's direction", () => {
+    expect(changeOf(up, 120, 100, "percent", brand)).toMatchObject({
+      text: "+20.0%",
+      arrow: "↑",
+      tone: "better",
+      flat: false,
+    });
+    expect(
+      changeOf(
+        { ...up, direction: "lower_is_better" },
+        120,
+        100,
+        "percent",
+        brand,
+      ),
+    ).toMatchObject({ tone: "worse" });
+    expect(
+      changeOf({ ...up, direction: null }, 120, 100, "percent", brand),
+    ).toMatchObject({ tone: "neither" });
+  });
+  it("says a change that rounds to zero is flat, as the table does", () => {
+    expect(changeOf(up, 100.01, 100, "percent", brand)).toMatchObject({
+      tone: "neither",
+      flat: true,
+      arrow: "",
+    });
+  });
+  it("writes a rate in points, and a difference when asked", () => {
+    expect(
+      changeOf(
+        { format: "0.0%", direction: "higher_is_better" },
+        0.25,
+        0.2,
+        "percent",
+        brand,
+      ),
+    ).toMatchObject({ text: "+5.0 pp", tone: "better" });
+    expect(changeOf(up, 120, 100, "number", brand)).toMatchObject({
+      text: "+20",
+      tone: "better",
+    });
+  });
+  it("is undefined where there is nothing to compare", () => {
+    expect(changeOf(up, 5, 0, "percent", brand)).toBeUndefined();
+    expect(changeOf(up, "x", 1, "percent", brand)).toBeUndefined();
+    expect(changeOf(up, 5, null, "percent", brand)).toBeUndefined();
+  });
 });

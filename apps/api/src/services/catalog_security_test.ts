@@ -565,6 +565,12 @@ it.each(["sales_viewer", "finance_viewer"])(
       dimensions: [],
     });
     expect(Object.keys(described.metrics)).toHaveLength(1);
+    // What a drawing is told of the metrics its block uses.
+    const drawn = await service().drawnMetrics(principal, {
+      metrics: [own.slice("metric:".length)],
+      datasets: [],
+    });
+    expect(Object.keys(drawn)).toEqual([own.slice("metric:".length)]);
     for (const surface of [
       answer,
       datasetAnswer,
@@ -572,6 +578,7 @@ it.each(["sales_viewer", "finance_viewer"])(
       found.anchors.find((a) => a.id === own),
       term,
       described,
+      drawn,
     ]) {
       const text = JSON.stringify(surface);
       expect(text).toContain("another metric");
@@ -3315,4 +3322,68 @@ it("hides a dataset from viewer in the catalog once its domain is restricted, an
   expect(
     await visibleDatasets(cerbos, catalog, caller(["sales_viewer"])),
   ).toContain(fixture.sales);
+});
+
+describe("what a drawing is told of its metrics", () => {
+  const ids = () => ({
+    sales: fixture.id.netSales.slice("metric:".length),
+    finance: fixture.id.margin.slice("metric:".length),
+  });
+
+  it("holds only the metrics the caller may query, by name or by dataset, and never a definition", async () => {
+    const { sales, finance } = ids();
+    const asked = { metrics: [sales, finance], datasets: [] as string[] };
+    const seen = await service().drawnMetrics(caller(["sales_viewer"]), asked);
+    expect(Object.keys(seen)).toEqual([sales]);
+    const other = await service().drawnMetrics(
+      caller(["finance_viewer"]),
+      asked,
+    );
+    expect(Object.keys(other)).toEqual([finance]);
+    // A dataset's every metric is the same read; an unlisted one is not there.
+    const whole = await service().drawnMetrics(caller(["sales_viewer"]), {
+      metrics: [],
+      datasets: [fixture.sales, fixture.finance],
+    });
+    expect(Object.keys(whole)).toContain(sales);
+    expect(Object.keys(whole)).not.toContain(finance);
+    for (const answer of [seen, other, whole])
+      for (const item of Object.values(answer))
+        expect(Object.keys(item).sort()).toEqual(
+          expect.arrayContaining(["format", "tags", "text"]),
+        );
+    const text = JSON.stringify([seen, other, whole]);
+    for (const withheld of ["aql", "formula", "policy_tags", "owner:"])
+      expect(text).not.toContain(withheld);
+  });
+
+  it("leaves out a metric that a policy tag or a lineage lock withholds", async () => {
+    const { sales } = ids();
+    const asked = { metrics: [sales], datasets: [] as string[] };
+    const reader = caller(["sales_viewer"]);
+    expect(Object.keys(await service().drawnMetrics(reader, asked))).toEqual([
+      sales,
+    ]);
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('policy_tags_lineage_untagged', jsonb_build_object('tag', 'pii')) where id = $1",
+      [fixture.id.netSales],
+    );
+    try {
+      expect(await service().drawnMetrics(reader, asked)).toEqual({});
+    } finally {
+      await fixture.db.query(
+        "update catalog_node set attrs = attrs - 'policy_tags_lineage_untagged' where id = $1",
+        [fixture.id.netSales],
+      );
+    }
+  });
+
+  it("answers nothing for no names and no datasets, and names no one who is not asked for", async () => {
+    expect(
+      await service().drawnMetrics(caller(["sales_viewer"]), {
+        metrics: [],
+        datasets: [],
+      }),
+    ).toEqual({});
+  });
 });

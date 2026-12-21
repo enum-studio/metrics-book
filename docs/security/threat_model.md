@@ -1357,19 +1357,26 @@ file and grants no read or write operation.
   what the reader types on the page. It does see those keys, as any frame that
   holds the focus does
   (`pages/blocks/custom/choose_security_test.ts`).
-  `block.metric` hands a drawing the semantic layer's own words for a metric: its
-  name, first sentence, format, unit, rollup and direction tags, and whether groups
-  add up (`pages/blocks/custom/metric-figures.ts`). It is a read, asked by name, and
-  needs no press. A built-in block is given only the descriptors the page read
-  already holds for its own metrics, which the page read gives to this reader and
-  no other (`metric_descriptors.viewer`). A `custom` block that queries its own
-  datasets looks a name up through the catalog's own metric read, as the reader, and
-  only in a dataset the block lists: a name the reader may not see, one in an
-  unlisted dataset and one that does not exist all answer nothing, never a reason.
-  A name is checked against a plain-identifier pattern first and a drawing may ask
-  for at most 100. The formula, the AQL, the owners, the labels and the policy tags
-  are never given, so what a script learns is what the catalog shows this reader
-  beside the metric's name. Tests: `pages/blocks/custom/metric_security_test.ts`.
+  A drawing is told the semantic layer's own words for the metrics its block uses:
+  name, short name, first sentence, format, unit, rollup and direction tags, and
+  whether groups add up (`pages/blocks/custom/metric-figures.ts`). They come with
+  the page read (`drawn_metrics`, made by `catalog.drawnMetrics` for every principal
+  and place a page is read for: the screen, an export, a stored preview, a row-ruled
+  dataset, impersonation), so `mb.metric` makes no request and a frame can neither
+  probe the catalog nor leave audit rows in the reader's name. The page read names
+  the metrics of each drawn built-in block (`drawnRefsOf`, the same function the
+  browser selects with) and the datasets a `custom` block lists, and describes only
+  what this reader may see and query: a metric whose dataset they may not query, that
+  a policy tag masks for them or that a lineage lock withholds has no entry, so a
+  script cannot tell it from a name that does not exist. A page describes at most
+  1,000 metrics. A name is checked against a plain-identifier pattern, and a bare
+  name two datasets share is an error that asks for `dataset.metric`. The formula,
+  the AQL, the owners, the labels and the policy tags are never given. The words are
+  text a project's own authors wrote in the semantic layer; a script must write them
+  with `textContent`, and they may leave through the frame's known channels like any
+  other text it holds. `mb.change` is computed by the host from the same descriptors
+  with the table's rule, and needs no press. Tests:
+  `pages/blocks/custom/metric_security_test.ts`, `metric-figures.test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

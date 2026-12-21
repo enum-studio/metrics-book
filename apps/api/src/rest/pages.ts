@@ -31,6 +31,7 @@ import {
 } from "../http/query-response.js";
 import {
   pageDescriptions,
+  drawnMetric,
   pageMetricDescriptor,
 } from "../services/catalog-shapes.js";
 import { ServiceError } from "../services/service-error.js";
@@ -191,6 +192,19 @@ const pageAnswer = z.object({
    * left out.
    */
   descriptions: pageDescriptions.extend({ viewer: z.string() }).optional(),
+  /**
+   * What the page's drawings are told of the metrics they name, `dataset.metric`
+   * to its name, short name, first sentence, format and the tags that say what
+   * kind of number it is. One the viewer may not see, or that a policy tag
+   * withholds, is left out. Present for every viewer and place a page is read
+   * for, an export and a stored preview included.
+   */
+  drawn_metrics: z
+    .object({
+      viewer: z.string(),
+      items: z.record(z.string(), drawnMetric),
+    })
+    .optional(),
   actions: z.array(action).optional(),
   record_types: z
     .array(

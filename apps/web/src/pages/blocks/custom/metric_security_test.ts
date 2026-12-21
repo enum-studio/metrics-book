@@ -3,10 +3,11 @@ import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
 
-// A drawing asks for metrics by name. The host answers only what its lookup
-// gives, which is what the reader may see, and asks it only for plain names, at
-// most 100. A name the lookup does not know answers undefined, as does a
-// name that is not a plain identifier, and the drawing is told no reason.
+// A drawing is told what the page read described for this reader and asks for
+// nothing: a name that is not among them answers undefined, as does a name
+// that is not a plain identifier, and no request leaves the page. Two datasets
+// that share a bare name are asked for as dataset.metric. A change is written
+// by the host with the table's own rule.
 const SCRIPT = `
   const say = (name, value) => console.log("drawn " + name + ": " + JSON.stringify(value));
   const ask = async name => {
@@ -14,26 +15,26 @@ const SCRIPT = `
   };
   (async () => {
     const known = await ask("net_sales");
-    say("known", known && [known.name, known.text, known.unit, known.direction, known.adds_up, Object.keys(known).sort()]);
+    say("known", known && [known.name, known.short_name, known.text, known.unit, known.direction, known.adds_up, Object.keys(known).sort()]);
+    say("qualified", (await ask("sales.net_sales")).name);
     say("hidden", await ask("margin"));
-    say("proto", await ask("__proto__"));
-    say("path", await ask("../secrets"));
-    say("long", await ask("x".repeat(500)));
-    say("number", await ask(42));
-    // After the lookup the name works in the frame, with no further message.
+    say("other", await ask("ops.net_sales"));
+    say("shared", await ask("orders"));
+    say("sharedqualified", [(await ask("sales.orders")).name, (await ask("returns.orders")).name]);
+    for (const [key, name] of [["proto", "__proto__"], ["path", "../secrets"], ["long", "x".repeat(500)], ["number", 42], ["where", "net_sales | where(x)"], ["empty", ""]])
+      say(key, await ask(name));
     say("format", mb.format(1234.5, "net_sales"));
     say("meaning", mb.meaning("net_sales"));
-    say("better", [mb.tone("net_sales", 5), mb.tone("net_sales", -5), mb.tone("net_sales", 0), mb.tone("margin", 5)]);
-    let refused = 0;
-    for (let each = 0; each < 120; each += 1) {
-      const answer = await ask("m" + each);
-      if (typeof answer === "string") refused += 1;
-    }
-    say("flood", refused);
+    say("up", await mb.change("net_sales", 120, 100));
+    say("down", await mb.change("net_sales", 80, 100));
+    say("flat", await mb.change("net_sales", 100.01, 100));
+    say("rate", await mb.change("conversion", 0.25, 0.2));
+    say("none", [await mb.change("net_sales", 5, 0), await mb.change("margin", 5, 1), await mb.change("net_sales", "x", 1)]);
+    say("done", true);
   })();
 `;
 
-it("answers a metric by name only as the lookup does, and tells no reason", async () => {
+it("answers a metric only from what the page read described, and tells no reason", async () => {
   const vite = await startTestVite({
     name: "metric-test",
     configureServer(server) {
@@ -50,13 +51,27 @@ it("answers a metric by name only as the lookup does, and tells no reason", asyn
         import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
-        window.asked = [];
-        const known = {name: "Net sales", dataset: "sales", text: "Sales after returns.", format: "currency", unit: "money", rollup: "sum", direction: "higher_is_better", adds_up: true};
+        import {figuresOfDrawn} from "/src/pages/blocks/custom/metric-figures.ts";
+        window.requested = [];
+        const realFetch = window.fetch;
+        window.fetch = (...given) => { window.requested.push(String(given[0])); return realFetch(...given); };
+        const item = (label, text, tags, format, short) => ({label, text, tags, format, ...(short ? {short_name: short} : {})});
+        const drawn = {
+          "sales.net_sales": item("Net sales", "Sales after returns.", ["unit:money", "rollup:sum", "direction:higher_is_better"], "$#,##0", "Sales"),
+          "sales.orders": item("Orders", "Orders placed.", ["unit:count", "rollup:sum"], "#,##0"),
+          "returns.orders": item("Returned orders", "Orders sent back.", ["unit:count", "rollup:sum"], "#,##0"),
+          "sales.conversion": item("Conversion", "Visits that buy.", ["unit:rate", "direction:higher_is_better"], "0.0%"),
+          "ops.net_sales": item("Net sales (ops)", "Not for this block.", [], null),
+        };
+        const wanted = {
+          datasets: ["sales", "returns"],
+        };
+        const made = figuresOfDrawn(drawn, wanted);
         const fixed = {
           script: ${JSON.stringify(SCRIPT)}, data: [], datasets: {}, actions: [],
           brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
           filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
-          lookup: async (name) => { window.asked.push(name); return name === "net_sales" ? known : undefined; },
+          figures: made,
         };
         const root = createRootRoute();
         const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, fixed)});
@@ -82,10 +97,11 @@ it("answers a metric by name only as the lookup does, and tells no reason", asyn
       said.set(line.slice(6, at), line.slice(at + 2));
     });
     await page.goto(`${vite.origin}/pages/sales/overview`);
-    await expect.poll(() => said.has("flood"), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => said.has("done"), { timeout: 30_000 }).toBe(true);
     expect(said.get("known")).toBe(
       JSON.stringify([
         "Net sales",
+        "Sales",
         "Sales after returns.",
         "money",
         "higher_is_better",
@@ -97,32 +113,66 @@ it("answers a metric by name only as the lookup does, and tells no reason", asyn
           "format",
           "name",
           "rollup",
+          "short_name",
           "text",
           "unit",
         ],
       ]),
     );
-    // A name the lookup does not know, and one that is no plain name.
-    expect(said.get("hidden")).toBe("undefined");
-    for (const name of ["proto", "path", "long", "number"])
-      expect(said.get(name), name).toContain("refused");
-    expect(said.get("format")).toBeDefined();
+    expect(said.get("qualified")).toBe(JSON.stringify("Net sales"));
+    // A metric of a dataset the block does not list, one this reader was not
+    // told of, and each name that is no plain name: nothing, and no reason.
+    for (const name of [
+      "hidden",
+      "other",
+      "proto",
+      "path",
+      "long",
+      "number",
+      "where",
+      "empty",
+    ])
+      expect(said.get(name), name).toBe("undefined");
+    // A bare name two datasets share is refused, naming the ways to ask.
+    expect(said.get("shared")).toContain("refused");
+    expect(said.get("shared")).toContain("sales.orders");
+    expect(said.get("shared")).toContain("returns.orders");
+    expect(said.get("sharedqualified")).toBe(
+      JSON.stringify(["Orders", "Returned orders"]),
+    );
     expect(said.get("meaning")).toBe(
       JSON.stringify({ name: "Net sales", text: "Sales after returns." }),
     );
-    expect(said.get("better")).toBe(
-      JSON.stringify(["better", "worse", "neither", "neither"]),
+    expect(JSON.parse(said.get("up") ?? "null")).toMatchObject({
+      text: "+20.0%",
+      arrow: "↑",
+      tone: "better",
+      flat: false,
+    });
+    expect(JSON.parse(said.get("down") ?? "null")).toMatchObject({
+      text: "-20.0%",
+      arrow: "↓",
+      tone: "worse",
+    });
+    // 0.01% shows as zero, so it is flat and neither better nor worse.
+    expect(JSON.parse(said.get("flat") ?? "null")).toMatchObject({
+      tone: "neither",
+      flat: true,
+      arrow: "",
+    });
+    // A rate changes in points.
+    expect(JSON.parse(said.get("rate") ?? "null")).toMatchObject({
+      text: "+5.0 pp",
+      tone: "better",
+    });
+    expect(said.get("none")).toBe(JSON.stringify([null, null, null]));
+    // Nothing was asked of the network: the page read had said it all.
+    const requested = await page.evaluate(
+      (): unknown => Reflect.get(window, "requested") as unknown,
     );
-    // Names that are not plain never reach the lookup, and no more than a
-    // hundred do.
-    const asked = await page.evaluate(
-      (): unknown => Reflect.get(window, "asked") as unknown,
-    );
-    expect(asked).toEqual(
-      expect.not.arrayContaining(["__proto__", "../secrets"]),
-    );
-    expect((asked as string[]).length).toBeLessThanOrEqual(100);
-    expect(Number(said.get("flood"))).toBeGreaterThanOrEqual(20);
+    expect(
+      (requested as string[]).filter((url) => url.includes("/metrics")),
+    ).toEqual([]);
   } finally {
     await browser?.close();
     await vite.close();

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 import { accountQueryReference } from "../api/account-reference";
 import { PageDefinition } from "./definition-context";
-import type { MetricRef, PageMetricDescriptor } from "./data";
+import type { MetricRef, PageDrawnMetrics, PageMetricDescriptor } from "./data";
 import { PreviewIdentity, type PreviewViewer } from "./preview-context";
 
 export type SignedInPageViewer =
@@ -80,4 +80,20 @@ export function usePageMetricReads(
           : undefined,
     };
   });
+}
+
+/**
+ * What the page's drawings are told of their metrics, from the page read the
+ * reader's own request made, so a drawing needs no request of its own. An
+ * isolated preview or export client reads the page as that identity, so its
+ * answer is that identity's; elsewhere it must be the signed-in reader's.
+ */
+export function usePageDrawnMetrics(): PageDrawnMetrics | undefined {
+  const drawn = useContext(PageDefinition)?.drawn_metrics;
+  const preview = useContext(PreviewIdentity);
+  const viewer = usePageViewer(true);
+  if (drawn === undefined) return undefined;
+  return preview !== undefined || drawn.viewer === viewer
+    ? drawn.items
+    : undefined;
 }

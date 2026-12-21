@@ -1,3 +1,4 @@
+import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
 import { tableSplitsOf } from "@metrics-book/charts/page-filters";
 import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 import { columnsOf, qualifiedField } from "@metrics-book/charts/page-queries";
@@ -107,4 +108,30 @@ export function describedDimensionNames(
     ...blocks.map(({ map }) => map?.category),
   ].filter((name) => typeof name === "string" && name.includes("."));
   return [...new Set(names as string[])].slice(0, CAP);
+}
+
+/**
+ * What the page's drawings are told of, for the sections a principal may see:
+ * the metrics a drawn built-in block names, and the datasets a `custom` block
+ * lists, whose every metric its script may ask about. A page with no drawing
+ * wants nothing, so it costs no read.
+ */
+export function drawnMetricWants(sections: CatalogPage["sections"]) {
+  const metrics = new Set<string>();
+  const datasets = new Set<string>();
+  for (const section of sections)
+    for (const block of section.blocks)
+      for (const [kind, given] of Object.entries(block)) {
+        const inputs = given as Record<string, unknown>;
+        if (inputs.draw === undefined && inputs.code === undefined) continue;
+        if (kind === "custom") {
+          if (Array.isArray(inputs.datasets))
+            for (const dataset of inputs.datasets)
+              if (typeof dataset === "string") datasets.add(dataset);
+          continue;
+        }
+        for (const { dataset, metric } of drawnRefsOf(kind, inputs))
+          metrics.add(`${dataset}.${metric}`);
+      }
+  return { metrics: [...metrics], datasets: [...datasets] };
 }

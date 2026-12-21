@@ -98,14 +98,18 @@ def test_every_drawing_is_promised_the_meaning_of_its_metrics() -> None:
     """The fields stated are the ones the web app hands over, from its own types."""
     every = blocks()
     for name in ("table", "pivot", "kpi_tiles", "trend", "custom"):
-        if "drawing" in every.get(name, {}):
-            assert every[name]["drawing"]["metric_figures"] == METRIC_FIGURES
+        assert "drawing" in every[name], name
+        assert every[name]["drawing"]["metric_figures"] == METRIC_FIGURES
     marks = web("apps/web/src/pages/blocks/drawn-marks.ts")
     figure = between(marks, "export type MetricFigure = {\n", "\n};")
     handed = set(re.findall(r"^  (\w+):", figure, re.M))
     assert set(METRIC_FIGURES["fields"]) == handed
-    # Never the definition itself: no frame code path sends these.
+    # Never the definition itself: neither the page read's answer nor the
+    # figure a drawing is built from carries these.
+    shapes = web("apps/api/src/services/catalog-shapes.ts")
+    told = between(shapes, "export const drawnMetric = z.object({", "\n});")
     source = web("apps/web/src/pages/blocks/custom/metric-figures.ts")
-    kept = between(source, "export function figureOfMetric(", "\n}\n")
+    built = between(source, "export function figuresOfDrawn(", "\n}\n")
     for withheld in ("aql", "formula", "owner", "policy_tags"):
-        assert withheld not in kept
+        assert withheld not in told
+        assert withheld not in built

@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./drawn-refs": {
+      "types": "./src/drawn-refs.ts",
+      "default": "./src/drawn-refs.ts"
+    },
     "./page-filters": {
       "types": "./src/page-filters.ts",
       "default": "./src/page-filters.ts"

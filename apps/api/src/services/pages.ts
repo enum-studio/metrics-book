@@ -32,6 +32,7 @@ import type { Logger } from "../log.js";
 import { type CatalogService, pageFigureNames } from "./catalog.js";
 import { readSnapshot } from "./read-snapshot.js";
 import type {
+  DrawnMetrics,
   PageDescriptions,
   PageMetricDescriptor,
 } from "./catalog-shapes.js";
@@ -48,6 +49,7 @@ import { recordDatasets } from "./records.js";
 import {
   describedDimensionNames,
   descriptorMetricNames,
+  drawnMetricWants,
   type PageNames,
   withHeaderMetrics,
 } from "./page-metric-names.js";
@@ -119,6 +121,7 @@ export type PageDeps = {
     | "catalogTree"
     | "pageMetricDescriptors"
     | "pageDescriptions"
+    | "drawnMetrics"
     | "pageDataFreshness"
   >;
   /** Backed by the deadlined audit_writer pool. */
@@ -166,6 +169,12 @@ export type PageAnswer = Omit<
     items: Record<string, PageMetricDescriptor>;
   };
   descriptions?: PageDescriptions & { viewer: string };
+  /**
+   * What the page's drawings are told of their metrics, `dataset.metric` to
+   * its words, format and kind of number: present wherever the page is read,
+   * an export and a stored preview included.
+   */
+  drawn_metrics?: { viewer: string; items: DrawnMetrics };
   filter_definitions?: PageFilterDefinition[];
   /** What a person reads for the stored values of text dimensions. */
   value_names?: ValueNames;
@@ -1423,24 +1432,32 @@ export function createPageService({
               ? "anonymous"
               : `person:${principal.id}`;
           // Independent catalog reads for the visible sections.
-          const [tree, descriptors, descriptions, freshness, labels] = inOrder(
-            await Promise.allSettled([
-              needsAreas ? catalogService.catalogTree(principal) : null,
-              nativeMetrics.length === 0
-                ? undefined
-                : catalogService.pageMetricDescriptors(
-                    principal,
-                    nativeMetrics,
-                  ),
-              shownNames.metrics.length + shownNames.dimensions.length === 0
-                ? undefined
-                : catalogService.pageDescriptions(principal, shownNames),
-              freshnessMetrics.length === 0
-                ? undefined
-                : catalogService.pageDataFreshness(principal, freshnessMetrics),
-              figureNames([page.path], datasets),
-            ]),
-          );
+          const wantsDrawn = drawnMetricWants(visible);
+          const [tree, descriptors, descriptions, freshness, labels, drawn] =
+            inOrder(
+              await Promise.allSettled([
+                needsAreas ? catalogService.catalogTree(principal) : null,
+                nativeMetrics.length === 0
+                  ? undefined
+                  : catalogService.pageMetricDescriptors(
+                      principal,
+                      nativeMetrics,
+                    ),
+                shownNames.metrics.length + shownNames.dimensions.length === 0
+                  ? undefined
+                  : catalogService.pageDescriptions(principal, shownNames),
+                freshnessMetrics.length === 0
+                  ? undefined
+                  : catalogService.pageDataFreshness(
+                      principal,
+                      freshnessMetrics,
+                    ),
+                figureNames([page.path], datasets),
+                wantsDrawn.metrics.length + wantsDrawn.datasets.length === 0
+                  ? undefined
+                  : catalogService.drawnMetrics(principal, wantsDrawn),
+              ]),
+            );
           const sections = namedFigures(visible, labels);
           const visibleMetrics = new Set(
             tree?.domains.flatMap((domain) =>
@@ -1462,6 +1479,9 @@ export function createPageService({
             }),
             ...(descriptions !== undefined && {
               descriptions: { viewer, ...descriptions },
+            }),
+            ...(drawn !== undefined && {
+              drawn_metrics: { viewer, items: drawn },
             }),
             ...(principal.page_export && {
               reference_date: principal.page_export.reference_date,
