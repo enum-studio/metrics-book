@@ -150,7 +150,8 @@ search box, a sort control, a Total or a CSV button. Write new scripts this way.
 The controls come when the frame says it listens. Call `mb.onData` as the
 script starts, or within three seconds of its first draw, as after a library has loaded:
 the table keeps their room so long where the script's text names `mb.onData`,
-and the drawing does not move. Later still works, and moves the drawing down.
+and the drawing does not move. Later still works, but the script is started
+once more and the drawing moves down.
 
 **A script that never calls it** stands alone, as every drawn table did before
 `mb.onData` was there: it sorts, counts and totals its own rows and says what
@@ -239,7 +240,9 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   answer, or from a click that changed what you show: the table takes it for
   1.5 seconds after the drawing first draws or is sent a new answer, or while
   the reader's latest press is a recent one in the drawing, so a drawing never
-  moves the page under the reader. An export waits until those 1.5 seconds are over. The window runs from when the answer is sent, not from when a
+  moves the page under the reader. In a `custom` block a reader who uses only the
+  keyboard cannot give that press, so after the first 1.5 seconds it takes a click or
+  a tap. An export waits until those 1.5 seconds are over. The window runs from when the answer is sent, not from when a
   script's own queries finish: fit again from a click after a slow query. Do not set
   `height: 100vh` on what you measure. A block with `height` keeps that height.
 - `mb.contract` and `Anfra.block.contract` name the version of all this. It

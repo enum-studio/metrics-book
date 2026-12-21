@@ -215,9 +215,10 @@ function SplitTable({
   );
   const silent = heard?.script === script && heard?.listens === false;
   const listens = heard?.script === script && heard?.listens === true;
-  // What the script is started with is a guess from its text, put right in
-  // place where it turns out to listen after all.
-  const told = script !== undefined && (listens || namesListening(script));
+  // What the script is started with is a guess from its text, put right where
+  // it turns out to listen after all, or not to.
+  const named = script !== undefined && namesListening(script);
+  const told = listens || (named && !silent);
   const plain = script !== undefined && !told;
   /** Whether the table's own controls and notes stand here. */
   const around = script === undefined || listens;
@@ -275,7 +276,6 @@ function SplitTable({
     };
   const stale =
     told &&
-    !silent &&
     live.data === undefined &&
     live.error === null &&
     lastRead.current?.reader === reader &&
@@ -748,7 +748,7 @@ function SplitTable({
     script !== undefined &&
     !listens &&
     answer.data.withheld !== undefined &&
-    (plain || silent ? (
+    (plain ? (
       // An export fails on it, as on any drawing that failed.
       <div data-custom-settled="failed">
         <BlockFailure error={scriptWithheld()} />
@@ -756,7 +756,8 @@ function SplitTable({
     ) : (
       <Loading what="the drawing" />
     ));
-  if (plain && refusal !== false) return without(refusal);
+  // One that names mb.onData runs on unseen, as it may still say it listens.
+  if (!named && refusal !== false) return without(refusal);
   if (!rows.length && !plain)
     return print === null
       ? without(
@@ -1478,12 +1479,17 @@ function SplitTable({
             chosen.openAll = allOpen ? "true" : "false";
           }
           if (inputs.search === true) chosen.search = term;
+          // The rows shown are the last split's while another one is read, and
+          // the key of one would open a row of the new split.
+          const leaving = inputs.rows !== asked.inputs.rows;
           const pick = (name: string, value: unknown): string | undefined => {
             if (!listens) return CHOOSING_LISTENS;
             if (!offersChoice(offered, name))
               return choiceRefusal(offered, name);
             const given = offered[name];
             if (name === "open") {
+              if (leaving)
+                return "These rows are of another split. Open a row once the new ones are drawn.";
               const asked =
                 typeof value === "string" ||
                 typeof value === "number" ||
@@ -1621,7 +1627,7 @@ function SplitTable({
               figures={{
                 formats: Object.fromEntries(
                   declared.flatMap((column) =>
-                    column.kind === "metric"
+                    column.kind === "metric" && !away.has(column.name)
                       ? [
                           [
                             column.name,
@@ -1638,7 +1644,7 @@ function SplitTable({
                 meanings: Object.fromEntries(
                   declared.flatMap((column, index) => {
                     const meaning = meaningOf(column, index);
-                    return meaning === undefined
+                    return meaning === undefined || away.has(column.name)
                       ? []
                       : [[column.name, meaning]];
                   }),
@@ -1922,7 +1928,7 @@ function SplitTable({
   // Until the frame has said whether its script listens, one that names
   // mb.onData keeps the room its controls will take, so the drawing stays put.
   const awaited =
-    told && !listens && !silent && preview === undefined && refusal === false;
+    told && !listens && preview === undefined && refusal === false;
   /** The table's own controls and notes, where they stand beside a drawing. */
   const beside = (className: string, held: ReactNode) =>
     drawing === null ? (
@@ -2061,7 +2067,7 @@ function SplitTable({
             </div>
             {totals !== undefined &&
               beside(
-                "",
+                "mb-drawn-total",
                 <DataTable
                   label="Total"
                   matrix

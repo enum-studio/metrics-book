@@ -496,7 +496,11 @@ its focused element cannot say where a press landed: a click anywhere activates
 the page for about five seconds, and a script can take the focus. So the host
 notes each press on the page itself, and the plugin's own code in the frame,
 which runs before the script, counts the browser's trusted presses there and
-tells them on a message port only it holds. The latest press on the page decides:
+tells them on a message port only it holds. That port is sent nothing, not even
+an answer: the first version answered on it, and a script that replaced
+`Array.prototype.shift` read the port from the answer's event and told presses of
+its own. The answers come on a second port, and what a script says on that one is
+not heard. The latest press on the page decides:
 one on the page or in another drawing ends this drawing's turn. A finger that
 scrolls and a Tab that passes through count for nothing.
 A key counts only in a drawing the reader entered, by a pointer press in it or by
@@ -504,11 +508,13 @@ moving into it with Tab or Shift+Tab. Decided 21 December 2026: before, a drawin
 that kept taking the focus heard a key typed in the page's search and got a
 choice from it. A press on the page, the focus landing on the page or a pointer
 press in another drawing ends it. No browser event tells the page that Tab moved
-into a frame rather than that a script took the focus. So a drawing that offers
-choices has a stop of the page's own on each side: a reader who Tabs reaches the
-stop, sees its ring around the drawing, and the next Tab goes in. The host hears
-that Tab on the stop itself, where no drawing can put the focus. It costs a
-keyboard reader two more stops for each such drawing. A drawing that offers no
+into a frame rather than that a script took the focus. So a drawing that listens
+and offers choices has a stop of the page's own on each side, on the screen and
+never in an export: a reader who Tabs reaches the stop, sees its ring around the drawing, and the next Tab goes in. The host hears
+that Tab on the stop itself. A drawing cannot put the focus there: it may focus
+the document around it, where a browser may keep the last stop active, so the host
+lets go of a stop once the reader presses or focuses anything else. This is
+tested in Chromium alone. It costs a keyboard reader two more stops for each such drawing. A drawing that offers no
 choice has no stops, so a key in it lets it fit only after a pointer press. A drawing that reloads
 its own document loses its port, and with it its choices. A click made by
 assistive technology without a pointer or key makes no choice in the drawing; the table's own
@@ -1388,7 +1394,9 @@ withheld, started again for each answer, and nothing beside it on the screen,
 in print, in a slide or in a preview. Only Download CSV and the large view are
 added. No page setting says which a script is, as it would be one more thing to
 get wrong: the frame says it when the script calls `mb.onData`. The script's text is read only
-to guess what to start it with and to keep the room its controls will take. The
+to guess what to start it with and to keep the room its controls will take. A script
+that names `mb.onData` and has not called it three seconds after it drew, as where
+only a comment names it, is started again as one that does not listen. The
 message is believed from the drawing's own frame alone and only turns its own
 block's controls on, once; a script may send it itself, and gains no press, so
 `mb.choose` still needs one. `mb.choose` before that is refused, naming
