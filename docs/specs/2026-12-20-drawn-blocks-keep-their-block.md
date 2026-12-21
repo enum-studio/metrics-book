@@ -28,7 +28,7 @@ working unchanged. A framework on top (ECharts, MapLibre) stays.
 |---|---|
 | **Contract** | the data in its shape; meaning (name, format, unit, direction); comparisons and named windows; trust (through-day, few cases, withheld); choices; access and masks; the one planned read; speed limits; loading, empty and no-access states; exports; the text version |
 | **Template** | marks and layout, nothing else. It reads the contract and the kit and has no private way in: a core template that needs something the contract lacks gets it added to the contract |
-| **Kit** | theme tokens and a small set of shared classes (label, axis, value, legend, hover, few-data mark), used by core and project templates alike; `mb check` refuses a literal colour or a class outside it |
+| **Kit** | theme tokens and a small set of shared classes (label, axis, value, **legend**, **heading**, hover, few-data mark), used by core and project templates alike; `mb check` refuses a literal colour or a class outside it |
 
 **Which contracts.** One per shape of data; the block kind names the default.
 `table` (rows, columns, totals, choices: exists, 1.2 and 1.3), `series` (a
@@ -74,6 +74,55 @@ tunes a template and keeps every later fix. A project copies one
 expresses. A copy records its source and digest and runs sandboxed; `mb check` notes
 when the original changed, as it does for a replaced guide. A copy carries marks
 alone, as data, formats, hover and colours come from the contract and the kit.
+
+**Every number comes with its words, and is made once.** Decided 21 December 2026:
+a reader can say what every number and mark is without hovering. So the contract,
+never a template, supplies the words, in every shape (`table` rows and columns,
+`series` lines and points, `figures`, `matrix` cells, `steps`):
+
+| Each value arrives with | Example |
+|---|---|
+| its heading: the metric's short name (the full name for hover and for the text version) | "Net sales" |
+| its unit, where the format does not already show it | "AED", "visits", "per partner" |
+| the comparison's name, from the named comparison | "vs last year", "vs prior period" |
+| its role's name, for every line, bar or marker that is not the plain actual | "Target", "Last year", "Normal for similar partners", "Unfinished week" |
+| both texts of the number itself: `short` and `full`, made in one place | "1.24M" and "1,238,450" |
+
+The roles are the series roles of Contract 2 (`actual, compare, plan, target,
+earlier, second`): each carries a `name` the same way a metric carries its short
+name, written by the core from the comparison or the setting that made the line, and
+a project may name its own (`settings: {target_name: "Plan"}`) without touching a
+script. A line, bar or marker with no name is refused by `mb check` and by the
+contract tests, as a number column without a heading is.
+
+*One place makes the numbers.* The contract gives each value as `{ value, short,
+full }` (core draft #915: `gridValue` in `apps/web/src/charts/compact-value.ts`
+and `Figure` in `apps/web/src/pages/blocks/figure.tsx`: from 10,000 up three
+significant digits, the full number on hover, in View large and in every file). A
+template draws `short`, offers `full` on hover, tap and focus, and never formats a
+number: no `toLocaleString`, no `Intl.NumberFormat`, no format string in a
+template, core or project. The table template builds on #915's function, so
+there is one rule and one test for it. `mb.format(value, name)` stays for a free
+block's own text and calls the same function.
+
+*One legend, one heading.* The kit gets exactly two classes for this: a legend
+(a row of swatch and role name, shown whenever a block draws more than one role or
+a colour that is not a metric, left to right in drawing order, never over the marks)
+and a small heading (the metric's short name and unit over a column of numbers, a
+tile, a chart). Every template uses them. A chart with one line and one metric
+still has its small heading; a legend appears when there is a second role. Neither
+class is optional in a template and neither is drawn by hand: the core builds the
+legend from the roles in the answer, so a template places it and cannot forget a
+name. Tests: no number column or tile without a heading, no line or bar role
+without a legend entry, no number drawn by a template that is not the contract's
+`short`, over every core template and a project's script alike.
+
+*One neutral colour.* The theme gets a token for marks that are neither the accent
+nor better or worse (a bar in a ranking, a plain actual, an earlier year):
+`--mb-mark-neutral`, set by the look from `--mb-ink-secondary` by default, in light
+and dark, with its contrast against the page proved by `mb brand theme` like the
+other tokens. A template uses it for any mark whose colour carries no verdict, and
+`mb check` refuses `--mb-ink-secondary` for a mark (text colour only).
 
 **Risks.**
 - *Speed.* The contract object is built once and shared by the in-page template and
@@ -214,8 +263,9 @@ needs. The frame provides, each optional:
 
 - `mb.format(value, metric)`: a number in the metric's own format, short or in
   full, and its change in percent or points, as the block writes them.
-- `mb.tone(metric, change)`: better, worse or neither, from the metric's
-  direction, and the token that colours it.
+- `mb.change(metric, value, base)`: a change as the table writes it (percent, or
+  points for a rate) with its words, and better, worse or neither from the metric's
+  direction. It replaced `mb.tone` before release.
 - `mb.tip(element, read)`: the block's own hover, tap and focus box, so every
   drawing's numbers open the same way and a project keeps no copy of the code.
 - `mb.meaning(name)`: the governed name and first sentence of a metric or
@@ -438,8 +488,8 @@ shows in the template, never into an old visual only.
 
 | Step | Contract (data) | Template (marks) | Column |
 |---|---|---|---|
-| 0 (1.2, 1.3) | **In 0.5.30:** the table drawn through a listening script (`mb.onData`, `chosen`, `mb.choose`, `mb.fit`, the press rule); `mb.metric`, `mb.format`, `mb.meaning`, `mb.tone` for every drawn block | | a |
-| 1 (1.4) | The `table` contract at parity with today's table (splits, change, totals, withheld, open rows, notices, the (?), CSV, large view, height); `template:` and `settings:` keys and their checks; an import boundary for templates; contract tests over core and project templates | the default `table` template | |
+| 0 (1.2, 1.3) | **In 0.5.30:** the table drawn through a listening script (`mb.onData`, `chosen`, `mb.choose`, `mb.fit`, the press rule); `mb.metric`, `mb.format`, `mb.meaning`, and `mb.change` (which took the place of `mb.tone` before release) for every drawn block, with each metric's description sent in the page's own read (#912) | | a |
+| 1 (1.4) | The `table` contract at parity with today's table (splits, change, totals, withheld, open rows, notices, the (?), CSV, large view, height); `template:` and `settings:` keys and their checks; an import boundary for templates; contract tests over core and project templates | the default `table` template, with its small headings and legend, the `{value, short, full}` form from #915, and the neutral mark token | |
 | 1b (1.5) | `mb.change(name, value, base)` (a change as the metric decides: percent, points for a rate); named windows (the next N days, the latest complete week or month of the loaded data, the same ISO week last year, the average of N periods before: names, never free text); a measure choice (one metric column at a time), a row count that follows what is drawn, `mb.rows` on a mark; a range role and an image role; `change_min` with `below: difference`; `mb.tip`, the shared hover | `bars`, the range mark, a picture column | a |
 | 2 (1.6) | The `series` contract: step and its ranges, comparison name, covered days, which points are unfinished, one line per calendar year, a running total within the period against comparison and target, the plan as a series, notes; per-part refusal; the metric switch and chart or table view | the default `lines` template; a line that labels its last point | a |
 | 3 (1.7) | The `figures` contract: tiles with breakdowns, the to-date week, a notice that hides at 0 hides its drawing | the `tiles` template | a |
@@ -466,6 +516,10 @@ contract tests drawn with scripts written against each released contract.
   drawing is a template on it, with an import boundary a test enforces, and the
   old drawing is gone from `main`.
 - A project script and a core template pass the same contract tests.
+- A reader can say what every number and mark is without hovering: each number
+  column, tile and chart has its small heading, each line, bar and marker its role
+  in a legend, each comparison its name. A test finds none without, and none that
+  formats a number itself.
 
 - Every feature the inventory lists for a block works on its drawing, or the
   spec names why not.
@@ -564,7 +618,7 @@ into a template.
 | Need, in the order it pays | In the contract (data) | In a template (look) |
 |---|---|---|
 | A change written as the metric decides, and whether it is better or worse | `mb.change(name, value, base)`, with the writing `changeText`, `pointsText` and `pointsRoundToZero` already do; direction from the metric | the arrow, the colour, from the kit |
-| The shared hover and better or worse colour | `mb.tone` (built); the hover's content | `mb.tip`, the kit's hover, so ten scripts stop carrying one copy |
+| The shared hover and better or worse colour | `mb.change` (built, #912); the hover's content | `mb.tip`, the kit's hover, so ten scripts stop carrying one copy |
 | The trend in full | one line per calendar year; a running total within the period against comparison and target, aligned by day of month; the plan as a series; which points are unfinished; the step's ranges | the lines, the dotted plan, the unfinished mark, a label on the last point (quiet charts) |
 | Named windows instead of the page's period | the next N days from today, the latest complete week or month of the loaded data, the same ISO week last year, the average of N periods before: "complete" is `freshness_date` and `matures_after_days`; names, never free text, which `mb check` lists | none |
 | A change under a small base reads as a difference | `change_min` gains `below: difference` | the text it shows |
@@ -662,7 +716,10 @@ nulls after its end), `running` and, where it was left out, `withheld` with its
 reason.
 - `role` is one of `actual`, `compare`, `plan`, `target`, `earlier` (one per
   calendar year, with `year`) or `second` (another metric of the block, drawn with
-  it). A role says what a line is, so a plan is dashed because it is a plan. The set
+  it). Every line also carries its `name` ("Target", "Last year", "2025", the
+  second metric's short name) and `unit`, and every point and `x` its value as
+  `{value, short, full}`, so the legend and the small heading are made by the core
+  from the answer and no template writes a name or formats a number. A role says what a line is, so a plan is dashed because it is a plan. The set
   only grows; a template treats a role it does not know as `second`.
 - `running` is a fact on the line: true when its unfinished end continues the line
   (a cumulative), false for a step, whose unfinished point stands alone. A template
