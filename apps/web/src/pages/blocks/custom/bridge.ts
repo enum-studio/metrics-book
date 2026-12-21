@@ -79,15 +79,37 @@ let latest: { drawing: object; used: boolean } | undefined;
  * so only here is a key in a drawing a press. One for the page, as `latest` is.
  */
 let entered: object | undefined;
+/**
+ * When the reader last pressed anywhere or moved the focus on the page. A script
+ * can hold its frame up, so that a press there is told once the reader is
+ * elsewhere: one older than this counts for nothing.
+ */
+let moved = 0;
+/**
+ * When an event of this window happened, on the clock its frames share: its age,
+ * taken from the time now. Two windows' own `performance.timeOrigin` stand apart
+ * by as long as the computer slept between their starts.
+ */
+const happened = (event: Event, { performance }: Window) =>
+  Date.now() - (performance.now() - event.timeStamp);
+/** The frames of every drawing: one taking the focus is no move of the reader's. */
+const frames = new Set<EventTarget | null>();
 /** The page's stops beside its drawings (hearPresses). */
 const beside = new Set<HTMLElement>();
 /**
  * Lets go of every stop but the one the reader is on. A document may keep its
  * active element when the focus goes to another one, and a drawing that focuses
- * the document around it would then put the reader back on a stop they left.
+ * the document around it would then put the reader back on a stop they left. The
+ * stop is taken out and put back, which moves no focus: `blur` would take it to
+ * this document, out of the drawing the reader has just pressed in.
  */
 const leaveStops = (at?: EventTarget | null) => {
-  for (const stop of beside) if (stop !== at) stop.blur();
+  for (const stop of beside) {
+    if (stop === at || stop.ownerDocument.activeElement !== stop) continue;
+    const { parentNode, nextSibling } = stop;
+    stop.remove();
+    parentNode?.insertBefore(stop, nextSibling);
+  }
 };
 const PRESSES = "block:presses";
 
@@ -95,64 +117,80 @@ const PRESSES = "block:presses";
  * Hears where the reader presses. A press on the page is seen here. One inside
  * the sandboxed frame is not, and a script can take the focus or say anything on
  * the frame's own channel, so the plugin's code in the frame, which runs before
- * the script, counts the browser's own events and tells them on a port the
- * script never holds. Nothing is ever sent back on that port: a message to it
- * would make it the target of an event the script can read. A second one carries
- * the answers, and nothing said on it is heard here. Only the first two ports
- * count, as that code is the first to run.
+ * the script, counts the browser's own events and tells them, each with the time
+ * it happened, on a port the script never holds. Nothing is ever sent back on
+ * that port: a message to it would make it the target of an event the script can
+ * read. A second one carries the answers, and nothing said on it is heard here.
+ * Only the first two ports count, as that code is the first to run.
  *
  * No event tells the page that Tab moved into a frame rather than that a script
  * took the focus, so `stops` puts a stop of the page's own on each side of the
  * drawing: from the one before it Tab can only go in, and from the one after it
- * Shift+Tab can. The key is heard on the stop, where no drawing can put the focus.
+ * Shift+Tab can. The key is heard on the stop. No drawing can put the focus on
+ * one, but it can put it on the document around it, from where the reader's next
+ * Tab reaches a stop: a stop reached that way lets nobody in.
  */
 function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   const edges: { stop: HTMLElement; back: boolean }[] = [];
   const view = frame.ownerDocument.defaultView ?? window;
   let port: MessagePort | undefined;
+  let answers: MessagePort | undefined;
+  let astray = false;
   const take = (event: MessageEvent<{ type?: unknown } | null>) => {
-    const [given, answers] = event.ports;
+    const [given, second] = event.ports;
     if (
       port !== undefined ||
       given === undefined ||
-      answers === undefined ||
+      second === undefined ||
       event.source !== frame.contentWindow ||
       event.data?.type !== PRESSES
     )
       return;
     port = given;
-    port.onmessage = ({ data: pointer }: MessageEvent<boolean>) => {
+    answers = second;
+    port.onmessage = ({
+      data: [pointer, at],
+    }: MessageEvent<[pointer: boolean, at: number]>) => {
+      second.postMessage(true);
+      if (at < moved) return;
+      moved = at;
       if (pointer) entered = drawing;
       latest = entered === drawing ? { drawing, used: false } : undefined;
       leaveStops();
-      answers.postMessage(true);
     };
   };
   const onPage = (event: Event) => {
+    const { target } = event;
+    moved = happened(event, event.currentTarget as Window);
     latest = undefined;
-    leaveStops(event.target);
+    leaveStops(target);
+    const on = edges.find(({ stop }) => stop === target);
+    if (on === undefined)
+      astray = (target as Node).ownerDocument === frame.ownerDocument;
     // Moving in is no press yet: the next key in the drawing is.
     entered =
+      !astray &&
       event instanceof view.KeyboardEvent &&
       event.isTrusted &&
       event.key === "Tab" &&
       !event.ctrlKey &&
       !event.metaKey &&
-      edges.some(
-        ({ stop, back }) => event.target === stop && event.shiftKey === back,
-      )
+      event.shiftKey === on?.back
         ? drawing
         : undefined;
   };
   // The focus landing on the page ends it too, as when Tab leaves the drawing.
   const onFocus = (event: Event) => {
-    // The frame itself taking it is no leaving, and enters nobody either: only a
+    // A drawing's frame taking it is no leaving, and enters nobody either: only a
     // press in the drawing or a Tab on its stop does.
-    if (event.target === frame || event.target === view.frameElement) return;
+    if (frames.has(event.target)) return;
+    moved = happened(event, event.currentTarget as Window);
     entered = undefined;
     leaveStops(event.target);
   };
   view.addEventListener("message", take);
+  const own = [frame, view.frameElement];
+  for (const each of own) frames.add(each);
   const pages = new Set([window, view]);
   for (const page of pages) {
     for (const press of ["pointerdown", "keydown"])
@@ -184,7 +222,9 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   };
   const deaf = () => {
     port?.close();
+    answers?.close();
     view.removeEventListener("message", take);
+    for (const each of own) frames.delete(each);
     for (const page of pages) {
       for (const press of ["pointerdown", "keydown"])
         page.removeEventListener(press, onPage, true);
@@ -456,16 +496,22 @@ export function blockPlugin(
         const pointer = reader("PointerEvent", "pointerType");
         const key = reader("KeyboardEvent", "key");
         const repeat = reader("KeyboardEvent", "repeat");
+        const stamp = reader("Event", "timeStamp");
+        const { performance } = context.window;
+        const since = performance.now.bind(performance);
+        const { now } = context.window.Date;
         const told = [];
         answers.port1.onmessage = () => { told.shift()?.(); };
         // What the browser counts as a gesture: a mouse pressed, a finger or
         // pen lifted without scrolling, or a key. Tab only passes through, as
         // does the Shift held with it. The host is told which of the two it was,
-        // as a key counts only from a reader who is in the drawing.
+        // as a key counts only from a reader who is in the drawing, and when it
+        // was (happened): a script can hold this frame up until the reader is
+        // elsewhere. It is told before anything the script may have replaced runs.
         const on = (type, counts) => context.window.addEventListener(type, event => {
           if (event.isTrusted !== true || !counts(event)) return;
+          tell([type !== "keydown", now() - (since() - stamp(event))]);
           heard = new Promise(resolve => { told.push(resolve); });
-          tell(type !== "keydown");
         }, true);
         on("pointerdown", event => pointer(event) === "mouse");
         on("pointerup", event => pointer(event) !== "mouse");

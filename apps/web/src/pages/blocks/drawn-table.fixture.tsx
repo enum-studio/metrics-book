@@ -144,6 +144,12 @@ const LATE = SCRIPT.replace(
   "mb.onData(draw);",
   "setTimeout(() => mb.onData(draw), 1500);",
 );
+/** Later than the three seconds its table waits; it logs each start. */
+const LATER = `console.log("drawing starts");
+${SCRIPT.replace(
+  "mb.onData(draw);",
+  "setTimeout(() => mb.onData(draw), 4000);",
+)}`;
 const HIDDEN = SCRIPT.replace(
   "mb.onData(draw);",
   "const host = mb; setTimeout(() => host.onData(draw), 1500);",
@@ -159,6 +165,7 @@ ${DEAF}`;
 const SCRIPTS: Readonly<Record<string, string>> = {
   deaf: DEAF,
   late: LATE,
+  later: LATER,
   hidden: HIDDEN,
   claims: CLAIMS,
   comment: COMMENT,

@@ -1345,9 +1345,17 @@ file and grants no read or write operation.
   press on a port the script never holds. The host sends nothing on that port: a
   message makes its port the target of an event, which a script can read while
   the plugin's code runs in it. The host's answers come on a second port, which a
-  script can take that way, and the host hears nothing said on that one. A key counts only after a pointer press
-  in the drawing or a Tab the host heard on its own stop beside the frame, so a
-  script that takes the focus gets nothing from what the reader types on the page
+  script can take that way, and the host hears nothing said on that one. Each
+  press is told with the time it happened, and one older than the reader's latest
+  press, or than the last time the focus moved on the page, counts for nothing: a
+  script can hold its frame up until the reader has gone elsewhere. A key counts
+  only after a pointer press in the drawing or a Tab the host heard on its own
+  stop beside the frame, and only until the reader presses or focuses anything
+  else on the page. A script can put the focus on the document around its drawing,
+  from where a Tab meant for the page reaches a stop: a stop reached that way lets
+  nobody in. So a script that takes the focus gets no choice and no height from
+  what the reader types on the page. It does see those keys, as any frame that
+  holds the focus does
   (`pages/blocks/custom/choose_security_test.ts`).
   `block.metric` hands a drawing the semantic layer's own words for a metric: its
   name, first sentence, format, unit, rollup and direction tags, and whether groups

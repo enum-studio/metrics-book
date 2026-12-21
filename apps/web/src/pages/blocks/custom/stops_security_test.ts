@@ -8,9 +8,14 @@ type Mount = NonNullable<
   NonNullable<ReturnType<typeof blockPlugin>["host"]>["mount"]
 >;
 
-let unmount: unknown;
+const mounted: unknown[] = [];
+/** Takes every drawing down. */
+const unmount = () => {
+  for (const each of mounted.splice(0))
+    if (typeof each === "function") (each as () => void)();
+};
 afterEach(() => {
-  if (typeof unmount === "function") (unmount as () => void)();
+  unmount();
   document.body.replaceChildren();
 });
 
@@ -33,16 +38,19 @@ function drawing() {
       choose: () => undefined,
     },
   );
-  unmount = host?.mount?.({
-    frame,
-    emit: () => undefined,
-    on: (name: string, listener: () => void) => {
-      heard.set(name, listener);
-      return () => undefined;
-    },
-  } as unknown as Parameters<Mount>[0]);
+  mounted.push(
+    host?.mount?.({
+      frame,
+      emit: () => undefined,
+      on: (name: string, listener: () => void) => {
+        heard.set(name, listener);
+        return () => undefined;
+      },
+    } as unknown as Parameters<Mount>[0]),
+  );
   return {
     around,
+    frame,
     stops: () => [...around.querySelectorAll<HTMLElement>("[tabindex]")],
     listens: () => heard.get("block.listening")?.(),
   };
@@ -71,3 +79,45 @@ it.each(["focus", "press"])(
     expect(around.activeElement).toBe(around.body);
   },
 );
+
+/** Tells a pointer press as the plugin's code in the frame does; answers its two ports. */
+async function press({ around, frame }: ReturnType<typeof drawing>) {
+  const presses = new MessageChannel();
+  const answers = new MessageChannel();
+  around.defaultView?.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: frame.contentWindow,
+      data: { type: "block:presses" },
+      ports: [presses.port2, answers.port2],
+    }),
+  );
+  const heard = new Promise((resolve) => {
+    answers.port1.onmessage = resolve;
+  });
+  // Later than any event of the page, which this DOM stamps on another clock.
+  presses.port1.postMessage([true, Number.POSITIVE_INFINITY]);
+  await heard;
+  return [presses.port1, answers.port1];
+}
+
+it("leaves no stop active once the reader pressed in another drawing, and keeps it in its place", async () => {
+  const one = drawing();
+  const other = drawing();
+  one.listens();
+  const before = one.stops();
+  before[0]?.focus();
+  expect(one.around.activeElement).toBe(before[0]);
+  await press(other);
+  expect(one.around.activeElement).toBe(one.around.body);
+  expect(one.stops()).toEqual(before);
+  expect(before[0]?.nextSibling).toBe(one.frame);
+});
+
+it("closes both ports of a drawing that is taken down", async () => {
+  const closed: string[] = [];
+  const [presses, answers] = await press(drawing());
+  presses?.addEventListener("close", () => closed.push("presses"));
+  answers?.addEventListener("close", () => closed.push("answers"));
+  unmount();
+  await expect.poll(() => closed.toSorted()).toEqual(["answers", "presses"]);
+});

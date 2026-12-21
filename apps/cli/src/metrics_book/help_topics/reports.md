@@ -150,8 +150,8 @@ search box, a sort control, a Total or a CSV button. Write new scripts this way.
 The controls come when the frame says it listens. Call `mb.onData` as the
 script starts, or within three seconds of its first draw, as after a library has loaded:
 the table keeps their room so long where the script's text names `mb.onData`,
-and the drawing does not move. Later still works, but the script is started
-once more and the drawing moves down.
+and the drawing does not move. Later still works, but the drawing moves down,
+and a script whose text names `mb.onData` has been started once more by then.
 
 **A script that never calls it** stands alone, as every drawn table did before
 `mb.onData` was there: it sorts, counts and totals its own rows and says what
