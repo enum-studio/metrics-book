@@ -31,9 +31,10 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
         import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
         import {PreviewFrame} from "/src/pages/preview-context.ts";
+        import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
         import {figuresOfDrawn} from "/src/pages/blocks/custom/metric-figures.ts";
         const drawn = {"sales.net_sales": {label: "Net sales", text: "Sales after returns.", tags: ["unit:money"], format: "#,##0", short_name: "Sales"}};
-        const made = figuresOfDrawn(drawn, {datasets: ["sales"]});
+        const made = figuresOfDrawn(drawn, [{dataset: "sales", metric: "net_sales"}]);
         const fixed = {
           script: ${JSON.stringify(SCRIPT)}, data: [], datasets: {}, actions: [],
           brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
@@ -42,7 +43,7 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
         };
         const root = createRootRoute();
         const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, fixed)});
-        createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+        createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
       </script>`;
           void server.transformIndexHtml(url, html).then((html) => {
             response.end(html);
@@ -89,6 +90,8 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
     await expect.poll(() => box.textContent()).toContain("Net sales");
     expect(await box.textContent()).toContain("Sales after returns.");
     await expect.poll(() => box.getAttribute("data-explained")).toBe("pointed");
+    // Opened by pointing it lets the pointer through, so it offers no link.
+    expect(await box.locator("a").count()).toBe(0);
     // It stands under the name and inside the drawing.
     const at = await box.boundingBox();
     const where = await desk.name.boundingBox();
@@ -99,6 +102,13 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
     await desk.name.click();
     await desk.page.mouse.move(900, 600);
     await expect.poll(() => box.getAttribute("data-explained")).toBe("kept");
+    // A kept one takes the reader to the metric's own page.
+    await expect
+      .poll(() => box.locator("a").textContent())
+      .toBe("Open the metric page");
+    expect(await box.locator("a").getAttribute("href")).toBe(
+      "/catalog/metrics/sales/net_sales",
+    );
     await desk.page
       .frameLocator("iframe")
       .frameLocator("iframe")

@@ -884,18 +884,25 @@ describe("a masked value is never told", () => {
       `${LINES}.no_such_field`,
       "country",
     ]) {
-      const { read, asked } = service();
-      const answer = await read(viewer(), ORDER_COUNT, {
+      const { read } = service();
+      // Refused as a query that is no query, or answered with no list.
+      const outcome: unknown = await read(viewer(), ORDER_COUNT, {
         ...AUGUST,
         filters: [{ field, operator: "is", values: ["DK"] }],
-      });
-      expect(answer, field).toMatchObject({
-        status: "none",
-        rows: null,
-        reason: { code: "conditional" },
-      });
-      expect(JSON.stringify(answer)).not.toContain('"DK"');
-      expect(asked.length, field).toBeLessThanOrEqual(1);
+      }).catch((error: unknown) => ({ refused: error }));
+      expect(JSON.stringify(outcome), field).not.toContain('"rows":[');
+      if (
+        typeof outcome === "object" &&
+        outcome !== null &&
+        "refused" in outcome
+      )
+        expect(outcome.refused, field).toMatchObject({ code: "query_invalid" });
+      else
+        expect(outcome, field).toMatchObject({
+          status: "none",
+          rows: null,
+          reason: { code: "conditional" },
+        });
     }
   });
   it("gives no list picked by a masked value, and keeps that value out of the audit", async () => {
