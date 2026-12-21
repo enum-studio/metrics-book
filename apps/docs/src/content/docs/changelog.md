@@ -13,9 +13,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
   reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
   its own metric. A screen reader and a hover still hear the whole name, as do the CSV,
   a phone's cards and the PDF.
-- A pivot's rows and columns and a table's rows that are dates read as a trend's axis
-  writes them: the first of each month as "Jan 2026", any other date as "7 Sept 2026",
-  where they were the stored "2026-01-01". Queries, filters, links, addresses, sort
+- Dates in a table or pivot read as dates, "7 Sept 2026", where they were the stored
+  "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
+  "Jan 2026". Queries, filters, links, addresses, sort
   order and the CSV keep the stored value.
 
 **Fixed**

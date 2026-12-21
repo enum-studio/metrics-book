@@ -370,8 +370,8 @@ export function PivotGrid({
   });
   // A date axis reads as a trend's axis writes it (see `dateWords`), where the
   // project gave its values no names; the stored values stay the keys.
-  const rowDates = dateWords(grid.rows);
-  const columnDates = dateWords(grid.columns);
+  const rowDates = dateWords(grid.rows, { groups: true });
+  const columnDates = dateWords(grid.columns, { groups: true });
   const byRow = new Map(
     (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell]),
   );

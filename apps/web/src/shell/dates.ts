@@ -46,9 +46,12 @@ const STORED_DAY = /^\d{4}-\d{2}-\d{2}$/u;
  * value. Null when the column is not all dates.
  *
  * The wire names no grain for a field, only that it is a date, so the grain
- * is read from the values. Every value the first of a month is a month
- * ("Jan 2026", as a trend's axis writes it): a column of days would not stop
- * on the 1st each time. Quarters and years are not told apart from months,
+ * is read from the values, and only where they are `groups`: a table's row
+ * field, a pivot's rows or columns. Two or more different values, all the
+ * first of a month, are months there ("Jan 2026", as a trend's axis writes
+ * it): groups by day would not stop on the 1st each time. One value alone can
+ * be a day, and a fact about a row, such as a contract's start, is a day even
+ * when each happens to be a 1st. Quarters and years are not told apart from months,
  * since Jan, Apr, Jul and Oct (or every Jan) are months too, and a guess that
  * says "2026" for a month is worse than "Jan 2026". Any other date is a plain
  * date, as the filter bar writes one ("7 Sept 2026"). An empty value is left
@@ -56,17 +59,18 @@ const STORED_DAY = /^\d{4}-\d{2}-\d{2}$/u;
  */
 export function dateWords(
   values: Iterable<unknown>,
+  { groups }: { groups: boolean },
 ): ((value: string) => string) | null {
-  let month = true;
-  let seen = false;
+  let month = groups;
+  const seen = new Set<string>();
   for (const value of values) {
     if (value === null || value === undefined || value === "") continue;
     if (typeof value !== "string" || !STORED_DAY.test(value)) return null;
-    seen = true;
+    seen.add(value);
     if (!value.endsWith("-01")) month = false;
   }
-  if (!seen) return null;
-  const grain = month ? "month" : "day";
+  if (seen.size === 0) return null;
+  const grain = month && seen.size > 1 ? "month" : "day";
   return (value) =>
     STORED_DAY.test(value) && !Number.isNaN(Date.parse(value))
       ? calendarDate(value, grain)

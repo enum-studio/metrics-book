@@ -441,15 +441,20 @@ function SplitTable({
       : []),
   ];
   const rows = answer.data?.rows ?? [];
-  // A date column reads as the trend's axis writes its grain (see `dateWords`);
-  // the rows keep the stored value.
+  // A date column reads as a date, and the row field's as months where its groups
+  // are months (see `dateWords`); the rows keep the stored value.
   const dateColumns = new Map<string, ReturnType<typeof dateWords>>();
   const datesOf = (name: string) => {
     if (!dateColumns.has(name))
       dateColumns.set(
         name,
         answer.data?.types[name] === "date"
-          ? dateWords(rows.map((row) => row[name]))
+          ? dateWords(
+              rows.map((row) => row[name]),
+              {
+                groups: name === answer.data.key,
+              },
+            )
           : null,
       );
     return dateColumns.get(name) ?? null;
