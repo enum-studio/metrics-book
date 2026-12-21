@@ -174,7 +174,10 @@ async function surroundings(page: Page) {
     controls: await shown
       .locator("button:visible, a:visible, select:visible, input:visible")
       .evaluateAll((all) =>
-        all.map((each) => each.getAttribute("aria-label") ?? each.textContent),
+        all
+          .map((each) => each.getAttribute("aria-label") ?? each.textContent)
+          // The page's own, on every block of any kind.
+          .filter((name) => name !== "Add table to Your space"),
       ),
     tables: await shown.locator("table:visible").count(),
   };

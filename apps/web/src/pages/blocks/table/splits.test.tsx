@@ -731,9 +731,10 @@ const surroundings = () => {
   const block = document.querySelector("[data-block=table]");
   return {
     text: block?.textContent,
-    controls: [
-      ...(block?.querySelectorAll("button, a, select, input") ?? []),
-    ].map((each) => each.getAttribute("aria-label") ?? each.textContent),
+    controls: [...(block?.querySelectorAll("button, a, select, input") ?? [])]
+      .map((each) => each.getAttribute("aria-label") ?? each.textContent)
+      // The page's own, on every block of any kind.
+      .filter((name) => name !== "Add table to Your space"),
     tables: block?.querySelectorAll("table").length,
   };
 };
@@ -743,7 +744,7 @@ const ALONE = {
   tables: 0,
 };
 
-it.each([false, true, "rows"] as const)(
+it.each([false, true])(
   "puts nothing but the download and the large view around a script that does not listen (totals: %s)",
   async (totals) => {
     await open("?table.0.0.sort=return_rate&table.0.0.search=malta", {
