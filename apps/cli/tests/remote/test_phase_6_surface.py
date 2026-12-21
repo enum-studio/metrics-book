@@ -153,7 +153,11 @@ def test_remote_leaf_options_and_result_contract(name: str) -> None:
 
 def test_managed_guidance_publishes_remote_contract_and_preserves_user_text() -> None:
     source = ROOT / "apps/cli/src/metrics_book/assets/project/agents_managed_block.md"
-    guidance = source.read_text()
+    block = source.read_text()
+    guidance = block + "".join(
+        topic.read_text()
+        for topic in sorted((source.parents[1] / "agents").glob("*.md"))
+    )
     for name in REMOTE:
         assert f"mb {name}" in guidance, name
     for contract in (
@@ -179,7 +183,7 @@ def test_managed_guidance_publishes_remote_contract_and_preserves_user_text() ->
     ):
         assert contract in guidance, contract
     original = (
-        "# Our project\n\nOur own introduction.\n\n" + guidance + "\nOur own rules.\n"
+        "# Our project\n\nOur own introduction.\n\n" + block + "\nOur own rules.\n"
     )
     rewritten = with_managed_block(original)
     assert rewritten.startswith("# Our project\n\nOur own introduction.\n\n")
