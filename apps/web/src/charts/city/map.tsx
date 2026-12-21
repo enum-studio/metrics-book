@@ -587,10 +587,10 @@ export default function CityMap({
         map.off("moveend", settle);
       };
     }
-    if (was !== padding && keepsLand(was, padding)) {
-      map.fitBounds(boxOf(shownBounds(map, was)), { padding, duration: 0 });
-      return;
-    }
+    const land =
+      was !== padding && keepsLand(was, padding)
+        ? boxOf(shownBounds(map, was))
+        : null;
     const { clientWidth: width, clientHeight: height } = map.getContainer();
     const { top, right, bottom, left } = padding;
     map.jumpTo({
@@ -600,6 +600,8 @@ export default function CityMap({
       ]),
       padding,
     });
+    // The map's own room counts in a fit, so the fit names no more.
+    if (land !== null) map.fitBounds(land, { duration: 0 });
   }, [map, padding]);
 
   useImperativeHandle(
