@@ -26,8 +26,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A `map` with `places` can say how much each point rests on: `count: {metric: number_of_orders, label: orders, at_least: 30}`
   shows the count beside every point, and a point with fewer reads "Too few to compare" instead of a rate,
   an average or a mix. The metric is one of the map's own, or `mb check` refuses with `pages.map_count`.
-- The sample shop has a page `Where we sell`: a street map of its cities by net sales, average order
-  value and orders, with what each city buys more of.
+- The sample shop has a page `Where we sell`: a street map of its cities by net sales and average
+  order value, with what each city buys more of and its number of orders.
 
 **Changed**
 

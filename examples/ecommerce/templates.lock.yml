@@ -22,7 +22,7 @@ templates:
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
       pages/management/acquisition.yml: 2fe1e7ae4296b0700d4be812660d7676151772b9fb5d152dcff24393eb3c9668
       pages/management/area/[city].yml: 60bf9d08a3f4aae490b544c3a6845da176298dee28101e0c4259f4987d636ae9
-      pages/management/areas.yml: 6818e31341c95a2b943cccc2ad084fa11f356ec72c39a140545849bd75a0e9c1
+      pages/management/areas.yml: 8602b4ab92cad9e2c04be1eb902b011849e69762d6fab1a96061c20f4d4242fb
       pages/management/funnel.yml: ebd85c818468f3c46ab177f07a50e975199b5b05def085236fb20bfacd2633db
       pages/management/overview.yml: c37ff131ca41b258c916c1282fbb9e303d079af5af965c714b595d3c15f38f52
       pages/management/profit.yml: 44008da85026faeca2a4ff907e94b8ab80bf74d46a2fc041f0767baa72182c66
@@ -31,7 +31,7 @@ templates:
       pages/operations/[order].yml: fd87ea78b17a7423847aa44b2a35408ae1f1862d547a7bae211175c98c7fcfda
       pages/operations/city/[city].yml: a28b2c8abae80611c8948eb8ba4b4a8475a306f6fcf458043f22218919b84fa5
       pages/operations/city/[city]/orders.yml: 44b2d21503b556aae3b554f3434567142ffbac51bf4a548ece7f6065c702d145
-      pages/operations/deliveries.yml: f4401489d9b26257084eb750d0e828f6670cb63a4a76e2b78d709bfd31bb3433
+      pages/operations/deliveries.yml: 182133fb35cdb057295019bd7cf615a60bc624bd628a70335e28a2d28a9bb71a
       pages/operations/follow-ups.yml: 986c7177dc05ae90a1886e46124a1e774e5b1ead86e1bef5a639371fd6c67e40
       pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
       pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5

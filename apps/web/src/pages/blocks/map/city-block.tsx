@@ -108,6 +108,12 @@ function useListPhotos(
   return { photos, onListed };
 }
 
+/** The first metric the reader may see, the count only when it is alone. */
+const firstOf = (refused: readonly boolean[], countAt: number) => {
+  const other = refused.findIndex((is, at) => !is && at !== countAt);
+  return other === -1 ? refused.indexOf(false) : other;
+};
+
 /** The most choices that stand as buttons on a map without types; more stay under Sort by. */
 const SWITCHED = 4;
 
@@ -268,7 +274,7 @@ export default function CityBlock({
   const seen =
     held !== undefined && refused[held.index] !== true
       ? held.index
-      : refused.indexOf(false);
+      : firstOf(refused, countAt);
   if (refused[index] === true && seen !== -1) setIndex(seen);
 
   // Each metric's last answer stays until its next one, so a filter on it
@@ -425,6 +431,8 @@ export default function CityBlock({
         ? "Close to average"
         : null;
 
+  // The count shows beside every point, so it needs no button of its own.
+  const choices = answers.length - (countAt > 0 ? 1 : 0);
   const withheld = refused.join();
   const shown = useMemo(
     () => said.filter((_, at) => refused[at] !== true),
@@ -464,6 +472,7 @@ export default function CityBlock({
       capped={held.now.capped}
       categories={drawsMix ? kinds : categories}
       metrics={shown}
+      counted={countAt > 0 ? String(countAt) : undefined}
       chosen={String(index)}
       drawn={String(held.index)}
       busy={!ready && error == null}
@@ -474,9 +483,7 @@ export default function CityBlock({
         setFiltering(true);
       }}
       switches={
-        inputs.category === undefined &&
-        answers.length > 1 &&
-        answers.length <= SWITCHED
+        inputs.category === undefined && choices > 1 && choices <= SWITCHED
       }
       mix={
         mix === null || mixRead.data === undefined || refused[mixAt] === true

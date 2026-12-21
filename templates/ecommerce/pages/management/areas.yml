@@ -1,16 +1,15 @@
 # template: ecommerce@1
 page: Where we sell
-subtitle: See which cities buy, how much they spend and what they buy more of.
 layout: fill
 about:
-  - question: Where do our sales come from?
-    decision: Which cities to put more marketing money behind.
-    action: Marketing opens the city and plans its next local campaign.
+  - question: Where do we sell more, and where is it growing?
+    decision: Which cities get the next local campaign.
+    action: Marketing opens the city and plans its campaign.
   - question: Where do customers spend the most per order?
-    decision: Which cities to show the pricier products to first.
-    action: Marketing builds its audiences from the cities with the biggest baskets.
+    decision: Where to lead with the pricier products, and where with offers.
+    action: Marketing sets each city's price point in the ads.
   - question: What does each city buy more of?
-    decision: Which products to lead with in each city.
+    decision: Which category to lead with in each city.
     action: Merchandising picks the products for the city's campaign.
 filters:
   - period

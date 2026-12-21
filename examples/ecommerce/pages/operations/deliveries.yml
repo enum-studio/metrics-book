@@ -1,6 +1,5 @@
 # template: ecommerce@1
 page: Deliveries
-subtitle: See which cities get their orders late, and open one to find them.
 about:
   - question: Where do we break our delivery promise?
     decision: Which city to raise with the carrier, or promise a later day.

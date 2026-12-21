@@ -622,6 +622,20 @@ it("says how much each point rests on, and compares none that rests on too littl
   );
 });
 
+it("gives the metric that counts no button of its own, and keeps it as a filter", async () => {
+  const count = { metric: "store_rating", label: "stars", at_least: 1 };
+  await show(VISITED, { mix: mixed(), count });
+  expect(
+    [...document.querySelectorAll(".city-switch button")].map(
+      ({ textContent }) => textContent,
+    ),
+  ).toEqual(["Number of store visits", "Buys more of"]);
+  expect(sorts()).toEqual(["Number of store visits", "Buys more of"]);
+  expect(cards()[0]).toContain("stars");
+  await press("Filters");
+  expect(named("Lowest Store rating")).toBeDefined();
+});
+
 it("offers no mix to a reader who sees its parts masked", async () => {
   await show(VISITED, { mix: mixed(true) });
   expect(document.body.textContent).not.toContain("Buys more of");

@@ -38,7 +38,8 @@ are buttons on the map.
 
 Add `count: {metric: number_of_orders, label: orders, at_least: 30}` beside a mix, a rate or an average on a map with
 `places`, so a point with few orders does not look like a finding. The metric is one of the map's own
-(`pages.map_count`). Its count shows beside every point; one below `at_least` is grey, last in the list and reads
+(`pages.map_count`). Its count shows beside every point, so it is a
+filter and no choice, unless it is the first metric; one below `at_least` is grey, last in the list and reads
 Too few to compare. Amounts always show.
 
 A `map` may lay a heat of other places under its points: customers as heat and

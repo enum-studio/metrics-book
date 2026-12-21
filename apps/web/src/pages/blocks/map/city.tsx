@@ -137,6 +137,8 @@ export type CityProps = {
   capped: boolean;
   categories: ReadonlyMap<string, string>;
   metrics: readonly CityMetric[];
+  /** The metric that only counts what each point rests on: the list and the filters show it, so it is no choice. */
+  counted?: string | undefined;
   /** The metric asked for, and the one whose numbers `points` hold until that arrives. */
   chosen: string;
   drawn: string;
@@ -184,6 +186,7 @@ export function City({
   capped,
   categories,
   metrics,
+  counted,
   chosen,
   drawn,
   busy,
@@ -309,6 +312,8 @@ export function City({
     [categories, points],
   );
   const metric = metrics.find(({ value }) => value === drawn) ?? metrics[0];
+  const others = metrics.filter(({ value }) => value !== counted);
+  const choices = others.length > 0 ? others : metrics;
   const metricName = metric?.name ?? "";
   const text = useMemo(() => metric?.text ?? String, [metric]);
   const words = search.trim().toLowerCase();
@@ -454,7 +459,7 @@ export function City({
       </label>
       {switches && (
         <div className="city-switch" role="group" aria-label="Show">
-          {metrics.map(({ value, name, meaning }) => (
+          {choices.map(({ value, name, meaning }) => (
             <button
               key={value}
               type="button"
@@ -705,7 +710,7 @@ export function City({
                     onMetric(event.target.value);
                   }}
                 >
-                  {metrics.map(({ value, name }) => (
+                  {choices.map(({ value, name }) => (
                     <option key={value} value={value}>
                       {name}
                     </option>
