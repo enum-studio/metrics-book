@@ -9,8 +9,8 @@ security test files of the areas it is given by release.py's own rule, and
 never leaves one out. It then runs the files in groups, one call each, because
 some groups cannot share one pytest call: stack/e2e's conftest stops a call
 that also collects stack/tests. Output is streamed with pytest's -v, so the log
-names every test as it starts; when a group is quiet for MB_PROOF_QUIET_SECONDS
-(180) it says so, with the last line, long before the proof's time limit.
+names every test as it starts; when a group is quiet for 180 seconds it
+says so, with the last line, long before the proof's time limit.
 
 It decides nothing about a release: release.py security-runs reads the logs
 and says which security test files ran.
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-QUIET_SECONDS = int(os.environ.get("MB_PROOF_QUIET_SECONDS", "180"))
+QUIET_SECONDS = 180
 TS_TEST = (".test.ts", ".test.tsx", "_security_test.ts", "_security_test.tsx")
 
 

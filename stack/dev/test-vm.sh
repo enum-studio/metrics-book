@@ -4,7 +4,7 @@
 # and remove what the run left. stack/dev/README.md says how to set a VM up.
 #
 #   stack/dev/test-vm.sh install [--yes]      build the test image, start it
-#   stack/dev/test-vm.sh plan [--base REF] [--sha SHA] [--json]
+#   stack/dev/test-vm.sh plan [--base REF]
 #                                             from the branch's diff: the test files
 #                                             to run and the proof command for them;
 #                                             reads git, runs nothing, needs uv

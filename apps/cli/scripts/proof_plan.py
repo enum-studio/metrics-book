@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """What a branch needs run: the test files for the diff, and the proof command.
 
-    uv run --frozen python apps/cli/scripts/proof_plan.py [--base REF] [--sha SHA]
-        [--json]
+    uv run --frozen python apps/cli/scripts/proof_plan.py [--base REF]
 
 Reads git only and runs nothing. It lists the test files the diff touches (the
 changed tests, the tests that import each changed Python module or TypeScript
@@ -21,7 +20,6 @@ not files. stack/dev/test-vm.sh plan runs this script.
 import argparse
 import fnmatch
 import importlib.util
-import json
 import posixpath
 import re
 import subprocess
@@ -331,13 +329,10 @@ def render(result: dict[str, object]) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base", default="origin/main")
-    parser.add_argument("--sha", default="HEAD")
-    parser.add_argument("--json", action="store_true")
     options = parser.parse_args(argv)
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-    sha = git(root, "rev-parse", options.sha).strip()
-    result = plan(root, options.base, sha)
-    print(json.dumps(result, indent=2) if options.json else render(result))
+    sha = git(root, "rev-parse", "HEAD").strip()
+    print(render(plan(root, options.base, sha)))
     return 0
 
 

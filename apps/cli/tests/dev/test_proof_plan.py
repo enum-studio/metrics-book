@@ -1,7 +1,6 @@
 """proof_plan.py: the test files a diff needs, from git alone."""
 
 import importlib.util
-import json
 import os
 import subprocess
 import sys
@@ -201,7 +200,7 @@ def test_minutes_follow_docker_and_the_whole_stack(
     assert small["areas"] == ["apps/cli", "stack/e2e", "stack/tests"]
 
 
-def test_the_text_form_and_the_json_form_carry_the_same_plan(
+def test_the_text_names_the_floor_the_unmapped_files_and_the_command(
     repository: tuple[Path, str],
 ) -> None:
     root, sha = repository
@@ -211,15 +210,21 @@ def test_the_text_form_and_the_json_form_carry_the_same_plan(
     assert "plus 1 more security test files of the changed areas" in text
     assert "no test found for these changed files" in text
     assert f"--tests {sha} --areas apps/api" in text
+
+
+def test_the_script_prints_the_plan_of_the_checked_out_commit(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--base", "main", "--json"],
+        [sys.executable, str(SCRIPT), "--base", "main"],
         cwd=root,
         check=True,
         capture_output=True,
         text=True,
         env={**os.environ, "PYTHONPATH": str(SCRIPT.parents[1] / "src")},
     )
-    assert json.loads(result.stdout)["sha"] == sha
+    assert f"plan for {sha[:12]} against main" in result.stdout
 
 
 def test_a_diff_of_docs_alone_needs_no_server_run(
