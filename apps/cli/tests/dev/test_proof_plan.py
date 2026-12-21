@@ -508,3 +508,109 @@ def test_uncommitted_changes_are_said_not_planned(
     assert "1 uncommitted files are not in this plan: commit first" in (
         proof_plan.render(result)
     )
+
+
+FOLDERS = {
+    "apps/cli/src/metrics_book/checks/lint.py": "A = 1\n",
+    "apps/cli/src/metrics_book/checks/lonely.py": "B = 1\n",
+    "apps/cli/src/metrics_book/commands/dev.py": "C = 1\n",
+    "apps/cli/src/metrics_book/commands/lonely.py": "D = 1\n",
+    "apps/cli/src/metrics_book/shared.py": "E = 1\n",
+    "apps/cli/pyproject.toml": "[project]\n",
+    "apps/cli/tests/root_security_test.py": "x = 1\n",
+    "apps/cli/tests/checks/a_security_test.py": "x = 1\n",
+    "apps/cli/tests/dev/b_security_test.py": "x = 1\n",
+    "apps/cli/tests/dev/test_plain.py": "x = 1\n",
+    "apps/cli/tests/slow/c_security_test.py": "x = 1\n",
+    "apps/cli/tests/slow/d_security_test.py": (
+        "from metrics_book.shared import E\nfrom metrics_book.checks.lint import A\n"
+    ),
+}
+
+
+def planned_security(result: dict[str, object]) -> set[str]:
+    files, floor = result["files"], result["security_floor"]
+    assert isinstance(files, dict) and isinstance(floor, list)
+    return {path for path in [*files, *floor] if "_security_test" in path}
+
+
+@pytest.mark.parametrize(
+    ("changed", "areas", "security", "left"),
+    [
+        # Its folder, and the test elsewhere that imports it.
+        (
+            "apps/cli/src/metrics_book/checks/lint.py",
+            ["apps/cli/tests/checks"],
+            {"checks/a", "slow/d", "root"},
+            2,
+        ),
+        # No test names it, but its folder has one.
+        (
+            "apps/cli/src/metrics_book/checks/lonely.py",
+            ["apps/cli/tests/checks"],
+            {"checks/a", "root"},
+            3,
+        ),
+        # A command touches the test folder of its own name.
+        (
+            "apps/cli/src/metrics_book/commands/dev.py",
+            ["apps/cli/tests/dev"],
+            {"dev/b", "root"},
+            3,
+        ),
+        (
+            "apps/cli/tests/dev/test_plain.py",
+            ["apps/cli/tests/dev"],
+            {"dev/b", "root"},
+            3,
+        ),
+        # No folder of its own: the tests that import it.
+        ("apps/cli/src/metrics_book/shared.py", [], {"slow/d"}, 4),
+        # Neither a folder nor a test: every security test, never fewer.
+        (
+            "apps/cli/src/metrics_book/commands/lonely.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # A file that sets up the whole app.
+        (
+            "apps/cli/pyproject.toml",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+    ],
+)
+def test_a_cli_change_plans_the_security_tests_of_the_folders_it_touches(
+    tmp_path: Path, changed: str, areas: list[str], security: set[str], left: int
+) -> None:
+    result = make(tmp_path, FOLDERS, {changed: "changed = 1\n"})
+
+    assert result["areas"] == areas
+    assert planned_security(result) == {
+        f"apps/cli/tests/{name}_security_test.py" for name in security
+    }
+    assert result["left_to_release"] == left
+    text = proof_plan.render(result)
+    assert ("only the release runs them" in text) == bool(left)
+    # The proof adds exactly the files the plan counts.
+    extra = proof_plan.load("proof_tests").floor_files(tmp_path, ",".join(areas))
+    assert set(extra) | planned_security(result) == planned_security(result)
+
+
+def test_a_cli_change_beside_an_unplaced_file_still_plans_every_area(
+    tmp_path: Path,
+) -> None:
+    result = make(
+        tmp_path,
+        FOLDERS,
+        {
+            "apps/cli/src/metrics_book/checks/lint.py": "A = 2\n",
+            "unknown/place.txt": "x\n",
+        },
+    )
+
+    assert result["areas"] == "all"
+    assert result["left_to_release"] == 0
+    assert len(planned_security(result)) == 5

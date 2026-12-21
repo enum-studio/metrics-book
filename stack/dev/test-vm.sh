@@ -10,7 +10,8 @@
 #                                             reads git, runs nothing, needs uv
 #   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] --tests SHA [--areas A] FILE...
 #                                             run the named test files, and the security
-#                                             tests of the areas A (plan prints both)
+#                                             tests of the areas A, such as apps/api
+#                                             or apps/cli/tests/dev (plan prints both)
 #   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] SHA -- CMD...
 #                                             run CMD in a clone of SHA, stopped
 #                                             after N minutes (1 to 60, default 10)

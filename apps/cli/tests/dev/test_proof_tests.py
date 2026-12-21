@@ -86,6 +86,32 @@ def test_the_floor_is_the_release_rules_security_files_of_the_areas(
     ]
 
 
+def test_a_cli_test_folder_is_an_area_that_brings_its_own_files_only(
+    tmp_path: Path,
+) -> None:
+    tracked_repo(
+        tmp_path,
+        {
+            "apps/cli/tests/root_security_test.py": "x\n",
+            "apps/cli/tests/check/a_security_test.py": "x\n",
+            "apps/cli/tests/check/deep/b_security_test.py": "x\n",
+            "apps/cli/tests/checks/c_security_test.py": "x\n",
+            "apps/api/src/d_security_test.ts": "x\n",
+        },
+    )
+
+    assert proof_tests.floor_files(tmp_path, "apps/api,apps/cli/tests/check") == [
+        "apps/api/src/d_security_test.ts",
+        "apps/cli/tests/check/a_security_test.py",
+        "apps/cli/tests/check/deep/b_security_test.py",
+        "apps/cli/tests/root_security_test.py",
+    ]
+    proof_tests.check_areas(tmp_path, "apps/api,apps/cli/tests/check")
+    for area in ("apps/cli/tests/chekc", "apps/cli/tests/check/deep", "apps/api/src"):
+        with pytest.raises(proof_tests.RefusedError, match="unknown area"):
+            proof_tests.check_areas(tmp_path, area)
+
+
 def test_a_quiet_call_speaks_up_with_its_last_line_before_it_ends() -> None:
     said: list[str] = []
     code = "import time; print('starting test_slow', flush=True); time.sleep(3)"

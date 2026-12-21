@@ -4,12 +4,14 @@
     uv run --frozen python apps/cli/scripts/proof_tests.py \\
         [--areas apps/cli,stack/e2e | all] FILE...
 
-stack/dev/test-vm.sh proof --tests starts this in the clone. It adds the
-security test files of the areas it is given by release.py's own rule, and
-never leaves one out. The named files run first, and a failure there stops the
-proof before the security files, which can take most of an hour. Each part runs
-in groups, one call each, because some groups cannot share one pytest call:
-stack/e2e's conftest stops a call that also collects stack/tests.
+stack/dev/test-vm.sh proof --tests starts this in the clone. It adds the security
+test files of the areas it is given by release.py's own rule, and never leaves one
+out. An area may also be one test folder of apps/cli, such as
+apps/cli/tests/checks, because all of that area's security tests take hours. The
+named files run first, and a failure there stops the proof before the security
+files, which can take most of an hour. Each part runs in groups, one call each,
+because some groups cannot share one pytest call: stack/e2e's conftest stops a
+call that also collects stack/tests.
 
 Python files run with pytest -v -n 2, the form the release uses for the security
 files, so a proof is no slower than the gate it prepares for. The log names every
@@ -39,6 +41,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 QUIET_SECONDS = 180
+CLI_TESTS = "apps/cli/tests/"
 TS_TEST = (".test.ts", ".test.tsx", "_security_test.ts", "_security_test.tsx")
 # A skip as pytest prints it alone, under xdist (the outcome comes first, after
 # the worker's name) and in Vitest's summary.
@@ -93,6 +96,30 @@ def check_files(files: Sequence[str], tracked: set[str]) -> None:
         )
 
 
+def cli_folder(area: str) -> str | None:
+    """The folder's name when an area is one test folder of apps/cli."""
+    name = area.removeprefix(CLI_TESTS)
+    return name if name and name != area and "/" not in name else None
+
+
+def security_files_in(
+    release: Any, files: Sequence[str], areas: set[str] | None
+) -> list[str]:
+    """The security test files of the areas, by release.py's rule; None is every
+    area. A test folder of apps/cli brings its own files and the few that sit
+    directly in apps/cli/tests."""
+    found: set[str] = release.security_files_of(files, areas)
+    folders = [area for area in areas or () if cli_folder(area)]
+    if folders:
+        found |= {
+            path
+            for path in files
+            if path.startswith(tuple(f"{folder}/" for folder in folders))
+            or path.rpartition("/")[0] == CLI_TESTS.rstrip("/")
+        }
+    return sorted(found)
+
+
 def check_areas(root: Path, areas: str) -> None:
     """Refuse an area release.py cannot produce, which would match no test."""
     release = load("release")
@@ -100,11 +127,15 @@ def check_areas(root: Path, areas: str) -> None:
     apps = root / "apps"
     known |= {f"apps/{path.name}" for path in apps.iterdir() if path.is_dir()}
     unknown = [
-        area for area in filter(None, areas.split(",")) if area not in {*known, "all"}
+        area
+        for area in filter(None, areas.split(","))
+        if area not in {*known, "all"}
+        and not (cli_folder(area) and (root / area).is_dir())
     ]
     if unknown:
         raise RefusedError(
             f"unknown area {', '.join(unknown)}; known: all, {', '.join(sorted(known))}"
+            f" and the folders of {CLI_TESTS.rstrip('/')}"
         )
 
 
@@ -119,7 +150,7 @@ def floor_files(root: Path, areas: str) -> list[str]:
         text=True,
     ).stdout.splitlines()
     wanted = None if areas == "all" else set(filter(None, areas.split(",")))
-    return sorted(release.security_files_of(listed, wanted))
+    return security_files_in(release, listed, wanted)
 
 
 def groups(files: Sequence[str]) -> dict[tuple[str, str], list[str]]:

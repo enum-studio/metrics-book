@@ -6,10 +6,12 @@
 Reads git only and runs nothing. It lists the test files the diff touches (the
 changed tests, the tests that import each changed Python module or TypeScript
 file, the tests that name a changed script) and says which areas the diff
-changes by release.py's own rule (`areas_of_paths`), because every security
-test of those areas belongs in the run. A file it cannot place makes the plan
-every area, never fewer. proof_tests.py adds those security tests when the
-proof starts. A branch proof is not the full security floor: only the release
+changes by release.py's own rule (`areas_of_paths`), because the security tests
+of those areas belong in the run. A file it cannot place makes the plan every
+area, never fewer. The security tests of apps/cli take hours, so there the plan
+names the test folders the diff touches (`cli_folders`) and says how many files
+it leaves to the release. proof_tests.py adds those security tests when the proof
+starts. A branch proof is not the full security floor: only the release
 runs every required file, and `release.py security-runs` demands each one. The
 merge gate and the release run are unchanged.
 
@@ -251,13 +253,52 @@ def security_files(tree: Tree, release: Any) -> list[str]:
     )
 
 
+def cli_folders(
+    tree: Tree, release: Any, changed: list[str], unplaced: set[str]
+) -> set[str] | None:
+    """The test folders of apps/cli that the diff touches; None is all of them.
+
+    A changed test touches its own folder. Any other file touches the test folders
+    that carry the name of one of its folders or its own name: checks/lint.py
+    touches tests/checks, commands/init.py touches tests/init. A security test in
+    another folder that imports or names a changed file is planned by that rule.
+    A file with neither a folder nor a test, and a file that sets up the whole app
+    (its pyproject.toml, tests/conftest.py), touches all of them."""
+    tests = "apps/cli/tests/"
+    known = {
+        path.split("/")[3]
+        for path in tree.files
+        if path.startswith(tests) and path.count("/") > 3
+    }
+    touched: set[str] = set()
+    for path in changed:
+        if release.area_of(path) != {"apps/cli"}:
+            continue
+        parts = path.split("/")
+        if path.startswith("apps/cli/"):
+            parts = parts[2:]
+            if len(parts) == 1 and not is_markdown(path):
+                return None
+        if path == f"{tests}conftest.py":
+            return None
+        if path.startswith(tests):
+            parts = parts[1:2] if len(parts) > 2 else []
+        names = known & {*parts, parts[-1].partition(".")[0] if parts else ""}
+        if not names and path in unplaced:
+            return None
+        touched |= names
+    return {f"{tests}{name}" for name in touched}
+
+
 def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     release = load("release")
-    needs_built_site = load("proof_tests").needs_built_site
+    proof_tests = load("proof_tests")
+    needs_built_site = proof_tests.needs_built_site
     changed = changed_files(root, base, sha)
     tree = Tree(root, sha)
     chosen: dict[str, str] = {}
     unmapped: list[str] = []
+    unplaced: set[str] = set()
     skipped: list[str] = []
     deleted_tests: list[str] = []
     for path in changed:
@@ -283,6 +324,7 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
                 or mentioning_tests(tree, path)
             )
         if not found:
+            unplaced.add(path)
             unmapped.append(path if exists else f"{path} (deleted or renamed away)")
         for candidate, why in found.items():
             chosen.setdefault(candidate, why)
@@ -298,7 +340,14 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     areas = release.areas_of_paths(others, whole_stack=False)
     release_areas = release.areas_of_paths(others)
     optional = [] if areas is None else sorted(release_areas - areas)
-    floor = sorted(release.security_files_of(security_files(tree, release), areas))
+    security = security_files(tree, release)
+    whole = set(proof_tests.security_files_in(release, security, areas))
+    if areas is not None and "apps/cli" in areas:
+        folders = cli_folders(tree, release, others, unplaced)
+        if folders is not None:
+            areas = areas - {"apps/cli"} | folders
+    floor = proof_tests.security_files_in(release, security, areas)
+    left = len(whole - set(floor) - set(chosen))
     floor = [path for path in floor if path not in chosen]
     docker = [
         path
@@ -322,6 +371,7 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         deleted_tests=deleted_tests,
         uncommitted=len(git(root, "status", "--porcelain").splitlines()),
         security_floor=floor,
+        left_to_release=left,
         unmapped=unmapped,
         site_tests=sorted(site),
         docs_only=len(skipped),
@@ -369,7 +419,14 @@ def render(result: dict[str, object]) -> str:
         scope = "every area" if areas == "all" else ", ".join(areas)
         lines.append(
             f"plus {len(floor)} more security test files of the changed areas "
-            f"({scope}), by release.py's rule; the proof adds them and never drops one"
+            f"({scope}); the proof adds them and never drops one"
+        )
+    if result["left_to_release"]:
+        lines.append(
+            f"{result['left_to_release']} security test files of apps/cli are in "
+            "folders this diff does not touch, and neither import nor name what it "
+            "changes: only the release runs them. Give --areas apps/cli to run them "
+            "all, which takes hours"
         )
     if unmapped:
         lines.append("no test found for these changed files; decide what proves them:")
