@@ -1,4 +1,5 @@
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -32,6 +33,16 @@ def sample_drop_server(docker_engine: None) -> Iterator[tuple[str, str]]:
             )
             == "512 true 536870912"
         )
+        # The data directory is a tmpfs, so its write-ahead log counts toward the
+        # memory limit. At the default 1GB the log grows with each case that shares
+        # the server, which can take it past the limit.
+        operator = ("exec", name, "psql", "-U", "postgres", "-Atc")
+        docker(*operator, "alter system set max_wal_size = '64MB'")
+        docker(*operator, "select pg_reload_conf()")
+        deadline = time.monotonic() + 30
+        while docker(*operator, "show max_wal_size") != "64MB":
+            assert time.monotonic() < deadline, "Postgres kept its default log size"
+            time.sleep(0.1)
         yield (
             Database(name, database.port, dbname="warehouse").url("warehouse"),
             database.url("jobs_rw"),
