@@ -51,16 +51,24 @@ it("waits for custom frame drawing and carries its failure", () => {
 it("waits for a block whose code still loads, which has no query and no frame", () => {
   const client = new QueryClient();
   client.setQueryData(["pages", "page", "overview"], { sections: [] });
+  const block = document.createElement("div");
+  block.setAttribute("data-block", "table");
   const loading = document.createElement("p");
   loading.setAttribute("data-loading", "");
-  document.body.append(loading);
+  // The app around the page, such as a sidebar still loading, holds nothing back.
+  const around = loading.cloneNode() as HTMLElement;
+  document.body.append(around);
+  expect(pageSettled(client)).toBe("passed");
+  block.append(loading);
+  document.body.append(block);
   try {
     expect(pageSettled(client)).toBe("pending");
     // One that is not rendered would not print.
     loading.checkVisibility = () => false;
     expect(pageSettled(client)).toBe("passed");
   } finally {
-    loading.remove();
+    block.remove();
+    around.remove();
     client.clear();
   }
 });

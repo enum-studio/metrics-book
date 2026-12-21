@@ -8,8 +8,10 @@ import type { QueryClient } from "@tanstack/react-query";
  *
  * Every loading state also carries `data-loading`: the shared `Loading`
  * component, and a chart or custom frame until it has drawn. A page is pending
- * while it shows one: code that loads late has no query to wait for, and a
- * picture draws one block, so no other block holds the page back. When the
+ * while one of its blocks shows one: code that loads late has no query to wait
+ * for, and a picture draws one block, so no other block holds the page back.
+ * The app around a page, which an export does not draw, is not counted, so the
+ * reader's own page timing does not wait for it. When the
  * page runs out of time, the export renderer counts the rendered ones
  * and fails the export with `preview_block_not_drawn`, naming each such block
  * by its wrapper's `data-block-id` and `data-block`, rather than print it
@@ -51,9 +53,13 @@ export function pageSettled(
   return showsLoading() ? "pending" : "passed";
 }
 
-/** Whether a loading state is on the page, by the export renderer's own rule. */
+/** Whether a block shows a loading state, by the export renderer's own rule. */
 const showsLoading = () =>
-  [...document.querySelectorAll("[data-loading]")].some(
+  [
+    ...document.querySelectorAll(
+      "[data-block] [data-loading], [data-block][data-loading]",
+    ),
+  ].some(
     // jsdom has no checkVisibility.
     (node) =>
       (node as { checkVisibility?: () => boolean }).checkVisibility?.() ?? true,
