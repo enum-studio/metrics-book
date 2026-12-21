@@ -141,3 +141,10 @@ button:has(> .explained) {
     border-end-end-radius: 0;
   }
 }
+
+/* The way from a kept explanation to the metric's page. */
+.explained-open {
+  display: block;
+  margin-block-start: var(--space-2);
+  font-weight: 600;
+}

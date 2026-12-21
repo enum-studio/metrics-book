@@ -98,7 +98,14 @@ describe("a metric's name in a drawing", () => {
       });
       expect(shown).toEqual([
         {
-          meaning: { name: "Net sales", text: "Sales after returns." },
+          meaning: {
+            name: "Net sales",
+            text: "Sales after returns.",
+            // The page that holds the definition, of the metric the block
+            // was told of and no other (the box shows it only where the
+            // project serves it, and only in a text that stays).
+            opens: { dataset: "sales", metric: "net_sales" },
+          },
           box: { left: 10, top: 20, width: 80, height: 16 },
           state: "kept",
         },

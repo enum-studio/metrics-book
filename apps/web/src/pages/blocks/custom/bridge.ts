@@ -533,10 +533,23 @@ export function blockPlugin(
             }
             const figure = figureOf(figures?.metrics, request.key);
             const box = boxOf(request.box);
-            if (figure === undefined || box === undefined)
+            if (
+              figure === undefined ||
+              box === undefined ||
+              typeof request.key !== "string"
+            )
               throw forbidden("Not a metric of this block, or no place for it");
             showName?.({
-              meaning: { name: figure.name, text: figure.text },
+              meaning: {
+                name: figure.name,
+                text: figure.text,
+                // Only a metric this block was told of, so only a page the
+                // reader may open (the box checks the project serves it).
+                opens: {
+                  dataset: figure.dataset,
+                  metric: request.key.slice(request.key.indexOf(".") + 1),
+                },
+              },
               box,
               state: request.state === "kept" ? "kept" : "pointed",
             });
@@ -716,9 +729,6 @@ export function blockPlugin(
       // press elsewhere closes it. The words are the metric's own, drawn by
       // the host under the name. True when the name is a metric of this block.
       const doc = context.window.document;
-      const look = doc.createElement("style");
-      look.textContent = ".mb-metric-name{cursor:pointer;transition:color 120ms ease-out}@media (hover:hover){.mb-metric-name:hover{color:var(--mb-accent,inherit)}}.mb-metric-name:focus-visible{outline:var(--mb-focus-width,2px) solid var(--mb-ring,currentColor);outline-offset:var(--mb-focus-offset,2px)}";
-      doc.head.append(look);
       let shown;
       const place = element => { const at = element.getBoundingClientRect(); return { left: at.left, top: at.top, width: at.width, height: at.height }; };
       const say = (key, element, state) => context.call("block.name", key === null ? { key: null } : { key, box: place(element), state }).catch(() => undefined);

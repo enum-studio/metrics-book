@@ -7,7 +7,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { MetricLink } from "../catalog/metric/sheet-link";
 import { useTopLayer } from "./hint";
+import { KindLink, useOpens } from "./ui";
 
 /** How long the pointer rests on a name before its text opens; leaving closes it at once. */
 const REST_MS = 150;
@@ -16,8 +18,15 @@ const HOLD_MS = 500;
 /** How far a holding finger may slip before it is a scroll. */
 const SLIP = 10;
 
-/** What a name on a page means: its governed label and one sentence. */
-export type Meaning = { name: string; text: string };
+/**
+ * What a name on a page means: its governed label and one sentence, and, for a
+ * metric a reader may open, the page that holds the whole definition.
+ */
+export type Meaning = {
+  name: string;
+  text: string;
+  opens?: { dataset: string; metric: string };
+};
 
 /**
  * A name that says what it means: pointing at it opens the governed name and
@@ -244,25 +253,70 @@ function ExplainedBox({
   /** On a phone, at the foot of the screen, where a finger does not cover it. */
   sheet?: boolean;
 }) {
+  // Only a text that stays (a tap, a key, a hold) can be pressed: one opened
+  // by pointing lets the pointer through, and would show a link it cannot take.
+  const opens = state === "kept" ? meaning.opens : undefined;
+  const words = (
+    <>
+      <span className="explained-title">{meaning.name}</span>
+      {meaning.text}
+      {note !== undefined && <span className="explained-note">{note}</span>}
+    </>
+  );
   return (
     <span
       ref={panel}
       popover="manual"
-      // The control's description says it: here it would join its name.
-      aria-hidden="true"
+      // The control's description says it: here it would join its name. A
+      // link beside the words is no thing to hide from a screen reader, so
+      // there the words are hidden alone.
+      aria-hidden={opens === undefined ? "true" : undefined}
       data-explained={state}
       data-sheet={sheet ? "" : undefined}
       className="mb-tooltip hint-panel"
-      // Reading or copying the text is not a click on the control.
+      // Reading or copying the text is not a click on the control; the link's
+      // click is its own.
       onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest("a"))
+          return;
         event.preventDefault();
         event.stopPropagation();
       }}
     >
-      <span className="explained-title">{meaning.name}</span>
-      {meaning.text}
-      {note !== undefined && <span className="explained-note">{note}</span>}
+      {opens !== undefined ? (
+        <>
+          <span aria-hidden="true">{words}</span>
+          <OpenMetric {...opens} />
+        </>
+      ) : (
+        words
+      )}
     </span>
+  );
+}
+
+/** The way to the metric's own page: in the app, or the project's own template. */
+function OpenMetric({ dataset, metric }: { dataset: string; metric: string }) {
+  // Where the project serves no page for it and has no template, no link.
+  const opens = useOpens("metric", { dataset, name: metric });
+  if (!opens) return null;
+  return (
+    <KindLink
+      kind="metric"
+      values={{ dataset, name: metric }}
+      className="explained-open"
+      render={(content) => (
+        <MetricLink
+          dataset={dataset}
+          metric={metric}
+          className="explained-open"
+        >
+          {content}
+        </MetricLink>
+      )}
+    >
+      Open the metric page
+    </KindLink>
   );
 }
 

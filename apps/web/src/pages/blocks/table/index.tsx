@@ -228,7 +228,7 @@ function SplitTable({
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
   const drawnMetrics = usePageDrawnMetrics();
-  const meanings = useMeanings(viewer);
+  const meanings = useMeanings(viewer, true);
   const privateViewer =
     viewer == null || viewer === "anonymous" ? null : viewer;
   // A page drawn as a printed document: the table prints as a table, whole and in order.

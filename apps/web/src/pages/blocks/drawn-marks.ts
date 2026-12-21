@@ -1,6 +1,7 @@
 import type { FormatSpec } from "@metrics-book/charts";
 import { lazy } from "react";
 import { ApiError } from "../../api/client";
+import type { Meaning } from "../../shell/explained";
 import type { BlockProps } from "./types";
 
 /**
@@ -133,7 +134,7 @@ export type NameBox = {
 
 /** A name a drawing asks to be explained: its words are the metric's own. */
 export type NameShown = {
-  meaning: { name: string; text: string };
+  meaning: Meaning;
   box: NameBox;
   state: "pointed" | "kept";
 };

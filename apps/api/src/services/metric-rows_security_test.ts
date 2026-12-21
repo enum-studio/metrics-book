@@ -875,6 +875,29 @@ describe("a masked value is never told", () => {
     });
   });
 
+  it("gives no list picked by a field of another model or dataset, whoever names it", async () => {
+    // A drawing's number opens these rows with the groups its script names
+    // (mb.rows): the one service decides them as it decides a table's click,
+    // so a field the dataset does not show the reader picks nothing.
+    for (const field of [
+      "not_this_dataset.country",
+      `${LINES}.no_such_field`,
+      "country",
+    ]) {
+      const { read, asked } = service();
+      const answer = await read(viewer(), ORDER_COUNT, {
+        ...AUGUST,
+        filters: [{ field, operator: "is", values: ["DK"] }],
+      });
+      expect(answer, field).toMatchObject({
+        status: "none",
+        rows: null,
+        reason: { code: "conditional" },
+      });
+      expect(JSON.stringify(answer)).not.toContain('"DK"');
+      expect(asked.length, field).toBeLessThanOrEqual(1);
+    }
+  });
   it("gives no list picked by a masked value, and keeps that value out of the audit", async () => {
     const filters = [{ field: COUNTRY, operator: "is", values: ["DK"] }];
     const open = reader();
