@@ -657,7 +657,7 @@ into a template.
 | Groups under N marked, out of rankings, still in totals | column b: the one setting for numbers resting on few cases, in the metric's definition; a privacy floor is the same setting | the few-data mark in the kit |
 | Links between two groups (from, to, value) | plain `rows` with from, to and value; one drawing needs it | a project's own template, or a pivot with heat |
 | A waterfall step's parts as rows | the `steps` contract carries each step's parts and the days cut | the table of parts |
-| A range mark, a picture column and header photo, a page that prints on one A4 sheet | a `range` role (low, high, own) and an `image` role (an image dimension) on a column | the range mark, the thumbnail, the one-sheet layout |
+| A range mark, a picture column and header photo, a page that prints on one A4 sheet | a `range` role (low, high, own) and an `image` role (an image dimension) on a column; for a metric tagged `in_band`, a second pair of roles, `healthy_low` and `healthy_high`, because the healthy band is a rule that changes by counting type, so it is never a constant on the metric and always comes on the row; the word Above, Normal or Below follows value and `range`, the colour follows direction and, for `in_band`, the healthy pair; and the comparison's group and size as `with: {group, count}` | the range mark, the thumbnail, the one-sheet layout |
 | Inputs with saved scenarios; selections shared between blocks | column c, as below | |
 
 The paper test uses five of those drawings, each as the page file it needs once
