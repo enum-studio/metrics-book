@@ -117,17 +117,6 @@ it, and a tile's line rings it. A
 line is solid to its end: dashed means the comparison and dotted a plan.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
-`--png --block 0.1` saves one block as a picture, the second of the first
-section, drawn as the page shows it, where the page's and the block's `exports`
-hold `png`. The picture is 2x sharp and in `--theme`: the block drawn `--width`
-pixels wide (default 1280, 160 to 2000) with a margin of 24 around it, under its
-title, the page's filters and its period. It leaves out what only a screen can
-press, such as a search box. A reader's Download image sends the block's own
-width, their window, theme and how they have the block. Name a choice the same
-way, by the block's kind and place: `--filter trend.0.1.metric=shop.net_sales`,
-`--filter table.0.2.sort=orders`. One the block does not offer is refused with
-`pages.choice_not_offered`, whose suggestion lists what it does. A picture too
-large to draw fails: narrow the filters, or use the CSV.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
 names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;

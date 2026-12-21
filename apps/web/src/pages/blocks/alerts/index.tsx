@@ -135,7 +135,7 @@ function Evaluated({
     read === null ? { ...query, enabled: false } : query,
   );
   const { data: brand, error: brandError } = useQuery(brandQuery);
-  const nameOf = usePageNameOf();
+  // The file keeps the stored value, as a table's does.
   useCsvLines(
     [
       "severity",
@@ -157,7 +157,7 @@ function Evaluated({
               Object.entries(group.by)
                 .map(
                   ([dimension, value]) =>
-                    `${readable(dimension)}: ${value === null ? "(blank)" : nameOf(String(value), dimension)}`,
+                    `${readable(dimension)}: ${value === null ? "(blank)" : String(value)}`,
                 )
                 .join("; "),
               group.value,

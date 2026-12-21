@@ -46,8 +46,6 @@ mb brand preview --png .metrics_book/state/brand --json
 
 `mb page preview` and `mb reports preview` download what a deployment
 rendered, not your local edits: use them to check a deployed change.
-`mb page export PATH --png --block 0.1 --out block.png` draws one block of a
-deployed page now, with your filters and access; read that PNG too.
 
 When you report the change, say what you checked, at which widths and modes,
 and what you could not check.

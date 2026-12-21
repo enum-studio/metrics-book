@@ -30,8 +30,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
   It shows the block as you have it: the metric you chose, the chart or the table, a
   table's sort, search and page, open breakdowns and closed groups. A block without
   numbers, such as an equation or a drawing without `mb.csv`, offers the image alone.
-- `mb page export PATH --png --block 0.1 --width 900 --theme dark` saves the same
-  picture. The api takes `format: png` with `block`, `width` (160 to 2000),
+- The api takes `format: png` with `block`, `width` (160 to 2000),
   `theme` and an optional `window_width` (320 to 4000), the window the block is laid
   out in. How a reader has the block goes in `filters`, such as `trend.0.1.metric` or
   `table.0.2.sort`; one the block does not offer is `pages.choice_not_offered`. It refuses a missing or misplaced one with `pages.export_block_needed`,

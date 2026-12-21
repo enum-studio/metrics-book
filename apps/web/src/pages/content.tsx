@@ -234,6 +234,33 @@ function PictureHeader({
   );
 }
 
+/**
+ * The element the renderer takes for a block's picture: the block at its own
+ * width in a margin, so no rule of the page or the block has a say in either.
+ * On a page on screen and in every other file, what it holds alone. Tiles in a
+ * dashboard's grid take it around the grid, whose rows count its own children.
+ */
+function PictureFrame({
+  title,
+  children,
+}: {
+  title: string | undefined;
+  children: ReactNode;
+}) {
+  const picture = useContext(PictureSheet);
+  if (picture === undefined) return children;
+  return (
+    <div
+      data-picture-frame
+      className="col-span-full"
+      style={{ width: picture.width + 2 * PICTURE_MARGIN }}
+    >
+      <PictureHeader title={title} words={picture.words} />
+      {children}
+    </div>
+  );
+}
+
 /** One block of a section: its component from the map, or a quiet panel for a block no issue has drawn yet. Every block is full width below 1024 px. */
 function PageBlock({
   name,
@@ -273,9 +300,7 @@ function PageBlock({
   const controls = useContext(BlockControls);
   const control =
     controls === undefined || id === undefined ? null : controls(id, name);
-  // A block's picture draws it alone, under its title and what the page's
-  // filters and period say.
-  const picture = useContext(PictureSheet);
+  const inGrid = useContext(DashboardTiles);
   const sectionTitle = useContext(PictureSection);
   // Tiles that draw their own title show it once, not again above them.
   const heading = ownHint
@@ -333,19 +358,7 @@ function PageBlock({
       )}
     </div>
   );
-  if (picture === undefined) return drawn;
-  // The element the renderer takes: the block at its own width in a margin,
-  // so no rule of the page or the block has a say in either.
-  return (
-    <div
-      data-picture-frame
-      className="col-span-full"
-      style={{ width: picture.width + 2 * PICTURE_MARGIN }}
-    >
-      <PictureHeader title={heading} words={picture.words} />
-      {drawn}
-    </div>
-  );
+  return inGrid ? drawn : <PictureFrame title={heading}>{drawn}</PictureFrame>;
 }
 
 /** The sections whose breakdowns the reader unfolded, so they stay so until the app is reloaded. */
@@ -902,14 +915,24 @@ function PageBody({
                                   picture={gridPicture}
                                   className="col-span-full -mb-2"
                                 >
-                                  <div
-                                    data-metric-count={row.metrics}
-                                    className="dashboard-metrics col-span-full"
+                                  <PictureFrame
+                                    title={
+                                      // Tiles draw a title of their own.
+                                      inputsOf(alone?.inputs).title ===
+                                      undefined
+                                        ? section.title
+                                        : undefined
+                                    }
                                   >
-                                    <DashboardTiles.Provider value={true}>
-                                      {rendered}
-                                    </DashboardTiles.Provider>
-                                  </div>
+                                    <div
+                                      data-metric-count={row.metrics}
+                                      className="dashboard-metrics col-span-full"
+                                    >
+                                      <DashboardTiles.Provider value={true}>
+                                        {rendered}
+                                      </DashboardTiles.Provider>
+                                    </div>
+                                  </PictureFrame>
                                 </BlockCsv>
                               ) : (
                                 rendered

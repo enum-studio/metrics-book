@@ -264,6 +264,7 @@ function TileView({
   unfold: Unfold;
 }) {
   const nameOf = usePageNameOf();
+  // The file keeps the stored value, as a table's does.
   useCsvLines(
     ["metric", "value", "comparison"],
     data === undefined || error !== null
@@ -272,7 +273,7 @@ function TileView({
           [data.label, data.value, data.comparison],
           ...(shown && breakdown?.state === "parts"
             ? breakdown.parts.map((part) => [
-                `${data.label}: ${nameOf(part.category, breakdown.by)}`,
+                `${data.label}: ${part.category}`,
                 part.value,
                 null,
               ])

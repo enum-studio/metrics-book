@@ -108,6 +108,29 @@ export function csvLink(within: ParentNode = document) {
   return href ?? undefined;
 }
 
+/** The CSV a block's Download menu writes in the browser, as text. */
+export async function csvWritten(within: ParentNode = document) {
+  let file: Blob | undefined;
+  const made = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    file = blob instanceof Blob ? blob : undefined;
+    return "blob:test";
+  });
+  const freed = vi
+    .spyOn(URL, "revokeObjectURL")
+    .mockImplementation(() => undefined);
+  const saved = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
+  act(() => {
+    within.querySelector<HTMLButtonElement>("[data-download]")?.click();
+  });
+  act(() => {
+    document.querySelector<HTMLButtonElement>("button[data-csv]")?.click();
+  });
+  for (const spy of [made, freed, saved]) spy.mockRestore();
+  return file?.text();
+}
+
 export function close() {
   act(() => root?.unmount());
   document.body.replaceChildren();

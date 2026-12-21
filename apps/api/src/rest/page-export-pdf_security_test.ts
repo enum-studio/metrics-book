@@ -256,7 +256,14 @@ it.each(["pdf", "pptx"])(
   async (format) => {
     const count = async () =>
       (await migrator.query("select id from page_export")).rows.length;
+    const denied = async () =>
+      (
+        await migrator.query(
+          "select id from audit_event where action='export' and resource_id='page:sales/overview' and decision='deny' and status='pages.filters_too_long'",
+        )
+      ).rows.length;
     const before = await count();
+    const deniedBefore = await denied();
     const response = await from(
       application(),
       "/api/v1/pages/sales/overview/export",
@@ -279,6 +286,7 @@ it.each(["pdf", "pptx"])(
       field: "filters",
     });
     expect(await count()).toBe(before);
+    expect(await denied()).toBe(deniedBefore + 1);
   },
 );
 

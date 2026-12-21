@@ -1,3 +1,6 @@
+/** The widths a block's picture may be drawn at, as the api takes them: a phone's block to a wide screen's. */
+export const PICTURE_WIDTHS = { least: 160, most: 2000 };
+
 export function previewParameters(
   search: string,
   kind: "report" | "page" = "report",
@@ -38,7 +41,10 @@ export function previewParameters(
     // A picture names its one block and its width, and only a picture does.
     (format === "png") !== (block !== null) ||
     (block !== null) !== (width !== null) ||
-    (width !== null && !/^[1-9][0-9]{2,3}$/u.test(width)) ||
+    (width !== null &&
+      (!/^[1-9][0-9]{2,3}$/u.test(width) ||
+        Number(width) < PICTURE_WIDTHS.least ||
+        Number(width) > PICTURE_WIDTHS.most)) ||
     (block !== null &&
       !/^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/u.test(block))
   )

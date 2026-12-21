@@ -1132,30 +1132,12 @@ AREAS_METRIC_DOMAIN: Final = "areas.metric_domain"
 
 PAGES_EXPORT_NOT_YET: Final = "pages.export_not_yet"
 PAGES_EXPORT_OFF: Final = "pages.export_off"
-PAGES_EXPORT_BLOCK_NEEDED: Final = "pages.export_block_needed"
-PAGES_EXPORT_BLOCK_UNUSED: Final = "pages.export_block_unused"
-PAGES_EXPORT_BLOCK_UNKNOWN: Final = "pages.export_block_unknown"
-PAGES_EXPORT_BLOCK_LEFT_OUT: Final = "pages.export_block_left_out"
-PAGES_EXPORT_WIDTH_NEEDED: Final = "pages.export_width_needed"
-PAGES_EXPORT_WIDTH_UNUSED: Final = "pages.export_width_unused"
-PAGES_EXPORT_WIDTH_INVALID: Final = "pages.export_width_invalid"
-PAGES_EXPORT_THEME_NEEDED: Final = "pages.export_theme_needed"
 PAGES_EXPORT_TOO_MANY: Final = "pages.export_too_many"
-PAGES_CHOICE_NOT_OFFERED: Final = "pages.choice_not_offered"
 # What the api refuses of a page's export: `mb page export` answers with its code.
 PAGES_EXPORT_CODES: Final = (
     PAGES_EXPORT_NOT_YET,
     PAGES_EXPORT_OFF,
-    PAGES_EXPORT_BLOCK_NEEDED,
-    PAGES_EXPORT_BLOCK_UNUSED,
-    PAGES_EXPORT_BLOCK_UNKNOWN,
-    PAGES_EXPORT_BLOCK_LEFT_OUT,
-    PAGES_EXPORT_WIDTH_NEEDED,
-    PAGES_EXPORT_WIDTH_UNUSED,
-    PAGES_EXPORT_WIDTH_INVALID,
-    PAGES_EXPORT_THEME_NEEDED,
     PAGES_EXPORT_TOO_MANY,
-    PAGES_CHOICE_NOT_OFFERED,
 )
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 PAGE_MANY_QUERIES: Final = "page.many_queries"

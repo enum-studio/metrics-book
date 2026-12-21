@@ -71,9 +71,7 @@ const VIEWS = {
       several: true,
       words: "types of place, each at most 200 characters",
     }),
-    lowest: () => on(true),
     heatless: (inputs) => on(mapHeatOf(inputs) !== null),
-    all: () => on(true),
   },
   table: {
     sort: (inputs) => ({
@@ -114,9 +112,6 @@ const VIEWS = {
     }),
   },
   waterfall: { scale: () => ({ values: ["zoomed", "zero"] }) },
-  metrics: { all: () => on(true) },
-  metric_list: { all: () => on(true) },
-  metric_card: { all: () => on(true) },
 } satisfies Record<string, Record<string, (inputs: Inputs) => Offer>>;
 
 export type ViewedBlock = keyof typeof VIEWS;

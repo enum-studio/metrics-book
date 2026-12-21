@@ -17,6 +17,7 @@ import {
 import { Refused } from "../../admin/ui";
 import { Popover } from "../../shell/popover";
 import { BlockChoicesContext } from "../block-choices";
+import { PreviewIdentity } from "../preview-context";
 import {
   blockPicture,
   PictureScope,
@@ -48,7 +49,8 @@ export const MenuDrawn = createContext<(() => () => void) | undefined>(
  * block offers its numbers. Download CSV is the file as before; Download
  * image is a picture of the block as its reader sees it, drawn on the server
  * as the page's PDF is, for a signed-in person on the page on screen. With
- * one way the menu still opens, so the icon always does the same.
+ * one way the menu still opens, so the icon always does the same. An export
+ * and a stored preview have nobody to press it, so they draw no icon.
  */
 export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
   const scope = useContext(PictureScope);
@@ -119,11 +121,17 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
       }
     }
   };
+  const previewed = useContext(PreviewIdentity) !== undefined;
   // Nothing to offer: no picture here and no file.
   const offers =
-    csv !== undefined || (scope !== undefined && pictured !== undefined);
+    !previewed &&
+    (csv !== undefined || (scope !== undefined && pictured !== undefined));
   const drawn = useContext(MenuDrawn);
   useLayoutEffect(() => (offers ? drawn?.() : undefined), [offers, drawn]);
+  // A slide's notes name the file of a table too long for the slide: they read
+  // this link (page_powerpoint_capture.py), which nobody sees.
+  if (previewed && csv?.kind === "link")
+    return <a hidden href={csv.href} download="" data-csv="" />;
   if (!offers) return null;
   return (
     <>

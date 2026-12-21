@@ -243,8 +243,7 @@ export function City({
   const [types, setOnly] = useBlockView("map", "types");
   const only = useMemo(() => [types ?? []].flat(), [types]);
   const [search, setSearch] = useState("");
-  const [rising, setRising] = useBlockView("map", "lowest");
-  const lowest = rising === "1";
+  const [lowest, setLowest] = useState(false);
   const [filtering, setFiltering] = useState(false);
   const [limits, setLimits] = useState<Limits>({});
   const [bounds, setBounds] = useState<Bounds | null>(null);
@@ -735,7 +734,7 @@ export function City({
                   aria-label={lowest ? "Lowest first" : "Highest first"}
                   title={lowest ? "Lowest first" : "Highest first"}
                   onClick={() => {
-                    setRising(lowest ? undefined : "1");
+                    setLowest(!lowest);
                   }}
                 >
                   {lowest ? (

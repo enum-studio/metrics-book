@@ -300,7 +300,6 @@ class ApiClient:
                     "text/markdown",
                     "application/pdf",
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    "image/png",
                 )
                 if operation_id in {"export_page", "get_page_export"}
                 else "image/png"

@@ -662,6 +662,11 @@ it.each([
     field: `filters.${key}`,
   });
   expect(runtime.reads).toEqual([]);
+  const { rows } = await migrator.query<{ decision: string }>(
+    "select decision from audit_event where action='export' and resource_id='page:sales/pictures' and status='pages.choice_not_offered'",
+  );
+  expect(rows.length).toBeGreaterThan(0);
+  expect(new Set(rows.map((row) => row.decision))).toEqual(new Set(["deny"]));
 });
 
 it.each([

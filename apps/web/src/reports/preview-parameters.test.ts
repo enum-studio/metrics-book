@@ -62,6 +62,13 @@ it("takes a picture's one block, and a block only with a picture", () => {
     block: "0.1",
     width: 560,
   });
+  for (const width of [160, 2000])
+    expect(
+      previewParameters(
+        `path=sales&theme=light&export=png&block=0.1&width=${String(width)}`,
+        "page",
+      ).width,
+    ).toBe(width);
   for (const suffix of [
     "export=png",
     "export=png&block=0.1",

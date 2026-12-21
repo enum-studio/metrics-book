@@ -1282,7 +1282,8 @@ file and grants no read or write operation.
   and audits as usual. `mb.csv(rows)` hands the host rows the script already
   holds: the host takes only scalar cells, at most a million, quotes text a
   spreadsheet would run as a formula, names the file after the block, and saves
-  it only when the person presses the block's own button. A script also reads: `mb.records(type, keys)` asks the
+  it only when the person presses the block's own button. A CSV the browser writes, that one or a
+  built-in block's, holds only rows the open tab already read. A script also reads: `mb.records(type, keys)` asks the
   host for the current records of a type named under `records` in the block's
   page file or the app's `_meta.yaml` entry, with at most 200 keys. The host
   refuses any other type and calls `GET /api/v1/records/{type}` with the

@@ -1,6 +1,5 @@
-import { CsvLines } from "../block-csv";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useContext } from "react";
+import { Fragment, useContext, useState } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
 import { arithmetic, Formula } from "../../../catalog/formula/formula";
 import { ReportMarkdown } from "../deferred";
@@ -26,7 +25,6 @@ import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
-import { useBlockView } from "../../block-choices";
 import { PreviewIdentity } from "../../preview-context";
 
 export type CardMetric = Pick<
@@ -59,8 +57,7 @@ export function MetricCardContent({
   dataset: string;
   show: number;
 }) {
-  const [every, setEvery] = useBlockView("metric_card", "all");
-  const all = every === "1";
+  const [all, setAll] = useState(false);
   const resolve = operands(tree, dataset);
   const markdown = (text: string) => (
     <ReportMarkdown
@@ -111,24 +108,6 @@ export function MetricCardContent({
   // quieter, with who owns it and who may see it.
   return (
     <article className="@container min-w-0 rounded-card border border-border bg-surface p-4 text-body text-ink md:p-6">
-      <CsvLines
-        headings={["Section", "Text"]}
-        lines={[
-          ["Metric", metric.label ?? sentence(metric.name)],
-          ...present([
-            ["Summary", summary],
-            ["Why it matters", why],
-            ["Formula", formula],
-            ["Caveats", caveats],
-          ]),
-          ...usage,
-          ...moves.map((move) => [
-            "Moves with it",
-            `${move.label ?? sentence(move.metric)}: ${move.reason}`,
-          ]),
-          ...reference,
-        ]}
-      />
       <h3 className="mb-type-title tracking-tight text-ink" title={metric.name}>
         {metric.label ?? sentence(metric.name)}
       </h3>
@@ -215,7 +194,7 @@ export function MetricCardContent({
             <button
               className="mb-button mt-3"
               onClick={() => {
-                setEvery("1");
+                setAll(true);
               }}
             >
               Show all {moves.length}

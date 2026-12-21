@@ -736,8 +736,13 @@ export function createPageExports(deps: {
       refuseBlockChoices(answer.sections, input.filters ?? {}, applied);
       answer.sections = withBlockChoices(answer.sections, input.filters ?? {});
       refuseOpenRows(answer.sections, input.filters ?? {});
-      if (input.format === "png")
-        refuseBlockViews(answer.sections, input.filters ?? {});
+      if (input.format === "png") {
+        try {
+          refuseBlockViews(answer.sections, input.filters ?? {});
+        } catch (cause) {
+          throw await denied(cause);
+        }
+      }
       const openRows = openRowsByTable(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
@@ -1041,13 +1046,17 @@ export function createPageExports(deps: {
             : undefined;
         if (input.block !== undefined && block === undefined)
           throw await denied(leftOut(input.block, "Export the page as a PDF."));
-        refuseLongAddress({
-          path: concrete,
-          theme: input.theme ?? "light",
-          export: input.format,
-          filters,
-          ...(block !== undefined && { block, width: input.width }),
-        });
+        try {
+          refuseLongAddress({
+            path: concrete,
+            theme: input.theme ?? "light",
+            export: input.format,
+            filters,
+            ...(block !== undefined && { block, width: input.width }),
+          });
+        } catch (cause) {
+          throw await denied(cause);
+        }
         const id = randomUUID();
         const width = block === undefined ? null : (input.width ?? null);
         const queue = drizzle(deps.pool).transaction(async (transaction) => {

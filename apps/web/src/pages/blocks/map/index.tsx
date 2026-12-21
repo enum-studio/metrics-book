@@ -101,8 +101,7 @@ function PointList({
   metric: string;
   text: (value: MapPoint["value"]) => string;
 }) {
-  const [every, setEvery] = useBlockView("map", "all");
-  const all = every === "1";
+  const [all, setAll] = useState(false);
   const listed = topPoints(points, all ? points.length : LIST_POINTS);
   const count = `${points.length.toLocaleString()} ${points.length === 1 ? "point" : "points"} in view`;
   return (
@@ -153,7 +152,7 @@ function PointList({
           className="mb-button self-start"
           aria-expanded={all}
           onClick={() => {
-            setEvery(all ? undefined : "1");
+            setAll(!all);
           }}
         >
           {all

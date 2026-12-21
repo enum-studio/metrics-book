@@ -9,6 +9,8 @@ import { PictureScope, picturable } from "./block-image";
 import { BlockChoicesContext, useBlockView } from "../block-choices";
 import { BlockIdContext } from "../page-read";
 import { NothingDrawn } from "../../shell/states";
+import { PreviewIdentity } from "../preview-context";
+import { DownloadCsv } from "./download-csv";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -330,3 +332,29 @@ it("keeps the suggestion of an error shown with the menu closed", async () => {
   expect(document.querySelector("[data-csv]")).toBeNull();
   expect(document.body.textContent).toContain("Ask again when one is done.");
 });
+
+it.each(["service_account", "person"] as const)(
+  "draws no icon for the renderer's %s, and keeps the file's link for a slide's notes",
+  (identity) => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => {
+      root?.render(
+        <PageDefinition.Provider
+          value={{ csv: true, exports: ["png"] } as unknown as Page}
+        >
+          <PreviewIdentity.Provider value={identity}>
+            <BlockCsv name="Visits" inputs={{}}>
+              <CsvLines headings={["metric"]} lines={[["Visits"]]} />
+            </BlockCsv>
+            <DownloadCsv csv="/api/v1/query-results/stored.csv" />
+          </PreviewIdentity.Provider>
+        </PageDefinition.Provider>,
+      );
+    });
+    expect(document.querySelector("button, svg")).toBeNull();
+    // page_powerpoint_capture.py reads the first a[download] of a block.
+    const link = document.querySelector<HTMLAnchorElement>("a[download]");
+    expect(link?.getAttribute("href")).toBe("/api/v1/query-results/stored.csv");
+    expect(link?.hidden).toBe(true);
+  },
+);

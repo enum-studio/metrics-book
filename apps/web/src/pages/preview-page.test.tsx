@@ -288,6 +288,46 @@ it("draws a block's picture alone in its frame, with its title and the words of 
 
 const ORDERS = { dataset: "shop", metric: "orders" };
 
+it("keeps a picture's frame outside the tiles' grid, whose rules count its own blocks", async () => {
+  await draw(
+    [
+      {
+        title: "Headline",
+        blocks: [{ kpi_tiles: { metrics: [SALES, ORDERS, SALES] } }],
+      },
+    ],
+    { block: "0.0", width: 900 },
+    [0, 1, 2]
+      .map(
+        (tile) =>
+          line({
+            block: "0.0",
+            part: `tile:${String(tile)}:current`,
+            answer: answer(1200),
+          }) +
+          line({
+            block: "0.0",
+            part: `tile:${String(tile)}:comparison`,
+            answer: answer(1000),
+          }),
+      )
+      .join(""),
+  );
+  await vi.waitFor(() => {
+    expect(document.querySelectorAll("[data-kpi-value]")).toHaveLength(3);
+  });
+  expect(document.querySelectorAll("[data-picture-frame]")).toHaveLength(1);
+  // Three tiles lead with a full one by this rule (dashboard.css).
+  expect(
+    document.querySelector(
+      '[data-picture-frame] > .dashboard-metrics[data-metric-count="3"] > [data-block]:first-child .mb-kpi',
+    ),
+  ).not.toBeNull();
+  expect(
+    document.querySelector("[data-picture-header]")?.textContent,
+  ).toContain("Headline");
+});
+
 it("draws a trend's picture with the metric and the table its reader chose", async () => {
   const points = (value: number) => ({
     ...answer(value),

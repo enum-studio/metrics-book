@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
+import { PICTURE_WIDTHS } from "../../reports/preview-parameters";
 import type { Theme } from "../../shell/theme";
 import type { Page } from "../data";
 import { exportResult } from "../export-menu";
@@ -44,8 +45,6 @@ export function PictureChoice({ children }: { children: ReactNode }) {
 /** The title of the section the block stands in, for a block without a title of its own. */
 export const PictureSection = createContext<string | undefined>(undefined);
 
-/** The widths a picture may be drawn at, as the api takes them: a phone's block to a wide screen's. */
-export const PICTURE_WIDTHS = { least: 160, most: 2000 };
 /** The windows a picture may be laid out for, as the api takes them. */
 const PICTURE_WINDOWS = { least: 320, most: 4000 };
 

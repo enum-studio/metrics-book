@@ -169,12 +169,7 @@ def test_pdf_prints_the_refusal_code(export_server: list[object]) -> None:
 
 
 def test_export_requires_one_format_before_network(export_server: list[object]) -> None:
-    for flags in (
-        [],
-        ["--markdown", "--pdf"],
-        ["--png"],
-        ["--pdf", "--block", "0.1"],
-    ):
+    for flags in ([], ["--markdown", "--pdf"]):
         result = CliRunner().invoke(
             app, ["page", "export", "sales/overview", *flags, "--json"]
         )
@@ -196,50 +191,6 @@ def test_pdf_polls_and_downloads_a_completed_export(
     )
 
 
-def test_width_is_refused_without_png(export_server: list[object]) -> None:
-    result = CliRunner().invoke(
-        app, ["page", "export", "sales/queued", "--pdf", "--width", "900", "--json"]
-    )
-    assert result.exit_code == 2, result.output
-    assert "--width" in result.output
-    assert export_server == []
-
-
-def test_png_sends_its_block_and_saves_the_picture(
-    export_server: list[object],
-) -> None:
-    result = CliRunner().invoke(
-        app,
-        [
-            "page",
-            "export",
-            "sales/queued",
-            "--png",
-            "--block",
-            "0.1",
-            "--width",
-            "900",
-            "--theme",
-            "dark",
-            "--out",
-            "visits.png",
-            "--json",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert Path("visits.png").exists()
-    assert export_server[0] == (
-        "/api/v1/pages/sales/queued/export",
-        {
-            "format": "png",
-            "theme": "dark",
-            "filters": {},
-            "block": "0.1",
-            "width": 900,
-        },
-    )
-
-
 @pytest.mark.parametrize("code", codes.PAGES_EXPORT_CODES)
 def test_an_export_refusal_is_answered_as_the_apis_own_code(
     export_server: list[object], code: str
@@ -251,9 +202,7 @@ def test_an_export_refusal_is_answered_as_the_apis_own_code(
             "page",
             "export",
             "sales/refused",
-            "--png",
-            "--block",
-            "0.9",
+            "--pdf",
             "--parameter",
             code,
             "--json",
