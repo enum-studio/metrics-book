@@ -32,7 +32,7 @@ models:
         data_tests: [unique, not_null]
       - name: order_number
         data_type: bigint
-        description: The number the customer sees, counted up from 1001.
+        description: The number the customer sees, made of the day as yyyymmdd and the order's number that day, such as 202611030057.
       - name: customer_id
         data_type: string
         description: Unique ID for the customer who placed the order.

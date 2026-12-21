@@ -320,9 +320,9 @@ clause names one distinct field. Comma-separated clauses and same-field `and`
 are checked. Multi-field `and` and `or` clauses are not checked: the engine can
 semi-join through the other field instead of filtering the metric's rows.
 On August 2026 sample gross profit, `web and reason == 'no_such_reason'` reads
-0.0000 and `web and reason == 'size_too_small'` reads 11,357.3819; comma clauses
-read 11,357.3819 either way. `size_too_small OR web` reads 21,320.8563 and
-`no_such_reason OR web` reads 11,357.3819. Both combined forms get
+0.0000 and `web and reason == 'size_too_small'` reads 6,549.2300; comma clauses
+read 6,549.2300 either way. `size_too_small OR web` reads 13,810.7864 and
+`no_such_reason OR web` reads 6,549.2300. Both combined forms get
 `warnings_not_checked`.
 `filter_applied_through_relationship` names an AML relationship crossed toward
 its one side: whole keys with a match are kept. Direct to-one joins do not warn.
