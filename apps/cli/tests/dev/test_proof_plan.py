@@ -207,7 +207,7 @@ def test_minutes_follow_docker_and_the_whole_stack(
 
     assert "apps/cli/tests/elsewhere/test_docker_thing.py" in small["files"]
     assert small["needs_docker"] == ["apps/cli/tests/elsewhere/test_docker_thing.py"]
-    assert small["areas"] == ["apps/cli"]
+    assert small["areas"] == ["apps/cli/tests/pkg"]
     assert small["minutes"] == 30
     git(root, "checkout", "-q", "main")
     git(root, "checkout", "-q", "-b", "wide")
@@ -564,8 +564,8 @@ def planned_security(result: dict[str, object]) -> set[str]:
             {"dev/b", "root"},
             3,
         ),
-        # No folder of its own: the tests that import it.
-        ("apps/cli/src/metrics_book/shared.py", [], {"slow/d"}, 4),
+        # No folder of its own: the test beside it, and the tests that import it.
+        ("apps/cli/src/metrics_book/shared.py", [], {"slow/d", "root"}, 3),
         # Neither a folder nor a test: every security test, never fewer.
         (
             "apps/cli/src/metrics_book/commands/lonely.py",
