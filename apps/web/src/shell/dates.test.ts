@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { calendarDate, dayHeading, localDay, periodLabel } from "./dates";
+import {
+  calendarDate,
+  dateWords,
+  dayHeading,
+  localDay,
+  periodLabel,
+} from "./dates";
 
 afterEach(() => vi.unstubAllEnvs());
 it("groups timestamps by local calendar day across UTC midnight and the daylight saving change", () => {
@@ -34,3 +40,32 @@ it.each([
     expect(calendarDate(value, grain)).toBe(expected);
   },
 );
+
+it("writes groups on the first of each month as months and other dates as days", () => {
+  const months = dateWords(["2026-01-01", "2026-02-01", "", null], {
+    groups: true,
+  });
+  expect(months?.("2026-01-01")).toBe("Jan 2026");
+  expect(months?.("")).toBe("");
+  // One day that is not the 1st makes it a column of days.
+  const days = dateWords(["2026-09-07", "2026-10-01"], { groups: true });
+  expect(days?.("2026-09-07")).toBe("7 Sept 2026");
+  expect(days?.("2026-10-01")).toBe("1 Oct 2026");
+});
+
+it("writes one group alone, and a fact about a row, as whole dates", () => {
+  const one = dateWords(["2026-12-01", "2026-12-01"], { groups: true });
+  expect(one?.("2026-12-01")).toBe("1 Dec 2026");
+  const starts = dateWords(["2026-06-01", "2026-07-01"], { groups: false });
+  expect(starts?.("2026-06-01")).toBe("1 Jun 2026");
+});
+
+it.each([
+  [["Retail", "Brand"]],
+  [["2026-01-01", "Retail"]],
+  [["2026-01-01T10:00:00Z"]],
+  [[]],
+  [["", null]],
+])("leaves %j as it is", (values) => {
+  expect(dateWords(values, { groups: true })).toBeNull();
+});

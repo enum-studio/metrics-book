@@ -268,9 +268,9 @@ def test_the_security_doc_says_what_each_tool_holds_and_cannot(repo_root: Path) 
 
 
 def test_project_guidance_explains_codex_verify_approval() -> None:
-    from metrics_book.init.agents import managed_block
+    from metrics_book.init.agents import all_guidance
 
-    block = managed_block()
+    block = all_guidance()
     assert "Codex filesystem deny" in block
     assert "read-only `mb verify` inside the sandbox needs approval" in block
 
