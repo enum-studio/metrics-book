@@ -10,6 +10,7 @@ import {
   pointSource,
   MOST_PILLS,
   pilledPoints,
+  pointFeatures,
   type PointData,
 } from "./points";
 
@@ -173,4 +174,40 @@ it("draws points beside each other as one at every zoom the map reaches", () => 
   expect(source.cluster).toBe(true);
   expect(source.clusterMaxZoom).toBeGreaterThanOrEqual(18);
   expect(source.maxzoom).toBeGreaterThan(source.clusterMaxZoom ?? 0);
+});
+
+/** The disc in each point's pill: its pictogram and its radius in px. */
+const discs = (points: readonly MapPoint[], sized: boolean) => {
+  const roles = readCityRoles(false);
+  return pointFeatures(points, {
+    roles,
+    colours: cityColours(roles),
+    categories: new Map([["gym", "#336699"]]),
+    text: String,
+    sized,
+    numberFont: "sans-serif",
+  }).features.map(({ properties: { pill } }) => {
+    const parts = JSON.parse(String(pill)) as string[];
+    return [parts[1], Number(parts.at(-1))];
+  });
+};
+
+it("reads an amount from the size of its disc, and nothing else from it", () => {
+  const places = [point(1, 1, 400), point(2, 2, 100), point(3, 3, 1)];
+  // A quarter of the amount has a quarter of the area; the least stays in sight.
+  expect(discs(places, true)).toEqual([
+    ["", 10],
+    ["", 5],
+    ["", 3],
+  ]);
+  expect(new Set(discs(places, false).map(([, radius]) => radius)).size).toBe(
+    1,
+  );
+  expect(discs([{ ...point(4, 4, 1), value: null }], true)).toEqual([["", 3]]);
+});
+
+it("fills the disc with the pictogram of a point's type", () => {
+  const [disc] = discs([{ ...point(1, 1, 5), category: "gym" }], true);
+  expect(disc?.[0]).not.toBe("");
+  expect(disc?.[1]).toBe(10);
 });

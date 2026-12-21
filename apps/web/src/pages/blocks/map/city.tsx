@@ -113,6 +113,8 @@ export type CityMetric = {
   /** What the metric is, where this reader may see it. */
   meaning?: Meaning;
   text: (value: MapPoint["value"]) => string;
+  /** The value as short as a mark on the map writes it; `text` when it has no form of its own. */
+  short?: (value: MapPoint["value"]) => string;
   /** Each point's value by its id; undefined until it is read. */
   values: ReadonlyMap<string, MapPoint["value"]> | undefined;
   /** Only its highest values were read, so a point without one has a lower one. */
@@ -158,7 +160,13 @@ export type CityProps = {
   countOf?: (point: MapPoint) => PointCount | null;
   /** Why a point shows no value, such as too few orders; null when it shows one. */
   quietOf?: (point: MapPoint) => string | null;
+  /** The values are amounts: the larger one has the larger mark. */
+  sized?: boolean;
+  /** The points are coloured by what each has more of, so that is named before how much. */
+  leads?: boolean;
   views: readonly View[];
+  /** The places have photos, so the list keeps their room while they load. */
+  pictured?: boolean;
   photos: Photos;
   /** The points the list shows, so their photos can be read. */
   onListed: (points: readonly MapPoint[]) => void;
@@ -202,7 +210,10 @@ export function City({
   changeOf,
   countOf,
   quietOf,
+  sized = false,
+  leads = false,
   views,
+  pictured = false,
   photos,
   onListed,
   notes,
@@ -222,6 +233,8 @@ export function City({
   const [wide, setWide] = useState<boolean>();
   const beside = wide ?? true;
   const [height, setHeight] = useState(0);
+  // How far down the choices reach over the map: a narrow one has them on two lines.
+  const [covered, setCovered] = useState(0);
   const [folded, setFolded] = useState(false);
   // A phone's map opens with the list lowered to its search, the map in sight:
   // a drag, a tap on the grip or a point raises it.
@@ -247,10 +260,16 @@ export function City({
     const measure = () => {
       setWide(element.clientWidth >= BESIDE);
       setHeight(element.clientHeight);
+      const choices = element.querySelector<HTMLElement>("[data-choices]");
+      setCovered(
+        choices === null ? 0 : choices.offsetTop + choices.offsetHeight,
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    const bar = element.querySelector(".city-bar");
+    if (bar !== null) observer.observe(bar);
     return () => {
       observer.disconnect();
     };
@@ -323,6 +342,7 @@ export function City({
   const choices = others.length > 0 ? others : metrics;
   const metricName = metric?.name ?? "";
   const text = useMemo(() => metric?.text ?? String, [metric]);
+  const short = metric?.short ?? text;
   const words = search.trim().toLowerCase();
   const shown = useMemo(() => {
     const wanted = only.filter((name) => kinds.includes(name));
@@ -377,9 +397,14 @@ export function City({
   const padding = useMemo<Padding>(
     () =>
       beside
-        ? { top: 68, right: 28, bottom: 36, left: folded ? 40 : 424 }
+        ? {
+            top: Math.max(68, covered + 14),
+            right: 28,
+            bottom: 36,
+            left: folded ? 40 : 424,
+          }
         : {
-            top: 60,
+            top: Math.max(60, covered + 14),
             // Clear of the view and zoom buttons.
             right: still ? 20 : 64,
             // A full sheet hides the map, so the map stays as it was.
@@ -388,7 +413,7 @@ export function City({
               : 40,
             left: 20,
           },
-    [beside, folded, sheet, stand, height, still],
+    [beside, folded, sheet, stand, height, still, covered],
   );
   // Back from a point, the list stands where the reader left it.
   const left = useRef<{ top: number; id: string } | null>(null);
@@ -448,7 +473,7 @@ export function City({
       {heatSwitch}
     </div>
   ) : (
-    <div className="city-bar">
+    <div className="city-bar" data-wraps={switches ? "" : undefined}>
       <label className="city-place">
         <MapPin size={17} aria-hidden="true" />
         <PlacePicker
@@ -464,8 +489,33 @@ export function City({
           }}
         />
       </label>
-      {switches && (
-        <div className="city-switch" role="group" aria-label="Show">
+      {/* Buttons where the names fit whole; a phone has a menu, which cuts none. */}
+      {switches && !beside && (
+        <div className="city-pick" data-choices>
+          <MetricSelect
+            label="Show"
+            meaning={metrics.find(({ value }) => value === chosen)?.meaning}
+            labelClass="city-metric"
+            value={chosen}
+            onChange={(event) => {
+              onMetric(event.target.value);
+            }}
+          >
+            {choices.map(({ value, name }) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </MetricSelect>
+        </div>
+      )}
+      {switches && beside && (
+        <div
+          className="city-switch"
+          role="group"
+          aria-label="Show"
+          data-choices
+        >
           {choices.map(({ value, name, meaning }) => (
             <button
               key={value}
@@ -475,7 +525,9 @@ export function City({
                 onMetric(value);
               }}
             >
-              <Explained meaning={meaning}>{name}</Explained>
+              <Explained meaning={meaning} opens={value === chosen}>
+                {name}
+              </Explained>
             </button>
           ))}
         </div>
@@ -549,7 +601,8 @@ export function City({
               view={view}
               lowest={lowest}
               categories={categories}
-              text={text}
+              text={short}
+              sized={sized}
               start={start}
               padding={padding}
               open={open}
@@ -825,7 +878,12 @@ export function City({
                       <span className="city-card-name">{point.label}</span>
                       <span className="city-card-value">
                         {quiet === null ? (
-                          <strong>{text(point.value)}</strong>
+                          <strong>
+                            {leads && point.category !== null
+                              ? `${point.categoryName ?? point.category} `
+                              : ""}
+                            {text(point.value)}
+                          </strong>
                         ) : (
                           <span className="city-card-quiet">{quiet}</span>
                         )}
@@ -840,22 +898,26 @@ export function City({
                           </Explained>
                         </span>
                       )}
-                      {point.category !== null && (
+                      {point.category !== null && !leads && (
                         <span className="city-card-kind">
                           {point.categoryName ?? point.category}
                         </span>
                       )}
                     </span>
-                    <Photo
-                      source={photos.get(point.key)}
-                      colour={
-                        point.category === null
-                          ? undefined
-                          : categories.get(point.category)
-                      }
-                    >
-                      <CategoryIcon category={point.category} size={20} />
-                    </Photo>
+                    {/* A place with neither a photo nor a type has nothing to picture. */}
+                    {(pictured || point.category !== null) && (
+                      <Photo
+                        source={photos.get(point.key)}
+                        small={!pictured}
+                        colour={
+                          point.category === null
+                            ? undefined
+                            : categories.get(point.category)
+                        }
+                      >
+                        <CategoryIcon category={point.category} size={20} />
+                      </Photo>
+                    )}
                   </>
                 );
                 return (

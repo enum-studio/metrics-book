@@ -48,6 +48,7 @@ import { BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
+import { compactValue } from "../../../charts/compact-value";
 import { countsOf, trustedPoints } from "./count";
 import { MixBars, mixedPoints, mixQuery, placeOf } from "./mix";
 import { mapNotes, pointPage, valueText } from "./point";
@@ -390,6 +391,14 @@ export default function CityBlock({
             brand === undefined
               ? String(value ?? "")
               : valueText(value, values[at]?.format ?? null, brand),
+          short: (value: MapPoint["value"]) => {
+            if (brand === undefined) return String(value ?? "");
+            const format = values[at]?.format ?? null;
+            return (
+              (numeric(value) ? compactValue(value, format, brand) : null) ??
+              valueText(value, format, brand)
+            );
+          },
         })),
         ...(mix === null
           ? []
@@ -525,7 +534,10 @@ export default function CityBlock({
       }
       countOf={countOf}
       quietOf={quietOf}
+      sized={held.now.amount}
+      leads={drawsMix}
       views={views}
+      pictured={typeof inputs.image === "string"}
       photos={photos}
       onListed={onListed}
       notes={[

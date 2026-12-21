@@ -306,6 +306,37 @@
   background: var(--mb-accent);
   color: var(--mb-accent-ink);
 }
+/* A name turns the accent's colour under the pointer, which this ground has. */
+.city-switch button[aria-pressed="true"] .explained-name {
+  color: inherit;
+}
+/* The same choices as a menu, where the buttons would not fit. */
+.city-pick {
+  display: inline-flex;
+  flex: none;
+  height: 36px;
+  align-items: center;
+  padding-inline: 14px 2px;
+  border-radius: var(--radius-pill);
+  background: var(--mb-surface-raised, var(--mb-surface));
+  box-shadow: var(--shadow-float);
+}
+/* A choice that is cut is a choice not seen: these go on a line of their own,
+   and the map stays in reach between them. */
+.city-bar[data-wraps] {
+  flex-wrap: wrap;
+  overflow: visible;
+  mask-image: none;
+  pointer-events: none;
+}
+.city-bar[data-wraps] > * {
+  pointer-events: auto;
+}
+.city-bar[data-wraps] .city-chips {
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
 .city-chips {
   display: flex;
   flex: none;
@@ -765,6 +796,10 @@
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--kind) 16%, var(--mb-surface));
   color: color-mix(in srgb, var(--kind) 78%, var(--mb-ink));
+}
+.city-photo[data-small] {
+  width: 44px;
+  height: 44px;
 }
 .city-photo canvas {
   width: 100%;

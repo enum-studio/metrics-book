@@ -21,14 +21,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- A street map without a `category` shades its points by the metric, darker for more, and shows two to
-  four choices of metric as buttons on the map. A point that is a whole city opens as far out as a
+- A street map without a `category` shades its points by the metric, darker for more, and draws a larger
+  dot for a larger amount. Two to four choices of metric stand as buttons on the map, or as a menu where
+  the buttons would be cut. A click on the choice that is on opens what it means. A point that is a whole city opens as far out as a
   city reads, and no point opens closer than the streets the map holds.
 - The plain map, drawn without stored streets, has smaller points with the highest named, hairline
   borders and land in its right proportions. A rate's points are all one size, coloured by the rate.
 - The sample shop's cities differ: each has a category it buys more of and a basket size of its own, so
   splits by city move. The city is drawn last, so every other column of every sample table is unchanged.
 - A point without a value on a street map is grey, where it was the accent colour.
+- A street map writes amounts of 10,000 and up short on the map, such as €731.3K, and whole in the list.
+- The list beside a street map leaves out the empty picture of a place with neither a photo nor a type.
 - The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
 
 **Fixed**

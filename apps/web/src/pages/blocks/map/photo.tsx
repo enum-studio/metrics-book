@@ -28,10 +28,13 @@ export function photoBytes(source: string): Blob | null {
  */
 export function Photo({
   source,
+  small = false,
   colour,
   children,
 }: {
   source: string | undefined;
+  /** Only ever a pictogram, on a map whose places have no photos. */
+  small?: boolean;
   colour: string | undefined;
   children: ReactNode;
 }) {
@@ -62,6 +65,7 @@ export function Photo({
   return (
     <span
       className="city-photo"
+      data-small={small ? "" : undefined}
       aria-hidden="true"
       ref={(element) => {
         element?.style.setProperty("--kind", colour ?? "var(--mb-accent)");

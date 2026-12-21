@@ -21,7 +21,7 @@ import {
   type CityColours,
   type CityRoles,
 } from "./colours";
-import { imageId, PILL_RISE, pillWidth } from "./images";
+import { imageId, PILL_DISC, PILL_RISE, pillWidth } from "./images";
 import { categoryIcon } from "./kinds";
 
 export type CityView = "points" | "heatmap" | "clusters";
@@ -63,6 +63,8 @@ export type Looks = {
   /** The colour of each category; a point without one takes the accent. */
   categories: ReadonlyMap<string, string>;
   text: (value: MapPoint["value"]) => string;
+  /** The values are amounts, so the larger one has the larger disc. */
+  sized: boolean;
   /** The brand's font for the pills' numbers. */
   numberFont: string;
 };
@@ -88,6 +90,24 @@ const colourOf = (
   const step =
     range === null ? null : rampStep(point.value, range, shades.length);
   return (step === null ? undefined : shades[step]) ?? roles.accent;
+};
+
+/** A disc without a value, and the least one with: small, and still in sight. */
+const LEAST_DISC = 3;
+/** One size for values that do not add up, such as an average. */
+const EVEN_DISC = 7;
+
+/**
+ * How large a point's disc is in its pill, in px. A type fills it with its
+ * pictogram. Without types an amount is read from the disc's area, so the
+ * place that sells most is seen before any number is read.
+ */
+const discOf = (point: MapPoint, looks: Looks, largest: number) => {
+  if (point.category !== null) return PILL_DISC;
+  if (point.value === null) return LEAST_DISC;
+  return looks.sized
+    ? Math.max(LEAST_DISC, PILL_DISC * weightOf(point.value, largest))
+    : EVEN_DISC;
 };
 
 /** The points in the list's order: highest first, or lowest. */
@@ -185,6 +205,8 @@ export function pointFeatures(
       const id = pointId(point);
       const colour = colourOf(point, looks, range);
       const icon = categoryIcon(point.category);
+      const held = point.category === null ? "" : icon;
+      const disc = discOf(point, looks, largest).toFixed(1);
       const ink = inkOn(colour);
       const text = point.value === null ? "" : looks.text(point.value);
       const edge = roles.dark
@@ -202,7 +224,7 @@ export function pointFeatures(
           weight: weightOf(point.value, largest),
           pill: imageId(
             "pill",
-            icon,
+            held,
             text,
             colour,
             ink,
@@ -210,10 +232,11 @@ export function pointFeatures(
             roles.ink,
             edge,
             looks.numberFont,
+            disc,
           ),
           hot: imageId(
             "pill",
-            icon,
+            held,
             text,
             ink,
             colour,
@@ -221,6 +244,7 @@ export function pointFeatures(
             ink,
             colour,
             looks.numberFont,
+            disc,
           ),
           dot: imageId(
             "dot",

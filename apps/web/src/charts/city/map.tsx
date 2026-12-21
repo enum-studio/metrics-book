@@ -91,6 +91,8 @@ export type CityMapProps = {
   /** The colour of each category; a point without one takes the accent. */
   categories: ReadonlyMap<string, string>;
   text: (value: MapPoint["value"]) => string;
+  /** The values are amounts, so the larger one has the larger disc. */
+  sized?: boolean;
   /** Where the map opens. */
   start: Bounds;
   /** What lies over the map's edges, in px, so a place is shown beside it. */
@@ -273,6 +275,7 @@ export default function CityMap({
   lowest,
   categories,
   text,
+  sized = false,
   start,
   padding,
   open,
@@ -308,10 +311,11 @@ export default function CityMap({
         colours: cityColours(read),
         categories,
         text,
+        sized,
         numberFont: read.font,
       } satisfies Looks,
     };
-  }, [shown, categories, text]);
+  }, [shown, categories, text, sized]);
   const features = useMemo(
     () => pointFeatures(points, looks, lowest, pilled),
     [points, looks, lowest, pilled],

@@ -559,7 +559,7 @@ A point where no value stands `at_least` points above all points together (3 unl
 
 The average or the mix of a handful of orders looks like a finding and is mostly chance. `count` names one of the map's own metrics that says how much each point rests on. It shows beside every point in the list, as `536 orders`, so it gets no button of its own; it stays under Filters. As the first metric it is a choice like any other. A point with fewer than `at_least` (30 unless you set it) turns grey, goes last in the list and reads "Too few to compare" where a rate, an average or the mix would stand. Amounts and counts always show. `mb check` refuses a count that is not among the map's metrics with `pages.map_count`.
 
-On a map without a `category`, two to four choices stand as buttons on the map; more of them, or a map with types, are chosen under Sort by.
+On a map without a `category`, two to four choices stand as buttons on the map, or as a menu on a phone; more of them, or a map with types, are chosen under Sort by.
 
 The mix is one query of its own, read after the map has opened and up to 10,000 rows (2,000 in the public demo), so it does not slow the page down. It has no comparison period. The map without stored streets, Markdown, `get_page` and the exports leave it out.
 

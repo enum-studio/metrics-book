@@ -87,7 +87,10 @@ beforeEach(() => {
     },
   );
 });
-afterEach(close);
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+});
 
 const VISITS = { dataset: "shop", metric: "number_of_store_visits" };
 const RATING = { dataset: "shop", metric: "store_rating" };
@@ -542,6 +545,10 @@ it("leaves out a metric the reader may not see, and opens on the next", async ()
 });
 
 const MIX = { by: "products.category", label: "Buys more of" };
+/** A block wide enough for the list to stand beside the map. */
+const wide = () =>
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+
 const mixed = (masked = false): MixAnswer => ({
   mixes: mixesOf(
     VISITED.flatMap((point) => [
@@ -561,6 +568,7 @@ const mixed = (masked = false): MixAnswer => ({
 });
 
 it("shows what each place has more of, and every part's difference in an open one", async () => {
+  wide();
   await show(VISITED, { mix: mixed() });
   // A few choices on a map without types stand as buttons on it.
   expect(
@@ -579,7 +587,8 @@ it("shows what each place has more of, and every part's difference in an open on
     "apparel",
     "shoes",
   ]);
-  expect(cards()[0]).toContain("+");
+  // What stands out is named before how much it does.
+  expect(cards()[0]).toMatch(/Amber GymShoes \+\d/u);
   // The comparison belongs to the metrics, not to what stands out.
   expect(cards()[0]).not.toContain("%");
   await act(async () => {
@@ -600,6 +609,7 @@ it("shows what each place has more of, and every part's difference in an open on
 });
 
 it("says how much each point rests on, and compares none that rests on too little", async () => {
+  wide();
   const count = {
     metric: VISITS,
     label: "visits",
@@ -628,6 +638,7 @@ it("says how much each point rests on, and compares none that rests on too littl
 });
 
 it("gives the metric that counts no button of its own, and keeps it as a filter", async () => {
+  wide();
   const count = { metric: RATING, label: "stars", at_least: 1 };
   await show(VISITED, { mix: mixed(), count });
   expect(
@@ -639,6 +650,28 @@ it("gives the metric that counts no button of its own, and keeps it as a filter"
   expect(cards()[0]).toContain("stars");
   await press("Filters");
   expect(named("Lowest Store rating")).toBeDefined();
+});
+
+it("offers the same choices as a menu where the buttons would be cut", async () => {
+  await show(VISITED, { mix: mixed() });
+  expect(document.querySelector(".city-switch")).toBeNull();
+  const menu = document.querySelector<HTMLSelectElement>(".city-pick select");
+  expect([...(menu?.options ?? [])].map(({ text }) => text)).toEqual([
+    "Number of store visits",
+    "Store rating",
+    "Buys more of",
+  ]);
+});
+
+it("pictures a place only by its photo or its type", async () => {
+  wide();
+  await show(VISITED, { mix: mixed() });
+  expect(document.querySelector(".city-photo")).toBeNull();
+  expect(map.last?.sized).toBe(true);
+  await press("Store rating");
+  expect(map.last?.sized).toBe(false);
+  await press("Buys more of");
+  expect(document.querySelector(".city-photo[data-small]")).not.toBeNull();
 });
 
 it("offers no mix to a reader who sees its parts masked", async () => {

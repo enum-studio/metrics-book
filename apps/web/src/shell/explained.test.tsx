@@ -30,6 +30,11 @@ beforeEach(() => {
         <button id="plain" onClick={sorted}>
           <Explained meaning={undefined}>Orders</Explained>
         </button>
+        <button id="on" aria-pressed="true" onClick={sorted}>
+          <Explained opens meaning={MEANING}>
+            Sales
+          </Explained>
+        </button>
         <p id="card" aria-hidden="true">
           <Explained alone meaning={MEANING}>
             Sales
@@ -122,6 +127,17 @@ it("sorts on the next press when a browser sends no click after a hold", () => {
     heading.click();
   });
   expect(sorted).toHaveBeenCalledTimes(1);
+});
+
+it("opens the choice that is on by its click, and closes it by the next", () => {
+  act(() => {
+    at("#on").click();
+  });
+  expect(shown()).toContain("What customers paid after returns.");
+  act(() => {
+    at("#on").click();
+  });
+  expect(shown()).toBeUndefined();
 });
 
 it("opens a name that stands alone on a tap, and closes it on Escape", () => {
