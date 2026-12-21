@@ -103,6 +103,9 @@
     --radius-checkbox: min(var(--radius-control), 0.25rem);
     /* A data source's small marks, and a project's card tables (look.table). */
     --radius-mark: min(var(--radius-control), 0.1875rem);
+    /* A segmented control that wraps on a phone: as round as one line of
+       its buttons, so a second line sits inside the corners. */
+    --radius-segmented: calc(var(--tap) / 2 + var(--mb-space-1) / 2);
     --radius-table: var(--mb-radius-table, var(--mb-radius-control));
     --shadow-card: none;
     /* What floats on a map stands clear of any land under it. */
@@ -421,7 +424,7 @@
       @apply min-w-0;
       flex-wrap: wrap;
       overflow-x: visible;
-      border-radius: calc(var(--tap) / 2 + var(--mb-space-1) / 2);
+      border-radius: var(--radius-segmented);
     }
   }
 
