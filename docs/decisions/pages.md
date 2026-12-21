@@ -1048,8 +1048,8 @@ coloured by, and an address or a filter must find the rows. `value_names` in
 with the shell and the page, per reader: only for a field some dataset without
 row rules holds and the reader may query, as `value_order` does, and never for a
 field with a policy tag (`mb check`). A primary key's value that holds a digit,
-and any value of a field named as an id, stay as stored, because people copy
-them.
+also in a dimension with the key's own definition, and any value of a field named
+as an id, stay as stored, because people copy them.
 
 A figure limited by `where` says its filter behind the tile's (?), since a line
 on the tile made every limited tile taller than the ones beside it. Paper and

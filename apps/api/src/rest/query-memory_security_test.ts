@@ -212,8 +212,14 @@ async function giveUp<T>(work: Promise<T>, message: string): Promise<T> {
   }
 }
 const small = "explore { measures { total_net_sales_excl_vat } }";
-const firstOrderLines = (count: number) =>
-  `filters { fct_orders_base__order_lines.order_line_id < 'oli_${String(count + 1).padStart(8, "0")}' }`;
+/**
+ * The order lines from one day up to, not including, another. A line's id
+ * begins with its order's date, and a closed day of the sample never changes.
+ */
+const orderLines = (from: string, until: string) =>
+  `filters { fct_orders_base__order_lines.order_line_id >= 'oli_${from}', fct_orders_base__order_lines.order_line_id < 'oli_${until}' }`;
+/** About 2,100 lines, more than the 1,000 rows most queries here ask for. */
+const manyOrderLines = orderLines("20260101", "20260501");
 /**
  * One row per order line with `values` as its payload columns. The api refuses
  * a quoted run over 4096 bytes or 16 KiB of them in one query
@@ -238,7 +244,7 @@ const pieces = (char: string, total: number) => {
 const large = (width = 330) =>
   payloadRows(
     pieces("x", width === 65 ? 8500 : width === 330 ? 3300 : width),
-    [65, 330, 5000].includes(width) ? firstOrderLines(2000) : "",
+    [65, 330, 5000].includes(width) ? manyOrderLines : "",
   );
 
 beforeAll(async () => {
@@ -913,7 +919,7 @@ for (const mode of ["rest", "mcp"] as const) {
     });
     it("charges the complete mixed batch and refuses it as a whole", async () => {
       const batch = [
-        rpc(1, payloadRows(['"'.repeat(2500)], firstOrderLines(2000))),
+        rpc(1, payloadRows(['"'.repeat(2500)], manyOrderLines)),
         rpc(2, "explore { measures { no_such_measure } }"),
         rpc(3, large(65)),
         rpc(4, small),
@@ -1597,7 +1603,7 @@ for (const cap of [2, 8])
       principal(),
       {
         dataset: "ecommerce_inventory",
-        aql: `dimension fct_ecommerce_high_level__variant_days.payload = '${"x".repeat(1000)}'; explore { dimensions { fct_ecommerce_high_level__variant_days.variant_day_sk, fct_ecommerce_high_level__variant_days.payload } filters { fct_ecommerce_high_level__variant_days.calendar_date >= @2026-10-01 } }`,
+        aql: `dimension fct_ecommerce_high_level__variant_days.payload = '${"x".repeat(1000)}'; explore { dimensions { fct_ecommerce_high_level__variant_days.variant_day_sk, fct_ecommerce_high_level__variant_days.payload } filters { fct_ecommerce_high_level__variant_days.calendar_date >= @2026-09-01 } }`,
         limit: 50000,
       },
       { answerMaxBytes: cap * 1024 * 1024 },
@@ -1631,17 +1637,17 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
       },
       body: JSON.stringify({
         dataset: "ecommerce_sales",
-        // Each row's cells are 16,032 bytes of JSON text: the order line id
-        // (14 with quotes), four payloads of 4,000 x (4,002 each), brackets
+        // Each row's cells are 16,038 bytes of JSON text: the order line id
+        // (20 with quotes), four payloads of 4,000 x (4,002 each), brackets
         // and four ", " separators. A 1000-row page would be about 16 MB.
-        // Counting cell text only, 130 rows are 2,084,160 bytes and fit, but
-        // the probe read 2,097,783 bytes for them, 631 over 2 MiB: each row
+        // Counting cell text only, 130 rows are 2,084,940 bytes and fit, but
+        // as sent they are about 2,098,560, some 1,400 over 2 MiB: each row
         // also sends 48 or 49 bytes of framing, "ecommerce_sales", "1000",
         // its ordinal and the more flag, and the page also reads its stored
         // metadata (the 5,000-character label) and protocol messages once,
-        // about 7,200 bytes. Counted as sent, 130 rows need about 600 bytes
+        // about 7,200 bytes. Counted as sent, 130 rows need about 1,400 bytes
         // more than the cut allows, so it keeps 129 on each page.
-        aql: payloadRows(pieces("x", 16000), firstOrderLines(2000)),
+        aql: payloadRows(pieces("x", 16000), manyOrderLines),
         limit: 1000,
         page_size: 1000,
         sort,
@@ -1682,12 +1688,12 @@ it("cuts REST POST and GET at two MiB of store rows before serializing a wide pa
 
 it("refuses an MCP page over two MiB and removes the stored result", async () => {
   const who = await connect();
-  // One row of 150 joined payloads of 4000 quote marks: about 600,000, which
-  // escape to 1.2 MB in the stored row and over 3.6 MB in an MCP page. The
+  // One row of 157 joined payloads of 4000 quote marks: about 628,000, which
+  // escape to 1.25 MB in the stored row and over 3.6 MB in an MCP page. The
   // order line id keeps the payload from being a constant, which anfra's
   // ordered string_agg refuses to sort by.
   const aql = `dimension fct_orders_base__order_lines.payload = concat('${'"'.repeat(4000)}', fct_orders_base__order_lines.order_line_id);
-explore { measures { joined: string_agg(fct_orders_base__order_lines.payload) } ${firstOrderLines(150)} }`;
+explore { measures { joined: string_agg(fct_orders_base__order_lines.payload) } ${orderLines("20260801", "20260811")} }`;
   const response = await batchPost(rpc(1, aql, 1), who);
   expect(response.status).toBe(200);
   expect(JSON.parse(response.text)).toMatchObject({
@@ -1732,7 +1738,7 @@ it("cancels the real engine when its explicit response signal closes", async () 
 it("bounds a stalled CSV by backpressure and the same minimum send rate", async () => {
   const stored = await createQueryService(queryDeps).queryDataset(principal(), {
     dataset: "ecommerce_inventory",
-    aql: `dimension fct_ecommerce_high_level__variant_days.payload = '${"x".repeat(1000)}'; explore { dimensions { fct_ecommerce_high_level__variant_days.variant_day_sk, fct_ecommerce_high_level__variant_days.payload } filters { fct_ecommerce_high_level__variant_days.calendar_date >= @2026-10-01 } }`,
+    aql: `dimension fct_ecommerce_high_level__variant_days.payload = '${"x".repeat(1000)}'; explore { dimensions { fct_ecommerce_high_level__variant_days.variant_day_sk, fct_ecommerce_high_level__variant_days.payload } filters { fct_ecommerce_high_level__variant_days.calendar_date >= @2026-09-01 } }`,
     limit: 50000,
   });
   let outgoing: ServerResponse | undefined;
