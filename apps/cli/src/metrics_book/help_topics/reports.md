@@ -141,8 +141,10 @@ are the same and keep working.
 
 A `table` with `draw:` is still the table. It shows its own split buttons or
 segments, search, date notes, Download CSV, (?) and large view, and hands the
-script only the space where it would list its rows. Draw the marks; never draw
-a title, a switch, a search box or a CSV button.
+script only the space where it would list its rows. A "Sort by" control stands
+above the drawing and the table's Total row, where it has one, under it, on a
+phone too. Draw the marks; never draw a title, a switch, a search box, a sort
+control, a Total or a CSV button.
 
 - `Anfra.block.data.rows` is every row the table would list, searched and in
   its order, not one page of them. `csv` links the table's whole answer, as
@@ -170,7 +172,8 @@ a title, a switch, a search box or a CSV button.
   states these fields under the table's `drawing`.
 - `mb.format(value, name)` writes a number as the table does, by the metric
   column's `name`: `mb.format(row.net_sales, "net_sales")`. `mb.format(value,
-  name, true)` writes it short (`1.2m`). It runs in the frame, so hovering costs
+  name, true)` writes it short as a tile without room does: `1.2m` for
+  1,234,567, and a number under 10,000 in full. It runs in the frame, so hovering costs
   no message to the host. A name with no format shows the plain number, a null
   shows "No value". `mb.meaning(name)` gives `{name, text}`, the governed name
   and first sentence the table shows on hover, or undefined for a name that has
@@ -188,9 +191,9 @@ a title, a switch, a search box or a CSV button.
 - `mb.choose(name, value)` makes one of those choices from a click on the
   drawing, as the table's own button would: `mb.choose("split",
   "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
-  `mb.choose("sort", "net_sales")`. A click or key in the drawing makes a choice, and
-  another a quarter second later while it is recent, a few seconds; a click
-  elsewhere on the page makes none. The table
+  `mb.choose("sort", "net_sales")`. Each click, tap or key in the drawing makes at most one
+  choice, within a few seconds. Once the reader presses anything else on the
+  page, the drawing makes none until they press in it again. The table
   writes the address and draws again with the new answer. A name or value the table does not offer is
   refused with the ones it does.
 - `mb.onData(draw)` draws each later answer, choice or filter in place: the
@@ -200,13 +203,17 @@ a title, a switch, a search box or a CSV button.
   then pass the same function: `draw(Anfra.block); mb.onData(draw)`. A script
   that does not listen is started again for each answer, as before.
 - `Anfra.block.pending` is true while a newer answer is read; `data` is still
-  the last one. Dim the marks rather than clearing them.
+  the last one, whole, with the `filters` and `inputs` it was read under, while
+  `chosen` is already what the reader chose. It is also true while the table's
+  record columns or an open row's parts are read. Dim the marks rather than
+  clearing them. While another filter or split is read, the table dims the
+  drawing itself and says it is loading.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
   to 2000 pixels, so it grows with its rows. Call it when you have drawn an
   answer, or from a click that changed what you show: the table takes it for
-  1.5 seconds after the drawing first draws or is sent a new answer, or right
-  after a click in the drawing, so a drawing never moves the page under the
-  reader. The window runs from when the answer is sent, not from when a
+  1.5 seconds after the drawing first draws or is sent a new answer, or while
+  the reader's latest press is a recent one in the drawing, so a drawing never
+  moves the page under the reader. An export waits until those 1.5 seconds are over. The window runs from when the answer is sent, not from when a
   script's own queries finish: fit again from a click after a slow query. Do not set
   `height: 100vh` on what you measure. A block with `height` keeps that height.
 - `mb.contract` and `Anfra.block.contract` name the version of all this. It

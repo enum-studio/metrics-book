@@ -3,12 +3,28 @@ import { afterEach, expect, it, vi } from "vitest";
 import { viewsQuery } from "../../views";
 import { pageQuery, type Page } from "../../data";
 import { close, openAt, PAGE } from "../../test-open";
+import { meQuery } from "../../../shell/theme";
+import { record } from "../records/fixtures";
 
 type Asked = { filters?: Record<string, unknown>; blocks?: string[] };
-const served = vi.hoisted(() => ({
-  asked: [] as Asked[],
+type Served = {
+  asked: Asked[];
+  maskBefore: boolean;
+  downloads: string[];
+  /** What a read of records waits for. */
+  records: Promise<unknown> | undefined;
+  /** What the next page reads wait for. */
+  reads: Promise<unknown> | undefined;
+  /** A stored result's id, or null for one the browser writes. */
+  result: string | null;
+};
+const served = vi.hoisted((): Served => ({
+  asked: [],
   maskBefore: false,
-  downloads: [] as string[],
+  downloads: [],
+  records: undefined,
+  reads: undefined,
+  result: "result",
 }));
 vi.mock("../../../api/client", async (importOriginal) => {
   type ClientModule = typeof import("../../../api/client");
@@ -20,8 +36,11 @@ vi.mock("../../../api/client", async (importOriginal) => {
       fetch: async (request) => {
         if (new URL(request.url).pathname === "/api/v1/me/recents")
           return new Response(null, { status: 204 });
+        if (new URL(request.url).pathname.startsWith("/api/v1/records/"))
+          return Response.json(await served.records);
         const body = (await request.json()) as Asked;
         served.asked.push(body);
+        await served.reads;
         return new Response(answerTo(body), {
           headers: { "content-type": "application/x-ndjson" },
         });
@@ -68,7 +87,8 @@ const DATA: Record<string, { now: Row[]; before: Row[] }> = {
 const answer = (fields: string[], records: unknown[][]) => ({
   columns: fields.map((name) => ({ name, semantic_type: null })),
   result: { fields, records },
-  result_id: "result",
+  result_id: served.result,
+  request_id: "reader-request",
   next_cursor: null,
   has_more: false,
   total_rows: records.length,
@@ -125,6 +145,9 @@ afterEach(() => {
   drawn.given.length = 0;
   served.asked.length = 0;
   served.maskBefore = false;
+  served.records = undefined;
+  served.reads = undefined;
+  served.result = "result";
 });
 
 const country = {
@@ -162,6 +185,7 @@ const open = async (
   search = "",
   table: Record<string, unknown> = TABLE,
   filters = PAGE.filters,
+  page: Partial<Page> = {},
 ) => {
   const metric = (label: string, format: string, direction: string) => ({
     label,
@@ -184,6 +208,7 @@ const open = async (
         },
       },
       sections: [{ blocks: [{ table }] }],
+      ...page,
     } as unknown as Page);
     client.setQueryData(viewsQuery(PAGE.path).queryKey, {
       views: [
@@ -196,7 +221,7 @@ const open = async (
         },
       ],
     });
-    for (const name of ["read", "table"])
+    for (const name of ["read", "table", "records"])
       client.setQueryDefaults(["pages", name], { enabled: true });
   });
   await settle();
@@ -365,6 +390,10 @@ type Drawn = {
   chosen: Record<string, unknown>;
   choices: Record<string, { options?: { value: string }[] }>;
   choose: (name: string, value: unknown) => string | undefined;
+  pending: boolean;
+  figures: object;
+  parameter: object | null;
+  inputs: object;
 };
 const lastDrawn = () => drawn.given.at(-1) as Drawn;
 
@@ -518,4 +547,146 @@ it("hands a drawing its rows in the order the table shows them: the default, the
   close();
   await open("", { ...TABLE, ...draw, sort: "orders.country" });
   expect(countries()).toEqual(["Denmark", "Malta", "Norway", "Sweden"]);
+});
+
+const DRAW = { draw: "bars", code: { text: "draw()" } };
+const stale = () => document.querySelector("[data-table-stale]");
+
+it("keeps the last drawing, marked as the old one, while another split is read", async () => {
+  await open("", { ...TABLE, ...DRAW });
+  const mark = document.querySelector("[data-drawn]");
+  expect(stale()).toBeNull();
+  const read = Promise.withResolvers<undefined>();
+  served.reads = read.promise;
+  act(() => {
+    lastDrawn().choose("split", "orders.campaign");
+  });
+  await settle();
+  // The same place in the page, so the frame does not load again.
+  expect(document.querySelector("[data-drawn]")).toBe(mark);
+  const kept = lastDrawn();
+  expect(kept.pending).toBe(true);
+  expect(kept.chosen).toMatchObject({ split: "orders.campaign" });
+  // The old answer whole, with the inputs it was read under.
+  expect(kept.inputs).toMatchObject({ rows: "orders.country" });
+  expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
+  expect(stale()?.getAttribute("aria-busy")).toBe("true");
+  expect(document.body.textContent).toContain("Loading the table");
+  expect(
+    [...document.querySelectorAll("button")].find(
+      (each) => each.textContent === "Download CSV",
+    )?.disabled,
+  ).toBe(true);
+  read.resolve(undefined);
+  await settle();
+  expect(document.querySelector("[data-drawn]")).toBe(mark);
+  expect(stale()).toBeNull();
+  expect(lastDrawn().pending).toBe(false);
+  expect(lastDrawn().data.rows.map((row) => row["orders.campaign"])).toEqual([
+    "Spring",
+  ]);
+});
+
+it("keeps no drawing across a change of reader", async () => {
+  const { client } = await open("", { ...TABLE, ...DRAW });
+  expect(document.querySelector("[data-drawn]")).not.toBeNull();
+  served.reads = new Promise(() => undefined);
+  const me = client.getQueryData(meQuery.queryKey);
+  if (me === undefined) throw new Error("The test needs a viewer");
+  act(() => {
+    client.setQueryData(meQuery.queryKey, { ...me, id: "other-person" });
+  });
+  await settle();
+  expect(document.querySelector("[data-drawn]")).toBeNull();
+  expect(document.body.textContent).toContain("Loading the table");
+});
+
+it("hands a sort and a search over with everything the frame starts from unchanged", async () => {
+  await open("", { ...TABLE, ...DRAW });
+  const first = lastDrawn();
+  act(() => {
+    first.choose("sort", "return_rate");
+  });
+  await settle();
+  const sorted = lastDrawn();
+  expect(sorted.data).not.toBe(first.data);
+  expect(sorted.chosen).toMatchObject({ sort: "return_rate" });
+  for (const same of ["figures", "parameter", "inputs", "choose"] as const)
+    expect(sorted[same]).toBe(first[same]);
+});
+
+it("shows a drawn table's Total row and sort control as the table's own", async () => {
+  await open("", { ...TABLE, ...DRAW });
+  const total = document.querySelector("[data-block=table] table");
+  expect(total?.getAttribute("aria-label")).toBe("Total");
+  expect(rows()).toEqual([["Total", "2,130", "↓ 11.4%", "14.0%", "0.0 pp"]]);
+  const sort = document.querySelector<HTMLSelectElement>(
+    "select[aria-label='Sort rows']",
+  );
+  expect(sort?.closest("label")?.className).not.toContain("hidden");
+  expect([...(sort?.options ?? [])].map(({ value }) => value)).toEqual([
+    "",
+    "orders.country",
+    "net_sales",
+    "net_sales.change",
+    "return_rate",
+    "return_rate.change",
+  ]);
+  await press("Descending");
+  expect(countries()).toEqual(["Norway", "Malta", "Sweden", "Denmark"]);
+});
+
+const NOTES = {
+  rows: "orders.country",
+  dataset: "shop",
+  columns: [
+    { metric: "net_sales", dataset: "shop" },
+    { record: "note", show: "latest" },
+    { record: "note", show: "count" },
+  ],
+  ...DRAW,
+};
+
+it("draws a table's record columns, and says so while they are read", async () => {
+  const read = Promise.withResolvers<unknown>();
+  served.records = read.promise;
+  await open("", NOTES);
+  // Empty cells of records still read are not records that are not there.
+  expect(lastDrawn().pending).toBe(true);
+  read.resolve({
+    records: [
+      { ...record("older", "2026-11-20", "Older"), key: "Denmark" },
+      { ...record("latest", "2026-11-24", "Latest"), key: "Denmark" },
+    ],
+  });
+  await settle();
+  expect(lastDrawn().pending).toBe(false);
+  expect(lastDrawn().data.rows[0]).toMatchObject({
+    "orders.country": "Denmark",
+    net_sales: 1200,
+    "record:note": "Latest",
+    "record:note_count": 2,
+  });
+  expect(lastDrawn().data.rows[1]).toMatchObject({
+    "record:note": "",
+    "record:note_count": 0,
+  });
+});
+
+it("keeps the page's own download state, its read's key and reader, out of a script's data", async () => {
+  // A table whose rows came without a stored result: the page writes the CSV.
+  served.result = null;
+  await open("", { ...NOTES, columns: NOTES.columns.slice(0, 1) });
+  const { data } = lastDrawn();
+  expect(decodeURIComponent(data.csv)).toMatch(
+    /^data:text\/csv;charset=utf-8,.*Denmark/su,
+  );
+  const given = JSON.stringify(data);
+  expect(given).not.toContain("person:viewer");
+  expect(given).not.toContain("reader-request");
+  // One the server holds is a link.
+  served.result = "stored";
+  close();
+  await open("", { ...NOTES, columns: NOTES.columns.slice(0, 1) });
+  expect(lastDrawn().data.csv).toBe("/api/v1/query-results/stored.csv");
 });

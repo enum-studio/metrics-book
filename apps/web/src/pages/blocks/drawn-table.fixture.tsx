@@ -59,6 +59,7 @@ const FILTERS = pageFilters(
 );
 
 const SCRIPT = `
+window.started = (window.started ?? 0) + 1;
 const root = document.createElement("div");
 root.style.cssText = "display:grid;gap:var(--mb-space-3);padding:var(--mb-space-3);color:var(--mb-ink)";
 document.body.append(root);
@@ -116,6 +117,7 @@ const TABLE = {
   rows: "shop.name",
   columns: COLUMNS,
   draw: "ranked_bars",
+  search: true,
   code: { text: SCRIPT },
   width: "full",
 };
@@ -253,6 +255,14 @@ const router = createRouter({
     initialEntries: [`/pages/sales/overview${location.search}`],
   }),
 });
+// Changes a page filter, as its bar does.
+Reflect.set(window, "otherPeriod", () =>
+  router.navigate({
+    to: "/pages/$",
+    params: { _splat: PAGE.path },
+    search: { period: "last_30_days" },
+  }),
+);
 const root = document.querySelector("#root");
 if (root === null) throw new Error("No root");
 createRoot(root).render(

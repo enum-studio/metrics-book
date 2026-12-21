@@ -485,13 +485,26 @@ Its `height` is the project's number in pixels, 320 without one. A drawing
 without one may ask for its own height with `mb.fit()`, from 160 to 2000
 pixels: a drawn table's height depends on how many rows it reads, the case this
 rule named as its end. The host takes it only for 1.5 seconds after the
-drawing has drawn or got a new answer, or right after a click in the drawing: a drawing that
-could resize itself at any time could move another block's button under the
-reader's pointer, or change after an export took its picture. A block with
-`height` keeps it. `mb.choose` takes a choice from a recent click or key in the drawing, one a
-quarter second at most; a click elsewhere on the page counts for neither. A
-reader who tabs into a drawing gives it a recent key: the drawing still offers
-only the table's own choices. The first window opens when the frame says it
+drawing has drawn or got a new answer, or while the reader's latest press is a
+recent one in the drawing: a drawing that could resize itself at any time could
+move another block's button under the reader's pointer, or change after an
+export took its picture. An export holds the page unsettled until that window
+has closed. A block with `height` keeps it.
+
+`mb.choose` makes one choice per press in the drawing. The page's activation and
+its focused element cannot say where a press landed: a click anywhere activates
+the page for about five seconds, and a script can take the focus. So the host
+notes each press on the page itself, and the plugin's own code in the frame,
+which runs before the script, counts the browser's trusted presses there and
+tells them on a message port only it holds. The latest press on the page decides:
+one on the page or in another drawing ends this drawing's turn. A finger that
+scrolls and a Tab that passes through count for nothing. A drawing that reloads
+its own document loses its port, and with it its choices. A click made by
+assistive technology without a pointer or key makes no choice in the drawing; the table's own
+controls around it do. This stops being right when browsers tell a page which
+frame a gesture was in.
+
+The first window opens when the frame says it
 has drawn, which a script can say itself: within a minute of the start it can
 move the page once that way, while the page is still loading, and never after.
 Its `link` names the one entity page it may open. `mb.open(key)` gives
@@ -1349,8 +1362,13 @@ own component and hands its script only the space where it lists rows: what the
 table does around them reaches every drawing without being copied into a
 drawn path, and a feature added to the table later reaches drawings the same
 day. The script reads the rows the table would list and the reader's choices,
-and asks for a choice with `mb.choose`, which needs a recent click and is decided
+and asks for a choice with `mb.choose`, which needs a press in the drawing and is decided
 by the table as its own button is; the choice lives in the address as before.
+The Total row and a sort control stand around the drawing, so a script that
+ignores them loses the reader nothing. While another filter or split is read the
+drawing keeps the last answer, whole and with the inputs it was read under; the
+table dims it and says it is loading, as a script may ignore `pending`. It is
+kept only for the same reader, page and entity.
 What a drawing reads only grows (`contract` names its version), so a script
 written today keeps drawing as the core changes. The other blocks follow in
 stages; until then they are drawn as before.

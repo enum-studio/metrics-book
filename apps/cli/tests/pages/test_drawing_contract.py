@@ -7,7 +7,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.commands.blocks import DRAWING_CONTRACT, TABLE_DRAWING
+from metrics_book.commands.blocks import DRAWING_CONTRACT
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -18,23 +18,65 @@ def blocks() -> dict[str, dict]:
     return {each["name"]: each for each in json.loads(result.output)["blocks"]}
 
 
+def web(path: str) -> str:
+    return (REPO / path).read_text()
+
+
+def between(text: str, start: str, end: str) -> str:
+    assert text.count(start) == 1, start
+    return text.split(start)[1].split(end)[0]
+
+
 def test_a_table_lists_what_its_drawing_reads() -> None:
+    """Each name is read from the web app's own code, which hands it over."""
     drawing = blocks()["table"]["drawing"]
     assert drawing["contract"] == DRAWING_CONTRACT
     assert drawing["keeps_block"] is True
-    # A script learns from the list, not from a name, what kind of number a column is.
-    for field in (
-        "heading",
-        "full_name",
-        "format",
-        "unit",
-        "rollup",
-        "direction",
-        "adds_up",
-    ):
-        assert field in drawing["column_fields"]
-    assert "mb.format(value, name, short)" in drawing["frame_calls"]
-    assert drawing == {"contract": DRAWING_CONTRACT, **TABLE_DRAWING}
+    table = web("apps/web/src/pages/blocks/table/index.tsx")
+    bridge = web("apps/web/src/pages/blocks/custom/bridge.ts")
+
+    given = between(table, "const data = {\n", "\n          };")
+    built = set(re.findall(r"^ {12}(\w+):", given, re.M)) | {"parts", "partsBy"}
+    assert "parts, partsBy:" in given
+    assert built >= {"rows", "columns", "totals", "withheld", "csv"}
+    answer = between(
+        web("apps/web/src/pages/blocks/table/data.ts"),
+        "export type TableAnswer = {\n",
+        "\n};",
+    )
+    answered = set(re.findall(r"^  (\w+)\??:", answer, re.M))
+    assert built <= set(drawing["data"]) <= built | answered
+    assert {"key", "formats", "tags"} <= set(drawing["data"])
+
+    # The choices it holds, and those it offers.
+    choices = set(re.findall(r"\b(?:chosen|offered)\.(\w+) =", table))
+    first = between(table, "const chosen: Record<string, unknown> = {\n", "};")
+    choices |= set(re.findall(r"^ +(\w+)(?::|,)", first, re.M))
+    assert set(drawing["choices"]) == choices
+
+    # What the block carries beside the data, at the start and later.
+    settings = between(bridge, "const settings = JSON.stringify({\n", "})")
+    carried = set(re.findall(r"^ {4}(\w+)(?::|,)", settings, re.M))
+    carried |= set(re.findall(r"block\.(\w+) = update\.", bridge))
+    assert set(drawing["block"]) == carried - {"data", "actions"}
+
+    kind = between(
+        web("packages/charts/src/page-queries.ts"),
+        "export function numberKind(",
+        "\n}\n",
+    )
+    returned = set(re.findall(r"^ {4}(\w+):", kind, re.M))
+    described = between(table, "const describedColumn = ", "\n          };")
+    described_keys = set(re.findall(r"^ {14,16}(\w+):", described, re.M))
+    assert set(drawing["column_fields"]) == (
+        {"name", "kind", "heading", "field"} | returned | described_keys
+    )
+
+    offered = between(bridge, "context.window.mb = Object.freeze({", "})")
+    calls = set(re.findall(r"(?:^|, )(\w+)(?=,|$| )", offered)) - {"actions"}
+    listed = {re.split(r"[.(]", call)[1] for call in drawing["frame_calls"]}
+    assert listed == calls | {"valueName"}
+    assert "valueName" in web("apps/web/src/reports/value-names.ts")
 
 
 def test_a_block_without_draw_lists_no_drawing() -> None:

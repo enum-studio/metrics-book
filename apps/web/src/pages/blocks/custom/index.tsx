@@ -4,7 +4,14 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ownFontsQuery,
   withOwnFonts,
@@ -154,42 +161,64 @@ export function CustomFrame({
   const fixed = typeof props.inputs.height === "number";
   // A new answer or choice reaches a drawing that listens in place; the
   // frame starts again only for one that does not.
+  // What `mb.format` and `mb.meaning` read, made once for the names given.
+  const written = useMemo(
+    () => ({
+      formats: Object.fromEntries(
+        Object.entries(figures?.formats ?? {}).map(([name, format]) => [
+          name,
+          formatSpec(format, brand),
+        ]),
+      ),
+      meanings: figures?.meanings ?? {},
+    }),
+    [figures, brand],
+  );
   const update = useMemo(
     () => ({
       data,
       chosen,
       choices,
       pending,
+      figures: written,
       filters: props.filters,
       inputs: given,
     }),
-    [data, chosen, choices, pending, props.filters, given],
+    [data, chosen, choices, pending, written, props.filters, given],
   );
   const latest = useRef(update);
   latest.current = update;
   const stream = useRef<DrawingStream>(undefined);
+  // An export waits for a drawing until it may no longer fit its height: the
+  // page has not settled while one of its frames is pending (pages/settled.ts).
+  const fits = framePath === "/report-preview-frame" && !fixed;
+  const settling = useRef<number>(undefined);
+  const settle = useCallback((state: "passed" | "failed" | "pending") => {
+    frame.current?.setAttribute("data-custom-settled", state);
+    frame.current?.toggleAttribute("data-loading", state === "pending");
+  }, []);
+  const settleFitted = useCallback(() => {
+    window.clearTimeout(settling.current);
+    if (!fits) {
+      settle("passed");
+      return;
+    }
+    settle("pending");
+    // A frame later, so a fit asked at the window's end has landed.
+    settling.current = window.setTimeout(() => {
+      requestAnimationFrame(() => {
+        settle("passed");
+      });
+    }, FIT_SETTLES_MS + 100);
+  }, [fits, settle]);
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
     const line = stream.current;
     if (line === undefined || line.current === update) return;
     if (!line.send(update)) setGeneration((count) => count + 1);
-  }, [update]);
-  // What `mb.format` and `mb.meaning` read, made once for the names given.
-  const written = useMemo(
-    () => ({
-      formatter: formatterSource(
-        Object.fromEntries(
-          Object.entries(figures?.formats ?? {}).map(([name, format]) => [
-            name,
-            formatSpec(format, brand),
-          ]),
-        ),
-        brand,
-      ),
-      meanings: figures?.meanings ?? {},
-    }),
-    [figures, brand],
-  );
+    // It draws the new answer in place, and may fit to it.
+    else if (settling.current !== undefined) settleFitted();
+  }, [update, settleFitted]);
   const drawnChoices = useMemo(
     () => ({ choose, fit: fixed ? undefined : setFitted }),
     [choose, fixed],
@@ -212,7 +241,6 @@ export function CustomFrame({
       setError(refused instanceof Error ? refused : new Error(String(refused)));
       return;
     }
-    let settling: number | undefined;
     const now = latest.current;
     const line = new DrawingStream(now);
     stream.current = line;
@@ -240,11 +268,7 @@ export function CustomFrame({
               choices: now.choices,
               pending: now.pending,
               stream: line,
-              figures: written,
-              // The block's frame holds the focus after a click or key in it.
-              inFrame: () =>
-                frame.current !== null &&
-                frame.current.contains(document.activeElement),
+              figures: { ...now.figures, writer: formatterSource(brand) },
             },
           ),
         ],
@@ -270,23 +294,13 @@ export function CustomFrame({
           )
             line.settling = performance.now();
           if (state === "passed") drawn = true;
-          frame.current?.setAttribute("data-custom-settled", state);
-          // Loading until it has drawn, which an export checks (pages/settled.ts),
-          // and in an export until it may no longer fit its height.
-          const fitting = state === "passed" && shared.snapshot && !fixed;
-          frame.current?.toggleAttribute(
-            "data-loading",
-            state === "pending" || fitting,
-          );
-          if (fitting) {
-            window.clearTimeout(settling);
-            // A frame later, so a fit asked at the window's end has landed.
-            settling = window.setTimeout(() => {
-              requestAnimationFrame(() => {
-                frame.current?.removeAttribute("data-loading");
-              });
-            }, FIT_SETTLES_MS + 100);
+          if (state === "passed") {
+            settleFitted();
+            return;
           }
+          window.clearTimeout(settling.current);
+          settling.current = undefined;
+          settle(state);
         },
       },
       undefined,
@@ -298,7 +312,8 @@ export function CustomFrame({
     drawing.setAttribute("aria-label", name);
     drawing.removeAttribute("title");
     return () => {
-      window.clearTimeout(settling);
+      window.clearTimeout(settling.current);
+      settling.current = undefined;
       mounted.current?.unmount();
       mounted.current = undefined;
       stream.current = undefined;
@@ -321,7 +336,8 @@ export function CustomFrame({
     records,
     offered,
     drawnChoices,
-    written,
+    settle,
+    settleFitted,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);

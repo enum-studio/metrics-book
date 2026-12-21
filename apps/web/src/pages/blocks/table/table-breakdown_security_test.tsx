@@ -10,6 +10,16 @@ vi.mock("../../../api/client", async (importOriginal) =>
   ),
 );
 
+/** What a drawn table hands its script, each time it draws. */
+const drawn = vi.hoisted(() => ({ given: [] as Record<string, unknown>[] }));
+vi.mock("../drawn-marks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../drawn-marks")>()),
+  DrawnMarks(props: Record<string, unknown>) {
+    drawn.given.push(props);
+    return <div data-drawn />;
+  },
+}));
+
 const OPEN = "?table.0.0.open=Footwear&table.0.0.open=Bags";
 
 it("shows the refusal alone where the finer dimension is masked for the reader", async () => {
@@ -239,4 +249,103 @@ it("holds an anonymous reader's parts to the public demo's rows", async () => {
   expect(served.queries[0]?.limit).toBe(2001);
   expect(document.querySelector(".data-part")).toBeNull();
   expect(rows()[1]?.[0]).toMatch(/^There are too many parts/u);
+});
+
+it("hands a drawing no value withheld from the reader: not in its rows, totals, parts, CSV or sort", async () => {
+  drawn.given.length = 0;
+  // Sent beside what was asked, as a careless server might.
+  const SECRET = 987654;
+  served.table = {
+    ...answer(
+      ["category", "customers", "rating"],
+      [
+        ["Footwear", 12, 4.5],
+        ["Bags", 5, 4],
+      ],
+    ),
+    table_layout: {
+      dataset: "shop",
+      key: "products.category",
+      fields: [
+        { name: "products.category", alias: "category" },
+        { name: "customers", alias: "customers" },
+        { name: "rating", alias: "rating" },
+      ],
+      withheld: [
+        {
+          dataset: "shop",
+          name: "net_sales",
+          error: {
+            status: 403,
+            code: "masked_field_use",
+            message: "Withheld",
+            value: "supplier_terms",
+          },
+        },
+      ],
+    },
+  };
+  served.total = answer(
+    ["customers", "rating", "net_sales"],
+    [[17, 4.3, SECRET]],
+  );
+  served.answer = () => ({
+    status: 200,
+    body: answer(PARTS, [
+      ["Footwear", "Sneakers", SECRET, 6, 4.1],
+      ["Footwear", "Boots", SECRET, 9, 4.8],
+    ]),
+  });
+  await open("?table.0.0.open=Footwear&table.0.0.sort=net_sales", {
+    ...TABLE,
+    totals: true,
+    draw: "bars",
+    code: { text: "draw()" },
+  });
+  type Given = {
+    data: {
+      rows: Record<string, unknown>[];
+      totals: Record<string, unknown>;
+      parts: Record<string, Record<string, unknown>[]>;
+      columns: { name: string }[];
+      withheld: unknown;
+      csv: string;
+    };
+    chosen: Record<string, unknown>;
+    choices: Record<string, { options: { value: string }[] }>;
+    choose: (name: string, value: unknown) => string | undefined;
+  };
+  const { data, chosen, choices, choose } = drawn.given.at(
+    -1,
+  ) as unknown as Given;
+  expect(data.rows).toHaveLength(2);
+  expect(data.totals).toMatchObject({ customers: 17 });
+  expect(data.parts.Footwear).toHaveLength(2);
+  for (const held of [
+    ...data.rows,
+    data.totals,
+    ...(data.parts.Footwear ?? []),
+  ])
+    expect(held).not.toHaveProperty("net_sales");
+  expect(data.columns.map(({ name }) => name)).not.toContain("net_sales");
+  // Named, so the script never takes what is left for the whole.
+  expect(data.withheld).toEqual([{ name: "net_sales", heading: "Net sales" }]);
+  // Its column stays in the file, empty.
+  const file = decodeURIComponent(data.csv);
+  expect(file).toContain("category,net_sales,customers,rating");
+  expect(file).toContain("Footwear,,12,4.5");
+  expect(JSON.stringify(drawn.given)).not.toContain(String(SECRET));
+  // The order of the rows would tell which is the larger.
+  expect(chosen.sort).not.toBe("net_sales");
+  expect(choices.sort?.options.map(({ value }) => value)).toEqual([
+    "products.category",
+    "customers",
+    "rating",
+  ]);
+  expect(choose("sort", "net_sales")).toBe(
+    '"net_sales" is not one of the values sort takes.',
+  );
+  expect(served.queries.every(({ aql }) => !aql.includes("net_sales"))).toBe(
+    true,
+  );
 });

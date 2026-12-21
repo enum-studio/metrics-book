@@ -19,6 +19,7 @@ DRAWING_CONTRACT = "1.2"
 TABLE_DRAWING = {
     "keeps_block": True,
     "data": {
+        "key": "the name the rows hold their own key under, which open takes",
         "rows": "every row the table lists, in the order it shows them",
         "columns": "each column, in order; see column_fields",
         "totals": "the Total row, where the table has one",
@@ -26,6 +27,17 @@ TABLE_DRAWING = {
         "csv": "a link to the rows' file",
         "formats": "each metric column's number format, by column name",
         "tags": "each metric column's catalog tags, by column name",
+        "parts": "each open row's parts, by the row's key; a row whose parts "
+        "are still read is not there yet",
+        "partsBy": "the field the parts are split by",
+    },
+    "block": {
+        "chosen": "the reader's choices, by the names in choices",
+        "choices": "the values each choice takes, where they are a list",
+        "pending": "true while a newer answer is read; data is the last one",
+        "filters": "the filters data was read under",
+        "inputs": "the table's inputs from the page file",
+        "contract": "the version of all this, also mb.contract",
     },
     "column_fields": {
         "name": "the key the rows hold the column's cells under",
@@ -33,6 +45,7 @@ TABLE_DRAWING = {
         "heading": "the name the table writes above the column",
         "full_name": "the governed name in full, for hover",
         "format": "a metric's number format, or null",
+        "tags": "a metric's catalog tags",
         "unit": "a metric's unit: count, quantity, money, rate, ... or null",
         "rollup": "how it adds up over rows: sum, ratio, average, last, ...",
         "direction": "higher_is_better, lower_is_better, or null",
@@ -46,7 +59,10 @@ TABLE_DRAWING = {
         "segment": "the table's segment",
         "sort": "the column the rows are ordered by",
         "direction": "asc or desc",
-        "open": "the rows opened to show their parts",
+        "open": "the rows opened to show their parts, by key; choosing one "
+        "opens or closes it",
+        "openAll": "true or false: every row open",
+        "search": "the words in the table's search box: read only",
     },
     "frame_calls": [
         "mb.choose(name, value)",
@@ -55,6 +71,10 @@ TABLE_DRAWING = {
         "mb.format(value, name, short)",
         "mb.meaning(name)",
         "mb.valueName(value, field)",
+        "mb.action(name, body)",
+        "mb.open(key, page)",
+        "mb.records(type, keys)",
+        "mb.recordList(type, filter)",
     ],
 }
 

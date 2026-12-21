@@ -1,8 +1,20 @@
 import { Suspense, useCallback, useMemo, useRef } from "react";
 import { Loading } from "../../../shell/states";
-import { DrawnMarks, type DrawnChoices } from "../drawn-marks";
+import {
+  DrawnMarks,
+  type DrawnChoices,
+  type DrawnFigures,
+} from "../drawn-marks";
 import type { BlockProps } from "../types";
-import type { DrawnFigures } from "../drawn-marks";
+
+/**
+ * The same object for as long as it holds the same: the table builds these
+ * anew on every render, and one the frame starts from would start it again.
+ */
+function useSteady<T>(value: T): T {
+  const text = JSON.stringify(value);
+  return useMemo(() => JSON.parse(text) as T, [text]);
+}
 
 /**
  * A table's marks drawn by its page's script. The table keeps its toolbar,
@@ -11,15 +23,8 @@ import type { DrawnFigures } from "../drawn-marks";
  */
 export function DrawnTable({
   script,
-  data,
-  chosen,
-  choices,
   choose,
-  inputs,
-  filters,
-  parameter,
   pending,
-  figures,
   ...props
 }: BlockProps &
   Required<DrawnChoices> & {
@@ -29,30 +34,16 @@ export function DrawnTable({
     /** A newer answer is being read; the drawing keeps the last one. */
     pending: boolean;
   }) {
-  // The frame draws again for a new answer or choice, not for every render of
-  // the table, which builds these anew each time.
-  const shape = JSON.stringify({
-    data,
-    figures,
-    chosen,
-    choices,
-    inputs,
-    filters,
-    parameter,
-  });
-  const given = useMemo(
-    () =>
-      JSON.parse(shape) as {
-        data: unknown;
-        figures: DrawnFigures;
-        chosen: DrawnChoices["chosen"];
-        choices: DrawnChoices["choices"];
-        inputs: BlockProps["inputs"];
-        filters: BlockProps["filters"];
-        parameter: BlockProps["parameter"];
-      },
-    [shape],
-  );
+  // Each on its own: a sort changes the rows and not what the frame starts from.
+  const given = {
+    data: useSteady(props.data),
+    figures: useSteady(props.figures),
+    chosen: useSteady(props.chosen),
+    choices: useSteady(props.choices),
+    inputs: useSteady(props.inputs),
+    filters: useSteady(props.filters),
+    parameter: useSteady(props.parameter),
+  };
   const latest = useRef(choose);
   latest.current = choose;
   const stable = useCallback(
@@ -63,14 +54,8 @@ export function DrawnTable({
     <Suspense fallback={<Loading what="the drawing" />}>
       <DrawnMarks
         {...props}
-        inputs={given.inputs}
-        filters={given.filters}
-        parameter={given.parameter}
+        {...given}
         script={script}
-        data={given.data}
-        figures={given.figures}
-        chosen={given.chosen}
-        choices={given.choices}
         choose={stable}
         pending={pending}
       />

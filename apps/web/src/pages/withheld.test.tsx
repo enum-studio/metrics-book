@@ -398,32 +398,9 @@ it("keeps a withheld column in its place in a joined table, null in its rows and
   expect(sent).toEqual([]);
 });
 
+// A drawn table keeps its own block, which leaves the column out and names it:
+// blocks/table/table-breakdown_security_test.tsx.
 it.each([
-  [
-    "table",
-    {
-      rows: "orders.channel",
-      dataset: "shop",
-      columns: [ref("cost"), ref("sales")],
-    },
-    [
-      {
-        part: "table",
-        answer: {
-          ...answer(["channel", "sales"], [["web", "40"]]),
-          table_layout: {
-            dataset: "shop",
-            key: "orders.channel",
-            fields: [
-              { name: "orders.channel", alias: "channel" },
-              { name: "sales", alias: "sales" },
-            ],
-            withheld: [{ dataset: "shop", name: "cost", error: ERROR }],
-          },
-        },
-      },
-    ],
-  ],
   [
     "profit_and_loss",
     { compare: false, lines: [{ metric: ref("cost") }] },

@@ -26,9 +26,11 @@ it("writes a number in a frame as the block writes it, for every format and valu
   );
   // The source a frame runs gives what the host's own function gives.
   const written = formatterOf(specs, DEFAULT_NUMBER_BRAND);
-  const inFrame = (0, eval)(
-    formatterSource(specs, DEFAULT_NUMBER_BRAND),
-  ) as typeof written;
+  const inFrame = (
+    (0, eval)(formatterSource(DEFAULT_NUMBER_BRAND)) as (
+      given: typeof specs,
+    ) => typeof written
+  )(specs);
   for (const format of FORMATS)
     for (const value of VALUES) {
       const wanted = formatValue(value, format, DEFAULT_NUMBER_BRAND);
@@ -43,7 +45,9 @@ it("writes a short number, a missing one and a name with no format plainly", () 
     bare: null,
   };
   const write = formatterOf(specs, DEFAULT_NUMBER_BRAND);
-  expect(write(1_250_000, "sales", true)).toBe("1m");
+  expect(write(1_234_567, "sales", true)).toBe("1.2m");
+  // Below 10,000 a number has room in full, as in a tile.
+  expect(write(1234, "sales", true)).toBe("1,234");
   expect(write(null, "sales")).toBe("No value");
   expect(write(1234.5678, "bare")).toBe("1,234.57");
   expect(write(1234.5678, "constructor")).toBe("1,234.57");

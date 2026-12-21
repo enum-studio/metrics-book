@@ -4,8 +4,8 @@ mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
 Read it before you write a `draw` script or a `custom` block, add a page `header`, or link to an entity page.
 
 Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw its shared data with
-`blocks/step_chart.js`. A drawn `table` keeps its own switches, search, notes,
-CSV, (?) and large view, and its script draws only the rows: it reads the
+`blocks/step_chart.js`. A drawn `table` keeps its own switches, sort control, search,
+notes, Total row, CSV, (?) and large view, and its script draws only the rows: it reads the
 reader's choices in `Anfra.block.chosen`, makes one from a click with
 `mb.choose(name, value)`, fits its height with `mb.fit()` and draws
 each new answer in place with `mb.onData(draw)` (`mb help reports`). Its rows

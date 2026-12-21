@@ -1,3 +1,4 @@
+import type { FormatSpec } from "@metrics-book/charts";
 import { lazy } from "react";
 import type { BlockProps } from "./types";
 
@@ -46,8 +47,6 @@ export const FIT_SETTLES_MS = 1500;
  * first draw later than this fits only from a click or a new answer.
  */
 export const FIRST_DRAW_MS = 60_000;
-/** How soon after a choice the next click may make another. */
-export const CHOICE_SPACING_MS = 250;
 
 /** A choice a block offers its drawing: the values it takes, where they are a list. */
 export type Offered = {
@@ -74,6 +73,12 @@ export type DrawnFigures = {
   meanings: Readonly<Record<string, { name: string; text: string }>>;
 };
 
+/** `DrawnFigures` as the frame reads it: each format parsed by the host. */
+export type FrameFigures = {
+  formats: Readonly<Record<string, FormatSpec | null>>;
+  meanings: DrawnFigures["meanings"];
+};
+
 /** What a running drawing gets when its block has a new answer or choice. */
 export type DrawingUpdate = {
   data: unknown;
@@ -81,8 +86,8 @@ export type DrawingUpdate = {
   choices: Readonly<Record<string, Offered>>;
   /** A newer answer is being read; `data` is the last one. */
   pending: boolean;
-  /** The formats and meanings of the names the data uses. */
-  figures?: DrawnFigures;
+  /** How `mb.format` and `mb.meaning` write the names the data uses. */
+  figures?: FrameFigures;
   /** The page's filters, which a change moves without starting again. */
   filters?: unknown;
   /** The block's inputs, as a split changes its rows. */
@@ -128,7 +133,6 @@ export function offeredValue(offered: Offered | undefined, value: unknown) {
   );
 }
 
-/** Why a block does not take a choice, naming those it does. */
 /** Whether a block offers this choice, by its own name, never an inherited one. */
 export function offersChoice(
   choices: Readonly<Record<string, Offered>>,
@@ -137,6 +141,7 @@ export function offersChoice(
   return Object.hasOwn(choices, name);
 }
 
+/** Why a block does not take a choice, naming those it does. */
 export function choiceRefusal(
   choices: Readonly<Record<string, Offered>>,
   name: unknown,

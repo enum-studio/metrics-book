@@ -504,12 +504,13 @@ export const formatSpec = (
 
 /**
  * `(value, name, short) => text`, as source a frame runs: a metric's number as
- * the block writes it, in full or short (`1.2M`). A self-contained function, so
+ * the block writes it, in full or short (`1.2m`) as a tile writes a number of
+ * 10,000 or more that has no room. A self-contained function, so
  * it reads nothing of the page and costs no message to the host. A format it
  * has no spec for shows the plain number.
  */
 function formatter(
-  specs: Record<string, FormatSpec | null>,
+  specs: Readonly<Record<string, FormatSpec | null>>,
   locale: string,
   currency: string,
 ) {
@@ -531,14 +532,14 @@ function formatter(
               ? value > number
               : value >= number;
   };
-  return (value: unknown, name: string, short?: boolean): string => {
+  const write = (value: unknown, name: string, short?: boolean): string => {
     if (value === null || value === undefined) return "No value";
     const number = Number(value);
     if (!Number.isFinite(number)) return String(value);
     const spec = Object.hasOwn(specs, name) ? specs[name] : null;
     const plain = (each: number) =>
       new Intl.NumberFormat(locale, {
-        maximumFractionDigits: 2,
+        maximumFractionDigits: short === true ? 1 : 2,
         ...(short === true && { notation: "compact" }),
       } as Intl.NumberFormatOptions).format(each);
     if (spec === null || spec === undefined) return plain(number);
@@ -564,8 +565,7 @@ function formatter(
         currency: section.currency || currency,
       }),
       minimumFractionDigits: short === true ? 0 : section.decimals,
-      maximumFractionDigits:
-        short === true ? (section.decimals === 0 ? 0 : 1) : section.decimals,
+      maximumFractionDigits: short === true ? 1 : section.decimals,
       ...(short === true && { notation: "compact" }),
       signDisplay: unsigned
         ? section.sign !== null || section.parentheses
@@ -612,14 +612,20 @@ function formatter(
       .trim();
     return section.parentheses && mark !== null ? `(${shown})` : shown;
   };
+  return (value: unknown, name: string, short?: boolean): string => {
+    const full = write(value, name);
+    if (short !== true || !(Math.abs(Number(value)) >= 10_000)) return full;
+    const compact = write(value, name, true);
+    return compact.length < full.length ? compact : full;
+  };
 }
 
-/** The source of `formatter` for a frame, over the specs of its metrics. */
-export const formatterSource = (
-  specs: Record<string, FormatSpec | null>,
-  brand: NumberBrand,
-): string =>
-  `(${formatter.toString()})(${JSON.stringify(specs).replaceAll("<", "\\u003c")}, ${JSON.stringify(brand.locale)}, ${JSON.stringify(brand.currency)})`;
+/**
+ * The source of `formatter` for a frame, as a function of the specs of its
+ * metrics, so a frame takes new ones without new code.
+ */
+export const formatterSource = (brand: NumberBrand): string =>
+  `(specs => (${formatter.toString()})(specs, ${JSON.stringify(brand.locale)}, ${JSON.stringify(brand.currency)}))`;
 
 /** The same function, for a caller that is not in a frame. */
 export const formatterOf = (

@@ -15,10 +15,10 @@ import {
   FIT_LEAST,
   FIT_MOST,
   FIT_SETTLES_MS,
-  CHOICE_SPACING_MS,
   offersChoice,
   type DrawingStream,
   type DrawnChoices,
+  type FrameFigures,
 } from "../drawn-marks";
 
 export { pageOpener };
@@ -64,6 +64,56 @@ export function scriptInputs(inputs: BlockProps["inputs"]) {
   );
 }
 
+/**
+ * The reader's latest press on the page: the drawing it landed in and whether a
+ * choice was made from it, or undefined for a press on the page itself. One for
+ * the page, as each press takes the turn from every other drawing.
+ */
+let latest: { drawing: object; used: boolean } | undefined;
+const PRESSES = "block:presses";
+
+/**
+ * Hears where the reader presses. A press on the page is seen here. One inside
+ * the sandboxed frame is not, and a script can take the focus or say anything on
+ * the frame's own channel, so the plugin's code in the frame, which runs before
+ * the script, counts the browser's own events and tells them on a port the
+ * script never holds. Only the first port counts, as that code is the first to run.
+ */
+function hearPresses(drawing: object, frame: HTMLIFrameElement) {
+  const view = frame.ownerDocument.defaultView ?? window;
+  let port: MessagePort | undefined;
+  const take = (event: MessageEvent<{ type?: unknown } | null>) => {
+    const [given] = event.ports;
+    if (
+      port !== undefined ||
+      given === undefined ||
+      event.source !== frame.contentWindow ||
+      event.data?.type !== PRESSES
+    )
+      return;
+    port = given;
+    port.onmessage = () => {
+      latest = { drawing, used: false };
+      given.postMessage(true);
+    };
+  };
+  const onPage = () => {
+    latest = undefined;
+  };
+  view.addEventListener("message", take);
+  const pages = new Set([window, view]);
+  for (const page of pages)
+    for (const press of ["pointerdown", "keydown"])
+      page.addEventListener(press, onPage, true);
+  return () => {
+    port?.close();
+    view.removeEventListener("message", take);
+    for (const page of pages)
+      for (const press of ["pointerdown", "keydown"])
+        page.removeEventListener(press, onPage, true);
+  };
+}
+
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
@@ -86,13 +136,8 @@ export function blockPlugin(
     /** Carries later answers and choices to a drawing that listens. */
     stream?: DrawingStream;
     pending?: boolean;
-    /** Whether the reader's latest click or key landed in this drawing. */
-    inFrame?: () => boolean;
-    /** The source of the number formatter and the meanings `mb.format` and `mb.meaning` read. */
-    figures?: {
-      formatter: string;
-      meanings: Readonly<Record<string, { name: string; text: string }>>;
-    };
+    /** What `mb.format` and `mb.meaning` read, and the source that writes a number by it. */
+    figures?: FrameFigures & { writer: string };
   } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
@@ -103,18 +148,16 @@ export function blockPlugin(
     fit,
     stream,
     pending = false,
-    inFrame = () => false,
     figures,
   } = drawn;
-  // A click that counts is one in this drawing, not anywhere on the page.
-  const clicked = () => navigator.userActivation.isActive && inFrame();
+  // A press that counts is the reader's latest, in this drawing.
+  const drawing = {};
+  const pressed = () =>
+    navigator.userActivation.isActive && latest?.drawing === drawing;
   // The choices the drawing sees now, which a streamed update may have moved.
   const offeredNow = () => stream?.current.choices ?? choices;
   // When the drawing started, for one that streams no updates.
   const started = performance.now();
-  // A choice at a time: the calls of one handler make one, and another needs
-  // a quarter second more while the click is still recent, a few seconds.
-  let choosing = false;
   // The names the reader may run, so a script hides what it cannot do. The
   // host decides each call again.
   const settings = JSON.stringify({
@@ -126,10 +169,10 @@ export function blockPlugin(
     choices,
     pending,
   }).replaceAll("<", "\\u003c");
-  const meanings = JSON.stringify(figures?.meanings ?? {}).replaceAll(
-    "<",
-    "\\u003c",
-  );
+  const names = JSON.stringify({
+    formats: figures?.formats ?? {},
+    meanings: figures?.meanings ?? {},
+  }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
     name: "block",
@@ -139,20 +182,20 @@ export function blockPlugin(
         failure: (value: unknown) => (value === true ? true : undefined),
         listening: (value: unknown) => (value === true ? true : undefined),
       },
-      ...(stream !== undefined && {
-        mount(context) {
-          const detach = stream.attach((update) => {
-            context.emit("block.data", update);
-          });
-          const stop = context.on("block.listening", () => {
-            stream.listening = true;
-          });
-          return () => {
-            stop();
-            detach();
-          };
-        },
-      }),
+      mount(context) {
+        const deaf = hearPresses(drawing, context.frame);
+        const detach = stream?.attach((update) => {
+          context.emit("block.data", update);
+        });
+        const stop = context.on("block.listening", () => {
+          if (stream !== undefined) stream.listening = true;
+        });
+        return () => {
+          stop();
+          detach?.();
+          deaf();
+        };
+      },
       calls: {
         action: {
           frame: true,
@@ -191,15 +234,13 @@ export function blockPlugin(
             const now = offeredNow();
             if (!offersChoice(now, request.name) || choose === undefined)
               throw forbidden(choiceRefusal(now, request.name));
-            if (!arrived() || !clicked())
+            if (!arrived() || !pressed() || latest === undefined)
               throw forbidden(
                 "A choice requires transient user activation on the page",
               );
-            if (choosing) throw forbidden("One choice at a time");
-            choosing = true;
-            window.setTimeout(() => {
-              choosing = false;
-            }, CHOICE_SPACING_MS);
+            // The calls of one handler, or of a loop, make one choice.
+            if (latest.used) throw forbidden("One choice at a time");
+            latest.used = true;
             const refused = choose(request.name, request.value);
             if (refused !== undefined) throw forbidden(refused);
             return true;
@@ -216,7 +257,7 @@ export function blockPlugin(
               throw forbidden("A fit needs a height in pixels");
             // While it settles, or from a click that changed what it shows.
             const since = stream?.settling ?? started;
-            if (performance.now() - since > FIT_SETTLES_MS && !clicked())
+            if (performance.now() - since > FIT_SETTLES_MS && !pressed())
               throw forbidden(
                 "A drawing fits its height as it draws an answer, or after a click",
               );
@@ -255,15 +296,50 @@ export function blockPlugin(
       const open = (key, page) => context.call("block.open", page === undefined ? key : {key, page});
       const records = (type, keys) => context.call("block.records", {type, keys});
       const recordList = (type, filter) => context.call("block.recordList", {type, filter});
-      const choose = (name, value) => context.call("block.choose", {name, value});
+      // The reader's presses in this frame, told on a port that stays in this
+      // closure (hearPresses). This runs before the script, whose own events are
+      // not trusted, so what it needs is taken now, before the script can
+      // replace it. A call waits until the host has heard the press before it.
+      let heard = Promise.resolve();
+      if (typeof context.window.MessageChannel === "function") {
+        const { port1, port2 } = new context.window.MessageChannel();
+        const tell = port1.postMessage.bind(port1);
+        const { apply } = Reflect;
+        const reader = (type, name) => {
+          const { get } = Object.getOwnPropertyDescriptor(context.window[type].prototype, name);
+          return event => apply(get, event, []);
+        };
+        const pointer = reader("PointerEvent", "pointerType");
+        const key = reader("KeyboardEvent", "key");
+        const repeat = reader("KeyboardEvent", "repeat");
+        const told = [];
+        port1.onmessage = () => { told.shift()?.(); };
+        // What the browser counts as a gesture: a mouse pressed, a finger or
+        // pen lifted without scrolling, or a key. Tab only passes through.
+        const on = (type, counts) => context.window.addEventListener(type, event => {
+          if (event.isTrusted !== true || !counts(event)) return;
+          heard = new Promise(resolve => { told.push(resolve); });
+          tell(true);
+        }, true);
+        on("pointerdown", event => pointer(event) === "mouse");
+        on("pointerup", event => pointer(event) !== "mouse");
+        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab");
+        context.window.parent.postMessage({type: "${PRESSES}"}, "*", [port2]);
+      }
+      const choose = async (name, value) => { await heard; return context.call("block.choose", {name, value}); };
       // The drawing's own height, unless it names one: the body holds what it drew.
-      const fit = height => context.call("block.fit", {height: typeof height === "number" ? height : context.window.document.body.scrollHeight});
+      const fit = async height => {
+        const asked = typeof height === "number" ? height : context.window.document.body.scrollHeight;
+        await heard;
+        return context.call("block.fit", {height: asked});
+      };
       const data = ${settings};
       // Written in the frame, so hovering over marks costs no message to the host.
-      const writeNumber = ${figures?.formatter ?? "(value => String(value))"};
+      const writer = ${figures?.writer ?? "(() => value => String(value))"};
+      let figures = ${names};
+      let writeNumber = writer(figures.formats);
       const format = (value, name, short) => writeNumber(value, String(name), short === true || (short !== null && typeof short === "object" && short.short === true));
-      const meanings = ${meanings};
-      const meaning = name => Object.hasOwn(meanings, String(name)) ? { ...meanings[String(name)] } : undefined;
+      const meaning = name => Object.hasOwn(figures.meanings, String(name)) ? { ...figures.meanings[String(name)] } : undefined;
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -276,6 +352,10 @@ export function blockPlugin(
       };
       context.on("data", update => {
         Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
+        if (update.figures !== undefined) {
+          figures = update.figures;
+          writeNumber = writer(figures.formats);
+        }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
         for (const draw of [...listeners]) draw(block);

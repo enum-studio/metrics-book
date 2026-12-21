@@ -87,7 +87,8 @@ Three things follow:
   from a reader's click on a mark (a bar opens its parts, a legend entry picks
   the metric). The host checks the value against what the block offers, writes
   the address and reads again; the script is drawn again with the new answer.
-  It needs a recent click in the drawing.
+  It needs a press in the drawing, the reader's latest on the page, and one
+  press makes one choice.
 - `mb.fit()`: the frame takes the height of the drawing's document, between
   160 and 2000 px. See Sizing.
 - `data.withheld`: the columns or series withheld from this reader, so a
@@ -280,7 +281,8 @@ case.
   loss, records, alerts) starts at 320 px and may call `mb.fit()`: the host
   measures the document once the drawing settles, clamps it to 160..2000, and
   sets the frame. After that the frame changes only when the answer changes, on
-  a width change, or within a recent click, so a drawing cannot move the page
+  a width change, or while the reader's latest press is a recent one in the
+  drawing, so a drawing cannot move the page
   under a reader. An export waits for the settled height, as it already waits
   for the settled drawing.
 - `height` is accepted on every drawn block, not only `custom`.

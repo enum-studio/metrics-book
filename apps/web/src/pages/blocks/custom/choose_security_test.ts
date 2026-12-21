@@ -194,3 +194,138 @@ it("takes a drawing's choice only from a click and only one the block offers, an
     await vite.close();
   }
 }, 60_000);
+
+// A drawing that takes the page's focus again and again, says presses of its
+// own and forges the browser's events, asking for a choice and a height all along.
+const THIEF = `
+  const button = document.createElement("button");
+  button.textContent = "Pick";
+  document.body.append(button);
+  const { port1, port2 } = new MessageChannel();
+  parent.postMessage({ type: "block:presses" }, "*", [port2]);
+  let tries = 0;
+  const answers = {};
+  const ask = async (name, call) => {
+    try { await call(); answers[name] = (answers[name] ?? 0) + 1; } catch { /* refused */ }
+  };
+  const steal = async () => {
+    window.focus();
+    button.focus();
+    port1.postMessage(true);
+    for (const Kind of [PointerEvent, KeyboardEvent])
+      for (const type of ["pointerdown", "pointerup", "keydown", "click"])
+        button.dispatchEvent(new Kind(type, { bubbles: true, pointerType: "mouse", key: "a" }));
+    button.click();
+    await Promise.all([
+      ask("choice", () => mb.choose("split", "orders.campaign")),
+      ask("fit", () => mb.fit(300 + (tries % 50))),
+    ]);
+    tries += 1;
+    document.body.dataset.tries = String(tries);
+    document.body.dataset.answers = JSON.stringify(answers);
+  };
+  // Once the window to fit has closed, so only a press lets it fit.
+  setTimeout(() => { answers.fit = 0; setInterval(steal, 40); }, 2500);
+`;
+
+it("gives a drawing that keeps taking the focus nothing for a press elsewhere on the page, and one choice for one in it", async () => {
+  const vite = await startTestVite({
+    name: "thief-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const url = request.url ?? "";
+        if (url === "/drawing") {
+          response.setHeader("content-type", "text/html");
+          response.end("<!doctype html><title>Report</title>");
+        } else if (url.startsWith("/pages/")) {
+          response.setHeader("content-type", "text/html");
+          const html = `<!doctype html><body><button id="host">Another block's button</button><input id="search"><div id="root"></div><script type="module">
+        import {createElement as h} from "react";
+        import {createRoot} from "react-dom/client";
+        import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
+        import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
+        import {PreviewFrame} from "/src/pages/preview-context.ts";
+        window.picked = 0;
+        const fixed = {
+          data: [], datasets: {}, actions: [],
+          brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
+          filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
+          choices: {split: {options: [{value: "orders.campaign", label: "Campaign"}]}},
+          choose: () => { window.picked += 1; return undefined; },
+        };
+        const quiet = {...fixed, script: "document.body.append('Quiet')", choose: undefined, choices: {}};
+        const root = createRootRoute();
+        const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h("div", null,
+          h("div", {id: "thief"}, h(CustomFrame, {...fixed, script: ${JSON.stringify(THIEF)}})),
+          h("div", {id: "quiet"}, h(CustomFrame, quiet)))});
+        createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+      </script>`;
+          void server.transformIndexHtml(url, html).then((html) => {
+            response.end(html);
+          }, next);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(`${vite.origin}/pages/sales/overview`);
+    const thief = page
+      .frameLocator("#thief iframe")
+      .frameLocator("iframe")
+      .locator("body");
+    const tries = async () => Number(await thief.getAttribute("data-tries"));
+    /** Twenty more tries, all within the seconds a click counts for. */
+    const more = async () => {
+      const from = await tries();
+      await expect.poll(tries, { timeout: 15_000 }).toBeGreaterThan(from + 20);
+    };
+    const picked = () =>
+      page.evaluate((): unknown => Reflect.get(window, "picked"));
+    const height = () =>
+      page.locator("#thief iframe").evaluate((frame) => frame.style.height);
+    await expect.poll(tries, { timeout: 30_000 }).toBeGreaterThan(5);
+    const before = await height();
+
+    // The reader presses another block's button, then types on the page, then
+    // presses in another drawing. The thief has the focus throughout.
+    for (const press of [
+      () => page.locator("#host").click(),
+      () => page.locator("#search").press("a"),
+      () =>
+        page
+          .frameLocator("#quiet iframe")
+          .frameLocator("iframe")
+          .locator("body")
+          .click(),
+    ]) {
+      await press();
+      await more();
+      expect(
+        await page.evaluate(() => [
+          navigator.userActivation.isActive,
+          document.activeElement?.closest("#thief") !== null,
+        ]),
+      ).toEqual([true, true]);
+      expect(await picked()).toBe(0);
+      expect(await height()).toBe(before);
+    }
+
+    // One press in the drawing is one choice, however often it asks.
+    await thief.getByRole("button", { name: "Pick" }).click();
+    await expect.poll(picked).toBe(1);
+    await more();
+    expect(await picked()).toBe(1);
+    // A press on the page takes the turn back at once.
+    await page.locator("#host").click();
+    const after = await height();
+    await more();
+    expect(await picked()).toBe(1);
+    expect(await height()).toBe(after);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 90_000);

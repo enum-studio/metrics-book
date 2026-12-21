@@ -130,6 +130,41 @@ it("draws the reader's sort, in the table's order", async () => {
   await page.close();
 }, 120_000);
 
+it("draws a sort, a search and a filter's wait in the same document, at the same height", async () => {
+  const page = await open(1280);
+  await drawn(page);
+  const inner = page
+    .frames()
+    .find((frame) => frame.parentFrame()?.parentFrame() != null);
+  if (inner === undefined) throw new Error("No drawing frame");
+  const started = () =>
+    inner.evaluate((): unknown => Reflect.get(window, "started"));
+  expect(await started()).toBe(1);
+  await page
+    .getByRole("combobox", { name: "Sort rows" })
+    .selectOption("orders");
+  await expect
+    .poll(async () => (await rowsDrawn(page)).map(([name]) => name)[0])
+    .toBe("Fjord Supply");
+  await page.getByRole("searchbox", { name: "Search rows" }).fill("dune");
+  await expect.poll(async () => (await rowsDrawn(page)).length).toBe(1);
+  await page.getByRole("searchbox", { name: "Search rows" }).fill("");
+  await expect.poll(async () => (await rowsDrawn(page)).length).toBe(6);
+  const frame = page.locator("[data-block=table] iframe");
+  const height = () => frame.evaluate((each) => each.style.height);
+  const before = await height();
+  // The answer under the new filter never comes here: the last one stays.
+  await page.evaluate(async () => {
+    await (Reflect.get(window, "otherPeriod") as () => Promise<void>)();
+  });
+  await page.locator("[data-table-stale]").waitFor();
+  expect((await rowsDrawn(page)).length).toBe(6);
+  expect(await height()).toBe(before);
+  // One document drew it all.
+  expect(await started()).toBe(1);
+  await page.close();
+}, 120_000);
+
 it.skipIf(SHOTS === undefined)(
   "is shot at 1920 and 375, in light and dark",
   async () => {
