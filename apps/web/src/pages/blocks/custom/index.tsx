@@ -33,6 +33,7 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
+import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
 import { changeOf, figuresOfBlock, resolveMetricKey } from "./metric-figures";
 import {
   DrawingStream,
@@ -592,9 +593,20 @@ export default function CustomBlock(props: BlockProps) {
     block === "map" ||
     block === "pivot" ||
     block === "profit_and_loss";
-  // Every drawing waits for who is looking: the figures it is handed are that
-  // reader's, and a frame that began before them would start again.
-  const viewer = usePageViewer(true);
+  // A drawing that is handed figures waits for who is looking: they are that
+  // reader's, and a frame that began before them would start again. One that
+  // names no metric is handed none and starts at once.
+  const kind = typeof block === "string" ? block : "custom";
+  const figured =
+    !alerts && !records && drawnRefsOf(kind, props.inputs).length > 0;
+  const viewer = usePageViewer(
+    alerts ||
+      records ||
+      metrics ||
+      figured ||
+      declaredRecords.length > 0 ||
+      (props.actions?.length ?? 0) > 0,
+  );
   const signedIn = viewer != null && viewer !== "anonymous";
   const hideMemberBlock = (alerts || records) && !signedIn;
   const unresolved = viewer === undefined || (metrics && viewer === null);
@@ -623,15 +635,8 @@ export default function CustomBlock(props: BlockProps) {
   // between renders, or the drawing would start again each time.
   const { inputs } = props;
   const figures = useMemo<DrawnFigures | undefined>(
-    () =>
-      alerts || records
-        ? undefined
-        : figuresOfBlock(
-            typeof block === "string" ? block : "custom",
-            inputs,
-            drawn,
-          ),
-    [alerts, records, block, inputs, drawn],
+    () => (alerts || records ? undefined : figuresOfBlock(kind, inputs, drawn)),
+    [alerts, records, kind, inputs, drawn],
   );
   if (hideMemberBlock) return null;
   if (unresolved) return <Loading what="the custom block" />;
