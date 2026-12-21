@@ -81,7 +81,8 @@ let entered: object | undefined;
 /**
  * When the reader last pressed anywhere or moved the focus on the page. A script
  * can hold its frame up, so that a press there is told once the reader is
- * elsewhere: one older than this counts for nothing.
+ * elsewhere: one older than this counts for nothing. The focus coming back with the
+ * reader from outside the page is no move (hearPresses).
  */
 let moved = 0;
 /**
@@ -127,7 +128,9 @@ const PRESSES = "block:presses";
  * drawing: from the one before it Tab can only go in, and from the one after it
  * Shift+Tab can. The key is heard on the stop. No drawing can put the focus on
  * one, but it can put it on the document around it, from where the reader's next
- * Tab reaches a stop: a stop reached that way lets nobody in.
+ * Tab reaches a stop: a stop reached that way lets nobody in. One reached from the
+ * drawing itself or from another does, which two Tabs meant for the page can do
+ * where a script holds the focus: docs/security/threat_model.md accepts that.
  */
 function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   const edges: { stop: HTMLElement; back: boolean }[] = [];
@@ -135,6 +138,10 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   let port: MessagePort | undefined;
   let answers: MessagePort | undefined;
   let astray = false;
+  // What had the focus when the reader left for another window or the browser's own
+  // bars. The browser tells of that focus again as they come back, later than the
+  // very click in the drawing that brought them.
+  let left: EventTarget | null = null;
   const take = (event: MessageEvent<{ type?: unknown } | null>) => {
     const [given, second] = event.ports;
     if (
@@ -180,12 +187,20 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   };
   // The focus landing on the page ends it too, as when Tab leaves the drawing.
   const onFocus = (event: Event) => {
+    const back = event.target === left;
+    left = null;
     // A drawing's frame taking it is no leaving, and enters nobody either: only a
     // press in the drawing or a Tab on its stop does.
     if (frames.has(event.target)) return;
-    moved = happened(event, event.currentTarget as Window);
+    if (!back) moved = happened(event, event.currentTarget as Window);
     entered = undefined;
     leaveStops(event.target);
+  };
+  const onBlur = ({ currentTarget }: Event) => {
+    // The page keeps the focus when it goes into a drawing: coming back from there
+    // is a move.
+    if (!document.hasFocus())
+      left = (currentTarget as Window).document.activeElement;
   };
   view.addEventListener("message", take);
   const own = [frame, view.frameElement];
@@ -195,6 +210,7 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
     for (const press of ["pointerdown", "keydown"])
       page.addEventListener(press, onPage, true);
     page.addEventListener("focusin", onFocus, true);
+    page.addEventListener("blur", onBlur);
   }
   /** Lets a reader Tab into the drawing; put there once it listens and offers a choice. */
   const stops = () => {
@@ -228,6 +244,7 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
       for (const press of ["pointerdown", "keydown"])
         page.removeEventListener(press, onPage, true);
       page.removeEventListener("focusin", onFocus, true);
+      page.removeEventListener("blur", onBlur);
     }
     for (const { stop } of edges) {
       beside.delete(stop);

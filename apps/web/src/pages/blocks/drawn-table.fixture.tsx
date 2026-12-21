@@ -148,7 +148,7 @@ const LATE = SCRIPT.replace(
 const LATER = `console.log("drawing starts");
 ${SCRIPT.replace(
   "mb.onData(draw);",
-  "setTimeout(() => mb.onData(draw), 4000);",
+  "setTimeout(() => mb.onData(draw), 8000);",
 )}`;
 const HIDDEN = SCRIPT.replace(
   "mb.onData(draw);",

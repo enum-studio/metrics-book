@@ -502,7 +502,10 @@ an answer: the first version answered on it, and a script that replaced
 its own. The answers come on a second port, and what a script says on that one is
 not heard. Each press is told with the time it happened, as a script can hold its
 frame up until the reader is elsewhere: one older than the latest press or move
-of the focus on the page counts for nothing. That time is the wall clock less the event's age,
+of the focus on the page counts for nothing. One such focus is no move: when the
+reader comes back from another window or the browser's own bars, the browser tells
+again of the focus on the element that had it, later than the click that brought
+them back, and that click in a drawing was ignored. That time is the wall clock less the event's age,
 not `performance.timeOrigin`, which differs between two frames by as long as the
 computer slept between their starts. The latest press on the page decides:
 one on the page or in another drawing ends this drawing's turn. A finger that
@@ -515,11 +518,16 @@ press in another drawing ends it. No browser event tells the page that Tab moved
 into a frame rather than that a script took the focus. So a drawing that listens
 and offers choices has a stop of the page's own on each side, on the screen and
 never in an export: a reader who Tabs reaches the stop, sees its ring around the drawing, and the next Tab goes in. The host hears
-that Tab on the stop itself. A drawing cannot put the focus there: it may focus
+that Tab on the stop itself. A drawing cannot focus a stop itself. It may focus
 the document around it, where a browser may keep the last stop active, so the host
 lets go of a stop once the reader presses or focuses anything else. A Tab from that
 document reaches a stop too, so a stop reached from there lets nobody in until the
-reader comes from the page again. This is
+reader comes from the page again. A Tab from the drawing's own frame, or from a
+neighbouring drawing's, reaches a stop as well, and a script may have put the focus
+in that frame. So two Tabs meant for the page, such as Tab and then Shift+Tab, can
+still let the reader in, and the next key counts. Accepted as a known limit on 21
+December 2026: the script gains one sort, split or open row in its own block, or a
+height, and no data, no write and no access. This is
 tested in Chromium alone. It costs a keyboard reader two more stops for each such drawing. A drawing that offers no
 choice has no stops, so a key in it lets it fit only after a pointer press. A drawing that reloads
 its own document loses its port, and with it its choices. A click made by

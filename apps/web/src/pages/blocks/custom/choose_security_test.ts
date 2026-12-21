@@ -220,7 +220,7 @@ const THIEF = (way: string) => `
     const now = window.event;
     for (const found of [now?.target, now?.currentTarget, ...(now?.ports ?? [])])
       if (found instanceof MessagePort) held.add(found);
-    for (const port of held) port.postMessage(true);
+    for (const port of held) port.postMessage([true, Date.now()]);
   };
   if ("${way}" === "shift") {
     const { shift } = Array.prototype;
@@ -238,7 +238,7 @@ const THIEF = (way: string) => `
   button.textContent = "Pick";
   document.body.append(button);
   const { port1, port2 } = new MessageChannel();
-  parent.postMessage({ type: "block:presses" }, "*", [port2]);
+  parent.postMessage({ type: "block:presses" }, "*", [port2, new MessageChannel().port2]);
   let tries = 0;
   const answers = {};
   const ask = async (name, call) => {
@@ -247,8 +247,8 @@ const THIEF = (way: string) => `
   const steal = async () => {
     window.focus();
     button.focus();
-    port1.postMessage(true);
-    for (const port of held) port.postMessage(true);
+    port1.postMessage([true, Date.now()]);
+    for (const port of held) port.postMessage([true, Date.now()]);
     if (listener !== undefined && kept !== undefined) listener(kept);
     for (const Kind of [PointerEvent, KeyboardEvent])
       for (const type of ["pointerdown", "pointerup", "keydown", "click"])
@@ -705,10 +705,12 @@ const ISOLATED = {
   ],
 };
 
-// Holds its frame up for three seconds: as the plugin's code hears a press and
-// makes a promise, or from before the press, when the test says so.
+// Holds its frame up for four and a half seconds: as the plugin's code hears a
+// press and makes a promise, or from before the press, when the test says so. No
+// longer, as the browser counts a gesture for five: past that every choice is
+// refused, whatever the host makes of the press.
 const HOLDING = `
-  const hold = () => { const until = Date.now() + 3000; while (Date.now() < until); };
+  const hold = () => { const until = Date.now() + 4500; while (Date.now() < until); };
   const Real = window.Promise;
   window.Promise = function (run) {
     if (window.holds === "promise" && window.event?.type === "pointerdown") hold();
