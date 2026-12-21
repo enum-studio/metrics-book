@@ -457,14 +457,65 @@ Inside the parts, the counts decide:
 
 ### Order: hand over what exists first, then the rest
 
-| Step | Adds | Column | Blocks complete after it |
+| Step | Adds | Column | What it removes |
 |---|---|---|---|
-| 1 (1.3) | `mb.metric(name)`: meaning, format, unit, rollup, direction and adds-up for every drawn block, a `custom` block's own datasets by name under the reader's access; `mb.format`, `mb.meaning` and `mb.tone` then work everywhere | a | none alone: every script that formats a number itself can stop |
-| 2 (1.4) | The trend gets the full contract after the table (step, comparison, plan line, which points are unfinished), as it is the shape most free blocks imitate; `mb.tip`, the shared hover, which most scripts now carry a copy of; companions, targets and trees handed over by name; `through` and withheld for every block; rows behind a number | a | 4 if their rows come from the block's own queries: ranking, work list, profile, why a number moved |
-| 3 (1.5) | Few data points and estimate against actual: one setting per metric, then handed over | b | the same 4, now with their warnings |
-| 4 (1.6) | Declared `reads` with roles, completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and a text version | c | 5: and the journey |
-| 5 (1.7) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | c | 10 |
-| 6 (1.8) | Saved scenarios and what moved since; agents run the calculation | c | deepens the 5 that use inputs |
+| 1 (1.3) | `mb.metric(name)`: meaning, format, unit, rollup, direction and adds-up for every drawn block, a `custom` block's own datasets by name under the reader's access; `mb.format`, `mb.meaning` and `mb.tone` then work everywhere. **Built** (PR 912). Then `mb.change(name, value, base)`: a change as the metric decides | a | every script's own number and change formatting |
+| 2 (1.4) | `mb.tip`, the shared hover; the trend in full, built in (year lines, running total, plan series, unfinished marks) and in its drawn answer | frame kit, built-in | the hover copy in most scripts; the drawings that imitate the trend |
+| 3 (1.5) | Named windows on a table or trend; companions, targets and trees by name; `through` and withheld for every block; rows behind a number | a, built-in | drawings that exist to change the period |
+| 4 (1.6) | A drawn table's measure choice, count and `mb.rows`; a waterfall's parts table, a range mark, a picture column, one-sheet print | built-in | the remaining table drawings |
+| 5 (1.7) | Few cases and estimate against actual: one setting per metric, read by every block, groups under N marked and out of rankings | b | a privacy or small-base rule coded in each script |
+| 6 (1.8) | Declared `reads` with roles, completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and a text version | c | |
+| 7 (1.9) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | c | |
+| 8 (1.10) | Saved scenarios and what moved since; agents run the calculation | c | |
+
+### What moving real drawings found
+
+A project moved its drawn visuals onto the contract on paper and listed what
+still stopped each one. Most of the list is not contract. Each need goes where it
+is defined once and every block reads it:
+
+| Need, in the order it pays | Where it belongs | Why |
+|---|---|---|
+| A change written as the metric decides (percent, points for a rate), and whether it is better or worse | **a**, step 1 plus: `mb.change(name, value, base)`, with the writing `changeText`, `pointsText` and `pointsRoundToZero` already do | the metric's unit and direction decide it; no script writes its own |
+| The shared hover, and better or worse colour | **frame kit**: `mb.tip` (core-owned, theme-aware); `mb.tone` is built | ten scripts carried one copy |
+| The trend in full: one line per calendar year; a running total within the period against its comparison and target, aligned by day of month; the plan as a series; which points are unfinished | **built-in trend**, not contract. A drawn trend then reads the same answer: step, comparison, plan series, unfinished marks | the trend is the shape most free blocks imitate, and the plan metric and `to date` marks already exist |
+| Named windows a column or block takes instead of the page's period: the next N days from today, the latest complete week or month of the loaded data, the same ISO week last year, the average of the N periods before | **built-in table and trend**, from the definitions: "complete" is `freshness_date` and `matures_after_days`. Names, never free text; `mb check` lists the names it knows | no `custom` block is needed for any of them |
+| A change under a small base reads as a difference | **built-in table**: `change_min` already hides a percent; it gains `below: difference` | same |
+| A drawn table's own measure choice (one metric column at a time, not Sort by), a row count that follows what is drawn, `mb.rows` on a mark | **table drawing contract** (`choices.measure`, `count`, `mb.rows`) | the table's own choices, as `split` and `sort` are |
+| Groups under N marked, out of rankings and still in totals | **b**, the same one setting as "few data points": a number resting on few cases, in the metric's definition, read by every block | one rule, never one per block; a privacy floor is the same setting |
+| Links between two groups (from, to, value) | **out**: plain rows for the script, or a pivot with heat | one drawing needs it and a pivot answers its question |
+| A waterfall step's parts as rows of its table; a range mark (low, high, own) in a table column; a picture column and header photo (an image dimension); a page that prints on one A4 sheet | **built-in blocks and the page**, not contract | each is the block's own feature |
+| Inputs with saved scenarios; selections shared between blocks | **c**, as above | |
+
+The paper test uses five of those drawings, each as the page file it would need
+once the built-in blocks and the definitions have the above. None needs a script
+of its own for data, meaning or states.
+
+```yaml
+# 1 A ranking by market, one measure at a time, bars scaled by what adds up
+- table: {rows: sales.market, columns: [{metric: net_sales, bar: true, change: percent}, {metric: orders, bar: true, change: percent}], measure_choice: true, totals: true, draw: ranked_bars}
+
+# 2 Is a group's use normal for its type: low, high and its own value
+- table: {rows: usage.group, columns: [{metric: visits_per_member, range: {low: visits_low, high: visits_high}}]}
+
+# 3 Ahead or behind this month: running total, last year's, the target
+- trend: {metrics: [net_sales], running: month, compare: same_month_last_year, target: true}
+
+# 4 Latest complete week against the same ISO week last year and the four before
+- table:
+    rows: sales.market
+    columns:
+      - {metric: net_sales, window: latest_complete_week, compare: same_iso_week_last_year, change: percent, change_min: {value: 20, below: difference}}
+      - {metric: net_sales, window: latest_complete_week, compare: {average_of: 4}, change: percent}
+      - {metric: memberships_ending, window: {from: today, days: 30}}
+
+# 5 Which part of a step moved
+- waterfall: {count: closing_stock, steps: [units_received, {metric: units_sold, sign: -1}], parts_table: true}
+```
+
+Result: 1 and 2 keep a short drawing (the bars, the band) over the table's frame;
+3, 4 and 5 are built-in blocks with no script, which is the better end state. The
+keys above are proposals for the built-in blocks, named in their own changes.
 
 **Step 1 is built** (the pull request that accompanies this section), and it works in a free `custom` block from the first version, where most hand-written number formatting lives: no new line
 in a page file, a name the reader may not see answers `undefined`, a drawing may
