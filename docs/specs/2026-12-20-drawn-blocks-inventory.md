@@ -85,6 +85,16 @@ missing-total and capped notes, the withheld column (the block fails instead),
 numbers that open rows, CSV, the (?), large view, the empty state, the whole
 table in print. The script does its own search, sort and paging. Data has
 rows, totals, formats, tags, types, record columns, key.
+*Stage 1 (contract 1.2), done for the table:* the table keeps its switches,
+search, notices, CSV, (?), large view and empty state; row splits, change
+columns, open rows and withheld columns work (`mb.choose`, `chosen`,
+`withheld`, `mb.fit`, `mb.onData`); rows arrive in the order the table shows,
+the reader's sort included, ordered once for both; each column says what it
+is (`heading`, `full_name`, `field`, and for a metric `format`, `unit`,
+`rollup`, `direction`, `tags` and `adds_up`, worked out once by
+`numberKind`); `mb.format` and `mb.meaning` run in the frame. Still open for
+the table: `mb.rows` on a number, `mb.openMetric`, `mb.tone`, `mb.tip`, a
+PowerPoint table, a drawn table printed whole.
 
 **notice.** A notice that hides at 0 keeps its frame.
 

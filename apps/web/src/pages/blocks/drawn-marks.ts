@@ -29,7 +29,7 @@ export const drawingScript = (inputs: BlockProps["inputs"]) =>
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
  */
-export const DRAWING_CONTRACT = "1.1";
+export const DRAWING_CONTRACT = "1.2";
 
 /** The least and most height a drawing may fit itself to, in pixels. */
 export const FIT_LEAST = 160;
@@ -64,6 +64,16 @@ export type DrawnChoices = {
   choose?: (name: string, value: unknown) => string | undefined;
 };
 
+/**
+ * What a drawing reads to write the block's names and numbers as the block
+ * does: each metric's number format by the name its data gives it, and each
+ * name's meaning, the governed name and first sentence the block shows on hover.
+ */
+export type DrawnFigures = {
+  formats: Readonly<Record<string, string | null>>;
+  meanings: Readonly<Record<string, { name: string; text: string }>>;
+};
+
 /** What a running drawing gets when its block has a new answer or choice. */
 export type DrawingUpdate = {
   data: unknown;
@@ -71,6 +81,8 @@ export type DrawingUpdate = {
   choices: Readonly<Record<string, Offered>>;
   /** A newer answer is being read; `data` is the last one. */
   pending: boolean;
+  /** The formats and meanings of the names the data uses. */
+  figures?: DrawnFigures;
   /** The page's filters, which a change moves without starting again. */
   filters?: unknown;
   /** The block's inputs, as a split changes its rows. */

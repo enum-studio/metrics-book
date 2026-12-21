@@ -115,7 +115,10 @@ needs. The frame provides, each optional:
 - `mb.tip(element, read)`: the block's own hover, tap and focus box, so every
   drawing's numbers open the same way and a project keeps no copy of the code.
 - `mb.meaning(name)`: the governed name and first sentence of a metric or
-  dimension, as the block shows them on hover.
+  dimension, as the block shows them on hover. Built for the table in
+  contract 1.2, with `mb.format`; so are a column's `full_name`, `unit`,
+  `rollup`, `direction` and `adds_up` (`numberKind` in `page-queries.ts` is
+  the one place that decides whether figures add up).
 - `mb.valueName(value, field)`: as now.
 - The theme tokens: surfaces, ink, the chart palette (sequential, categorical,
   better and worse), radii, spacing and the kit's fonts, in light and dark.

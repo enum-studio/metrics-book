@@ -27,6 +27,7 @@ import {
 } from "@metrics-book/charts";
 import {
   figureMetric,
+  numberKind,
   orderTableRows,
   partNames,
   qualifiedField,
@@ -1343,6 +1344,40 @@ function SplitTable({
             }
             return undefined;
           };
+          // What each column is, worked out here once for the table and its
+          // drawing alike: its name in full, and for a metric its format and
+          // what kind of number it is (numberKind), so a script never guesses
+          // from a name whether figures add up.
+          const describedColumn = (column: TableColumn, index: number) => {
+            const meaning = meaningOf(column, index);
+            if (column.kind === "metric") {
+              const described =
+                descriptors?.[
+                  `${column.dataset ?? ""}.${figureMetric(column.name)}`
+                ];
+              const tags = described?.tags ?? answer.data.tags?.[column.name];
+              return {
+                full_name:
+                  meaning?.name ??
+                  described?.label ??
+                  readable(figureMetric(column.name)),
+                format:
+                  answer.data.formats[column.name] ?? described?.format ?? null,
+                tags: tags ?? [],
+                ...numberKind(tags ?? []),
+              };
+            }
+            return {
+              full_name: meaning?.name ?? heading(column, index),
+              ...(column.kind === "dimension" && {
+                field: fieldOf(
+                  index === 0 && shownLabel !== undefined
+                    ? shownLabel
+                    : column.name,
+                ),
+              }),
+            };
+          };
           const away = new Set(hidden.map((column) => column.name));
           const kept = (values: Readonly<Record<string, unknown>>) =>
             Object.fromEntries(
@@ -1382,7 +1417,13 @@ function SplitTable({
             columns: declared.flatMap((column, index) =>
               away.has(column.name)
                 ? []
-                : [{ ...column, heading: heading(column, index) }],
+                : [
+                    {
+                      ...column,
+                      heading: heading(column, index),
+                      ...describedColumn(column, index),
+                    },
+                  ],
             ),
             withheld: hidden.map((column) => ({
               name: column.name,
@@ -1401,6 +1442,32 @@ function SplitTable({
               chosen={chosen}
               choices={offered}
               choose={pick}
+              figures={{
+                formats: Object.fromEntries(
+                  declared.flatMap((column) =>
+                    column.kind === "metric"
+                      ? [
+                          [
+                            column.name,
+                            answer.data.formats[column.name] ??
+                              descriptors?.[
+                                `${column.dataset ?? ""}.${figureMetric(column.name)}`
+                              ]?.format ??
+                              null,
+                          ],
+                        ]
+                      : [],
+                  ),
+                ),
+                meanings: Object.fromEntries(
+                  declared.flatMap((column, index) => {
+                    const meaning = meaningOf(column, index);
+                    return meaning === undefined
+                      ? []
+                      : [[column.name, meaning]];
+                  }),
+                ),
+              }}
               pending={answer.isPlaceholderData || partsPending}
             />
           );

@@ -88,6 +88,11 @@ export function blockPlugin(
     pending?: boolean;
     /** Whether the reader's latest click or key landed in this drawing. */
     inFrame?: () => boolean;
+    /** The source of the number formatter and the meanings `mb.format` and `mb.meaning` read. */
+    figures?: {
+      formatter: string;
+      meanings: Readonly<Record<string, { name: string; text: string }>>;
+    };
   } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
@@ -99,6 +104,7 @@ export function blockPlugin(
     stream,
     pending = false,
     inFrame = () => false,
+    figures,
   } = drawn;
   // A click that counts is one in this drawing, not anywhere on the page.
   const clicked = () => navigator.userActivation.isActive && inFrame();
@@ -120,6 +126,10 @@ export function blockPlugin(
     choices,
     pending,
   }).replaceAll("<", "\\u003c");
+  const meanings = JSON.stringify(figures?.meanings ?? {}).replaceAll(
+    "<",
+    "\\u003c",
+  );
   const arrived = pastArrival();
   return {
     name: "block",
@@ -249,6 +259,11 @@ export function blockPlugin(
       // The drawing's own height, unless it names one: the body holds what it drew.
       const fit = height => context.call("block.fit", {height: typeof height === "number" ? height : context.window.document.body.scrollHeight});
       const data = ${settings};
+      // Written in the frame, so hovering over marks costs no message to the host.
+      const writeNumber = ${figures?.formatter ?? "(value => String(value))"};
+      const format = (value, name, short) => writeNumber(value, String(name), short === true || (short !== null && typeof short === "object" && short.short === true));
+      const meanings = ${meanings};
+      const meaning = name => Object.hasOwn(meanings, String(name)) ? { ...meanings[String(name)] } : undefined;
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -265,7 +280,7 @@ export function blockPlugin(
         if (update.inputs !== undefined) block.inputs = update.inputs;
         for (const draw of [...listeners]) draw(block);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

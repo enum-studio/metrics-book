@@ -2,6 +2,7 @@ import { Suspense, useCallback, useMemo, useRef } from "react";
 import { Loading } from "../../../shell/states";
 import { DrawnMarks, type DrawnChoices } from "../drawn-marks";
 import type { BlockProps } from "../types";
+import type { DrawnFigures } from "../drawn-marks";
 
 /**
  * A table's marks drawn by its page's script. The table keeps its toolbar,
@@ -18,10 +19,12 @@ export function DrawnTable({
   filters,
   parameter,
   pending,
+  figures,
   ...props
 }: BlockProps &
   Required<DrawnChoices> & {
     script: string;
+    figures: DrawnFigures;
     data: unknown;
     /** A newer answer is being read; the drawing keeps the last one. */
     pending: boolean;
@@ -30,6 +33,7 @@ export function DrawnTable({
   // the table, which builds these anew each time.
   const shape = JSON.stringify({
     data,
+    figures,
     chosen,
     choices,
     inputs,
@@ -40,6 +44,7 @@ export function DrawnTable({
     () =>
       JSON.parse(shape) as {
         data: unknown;
+        figures: DrawnFigures;
         chosen: DrawnChoices["chosen"];
         choices: DrawnChoices["choices"];
         inputs: BlockProps["inputs"];
@@ -63,6 +68,7 @@ export function DrawnTable({
         parameter={given.parameter}
         script={script}
         data={given.data}
+        figures={given.figures}
         chosen={given.chosen}
         choices={given.choices}
         choose={stable}

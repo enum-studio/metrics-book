@@ -287,6 +287,25 @@ const signDisplay = (
         : "auto";
 
 /**
+ * The currency a number pattern asks for (`$`, `[$EUR]`, `EUR`), or the text it
+ * writes beside the number where the marker is no currency.
+ */
+const currencyOf = (pattern: string | undefined, brandCurrency: string) => {
+  const marker =
+    pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
+    pattern?.replace(/[eE][+-]?0+/g, "").match(/[^\s#0,.\[\]%;()_*+-]+/)?.[0];
+  const currency =
+    marker === ""
+      ? brandCurrency
+      : (CURRENCY_SYMBOLS.get(marker ?? "") ??
+        (CURRENCIES.has(marker ?? "") ? marker : undefined));
+  return {
+    currency,
+    literal: currency === undefined && marker !== undefined ? marker : "",
+  };
+};
+
+/**
  * A number through one section's body, or with no format when body is null,
  * with at most one sign. The sign is Intl's minus or plus part for the value,
  * never the format's character. It stands where the body writes its sign;
@@ -308,15 +327,7 @@ const numberText = (
   const parentheses =
     negative && pattern !== undefined && parenthesised(pattern);
   const fractions = pattern?.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "";
-  const marker =
-    pattern?.match(/\[\$([^\]]*)\]/)?.[1] ??
-    pattern?.replace(/[eE][+-]?0+/g, "").match(/[^\s#0,.\[\]%;()_*+-]+/)?.[0];
-  const currency =
-    marker === ""
-      ? options.currency
-      : (CURRENCY_SYMBOLS.get(marker ?? "") ??
-        (CURRENCIES.has(marker ?? "") ? marker : undefined));
-  const literal = currency === undefined && marker !== undefined ? marker : "";
+  const { currency, literal } = currencyOf(pattern, options.currency);
   const shown = signed(
     numberFormat(options.locale, {
       minimumFractionDigits:
@@ -417,6 +428,161 @@ export const formatDifference = (
   );
   return formatValue(value, plain?.body ?? null, options);
 };
+
+/**
+ * What a frame needs to write a metric's numbers as its format does, without
+ * the format's parser: each number section's condition, decimals, percent,
+ * currency and the text around the number. A drawing's `mb.format` reads it
+ * (`formatterSource`); the host builds it from the same parser as `formatValue`.
+ */
+export type FormatSpec = {
+  /** True when the sections are chosen by their conditions, else by sign. */
+  conditional: boolean;
+  sections: {
+    condition: { operator: string; number: number } | null;
+    /** The words a section shows in place of a number, such as "At risk". */
+    text: string | null;
+    decimals: number;
+    percent: boolean;
+    currency: string | null;
+    before: string;
+    between: string;
+    after: string;
+    parentheses: boolean;
+  }[];
+};
+
+export const formatSpec = (
+  format: string | null,
+  brand: NumberBrand,
+): FormatSpec | null => {
+  const parsed = readable(format);
+  if (parsed === null) return null;
+  return {
+    conditional: parsed.conditional,
+    sections: numberSections(parsed.sections).map((section) => {
+      if (section.text)
+        return {
+          condition: section.condition,
+          text: bodyText(section.body),
+          decimals: 0,
+          percent: false,
+          currency: null,
+          before: "",
+          between: "",
+          after: "",
+          parentheses: false,
+        };
+      const { pattern, before, between, suffix } = bodyParts(section.body);
+      const { currency, literal } = currencyOf(pattern, brand.currency);
+      return {
+        condition: section.condition,
+        text: null,
+        decimals: Math.min(
+          100,
+          (pattern.match(/[0#][0#,]*\.([0#]*)/)?.[1] ?? "").length,
+        ),
+        percent: pattern.includes("%"),
+        currency: currency ?? null,
+        before,
+        between,
+        after: [literal, suffix].filter(Boolean).join(" "),
+        parentheses: parenthesised(pattern),
+      };
+    }),
+  };
+};
+
+/**
+ * `(value, name, short) => text`, as source a frame runs: a metric's number as
+ * the block writes it, in full or short (`1.2M`). A self-contained function, so
+ * it reads nothing of the page and costs no message to the host. A format it
+ * has no spec for shows the plain number.
+ */
+function formatter(
+  specs: Record<string, FormatSpec | null>,
+  locale: string,
+  currency: string,
+) {
+  const matches = (
+    condition: { operator: string; number: number } | null,
+    value: number,
+  ) => {
+    if (condition === null) return true;
+    const { operator, number } = condition;
+    return operator === "="
+      ? value === number
+      : operator === "<>"
+        ? value !== number
+        : operator === "<"
+          ? value < number
+          : operator === "<="
+            ? value <= number
+            : operator === ">"
+              ? value > number
+              : value >= number;
+  };
+  return (value: unknown, name: string, short?: boolean): string => {
+    if (value === null || value === undefined) return "No value";
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    const spec = Object.hasOwn(specs, name) ? specs[name] : null;
+    const plain = (each: number) =>
+      new Intl.NumberFormat(locale, {
+        maximumFractionDigits: 2,
+        ...(short === true && { notation: "compact" }),
+      } as Intl.NumberFormatOptions).format(each);
+    if (spec === null || spec === undefined) return plain(number);
+    let section = spec.sections[0];
+    let unsigned = false;
+    if (spec.conditional)
+      section = spec.sections.find((each) => matches(each.condition, number));
+    else if (number < 0 && spec.sections[1] !== undefined) {
+      section = spec.sections[1];
+      unsigned = true;
+    } else if (number === 0 && spec.sections[2] !== undefined)
+      section = spec.sections[2];
+    if (section === undefined) return plain(number);
+    if (section.text !== null) return section.text;
+    const shown = unsigned ? Math.abs(number) : number;
+    const body = new Intl.NumberFormat(locale, {
+      style:
+        section.currency !== null
+          ? "currency"
+          : section.percent
+            ? "percent"
+            : "decimal",
+      ...(section.currency !== null && {
+        currency: section.currency || currency,
+      }),
+      minimumFractionDigits: short === true ? 0 : section.decimals,
+      maximumFractionDigits:
+        short === true ? (section.decimals === 0 ? 0 : 1) : section.decimals,
+      ...(short === true && { notation: "compact" }),
+      signDisplay: unsigned || section.parentheses ? "never" : "auto",
+    } as Intl.NumberFormatOptions).format(
+      section.parentheses ? Math.abs(shown) : shown,
+    );
+    const text = [`${section.before}${section.between}${body}`, section.after]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    return section.parentheses && number < 0 ? `(${text})` : text;
+  };
+}
+
+/** The source of `formatter` for a frame, over the specs of its metrics. */
+export const formatterSource = (
+  specs: Record<string, FormatSpec | null>,
+  brand: NumberBrand,
+): string =>
+  `(${formatter.toString()})(${JSON.stringify(specs).replaceAll("<", "\\u003c")}, ${JSON.stringify(brand.locale)}, ${JSON.stringify(brand.currency)})`;
+
+/** The same function, for a caller that is not in a frame. */
+export const formatterOf = (
+  specs: Record<string, FormatSpec | null>,
+  brand: NumberBrand,
+) => formatter(specs, brand.locale, brand.currency);
 
 /**
  * The decimals a percentage format writes, or null for any other format. It

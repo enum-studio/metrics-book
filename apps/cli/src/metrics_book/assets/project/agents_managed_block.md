@@ -1597,7 +1597,14 @@ Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw 
 CSV, (?) and large view, and its script draws only the rows: it reads the
 reader's choices in `Anfra.block.chosen`, makes one from a click with
 `mb.choose(name, value)`, fits its height with `mb.fit()` and draws
-each new answer in place with `mb.onData(draw)` (`mb help reports`). Use `custom: {script: step_chart, datasets: [sales]}`
+each new answer in place with `mb.onData(draw)` (`mb help reports`). Its rows
+arrive in the order the table shows them, and each column says what it is:
+`heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
+`direction` and `adds_up` (true for a count or amount whose groups add up,
+false for a rate, share or average, so a script never guesses from a name).
+`mb.format(value, name)` writes a number as the table does and
+`mb.meaning(name)` gives a name's governed sentence; `mb blocks list --json`
+states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`

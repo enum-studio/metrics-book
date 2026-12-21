@@ -1,4 +1,8 @@
-import type { NumberBrand } from "@metrics-book/charts";
+import {
+  formatSpec,
+  formatterSource,
+  type NumberBrand,
+} from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -21,6 +25,7 @@ import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
 import {
   DrawingStream,
+  type DrawnFigures,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
   scriptText,
@@ -84,11 +89,14 @@ export function CustomFrame({
   choices = NO_CHOICES,
   choose,
   pending = false,
+  figures,
   ...props
 }: BlockProps &
   DrawnChoices & {
     script: string;
     data: unknown;
+    /** The formats and meanings of the names the data uses. */
+    figures?: DrawnFigures;
     /** A newer answer is being read; `data` is the last one. */
     pending?: boolean;
     datasets: Datasets;
@@ -166,6 +174,22 @@ export function CustomFrame({
     if (line === undefined || line.current === update) return;
     if (!line.send(update)) setGeneration((count) => count + 1);
   }, [update]);
+  // What `mb.format` and `mb.meaning` read, made once for the names given.
+  const written = useMemo(
+    () => ({
+      formatter: formatterSource(
+        Object.fromEntries(
+          Object.entries(figures?.formats ?? {}).map(([name, format]) => [
+            name,
+            formatSpec(format, brand),
+          ]),
+        ),
+        brand,
+      ),
+      meanings: figures?.meanings ?? {},
+    }),
+    [figures, brand],
+  );
   const drawnChoices = useMemo(
     () => ({ choose, fit: fixed ? undefined : setFitted }),
     [choose, fixed],
@@ -216,6 +240,7 @@ export function CustomFrame({
               choices: now.choices,
               pending: now.pending,
               stream: line,
+              figures: written,
               // The block's frame holds the focus after a click or key in it.
               inFrame: () =>
                 frame.current !== null &&
@@ -296,6 +321,7 @@ export function CustomFrame({
     records,
     offered,
     drawnChoices,
+    written,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -358,6 +384,7 @@ export function DrawnMarks({
     script: string;
     data: unknown;
     pending?: boolean;
+    figures?: DrawnFigures;
   }) {
   const { brand, brandError, look, fonts } = useFrameLook();
   const viewer = usePageViewer(true);

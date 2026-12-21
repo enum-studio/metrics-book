@@ -423,3 +423,99 @@ it("draws a table's marks by its script inside the table, which keeps its switch
     '"orders.city" is not one of the values split takes.',
   );
 });
+
+type Described = {
+  name: string;
+  kind: string;
+  heading: string;
+  full_name?: string;
+  format?: string | null;
+  unit?: string | null;
+  rollup?: string | null;
+  direction?: string | null;
+  adds_up?: boolean;
+  field?: string;
+};
+const columnsDrawn = () => lastDrawn().data.columns as Described[];
+const countries = () =>
+  lastDrawn().data.rows.map((row) => row["orders.country"]);
+
+it("gives a drawn table's columns their names and what kind of number each is, though the page names none", async () => {
+  // No `label:` on either column: the names come from the metrics.
+  await open("", { ...TABLE, draw: "bars", code: { text: "draw()" } });
+  const [country, sales, salesChange, rate] = columnsDrawn();
+  expect(country).toMatchObject({
+    kind: "dimension",
+    heading: "Country",
+    field: "orders.country",
+  });
+  expect(sales).toMatchObject({
+    name: "net_sales",
+    heading: "Net sales",
+    full_name: "Net sales",
+    format: "#,##0",
+    unit: "money",
+    rollup: "sum",
+    direction: "higher_is_better",
+    adds_up: true,
+  });
+  expect(salesChange?.kind).toBe("change");
+  // A rate compares across groups of any size and never adds up.
+  expect(rate).toMatchObject({
+    name: "return_rate",
+    heading: "Return rate",
+    format: "0.0%",
+    rollup: "ratio",
+    direction: "lower_is_better",
+    adds_up: false,
+  });
+  // The frame is handed each metric's format, to write numbers as the table does.
+  const figures = (
+    drawn.given.at(-1) as unknown as {
+      figures: { formats: Record<string, string | null> };
+    }
+  ).figures;
+  expect(figures.formats).toEqual({
+    net_sales: "#,##0",
+    return_rate: "0.0%",
+  });
+  // What a script written before these fields read is still there.
+  expect(Object.keys(lastDrawn().data)).toEqual(
+    expect.arrayContaining(["rows", "columns", "totals", "csv"]),
+  );
+});
+
+it("hands a drawing its rows in the order the table shows them: the default, the page's sort and the reader's", async () => {
+  const draw = { draw: "bars", code: { text: "draw()" } };
+  // A metric opens high to low.
+  await open("", { ...TABLE, ...draw });
+  expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
+  expect(lastDrawn().chosen).toMatchObject({
+    sort: "net_sales",
+    direction: "desc",
+  });
+  drawn.given.length = 0;
+  close();
+  // The page's own sort, ascending: rows with no figure last.
+  await open("", { ...TABLE, ...draw, sort: "net_sales", direction: "asc" });
+  expect(countries()).toEqual(["Malta", "Sweden", "Denmark", "Norway"]);
+  drawn.given.length = 0;
+  close();
+  // The reader's chosen sort beats the page's.
+  await open("?table.0.0.sort=return_rate&table.0.0.direction=desc", {
+    ...TABLE,
+    ...draw,
+    sort: "net_sales",
+    direction: "asc",
+  });
+  expect(lastDrawn().chosen).toMatchObject({
+    sort: "return_rate",
+    direction: "desc",
+  });
+  expect(countries()[0]).toBe("Sweden");
+  // A dimension opens A to Z.
+  drawn.given.length = 0;
+  close();
+  await open("", { ...TABLE, ...draw, sort: "orders.country" });
+  expect(countries()).toEqual(["Denmark", "Malta", "Norway", "Sweden"]);
+});

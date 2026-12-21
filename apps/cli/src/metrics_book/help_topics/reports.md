@@ -146,10 +146,35 @@ a title, a switch, a search box or a CSV button.
 
 - `Anfra.block.data.rows` is every row the table would list, searched and in
   its order, not one page of them. `csv` links the table's whole answer, as
-  its own download does, before the search. `columns` gives each column's `name`,
-  `kind` (`dimension`, `metric`, `change` or `record`) and `heading`, the
-  words the table writes above it. `totals`, `formats`, `tags` and `key` are
-  as the table reads them.
+  its own download does, before the search. `totals`, `formats`, `tags` and
+  `key` are as the table reads them.
+- The rows arrive in the order the table shows them: the page's `sort` and
+  `direction`, else a metric high to low or a dimension A to Z, and the reader's
+  own sort over both. `Anfra.block.chosen.sort` and `direction` say which. The
+  table orders them once, for itself and for the drawing, so the two never
+  differ. Draw the rows in the order given; sort again only to draw something
+  else.
+- `columns` describes each column once, so a script never works anything out
+  from a name. Every column has `name`, `kind` (`dimension`, `metric`, `change`
+  or `record`), `heading` (the words the table writes above it: the page's
+  `label`, else the metric's short name, else its name) and `full_name` (the
+  governed name in full, for hover). A dimension column adds `field`
+  (`orders.country`). A metric column adds `format` (its number format),
+  `unit` (`count`, `quantity`, `money`, `rate`, ...), `rollup` (`sum`, `ratio`,
+  `average`, `last`, ...), `direction` (`higher_is_better`, `lower_is_better`
+  or null), `tags`, and `adds_up`: true for a count, quantity or amount whose
+  groups add up to the whole, false for a rate, share, average or amount per
+  something. Scale marks that share one axis, such as bars, by a column with
+  `adds_up: true`, and compare a column with `adds_up: false` on its own scale
+  or as a mark's position, never as a share of a total. `mb blocks list --json`
+  states these fields under the table's `drawing`.
+- `mb.format(value, name)` writes a number as the table does, by the metric
+  column's `name`: `mb.format(row.net_sales, "net_sales")`. `mb.format(value,
+  name, true)` writes it short (`1.2M`). It runs in the frame, so hovering costs
+  no message to the host. A name with no format shows the plain number, a null
+  shows "No value". `mb.meaning(name)` gives `{name, text}`, the governed name
+  and first sentence the table shows on hover, or undefined for a name that has
+  none or that the reader may not see.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.
