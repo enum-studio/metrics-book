@@ -1058,7 +1058,7 @@ class DuckdbWarehouse(PruningWarehouse):
         self.export_max_bytes = export_max_bytes
         self.anfra_config = (anfra_config or marts.parent / "anfra_config").resolve()
         self.lake = lake.lake_settings(build_path, lake_folder)
-        self.raw_lake = raw_lake.raw_lake(build_path, self.lake.folder)
+        self.raw_lake = raw_lake.raw_lake(build_path)
 
     def native_configuration(self) -> list[str]:
         return [
@@ -1326,7 +1326,14 @@ class DuckdbWarehouse(PruningWarehouse):
             max_parallel_load_jobs=1,
         )
 
+    def refuse_unsafe_raw_lake(self) -> None:
+        raw_lake.refuse_shared_place(self.raw_lake, self.lake.folder)
+        if os.path.lexists(self.raw_lake.folder):
+            refuse_planted_in(self.raw_lake.folder)
+        self.raw_lake.refuse_lost_catalog()
+
     def dlt_lake_destination(self, held_bytes: int = 0) -> "Destination[Any, Any]":
+        self.refuse_unsafe_raw_lake()
         return raw_lake.destination(
             self.raw_lake,
             threads=self.threads,
@@ -1401,6 +1408,7 @@ class DuckdbWarehouse(PruningWarehouse):
         # Native readers run as the step identity with a process deadline. Load and
         # dbt children still have no deadline, so reject blocking names before launch.
         self._refuse_unsafe_build_paths()
+        self.raw_lake.refuse_lost_catalog()
         spill = Path(f"{self.build_path}.tmp")
         if os.path.lexists(spill):
             try:
@@ -1413,11 +1421,13 @@ class DuckdbWarehouse(PruningWarehouse):
             path = Path(f"{self.build_path}{suffix}")
             if os.path.lexists(path) and not stat.S_ISREG(path.lstat().st_mode):
                 raise build_file_unsafe(path)
-        if os.path.lexists(self.raw_lake.folder):
-            try:
-                refuse_unless_plain_files(self.raw_lake.folder)
-            except WarehouseError as error:
-                raise build_file_unsafe(self.raw_lake.folder) from error
+        try:
+            in_use = self.raw_lake.exists()
+        except OSError as error:
+            raise build_file_unsafe(self.raw_lake.folder) from error
+        # A project without a raw lake may keep what it likes in such a folder.
+        if in_use:
+            refuse_planted_in(self.raw_lake.folder)
 
     @contextmanager
     def prune_session(self, *, write: bool) -> Iterator[Any]:
@@ -1906,16 +1916,56 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def clear_stale_build(self) -> None:
         serve_tables.clear_leftovers(self.lake.folder)
+        self._settle_raw_lake()
+
+    def _settle_raw_lake(self) -> None:
+        """Gives back the room of a copy that was stopped and of the lake before the
+        last one. It runs before any check of the floor, or a full disk would refuse
+        the very steps that empty it. What fails here is only said: the step that
+        needs the lake or the room refuses by itself."""
+        try:
+            if not self.raw_lake.has_leftovers():
+                return
+            with native.session(
+                self.native_configuration(), timeout=PRUNE_TIMEOUT_SECONDS
+            ) as child:
+                child.call("raw_lake_settle")
+        except (
+            WarehouseError,
+            native.WarehouseRefusalError,
+            duckdb.Error,
+            OSError,
+        ) as error:
+            logging.getLogger(__name__).warning(
+                "raw_lake_leftovers_kept: what a stopped load or copy left is still in "
+                "the raw lake's folder (%s)",
+                type(error).__name__,
+            )
+
+    def _build_bytes(self) -> int:
+        """The most a build may add to the raw lake's disk: every table once more,
+        beside the one it replaces. Before the first build nothing says how much that
+        is, and what it is made from stands in for it."""
+        if not self.lake.catalog.exists():
+            return lake_size(self.raw_lake.folder, set())
+        total = size(self.build_path) if self.build_path.exists() else 0
+        # An operator may give the marts' lake a disk of its own.
+        if self.lake.folder.stat().st_dev == self.raw_lake.folder.stat().st_dev:
+            total += lake_size(self.lake.folder, set())
+        return total
 
     def prepare_lake(self, context: "JobContext") -> None:
         # The step's floor watch can stop it before its first line.
         self.clear_stale_build()
-        raw_lake.copy_weekly(
+        copied = raw_lake.copy_weekly(
             self.raw_lake,
             context,
             threads=self.threads,
             memory_limit=str(self.dbt_memory_limit()),
+            build_bytes=self._build_bytes() if self.raw_lake.exists() else 0,
         )
+        if not copied:
+            self._settle_raw_lake()
         self._lake_step("prepare", context)
 
     def maintain_lake(self, context: "JobContext") -> None:
@@ -3856,6 +3906,21 @@ def build_file_unsafe(path: Path) -> WarehouseError:
     )
 
 
+def refuse_planted_in(folder: Path) -> None:
+    """Refuses anything in the raw lake's folder but folders and regular files. It
+    names that one path, for what is beside it is data no other place holds."""
+    try:
+        planted = first_not_plain(folder)
+    except OSError as error:
+        raise build_file_unsafe(Path(error.filename or folder)) from error
+    if planted is not None:
+        raise WarehouseError(
+            f"build_file_unsafe: {planted} is not what a load leaves there; a step "
+            "planted it, so treat it as an incident and remove that path alone: the "
+            f"rest of {folder} is loaded data (docs/operations/serving-state.md)"
+        )
+
+
 def unsafe_serving_file(path: Path) -> WarehouseError:
     return WarehouseError(
         f"unsafe serving file: {path.name}; only the worker writes this "
@@ -3899,22 +3964,31 @@ def refuse_unless_plain_files(top: Path) -> None:
     that deadline on a known plant. A step can swap a name after the check;
     docs/security/threat_model.md (B5) states the remaining availability limit.
     """
+    try:
+        plain = first_not_plain(top) is None
+    except OSError as error:
+        raise WarehouseError(f"{top.name} could not be read") from error
+    if not plain:
+        raise WarehouseError(f"{top.name} holds something other than regular files")
+
+
+def first_not_plain(top: Path) -> Path | None:
+    """The first path that is neither a folder nor a regular file: top itself, or one
+    under it."""
 
     def unlistable(error: OSError) -> None:
         # os.walk skips a folder it cannot list unless told otherwise, and a step can
         # make one that DuckDB can still pass through to a FIFO or a link inside.
         raise error
 
-    try:
-        plain = stat.S_ISDIR(top.lstat().st_mode) and all(
-            stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)
-            for root, folders, files in os.walk(top, onerror=unlistable)
-            for info in (os.lstat(Path(root) / name) for name in (*folders, *files))
-        )
-    except OSError as error:
-        raise WarehouseError(f"{top.name} could not be read") from error
-    if not plain:
-        raise WarehouseError(f"{top.name} holds something other than regular files")
+    if not stat.S_ISDIR(top.lstat().st_mode):
+        return top
+    for root, folders, files in os.walk(top, onerror=unlistable):
+        for name in (*folders, *files):
+            mode = os.lstat(Path(root) / name).st_mode
+            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                return Path(root) / name
+    return None
 
 
 def read_marts(manifest_path: Path) -> dict[str, list[tuple[str, str]]]:

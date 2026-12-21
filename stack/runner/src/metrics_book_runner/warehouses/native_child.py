@@ -182,6 +182,10 @@ def main(configuration: list[str]) -> None:
                                 ).fetchall()
                                 if kind != "table" or name not in listed
                             ]
+                    elif operation == "raw_lake_settle":
+                        warehouse._refuse_unsafe_build_paths()
+                        warehouse.raw_lake.settle()
+                        result = None
                     elif operation == "raw_lake_drop":
                         warehouse._refuse_unsafe_build_paths()
                         warehouse.raw_lake.drop(args[0])

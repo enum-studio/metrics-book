@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import duckdb
 from psycopg.sql import SQL, Identifier
 
+from metrics_book.output.codes import LAKE_CATALOG_MISSING
 from metrics_book_runner.disk_floor import FloorWatch, build_floor_bytes
 from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
@@ -40,6 +41,10 @@ ALIAS = raw_lake_step.ALIAS
 STEP = "lake_raw_copy"
 STEP_TIMEOUT_SECONDS = 4 * 3600
 DROP = f"drop schema if exists {ALIAS}."
+# What a load or a copy that was stopped leaves beside the catalog.
+LEFTOVERS = frozenset(
+    {f"{raw_lake_step.CATALOG}.wal", raw_lake_step.NEW_CATALOG, raw_lake_step.SPILL}
+)
 # A night before the week is full, so a build that starts a little earlier than
 # last week's does not wait a day more.
 COPY_AFTER = timedelta(days=6, hours=12)
@@ -60,9 +65,39 @@ class RawLake:
         error: to call it missing would skip the upkeep without a word."""
         try:
             os.lstat(self.catalog)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             return False
         return True
+
+    def refuse_lost_catalog(self) -> None:
+        """Stops when the data is there and the catalog is not. A load would make
+        an empty lake, find no place to go on from, and read every source from its
+        start."""
+        if self.exists() or not raw_lake_step.holds_data(self.folder):
+            return
+        raise WarehouseRefusal(
+            LAKE_CATALOG_MISSING,
+            field="raw_lake",
+            value=str(self.catalog),
+            rule="The raw lake's data files are there and its catalog is not. "
+            "Nothing was removed and no source was read.",
+            suggestion="Put the catalog back from where it was moved or from an "
+            "image of the server. Without it the data cannot be read: to load every "
+            "source of the lake from its start, first check what that costs the "
+            "source, then remove the whole raw_lake folder "
+            "(docs/operations/serving-state.md).",
+        )
+
+    def has_leftovers(self) -> bool:
+        """Whether `settle` has something to do, by the names in the folder."""
+        if not self.exists():
+            return False
+        names = {child.name for child in self.folder.iterdir()}
+        data = [name for name in names if raw_lake_step.DATA.fullmatch(name)]
+        return len(data) > 1 or not names.isdisjoint(LEFTOVERS)
+
+    def settle(self) -> None:
+        raw_lake_step.settle(self.folder, lake.extension_directory(), {})
 
     def attachment(self, scratch: Path | None = None) -> dict[str, object]:
         """How dbt attaches it: its sources are read there and nothing is built.
@@ -148,9 +183,15 @@ def loaded_schemas(connection: duckdb.DuckDBPyConnection) -> frozenset[str]:
     )
 
 
-def raw_lake(build_path: Path, marts_lake: Path) -> RawLake:
+def raw_lake(build_path: Path) -> RawLake:
     """The raw lake's folder, which follows the build file and has no setting."""
-    folder = build_path.parent / FOLDER
+    return RawLake(build_path.parent / FOLDER)
+
+
+def refuse_shared_place(place: RawLake, marts_lake: Path) -> None:
+    """Asked only of a project with a raw lake: another may keep what it likes in a
+    folder of this name."""
+    folder = place.folder
     others = {"LAKE_URI": marts_lake} | {
         name: local_file_uri(name)
         for name in lake.PROTECTED_LOCATIONS
@@ -163,7 +204,6 @@ def raw_lake(build_path: Path, marts_lake: Path) -> RawLake:
                 f"{name} may not equal, contain or sit inside {folder}, where "
                 "the raw lake is.",
             )
-    return RawLake(folder)
 
 
 def destination(
@@ -177,6 +217,7 @@ def destination(
     from dlt.destinations.impl.ducklake.configuration import DuckLakeCredentials
 
     extension = lake.extension_directory()
+    place.refuse_lost_catalog()
     try:
         if not place.exists():
             raw_lake_step.create(place.folder, extension)
@@ -187,8 +228,10 @@ def destination(
             field="raw_lake",
             value=str(place.folder),
             rule=f"The raw lake could not be opened: {refused.message.rstrip('.')}.",
-            suggestion="Ask a person to check the raw lake's folder beside the "
-            "build file; mb ops doctor says whether its last copy worked.",
+            suggestion="The catalog holds the full path of its data: if the build "
+            "folder was moved, move it back (docs/standards/pipelines.md). Otherwise "
+            "ask a person to check the raw_lake folder beside the build file; mb ops "
+            "doctor says whether its last copy worked.",
         ) from None
     credentials = DuckLakeCredentials(
         ALIAS, catalog=f"duckdb:///{place.catalog}", storage=data.as_uri()
@@ -230,16 +273,23 @@ def copy_is_due(context: "JobContext") -> bool:
 
 
 def copy_weekly(
-    place: RawLake, context: "JobContext", *, threads: int, memory_limit: str
-) -> None:
-    """Copies the raw lake when a load has made one and the week is over.
+    place: RawLake,
+    context: "JobContext",
+    *,
+    threads: int,
+    memory_limit: str,
+    build_bytes: int,
+) -> bool:
+    """Copies the raw lake when a load has made one and the week is over, and leaves
+    build_bytes free for the build. False when the copy failed.
 
-    A copy that fails leaves the lake as it was, so the build goes on with it.
-    The step is recorded as failed and `mb ops doctor` says what is missed."""
+    A copy that fails leaves the lake as it was, so the build goes on with it, once
+    the caller has cleared what the copy wrote. The step is recorded as failed and
+    `mb ops doctor` says what is missed."""
     from metrics_book_runner.context import StepFailed
 
     if not place.exists() or not copy_is_due(context):
-        return
+        return True
     floor = build_floor_bytes()
     try:
         context.run_watched_step(
@@ -253,7 +303,7 @@ def copy_weekly(
                 lake.extension_directory(),
                 memory_limit,
                 str(threads),
-                str(floor),
+                str(floor + build_bytes),
             ],
             {},
             timeout_seconds=STEP_TIMEOUT_SECONDS,
@@ -266,3 +316,5 @@ def copy_weekly(
             "a copy works.",
             file=sys.stderr,
         )
+        return False
+    return True

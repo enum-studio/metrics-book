@@ -172,6 +172,8 @@ def run(context: JobContext) -> None:
         settings = {
             package: load_pipeline_settings(root, package) for package in packages
         }
+        if any(setting.store == LAKE_STORE for setting in settings.values()):
+            context.warehouse.refuse_unsafe_raw_lake()
         definitions = published_types(root)
         if definitions:
             packages.append("records")

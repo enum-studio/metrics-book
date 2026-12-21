@@ -7,9 +7,9 @@ catalog. So this step copies the rows that are still there into a new, empty
 lake, compares the two, and puts the new catalog in the old one's place.
 
 A catalog names its own data folder, so the switch is one rename of one file. A
-run that dies before it leaves the old lake as it was, and what it had written is
-removed by the next run. The old data folder stays until the next copy, for a
-reader that has it open.
+run that dies before it leaves the old lake as it was. What it had written, and the
+data folder of the lake before a copy, go with `settle`, which every load and build
+starts with. Until then the old folder is there for a reader that has it open.
 
 The old catalog is attached read only from the first row to the rename: DuckDB's
 lock on the file then keeps every writer out. The loads hold the same build lock
@@ -18,7 +18,7 @@ as this step, so none is waiting.
 Only stdlib and duckdb are imported, so nothing the project ships can change
 what runs here.
 
-argv: `<folder> <extension dir> <memory> <threads> <floor bytes>`.
+argv: `<folder> <extension dir> <memory> <threads> <bytes to leave free>`.
 """
 
 import os
@@ -39,6 +39,7 @@ ALIAS = "raw_lake"
 FRESH = "fresh"
 CATALOG = "raw_lake.ducklake"
 NEW_CATALOG = f"{CATALOG}.new"
+SPILL = "spill"
 # The data folder is named after the moment it was made.
 DATA = re.compile(r"data-[0-9]{8}T[0-9]{12}Z")
 COMPRESSION = "zstd"
@@ -47,6 +48,7 @@ TRANSFORMS = frozenset({"year", "month", "day", "hour"})
 BUCKET = re.compile(r"bucket\(([0-9]+)\)", re.ASCII)
 OPTION_REFUSED = "lake.option_refused"
 COPY_DIFFERS = "lake.copy_differs"
+CATALOG_MISSING = "lake.catalog_missing"
 
 # What DuckLake writes about files and versions. A copy has its own.
 OWN_TO_EACH = frozenset(
@@ -241,10 +243,32 @@ def new_data(folder: Path) -> Path:
     return folder / f"data-{datetime.now(UTC):%Y%m%dT%H%M%S%f}Z"
 
 
+def holds_data(folder: Path) -> bool:
+    """Whether a data folder holds a file. One that cannot be listed is an error,
+    never an empty one."""
+
+    def unlistable(error: OSError) -> None:
+        raise error
+
+    try:
+        children = list(folder.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return any(
+        files
+        for child in children
+        if DATA.fullmatch(child.name)
+        for _, _, files in os.walk(child, onerror=unlistable)
+    )
+
+
 def create(folder: Path, extension: str) -> None:
     """The lake of the first load into it. The catalog takes its name last, so a
-    load that dies here leaves none."""
+    load that dies here leaves none, and no row: rows come after the catalog. So
+    data without a catalog is a lake that lost it, and is never cleared away."""
     folder.mkdir(mode=0o750, parents=True, exist_ok=True)
+    if holds_data(folder):
+        refuse(CATALOG_MISSING, f"{folder} holds data files and no {CATALOG}")
     clear(folder, keep=None)
     connection = connect(extension, {})
     try:
@@ -287,10 +311,26 @@ def clear(folder: Path, keep: Path | None) -> None:
     """Removes what a copy that died left, and the data of older lakes."""
     for leftover in (NEW_CATALOG, f"{NEW_CATALOG}.wal"):
         (folder / leftover).unlink(missing_ok=True)
-    shutil.rmtree(folder / "spill", ignore_errors=True)
+    shutil.rmtree(folder / SPILL, ignore_errors=True)
     for child in folder.iterdir():
         if child != keep and DATA.fullmatch(child.name):
             shutil.rmtree(child)
+
+
+def settle(folder: Path, extension: str, settings: dict[str, Any]) -> None:
+    """Leaves the lake and nothing beside it: no part of a copy that was stopped, and
+    not the lake before the last copy. The caller holds the build lock, and a reader
+    that started before a copy ended has long met its deadline.
+
+    The room comes back before anything is written, for the disk may be full. The
+    catalog is then opened for writing, which takes a write-ahead log a load left into
+    it, and refuses when anyone else has it open."""
+    clear(folder, keep=current_data(folder, extension))
+    connection = connect(extension, settings)
+    try:
+        attach(connection, folder / CATALOG, ALIAS)
+    finally:
+        connection.close()
 
 
 def refuse_what_a_copy_would_lose(catalog: Path, extension: str) -> None:
@@ -367,16 +407,17 @@ def live_bytes(connection: Any) -> int:
     return int(connection.execute(live_bytes_statement(ALIAS)).fetchone()[0])
 
 
-def refuse_without_room(folder: Path, needed: int, floor: int) -> None:
-    """A copy stands beside the lake it was made from."""
+def refuse_without_room(folder: Path, needed: int, kept: int) -> None:
+    """A copy stands beside the lake it was made from, and leaves `kept` free: the
+    floor, and what the build after it may write."""
     stats = os.statvfs(folder)
     free = stats.f_bavail * stats.f_frsize
-    if free < needed + floor:
+    if free < needed + kept:
         refuse(
             "build.disk_floor",
-            f"a copy of the raw lake needs {needed} bytes above the floor of "
-            f"{floor}; {free} are free. Free disk on the host or give the volume "
-            "more.",
+            f"a copy of the raw lake needs {needed} more bytes and must leave "
+            f"{kept} for the floor and the build after it; {free} are free. Free "
+            "disk on the host or give the volume more.",
         )
 
 
@@ -419,7 +460,8 @@ def take_the_name(folder: Path) -> None:
 
 
 def copy(arguments: list[str]) -> None:
-    given, extension, memory, threads, floor = arguments
+    given, extension, memory, threads, left_free = arguments
+    kept = int(left_free)
     folder = Path(given)
     os.umask(0o027)
     for suffix in ("", ".wal"):
@@ -427,25 +469,19 @@ def copy(arguments: list[str]) -> None:
     settings = {
         "memory_limit": memory,
         "threads": int(threads),
-        "temp_directory": str(folder / "spill"),
+        "temp_directory": str(folder / SPILL),
         # A copy keeps no order, and holding one costs the memory of a table.
         "preserve_insertion_order": False,
     }
     started = time.monotonic()
-    # Opened for writing once: that takes a write-ahead log a load left into the
-    # catalog, and refuses when anyone else has it open.
-    connection = connect(extension, settings)
-    attach(connection, folder / CATALOG, ALIAS)
-    old = data_folder(connection, folder)
-    connection.close()
-    clear(folder, keep=old)
+    settle(folder, extension, settings)
     refuse_what_a_copy_would_lose(folder / CATALOG, extension)
 
     connection = connect(extension, settings)
     attach(connection, folder / CATALOG, ALIAS, "read_only")
     before = described(connection, ALIAS)
     needed = live_bytes(connection)
-    refuse_without_room(folder, needed, int(floor))
+    refuse_without_room(folder, needed, kept)
     data = new_data(folder)
     make(connection, folder / NEW_CATALOG, data, FRESH)
     connection.execute(folders_statement(folder, extension))
@@ -471,9 +507,11 @@ def copy(arguments: list[str]) -> None:
     connection.execute("detach fresh")
     os.chmod(folder / NEW_CATALOG, stat.S_IMODE(os.lstat(folder / CATALOG).st_mode))
     keep_on_disk(folder, data)
+    shutil.rmtree(folder / SPILL, ignore_errors=True)
+    # A copy may take more than the lake it was made from. Both stand here now.
+    refuse_without_room(folder, 0, kept)
     take_the_name(folder)
     connection.close()
-    shutil.rmtree(folder / "spill", ignore_errors=True)
     print(
         f"raw lake copied: {len(before['table'])} tables, {rows} rows, "
         f"{needed} bytes, {time.monotonic() - started:.0f} seconds",

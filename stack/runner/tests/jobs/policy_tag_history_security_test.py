@@ -66,13 +66,22 @@ class History:
         )
         return context.run_id
 
-    def end(self, error: str, commit: str, loaded: str = "") -> None:
+    def end(
+        self, error: str, commit: str, loaded: str = "", *, copy_failed: bool = False
+    ) -> None:
         """A chain that left no build step."""
         run = self.start(commit)
         if loaded:
             self.step("shop", "dlt_pipeline")
             self.context.connection.execute(
                 "update run_step set status = %s where run_id = %s", (loaded, run)
+            )
+        if copy_failed:
+            self.step("lake_raw_copy", "dbt_build")
+            self.context.connection.execute(
+                "update run_step set status = 'failed' where run_id = %s "
+                "and name = 'lake_raw_copy'",
+                (run,),
             )
         records.finish_run(
             self.context.connection, run, "failed", error, release_locks=False
@@ -330,6 +339,10 @@ def test_a_build_without_a_record_counts_for_a_table_it_may_have_left(
     # One that loaded and then failed with no failed step had reached dbt.
     history.build(kept=())
     history.end("cannot save the step", other, loaded="passed")
+    assert unknown(history.found(), STAGING)
+    # So had one whose raw lake was not copied: the build goes on after that.
+    history.build(kept=())
+    history.end("cannot save the step", other, loaded="passed", copy_failed=True)
     assert unknown(history.found(), STAGING)
     history.build(kept=())
     history.end("load failed", other, loaded="failed")

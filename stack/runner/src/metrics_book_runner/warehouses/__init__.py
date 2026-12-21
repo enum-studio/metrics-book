@@ -242,6 +242,11 @@ class Warehouse(Protocol):
         without a raw lake refuses."""
         ...
 
+    def refuse_unsafe_raw_lake(self) -> None:
+        """Asked before anything loads, when a pipeline has `store: lake`. Refuses
+        when the raw lake cannot take a load."""
+        ...
+
     def refuse_moved_raw(self, schema: str, *, in_lake: bool) -> None:
         """Refuses a load whose tables are already in the warehouse's other
         store, so one raw schema is never in two places."""

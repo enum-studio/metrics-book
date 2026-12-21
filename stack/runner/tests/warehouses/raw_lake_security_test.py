@@ -1,6 +1,7 @@
 """What a step may have left in the raw lake, and who may open it (B5)."""
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -115,7 +116,8 @@ def test_a_planted_link_or_fifo_is_refused_before_anything_opens_it(
     else:
         os.mkfifo(planted)
 
-    with pytest.raises(WarehouseError):
+    # The path alone: whoever removes the folder it is in loses every load.
+    with pytest.raises(WarehouseError, match=f"{re.escape(str(planted))} is not what"):
         loaded.refuse_unsafe_build_file()
     with pytest.raises(WarehouseError):
         loaded.refuse_moved_raw("raw_other", in_lake=False)

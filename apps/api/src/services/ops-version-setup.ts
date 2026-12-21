@@ -32,6 +32,8 @@ export type SetupRequest = { job: string; requested_at: Date };
  * run.error never leaves the database: it can quote a value. Only its leading
  * code or exception name does, such as PublishError, and the one fixed
  * sentence records.py writes for a run whose runner is gone.
+ *
+ * A raw lake's weekly copy that failed did not fail its run (raw_lake.py).
  */
 const RUNS = `select id,job,status,started_at,finished_at,
   ${RUNNER_GONE} as abandoned,
@@ -39,7 +41,7 @@ const RUNS = `select id,job,status,started_at,finished_at,
     else substring(error from '^([A-Za-z][A-Za-z0-9_.]{0,79})(?::|$)') end as error,
   case when status='failed' then (
     select name from run_step where run_id=r.id and run_step.status='failed'
-      and name not like 'source_proof:%'
+      and name not like 'source_proof:%' and name <> 'lake_raw_copy'
     order by kind in ('dbt_build','dlt_pipeline'),started_at,id limit 1
   ) end as step
 from (

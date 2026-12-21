@@ -1,17 +1,22 @@
 """Raw tables in a DuckLake of their own (docs/specs/2026-12-18-raw-lake.md)."""
 
 import os
+import signal
+import subprocess
+import sys
 import tempfile
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import dlt
 import duckdb
 import pytest
 import yaml
 from dlt.pipeline.exceptions import PipelineStepFailed
-from lake_support import Step, StepFailedError, prepare
+from lake_support import Step, StepFailedError, built_lake, orders, prepare
 from raw_lake_support import (
     HARD_DELETE,
     MERGE,
@@ -32,8 +37,14 @@ from testkit.dbt import run_dbt
 from metrics_book.output import codes
 from metrics_book.project import load_project
 from metrics_book.project.warehouse_drops import DropEntry
-from metrics_book_runner.context import BASE_STEP_ENVIRONMENT, JobContext
+from metrics_book_runner import disk_floor
+from metrics_book_runner.context import (
+    BASE_STEP_ENVIRONMENT,
+    JobContext,
+    StepFailed,
+)
 from metrics_book_runner.jobs import find_job
+from metrics_book_runner.refusals import StepRefusal
 from metrics_book_runner.warehouses import (
     WarehouseRefusal,
     lake,
@@ -467,13 +478,18 @@ def source():
 """
 
 
-def test_the_load_job_fills_both_stores_and_goes_on_from_its_place_after_a_copy(
+Night = Callable[[int], None]
+ASKED = "select asked_from, count(*), max(number) from {} group by 1 order by 1"
+
+
+@pytest.fixture
+def night(
     duckdb_warehouse: DuckdbWarehouse,
     context: JobContext,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Through the job, so each child has the environment the runner gives it. Read
-    again from the start, a load would ask a live source for everything."""
+) -> Night:
+    """The load job, so each child has the environment the runner gives it, over a
+    pipeline for each store whose source holds the numbers up to the one given."""
     warehouse = duckdb_warehouse
     root = context.project.root
     stack = yaml.safe_load((root / "stack.yml").read_text())
@@ -503,24 +519,242 @@ def test_the_load_job_fills_both_stores_and_goes_on_from_its_place_after_a_copy(
             monkeypatch.setenv(f"SOURCES__{package}__UPTO", str(upto))
         find_job("load", root)(job)
 
+    return night
+
+
+def test_the_load_job_fills_both_stores_and_goes_on_from_its_place_after_a_copy(
+    duckdb_warehouse: DuckdbWarehouse, night: Night
+) -> None:
+    """Read again from the start, a load would ask a live source for everything."""
+    warehouse = duckdb_warehouse
     night(10)
     place = "select state, version from raw_lake.raw_shop._dlt_pipeline_state"
     before = lake_rows(warehouse, place)
     copy(warehouse)
     assert lake_rows(warehouse, place) == before
+    assert len(data_folders(warehouse)) == 2
     night(20)
 
-    asked = "select asked_from, count(*), max(number) from {} group by 1 order by 1"
+    # The load gave back the room of the lake before the copy.
+    assert len(data_folders(warehouse)) == 1
     expected = [(0, 10, 10), (10, 10, 20)]
-    assert lake_rows(warehouse, asked.format("raw_lake.raw_shop.visits")) == expected
+    assert lake_rows(warehouse, ASKED.format("raw_lake.raw_shop.visits")) == expected
     # The other pipeline loads into the build file, beside the lake.
     with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
-        assert connection.execute(asked.format("raw_till.visits")).fetchall() == (
+        assert connection.execute(ASKED.format("raw_till.visits")).fetchall() == (
             expected
         )
         assert connection.execute(
             "select count(*) from duckdb_schemas() where schema_name = 'raw_shop'"
         ).fetchall() == [(0,)]
+
+
+def data_folders(warehouse: DuckdbWarehouse) -> list[str]:
+    return sorted(
+        path.name
+        for path in warehouse.raw_lake.folder.iterdir()
+        if raw_lake_step.DATA.fullmatch(path.name)
+    )
+
+
+def test_data_without_its_catalog_is_kept_and_its_source_is_not_read_again(
+    duckdb_warehouse: DuckdbWarehouse, night: Night, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    place = warehouse.raw_lake
+    night(10)
+    files, moved = data_files(warehouse), tmp_path / "moved.ducklake"
+    place.catalog.rename(moved)
+
+    with pytest.raises(WarehouseRefusal, match=str(place.catalog)) as refused:
+        night(20)
+    assert refused.value.code == codes.LAKE_CATALOG_MISSING
+    # A build reads the lake as well, and the load child may be the one to find out.
+    for refuses in (warehouse.refuse_unsafe_build_file, warehouse.dlt_lake_destination):
+        with pytest.raises(WarehouseRefusal, match=codes.LAKE_CATALOG_MISSING):
+            refuses()
+    with pytest.raises(raw_lake_step.Refused, match=codes.LAKE_CATALOG_MISSING):
+        raw_lake_step.create(place.folder, lake.extension_directory())
+    warehouse.clear_stale_build()
+
+    assert data_files(warehouse) == files
+    # Refused before the first package, so the other one did not load either.
+    with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
+        assert connection.execute(ASKED.format("raw_till.visits")).fetchall() == [
+            (0, 10, 10)
+        ]
+    moved.rename(place.catalog)
+    night(20)
+    assert lake_rows(warehouse, ASKED.format("raw_lake.raw_shop.visits")) == [
+        (0, 10, 10),
+        (10, 10, 20),
+    ]
+
+
+def test_a_first_load_killed_before_the_catalog_had_its_name_starts_again(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    folder = duckdb_warehouse.raw_lake.folder
+    raw_lake_step.create(folder, lake.extension_directory())
+    (folder / raw_lake_step.CATALOG).rename(folder / raw_lake_step.NEW_CATALOG)
+
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+
+    assert lake_rows(duckdb_warehouse, VERSIONS) == [(1, 1)]
+    assert len(data_folders(duckdb_warehouse)) == 1
+
+
+SLOW = (
+    "import time\nfill = step.fill\ndef slow(connection, parts):\n"
+    "    fill(connection, parts)\n    time.sleep(120)\nstep.fill = slow"
+)
+
+
+def full_while_two_lakes_stand(
+    warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk with room for one lake: a second one beside it takes the last byte."""
+
+    def free(_: object) -> int:
+        holding = [
+            name
+            for name in data_folders(warehouse)
+            if any((warehouse.raw_lake.folder / name).rglob("*.parquet"))
+        ]
+        return 0 if len(holding) > 1 else 2**40
+
+    monkeypatch.setattr(disk_floor, "free_bytes", free)
+
+
+def test_a_copy_stopped_by_the_floor_gives_its_room_back_to_the_build(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(n, 1) for n in range(300)], "append")
+    before = contents(warehouse)
+    script = tmp_path / "slow_copy.py"
+    script.write_text(broken_step(warehouse, SLOW)[3])
+    monkeypatch.setattr(raw_lake_step, "__file__", str(script))
+    full_while_two_lakes_stand(warehouse, monkeypatch)
+
+    assert prepare(warehouse).steps == [raw_lake.STEP, "lake_prepare"]
+
+    assert "the raw lake was not copied (StepRefusal)" in capsys.readouterr().err
+    disk_floor.refuse_if_below(warehouse.raw_lake.folder, 1)
+    left = {path.name for path in warehouse.raw_lake.folder.iterdir()}
+    assert left == {raw_lake_step.CATALOG, *data_folders(warehouse)}
+    assert contents(warehouse) == before
+
+
+def test_a_load_clears_a_stopped_copy_before_it_asks_for_room(
+    duckdb_warehouse: DuckdbWarehouse, night: Night, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The runner was stopped with the copy, so nothing cleared what it wrote."""
+    warehouse = duckdb_warehouse
+    night(10)
+    with pytest.raises(StepFailedError, match="exited -9"):
+        Step().run_step(
+            "copy", "dbt_build", broken_step(warehouse, "step.keep_on_disk = kill")
+        )
+    full_while_two_lakes_stand(warehouse, monkeypatch)
+    with pytest.raises(StepRefusal):
+        disk_floor.refuse_if_below(warehouse.raw_lake.folder, 1)
+
+    night(20)
+
+    assert len(data_folders(warehouse)) == 1
+    assert lake_rows(warehouse, ASKED.format("raw_lake.raw_shop.visits")) == [
+        (0, 10, 10),
+        (10, 10, 20),
+    ]
+
+
+# Rows that are committed and still in the write-ahead log, and some that are not.
+KILLED_LOAD = """
+import os, signal, sys
+from pathlib import Path
+from metrics_book_runner.warehouses import raw_lake_step as step
+connection = step.connect(sys.argv[2], {})
+step.attach(connection, Path(sys.argv[1]), step.ALIAS)
+insert = "insert into raw_lake.raw_shop.documents by name select 'k' || n as id from "
+connection.execute(insert + "range(500) as r(n)")
+connection.execute("begin")
+connection.execute(insert + "range(500, 900) as r(n)")
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
+def test_a_load_killed_while_it_writes_leaves_a_lake_everyone_can_read(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    load(warehouse, tmp_path, [document(n, 1) for n in range(300)], "append")
+    build_view(warehouse, "stg_docs", "select id from raw_lake.raw_shop.documents")
+    catalog_file = str(warehouse.raw_lake.catalog)
+    command = [sys.executable, "-c", KILLED_LOAD, catalog_file]
+    killed = subprocess.run([*command, lake.extension_directory()], check=False)
+    assert killed.returncode == -signal.SIGKILL
+    log = Path(f"{catalog_file}.wal")
+    assert log.stat().st_size > 0
+    count = "select count(*) from raw_lake.raw_shop.documents"
+
+    # Read only, as dbt and a preview open it before the next load or build.
+    assert lake_rows(warehouse, count) == [(800,)]
+    views = {"view": relation("stg_docs", "staging", raw=False)}
+    assert "k0" in str(warehouse.read_model_previews(views)) or "d0" in str(
+        warehouse.read_model_previews(views)
+    )
+    assert log.exists()
+
+    warehouse.clear_stale_build()
+    assert not log.exists()
+    assert lake_rows(warehouse, count) == [(800,)]
+    load(warehouse, tmp_path, [document(n, 2) for n in range(10)], MERGE)
+    assert lake_rows(warehouse, count) == [(800,)]
+
+
+READER = """
+import sys
+from pathlib import Path
+from metrics_book_runner.warehouses import raw_lake_step as step
+connection = step.connect(sys.argv[2], {})
+step.attach(connection, Path(sys.argv[1]), step.ALIAS, "read_only")
+print(connection.execute("select count(*) from raw_lake.raw_shop.visits").fetchone()[0],
+      flush=True)
+sys.stdin.read()
+"""
+
+
+def test_a_load_that_meets_a_reader_changes_nothing_and_the_next_goes_on(
+    duckdb_warehouse: DuckdbWarehouse, night: Night
+) -> None:
+    """The build lock keeps the runner's own previews and loads apart. This is a
+    reader that is there all the same, such as a person's on the host."""
+    warehouse = duckdb_warehouse
+    night(10)
+    before = contents(warehouse)
+    catalog_file = str(warehouse.raw_lake.catalog)
+    with subprocess.Popen(
+        [sys.executable, "-c", READER, catalog_file, lake.extension_directory()],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as reader:
+        assert reader.stdout is not None
+        assert reader.stdout.readline() == "10\n"
+        with pytest.raises(StepFailed, match="shop"):
+            night(20)
+        assert contents(warehouse) == before
+        reader.communicate("")
+
+    night(20)
+    assert lake_rows(warehouse, ASKED.format("raw_lake.raw_shop.visits")) == [
+        (0, 10, 10),
+        (10, 10, 20),
+    ]
 
 
 def test_a_load_into_the_lake_spills_to_the_packages_scratch(
@@ -594,6 +828,23 @@ def test_a_build_goes_on_when_the_copy_fails(
     assert contents(duckdb_warehouse) == before
 
 
+def test_a_deleted_row_is_off_the_disk_with_the_first_build_after_a_copy(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    warehouse = duckdb_warehouse
+    rows = [document(n, 1, note=f"note-{n:04d}-end") for n in range(400)]
+    load(warehouse, tmp_path, rows, "append")
+    gone = [document(0, 1, note="note-5", gone=True)]
+    load(warehouse, tmp_path, gone, UPSERT, columns=HARD_DELETE)
+    copy(warehouse)
+    assert holds(warehouse, "note-0000-end")
+
+    prepare(warehouse, Step(last_copy=datetime.now(UTC)))
+
+    assert not holds(warehouse, "note-0000-end")
+    assert holds(warehouse, "note-0001-end")
+
+
 def test_a_deleted_row_is_off_the_disk_after_two_copies(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:
@@ -649,6 +900,78 @@ def test_a_copy_without_room_stops_before_it_writes(
         copy(duckdb_warehouse, floor=2**62)
 
     assert data_files(duckdb_warehouse) == files
+
+
+def test_a_copy_that_took_more_than_its_room_is_not_taken(
+    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(duckdb_warehouse, tmp_path, [document(n, 1) for n in range(50)], "append")
+    before = duckdb_warehouse.raw_lake.catalog.stat().st_ino
+    # Room enough when the copy starts, and none left once it is written.
+    change = (
+        "room = step.refuse_without_room\n"
+        "step.refuse_without_room = lambda folder, needed, kept: "
+        "room(folder, needed, 0 if needed else 2**62)"
+    )
+
+    with pytest.raises(StepFailedError, match=r"build\.disk_floor"):
+        Step().run_step("copy", "dbt_build", broken_step(duckdb_warehouse, change))
+
+    assert duckdb_warehouse.raw_lake.catalog.stat().st_ino == before
+
+
+def test_a_copy_leaves_room_for_the_build_after_it(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warehouse = duckdb_warehouse
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "1000")
+    asked: list[int] = []
+
+    class Asked(Step):
+        def run_watched_step(
+            self, name: str, kind: str, argv: Sequence[str], *more: Any, **named: Any
+        ) -> None:
+            if name == raw_lake.STEP:
+                asked.append(int(argv[-1]) - 1000)
+            super().run_watched_step(name, kind, argv, *more, **named)
+
+    load(warehouse, tmp_path, [document(n, 1) for n in range(300)], "append")
+    raw = sum(p.stat().st_size for p in warehouse.raw_lake.folder.rglob("*.*ke*"))
+    prepare(warehouse, Asked())
+    # Nothing is built yet, so what the build reads says how much it may write.
+    assert asked[0] >= raw > 0
+
+    built_lake(warehouse, orders(7))
+    with duckdb.connect(str(warehouse.build_path)) as connection:
+        connection.execute("create table t as select n from range(200000) as r(n)")
+    marts = sum(p.stat().st_size for p in warehouse.lake.folder.rglob("*.parquet"))
+    prepare(warehouse, Asked())
+    assert marts > 0
+    assert asked[1] >= warehouse.build_path.stat().st_size + marts
+
+
+@pytest.mark.parametrize("name", ["MARTS_URI", "BACKUP_URI"])
+def test_a_project_without_a_raw_lake_keeps_its_own_folder_of_that_name(
+    duckdb_warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    folder = duckdb_warehouse.raw_lake.folder
+    folder.mkdir(parents=True)
+    (folder / "current").symlink_to(folder)
+    monkeypatch.setenv(name, folder.as_uri())
+    monkeypatch.setenv("LAKE_URI", (folder.parent / "lake").as_uri())
+
+    warehouse = DuckdbWarehouse(
+        build_path=duckdb_warehouse.build_path, marts=duckdb_warehouse.marts
+    )
+    warehouse.refuse_unsafe_build_file()
+    warehouse.clear_stale_build()
+
+    for refuses in (warehouse.refuse_unsafe_raw_lake, warehouse.dlt_lake_destination):
+        with pytest.raises(WarehouseRefusal, match=name) as refused:
+            refuses()
+        assert refused.value.code == codes.LAKE_LOCATION_REFUSED
 
 
 @pytest.mark.parametrize("built", [True, False])

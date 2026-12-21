@@ -133,6 +133,7 @@ and add a line under Changes. Do not delete the row.
 | `lake.setting_out_of_range` | current |
 | `lake.location_refused` | current |
 | `lake.option_refused` | current |
+| `lake.catalog_missing` | current |
 | `rollback_before_upgrade` | current |
 | `records.field_required` | current |
 | `records.field_type` | current |
@@ -1224,6 +1225,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   length is a warning: a run shows it shortened.
 - 2026-12-19: `policy_tags.unplaced_dimension` added, a warning. A dimension
   carries a `policy:` tag that sits on no column.
+- 2026-12-21: `lake.catalog_missing` added. A raw lake's data files are there and
+  its catalog is not. Loads and builds stop, nothing is removed, and no source is
+  read from its start.
 - 2026-12-18: `pipelines.source_database` and `pipelines.store_moved` added. A
   pipeline may set `store: lake` in its `pipeline.yml`. `mb check` refuses a dbt
   source whose `database` is not the store its pipeline loads into, and a load

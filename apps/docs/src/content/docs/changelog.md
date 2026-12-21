@@ -15,10 +15,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
   little each load. The build file never gives back the room of replaced rows, and the lake does.
   `lake_raw_copy` copies the lake into a new one once a week before that day's dbt build, so a
   deleted row is off the disk after at most two weeks. The copy needs free disk of the lake's own
-  size. `mb ops doctor` fails `raw_lake_copy` when the last copy failed or is over 8 days old. A
-  project that does not opt in works as before. New refusals: `pipelines.store_moved`, for a
-  package whose tables are already in the other store, and `pipelines.source_database`, for a
-  source that names the wrong database.
+  size, and leaves the build after it the room it may need. `mb ops doctor` fails `raw_lake_copy`
+  when the last copy failed or is over 8 days old. A project that does not opt in works as before.
+  An older core refuses `store`, so nothing loads after going back to one; the lake stays, and
+  loads go on from their place once you go forward again. New refusals: `pipelines.store_moved`,
+  for a package whose tables are already in the other store, `pipelines.source_database`, for a
+  source that names the wrong database, and `lake.catalog_missing`, for a lake whose catalog file
+  is gone: nothing is deleted and no source is read again.
 
 **Fixed**
 

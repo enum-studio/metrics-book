@@ -259,7 +259,8 @@ class Harness:
         in_lake: list[Any] = []
         in_build: list[Any] = []
         for source in manifest["sources"].values():
-            named = source.get("database") == RAW_LAKE_DATABASE
+            # DuckDB reads a database's name in any case, and so does mb check.
+            named = str(source.get("database")).casefold() == RAW_LAKE_DATABASE
             (in_lake if named else in_build).append(source)
         self._create_empty_tables(self.database, in_build)
         if in_lake:

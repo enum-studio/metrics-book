@@ -36,9 +36,10 @@ from testkit.postgres import Database, container_name, docker, start_database
 
 from metrics_book.project import Project, load_project
 from metrics_book.semantic_source import prepare_serving_source
+from metrics_book_runner import disk_floor
 from metrics_book_runner.cli import execute
 from metrics_book_runner.report import Outcome
-from metrics_book_runner.warehouses import load_warehouse, raw_lake
+from metrics_book_runner.warehouses import load_warehouse, raw_lake, raw_lake_step
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "incremental_chain"
@@ -439,7 +440,10 @@ def packages_loaded(warehouse: DuckdbWarehouse) -> tuple[list[str], list[str]]:
 
 
 def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
-    shop: Shop, request: pytest.FixtureRequest
+    shop: Shop,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """A pipeline with `store: lake` beside one that loads into the build file.
     Each chain is the runner's own, so every child gets its real environment."""
@@ -473,6 +477,67 @@ def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
         ).fetchall()
     # The first build copies a lake that was never copied. The next is a week on.
     assert copies == [("passed",)]
+
+    # The mart alone: what it reads is loaded and not built, so it stays.
+    step = "the mart alone"
+    before = clean_build(shop.lines.values())
+    shop.holds(Line("c2", "2026-01-08", "cy", "5.00", "2.00", "2026-01-09 01:00:00"))
+    runs.chain(step, select="fct_customer_days")
+    runs.check(step, before)
+
+    step = "no load"
+    loaded = clean_build(shop.lines.values())
+    shop.holds(Line("c3", "2026-01-06", "cy", "6.00", "2.00", "2026-01-09 02:00:00"))
+    runs.chain(step, skip_load=True)
+    runs.check(step, loaded)
+
+    # A week on the disk is full: the copy is stopped once it has written, and every
+    # step after it, and the next chain's load, must find the room it had taken.
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        connection.execute(
+            "update run_step set started_at = started_at - interval '8 days' "
+            "where name = %s",
+            (raw_lake.STEP,),
+        )
+    fill_the_disk_with_a_copy(warehouse, monkeypatch, tmp_path)
+    for step in ("a copy the floor stops", "the chain after it"):
+        runs.chain(step)
+        runs.check(step, clean_build(shop.lines.values()))
+        with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+            assert connection.execute(
+                "select status from run_step where name = %s order by started_at",
+                (raw_lake.STEP,),
+            ).fetchall() == [("passed",), ("failed",)], step
+        assert len(list(warehouse.raw_lake.folder.glob("data-*"))) == 1, step
+
+
+def fill_the_disk_with_a_copy(
+    warehouse: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A disk with room for one raw lake, and a copy that takes its time once it has
+    written its own."""
+    script = tmp_path / "slow_copy.py"
+    script.write_text(
+        "import importlib.util as loader, sys, time\n"
+        f"spec = loader.spec_from_file_location('step', {raw_lake_step.__file__!r})\n"
+        "step = loader.module_from_spec(spec)\n"
+        "spec.loader.exec_module(step)\n"
+        "fill = step.fill\n"
+        "def slow(*given):\n    fill(*given)\n    time.sleep(120)\n"
+        "step.fill = slow\n"
+        "step.main(sys.argv[1:])\n"
+    )
+
+    def free(_: object) -> int:
+        lakes = {
+            path.relative_to(warehouse.raw_lake.folder).parts[0]
+            for path in warehouse.raw_lake.folder.glob("data-*/**/*.parquet")
+        }
+        return 0 if len(lakes) > 1 else 2**40
+
+    monkeypatch.setattr(raw_lake_step, "__file__", str(script))
+    monkeypatch.setattr(disk_floor, "free_bytes", free)
+    monkeypatch.setenv(disk_floor.BUILD_DISK_FLOOR, "1")
 
 
 def test_people_read_what_a_clean_build_gives_after_every_other_kind_of_run(

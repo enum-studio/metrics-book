@@ -6830,13 +6830,19 @@ hold, on the same volume, written by the same identity.
 - **No half copy is served.** The new catalog takes the old one's name in one
   rename, after every table's rows, checksum, columns, partitions and settings
   were found equal (`lake.copy_differs`). A copy killed at any point leaves the old
-  lake, and the next copy removes what it left.
-- **The place is not configuration.** It follows the build file, and the folder is
-  refused when another store of the stack equals, holds or sits inside it. No
+  lake, and the next load or build removes what it left.
+- **What clears the folder never empties it.** Before each load and build, the step
+  identity's child removes the data folders the catalog does not name. Without a catalog
+  it removes nothing, and every load and build is refused (`lake.catalog_missing`):
+  a new lake there would delete the data and read each live source from its start. A
+  refusal for a planted file names that file, never the folder, as the thing to remove.
+- **The place is not configuration.** It follows the build file, and a pipeline with
+  `store: lake` is refused when another store of the stack equals, holds or sits inside
+  the folder. No
   `DESTINATION__DUCKLAKE__*` variable moves a load.
-- **Deleted rows leave the disk** after two weekly copies, at most two weeks when a
-  build runs daily, from the data files and from the catalog, which keeps the
-  smallest and largest text of each column. Until then a deleted row is on the
+- **Deleted rows leave the disk** with the first load or build after the next weekly
+  copy, at most two weeks when a build runs daily, from the data files and from the
+  catalog, which keeps the smallest and largest text of each column. Until then a deleted row is on the
   build volume, as it was in the build file, which never gave the room back.
   Unlike there, it can also still be read: a reader may open the previous data
   folder, and DuckLake reads an older version (`AT (VERSION => n)`), so a

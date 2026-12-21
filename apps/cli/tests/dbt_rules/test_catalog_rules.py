@@ -142,14 +142,15 @@ def test_missing_sources_need_declared_column_types(
     assert "declare the column with data_type in sources.yml" in str(error.value)
 
 
+@pytest.mark.parametrize("database", ["raw_lake", "RAW_LAKE"])
 def test_a_model_over_a_source_in_the_raw_lake_builds_without_one(
-    tmp_path: Path,
+    tmp_path: Path, database: str
 ) -> None:
     project = write_project(
         tmp_path / "acme",
         {
             "models/sources.yml": (
-                "sources:\n  - name: raw_shop\n    database: raw_lake\n    tables:\n"
+                f"sources:\n  - name: raw_shop\n    database: {database}\n    tables:\n"
                 "      - name: documents\n        columns:\n"
                 "          - {name: document, data_type: json}\n"
             ),

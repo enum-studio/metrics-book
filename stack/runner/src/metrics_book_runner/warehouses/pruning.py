@@ -218,6 +218,9 @@ class PruningWarehouse(ABC):
         return None
 
     def dlt_lake_destination(self, held_bytes: int = 0) -> Any:
+        self.refuse_unsafe_raw_lake()
+
+    def refuse_unsafe_raw_lake(self) -> None:
         raise WarehouseRefusal(
             PIPELINES_SETTINGS_INVALID,
             field="store",

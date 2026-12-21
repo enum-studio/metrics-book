@@ -317,15 +317,33 @@ build file never gives back the room of replaced rows, and the lake does. Leave
   it makes the table, so write it before the first load.
 - `lake_raw_copy` runs once a week, before that day's dbt build. It copies the
   lake into a new one, compares every table, and then puts the new one in the old
-  one's place. A row that was deleted or replaced is off the disk after two
-  copies, so after at most two weeks when a build runs daily. Old versions of the
-  data are gone with each copy: never plan to read an earlier state from the lake.
+  one's place. The next load or build removes the old one. A row that was deleted or
+  replaced is then off the disk: about a week after it, and at most two weeks when a
+  build runs daily. Old versions of the data are gone with each copy: never plan to
+  read an earlier state from the lake.
 - A copy that fails changes nothing and does not stop the build. The first build
   a day later tries again, and `mb ops doctor` says `raw_lake_copy` until one
   works: the two weeks then no longer hold.
-- The lake takes twice its size on the disk, for the older copy stays a week for
-  readers that have it open. A copy takes about a minute per GB. Past about 50 GB
-  the lake is the wrong place.
+- A copy needs room for a second lake, and leaves as much free as the build after it
+  may write: the build file and the marts' lake once more. Without that room it does
+  not start (`build.disk_floor`), and one that is stopped gives its room back. A copy
+  takes about a minute per GB. Past about 50 GB the lake is the wrong place.
+- Never remove `raw_lake.ducklake` alone. It says where every row is and where each
+  load goes on from. Without it every load and build is refused
+  (`lake.catalog_missing`) and nothing is deleted; `docs/operations/serving-state.md`
+  says what to do.
+- Keep the build file's path as the jobs container sees it (`warehouse.settings.path`).
+  The catalog holds the full path of its data, so a lake that was moved to another path
+  is refused (`lake.option_refused`): move it back. The volume itself may move to
+  another disk or server when it is mounted at the same path. A new path without the
+  `raw_lake` folder is a new lake, and each source is read from its start.
+- A core before the first one with `store` refuses the setting
+  (`pipelines.settings_invalid`), so after going back to one no pipeline loads. What is
+  published stays served, and the lake stays as it is. Go forward again, and each load
+  goes on from its place. If the project must load on the older core meanwhile, give
+  the package a new name without `store`, as for a move below: it reads its source from
+  the start into the build file. Never do that under the old name: with the schema in
+  both stores, the newer core refuses the package whatever `store` says.
 - The two weeks cover this disk. The nightly backup holds the app database and not
   the lake, but an image of the whole server that a host or a person makes holds a
   deleted row for as long as that image is kept.
@@ -341,7 +359,8 @@ build file never gives back the room of replaced rows, and the lake does. Leave
   start costs the source.
 - `warehouse_drops.yml` drops a schema of the lake like one of the build file. Name
   the whole schema: an entry that names single tables in the lake waits with
-  `prune_raw_lake`. The rows leave the disk with the next two copies.
+  `prune_raw_lake`. The rows leave the disk with the first load or build after the
+  next copy.
 
 ## Nested data
 
