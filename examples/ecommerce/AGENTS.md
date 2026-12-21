@@ -1,8 +1,14 @@
 # ecommerce_example
 
+## This project
+
+What an agent needs to know about this organisation's data goes here: its
+sources, the words it uses, who owns what. mb never changes this part.
+
 <!-- metrics-book:begin -->
-<!-- mb init wrote this managed block. Put this project's
-own rules below the end marker. -->
+<!-- mb init wrote this managed block. Keep this project's own
+rules outside the markers, above the block: Codex reads only the
+first 32 KiB of the combined files. -->
 
 ## Building on Metrics Book
 
@@ -200,12 +206,3 @@ Read the standard for the work before starting it. They are in
 4. A person reviews and merges. A merge to `main` deploys.
 
 <!-- metrics-book:end -->
-
-
-
-
-
-## This project
-
-What an agent needs to know about this organisation's data goes here: its
-sources, the words it uses, who owns what. mb never changes this part.

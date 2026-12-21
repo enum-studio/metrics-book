@@ -86,8 +86,9 @@ const agents: [string, string][] = [
 ];
 
 const block = `<span class="p">&lt;!-- metrics-book:begin --&gt;
-&lt;!-- mb init wrote this managed block. Put this project's
-own rules below the end marker. --&gt;</span>
+&lt;!-- mb init wrote this managed block. Keep this project's own
+rules outside the markers, above the block: Codex reads only the
+first 32 KiB of the combined files. --&gt;</span>
 
 ## Building on Metrics Book
 

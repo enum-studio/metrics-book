@@ -1,6 +1,7 @@
 <!-- metrics-book:begin -->
-<!-- mb init wrote this managed block. Put this project's
-own rules below the end marker. -->
+<!-- mb init wrote this managed block. Keep this project's own
+rules outside the markers, above the block: Codex reads only the
+first 32 KiB of the combined files. -->
 
 ## Building on Metrics Book
 

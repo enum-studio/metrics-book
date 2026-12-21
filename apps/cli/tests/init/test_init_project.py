@@ -477,18 +477,18 @@ def test_git_ignores_env_files_keys_and_duckdb_files(acme: Path) -> None:
     assert git(acme, "status", "--porcelain", "--", "secrets/jobs.enc.yaml")
 
 
-def test_agents_md_holds_the_managed_block_once_then_the_projects_part(
+def test_agents_md_holds_the_projects_part_then_the_managed_block_once(
     acme: Path,
 ) -> None:
     text = (acme / "AGENTS.md").read_text()
 
-    assert text.startswith(f"# acme\n\n{BEGIN}\n")
+    assert text.startswith("# acme\n\n## This project\n")
     assert text.count(BEGIN) == text.count(END) == 1
     assert managed_block() in text
     workflow = (acme / ".metrics_book/agents/workflow.md").read_text()
     assert ".metrics_book/state/check/progress-<UTC time>-<pid>.jsonl" in workflow
     assert "newest file is the latest run" in workflow
-    assert text.index(END) < text.index("## This project")
+    assert text.index("## This project") < text.index(BEGIN)
 
 
 def test_the_block_stays_short_and_points_to_each_topic_file_once(acme: Path) -> None:

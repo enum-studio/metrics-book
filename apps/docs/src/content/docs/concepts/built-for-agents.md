@@ -49,6 +49,8 @@ Each feature is described in two places an agent reads anyway: the managed block
 
 The managed block is short: the rules that always apply, and a table that says which topic file in `.metrics_book/agents/` to open before which work. Agents load `AGENTS.md` at the start of every session, and long instruction files cost context and are followed less closely, so the detail for pages, models, access, operations and the rest sits in those files, which mb writes and rewrites on `mb upgrade`.
 
+A new project's own part of `AGENTS.md` comes before the block, because Codex reads only the first 32 KiB of the combined agent files and would otherwise cut the part you wrote. `mb upgrade` replaces only what stands between the markers and never moves your text, so a project that wrote its part below the block keeps it there. To move it, cut it above `<!-- metrics-book:begin -->` yourself; nothing else changes.
+
 ## The same rules for Claude Code, Codex and Cursor
 
 A project made by `mb init` carries the instructions and settings for Claude Code, Codex and Cursor. All three read the same `AGENTS.md`; there is no `CLAUDE.md`. The agent proposes changes as pull requests, and a person merges them.

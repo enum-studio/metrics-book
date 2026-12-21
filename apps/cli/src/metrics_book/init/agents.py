@@ -1,4 +1,8 @@
-"""A project's AGENTS.md: one block mb manages, then the organisation's own.
+"""A project's AGENTS.md: the organisation's own part, then one block mb manages.
+
+The own part comes first because Codex reads only the first 32 KiB of the
+combined agent files. `with_managed_block` keeps whatever stands outside the
+markers, so a project whose own part is below the block keeps it there.
 
 The block, in assets/project/agents_managed_block.md, holds the rules that
 always apply and points to the standards in `.metrics_book/standards/` and to
@@ -41,7 +45,7 @@ def all_guidance() -> str:
 
 
 def agents_md(name: str) -> str:
-    return f"# {name}\n\n{managed_block()}\n{PROJECT_PART}"
+    return f"# {name}\n\n{PROJECT_PART}\n{managed_block()}"
 
 
 def with_managed_block(text: str) -> str:
