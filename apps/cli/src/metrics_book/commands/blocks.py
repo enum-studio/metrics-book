@@ -32,6 +32,8 @@ TABLE_DRAWING = {
         "withheld": "columns left out because the reader may not see them",
         "csv": "a link to the rows' file",
         "formats": "each metric column's number format, by column name",
+        "types": "each column's semantic type (text, number, date, datetime or "
+        "truefalse), by column name",
         "tags": "each metric column's catalog tags, by column name",
         "parts": "each open row's parts, by the row's key; a row whose parts "
         "are still read is not there yet",

@@ -147,12 +147,17 @@ it("closes both ports of a drawing that is taken down", async () => {
   await expect.poll(() => closed.toSorted()).toEqual(["answers", "presses"]);
 });
 
-/** The page's own window, whose clock its events are stamped on. */
+/** The page's own window. */
 const view = document.defaultView ?? window;
-/** An event of the page that happened this many milliseconds ago. */
+/**
+ * An event of the page that happened this many milliseconds ago, on the clock of
+ * the window that hears it: this DOM's windows do not share one, as a browser's do.
+ */
 const aged = (type: string, age: number) =>
   Object.defineProperty(new Event(type, { bubbles: true }), "timeStamp", {
-    value: view.performance.now() - age,
+    get(this: Event) {
+      return (this.currentTarget as Window).performance.now() - age;
+    },
   });
 /** The reader in the page's search, a second ago. */
 const searching = () => {
