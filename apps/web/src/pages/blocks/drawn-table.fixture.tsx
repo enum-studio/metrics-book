@@ -222,7 +222,15 @@ function seed(client: QueryClient) {
     catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
   });
   client.setQueryData(
-    tableQuery(TABLE, FILTERS, null, undefined, VIEWER, DESCRIPTORS).queryKey,
+    tableQuery(
+      // A page names the block to one a script draws.
+      { ...TABLE, block: "table" },
+      FILTERS,
+      null,
+      undefined,
+      VIEWER,
+      DESCRIPTORS,
+    ).queryKey,
     {
       rows: SHOPS,
       key: "shop.id",

@@ -399,7 +399,8 @@ const lastDrawn = () => drawn.given.at(-1) as Drawn;
 
 it("draws a table's marks by its script inside the table, which keeps its switches, search and change", async () => {
   await open("", { ...TABLE, draw: "bars", code: { text: "draw()" } });
-  // The table's own controls stand above the drawing; its grid does not.
+  // The table's own controls and Total row stand around the drawing; its other
+  // rows do not.
   expect(splits().map((each) => each.textContent)).toEqual([
     "Country",
     "Campaign",
@@ -410,7 +411,7 @@ it("draws a table's marks by its script inside the table, which keeps its switch
   expect(
     document.querySelector("[data-block=table] [data-drawn]"),
   ).not.toBeNull();
-  expect(document.querySelector("[data-block=table] .data-row")).toBeNull();
+  expect(rows().map(([name]) => name)).toEqual(["Total"]);
   const first = lastDrawn();
   expect(first.chosen).toMatchObject({ split: "orders.country" });
   expect(first.choices.split?.options?.map((each) => each.value)).toEqual([
