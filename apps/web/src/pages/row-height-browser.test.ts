@@ -737,12 +737,16 @@ it("keeps the line of a tile with no breakdown level with its unfolded neighbour
 /**
  * The page wears the scheme and every trend on it is drawn in that scheme's
  * gridline colour: the theme's attribute is set, and each trend has a
- * stroke equal to --mb-chart-grid as that scheme gives it.
+ * stroke equal to --mb-chart-grid as that scheme gives it, and no colour is
+ * still changing.
  */
 const CHARTS_DRAWN = (scheme: string) => {
   const root = document.documentElement;
   if (root.getAttribute("data-theme") !== scheme) return false;
   if (root.classList.contains("dark") !== (scheme === "dark")) return false;
+  // The colour changes of the switch have ended (a spinner's loop is no transition).
+  if (document.getAnimations().some((each) => each instanceof CSSTransition))
+    return false;
   const colour = (value: string) => {
     const probe = document.createElement("i");
     probe.style.color = value;
