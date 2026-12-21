@@ -303,6 +303,13 @@ it("gives a drawing that keeps taking the focus nothing for a press elsewhere on
     const height = () =>
       page.locator("#thief iframe").evaluate((frame) => frame.style.height);
     await expect.poll(tries, { timeout: 30_000 }).toBeGreaterThan(5);
+    // On a busy machine it first draws late, and its window to fit opens then.
+    await expect
+      .poll(() =>
+        page.locator("#thief iframe").getAttribute("data-custom-settled"),
+      )
+      .toBe("passed");
+    await page.waitForTimeout(1700);
     const before = await height();
 
     // The reader presses another block's button, then types on the page, then
