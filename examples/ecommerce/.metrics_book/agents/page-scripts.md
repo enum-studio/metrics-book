@@ -18,7 +18,7 @@ before: it sorts, counts and totals its own rows, gets them in no set order, and
 `heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).
-`mb.format(value, name)` writes a number as the table does and
+`mb.format(value, name)` writes a number in full and
 `mb.meaning(name)` gives a name's governed sentence; `mb blocks list --json`
 states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without

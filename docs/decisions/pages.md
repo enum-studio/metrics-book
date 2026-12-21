@@ -360,6 +360,36 @@ blocks before reading their data or definitions, and print and Present hosts
 do not mount them. Present uses one section per step, or one block per step
 on phones, with the step preserved in the URL.
 
+## A large number in a table or pivot is short
+
+A table is read to compare rows, and seven digits in every cell hide which row
+is large. When a column's largest row reaches 10,000, the limit KPI tiles use,
+its numbers show three significant digits, such as 9.03M. The column decides,
+not each number: 9,870 above 12.3K reads as the larger one. A number under 1,000
+is no shorter in short form and stands in full. The Total and the change follow
+their own column's rows, so a large Total never shortens small rows.
+
+Only what counts or adds up is short, by its `unit:` and `rollup:` tags
+(`countsUp`). A rate, a duration, an average and a price per visit are read for
+their own digits, and a metric without the tags is not guessed at. A language
+may have no word for a number's size: German would write 678.190 as 678.000,
+which is only rounded and reads as exact. Such a number stands in full.
+
+Two rows can read the same, 9.03M and 9.03M. Sorting, bars and shares use the
+stored value. The full number is the cell's title and what a screen reader
+says. Without a mouse it is in View large, one button by keyboard or tap: a stop
+at every cell would put hundreds between a reader and the next block. Present
+has no View large and is used on a tablet, so it shows full numbers, as every
+file does. A row that opens a page has its link over its cells, so there the
+short number is that link once more, for a pointer alone. A `profit_and_loss` block keeps whole
+units, as a statement is checked line by line, and the tables behind a trend and
+a waterfall stay whole, as they are there to give the exact numbers. A script
+that draws a table writes its numbers whole, so the Total row and the changes
+beside its drawing do too: one block has one way of writing.
+
+This stops being right when a table is read to match exact amounts, such as
+invoices, more often than to compare. Then a table needs a setting for it.
+
 ## A PowerPoint table fits its place on the slide
 
 PowerPoint makes a row taller when its text wraps, and moves nothing below it.

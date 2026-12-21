@@ -7,7 +7,8 @@ import { sampleLook } from "../../shell/test-palettes";
 import { startTestVite } from "../../test-vite-server";
 
 // A table's change column heads its values, and a cohort pivot writes its
-// month rows as months. Only a real browser lays the heading over its values.
+// month rows as months. Only a real browser lays the heading over its values,
+// and says what a pointer finds where a row's link lies over its numbers.
 // With MB_SHOTS_DIR set, each width is shot in light and dark; with
 // MB_SHOTS_BASE64 too, each picture is printed between markers.
 const path = "/table-header-test";
@@ -124,5 +125,43 @@ describe.each([
         await page.close();
       }
     });
+  },
+);
+
+it.each([1280, 375])(
+  "finds the full number under a pointer in a row that opens a page, at %i px",
+  async (width) => {
+    if (!browser || !vite) throw new Error("No browser");
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.goto(`${vite.origin}${path}`);
+      const row = page.locator("[data-block=table] tbody tr").first();
+      const short = row.getByText(/^\u20ac78\.4k$/iu);
+      // Playwright refuses to hover what another element covers.
+      await short.hover();
+      const under = await short.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.x + box.width / 2,
+          box.y + box.height / 2,
+        );
+        return {
+          title: hit?.closest("[title]")?.getAttribute("title"),
+          page: hit?.closest("a")?.href,
+          tab: hit?.closest("a")?.tabIndex,
+        };
+      });
+      const title = row.locator("a.link-card-target");
+      expect(under).toEqual({
+        title: "\u20ac78,401.00",
+        page: await title.evaluate((link: HTMLAnchorElement) => link.href),
+        tab: -1,
+      });
+      // A click on the number still opens the row's page.
+      await short.click();
+      await title.waitFor({ state: "detached" });
+    } finally {
+      await page.close();
+    }
   },
 );

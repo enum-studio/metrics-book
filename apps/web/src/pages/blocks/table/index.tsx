@@ -83,6 +83,8 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
+import { gridValue } from "../../../charts/compact-value";
+import { Figure, RowPage } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
@@ -894,6 +896,9 @@ function SplitTable({
       {shown}
     </RowsNumber>
   );
+  // A script writes its numbers whole, so what stands around its drawing does.
+  const isShort = (column: TableColumn) =>
+    script === undefined && answer.data.short?.includes(column.name) === true;
   const changed = (column: TableColumn, value: unknown) => {
     if (column.change === undefined) return "";
     const { of, as } = column.change;
@@ -904,6 +909,7 @@ function SplitTable({
         format={answer.data.formats[of.name] ?? null}
         direction={directionOfTags(answer.data.tags?.[of.name])}
         brand={brand.data}
+        short={isShort(column)}
       />
     );
   };
@@ -971,6 +977,20 @@ function SplitTable({
                 semantic_type: answer.data.types[column.name] ?? undefined,
               }),
             );
+    // What stands in the cell: a large number is short, its bar's name is not.
+    const drawn =
+      column.kind === "metric" && number !== null ? (
+        <Figure
+          full={formatted}
+          short={
+            isShort(column)
+              ? gridValue(Number(number), format, brand.data)
+              : null
+          }
+        />
+      ) : (
+        formatted
+      );
     // A value the project described: its name, with its meaning on hover and tap.
     if (
       index === 0 &&
@@ -1020,7 +1040,7 @@ function SplitTable({
             <StatusChip status={formatStatus(number, format)}>
               {number === null
                 ? formatted
-                : opens(row, column, index, formatted, groups)}
+                : opens(row, column, index, drawn, groups)}
             </StatusChip>
           </span>
         </div>
@@ -1039,7 +1059,7 @@ function SplitTable({
         <StatusChip status={formatStatus(number, format)}>
           {number === null
             ? formatted
-            : opens(row, column, index, formatted, groups)}
+            : opens(row, column, index, drawn, groups)}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (
@@ -1089,7 +1109,14 @@ function SplitTable({
       <RowsNumber
         target={behind(column, index, narrow === undefined ? [] : [narrow])}
       >
-        {formatValue(value, format, brand.data)}
+        <Figure
+          full={formatValue(value, format, brand.data)}
+          short={
+            isShort(column)
+              ? gridValue(Number(value), format, brand.data)
+              : null
+          }
+        />
       </RowsNumber>
     );
     return column.bar ? (
@@ -1649,6 +1676,8 @@ function SplitTable({
                 );
           const data = {
             ...answer.data,
+            // How the table itself writes, and no part of what a script reads.
+            short: undefined,
             // A withheld column's format, type and tags stay behind as its
             // values do; its name and heading stand in `withheld`.
             formats: kept(answer.data.formats),
@@ -2219,9 +2248,15 @@ function SplitTable({
                   }
                 }
                 cells={declared.map((column, index) =>
-                  index === 0 && page !== null
-                    ? rowLink(page, cell(row, column, index), true)
-                    : cell(row, column, index),
+                  index === 0 && page !== null ? (
+                    rowLink(page, cell(row, column, index), true)
+                  ) : page === null ? (
+                    cell(row, column, index)
+                  ) : (
+                    <RowPage key={column.name} value={page}>
+                      {cell(row, column, index)}
+                    </RowPage>
+                  ),
                 )}
                 actions={
                   actions.length ? (

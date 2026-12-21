@@ -8,7 +8,9 @@ import {
   type NumberBrand,
 } from "@metrics-book/charts";
 import { changeArrow, verdict, type Direction } from "../../../charts/change";
+import { gridValue } from "../../../charts/compact-value";
 import type { PageFilters } from "../../filters";
+import { Figure } from "../figure";
 
 /** What a change is measured against, as a tile says it. */
 export const against = (compare: PageFilters["compare"]) =>
@@ -26,12 +28,15 @@ export function Change({
   format,
   direction,
   brand,
+  short = false,
 }: {
   change: number | null;
   as: "percent" | "number";
   format: string | null;
   direction: Direction;
   brand: NumberBrand;
+  /** Whether the column's numbers stand short. */
+  short?: boolean;
 }) {
   if (change === null)
     return (
@@ -59,11 +64,18 @@ export function Change({
       className="mb-change inline-block whitespace-nowrap tabular-nums"
     >
       <span aria-hidden="true">{changeArrow(change, result)}</span>
-      {points
-        ? pointsText(change, format, unsigned)
-        : relative !== null
-          ? formatValue(Math.abs(relative), "0.0%", brand)
-          : formatDifference(change, format, unsigned)}
+      {points ? (
+        pointsText(change, format, unsigned)
+      ) : relative !== null ? (
+        formatValue(Math.abs(relative), "0.0%", brand)
+      ) : (
+        <Figure
+          full={formatDifference(change, format, unsigned)}
+          short={
+            short ? gridValue(change, format, unsigned, formatDifference) : null
+          }
+        />
+      )}
       <span className="sr-only">
         {result === "flat"
           ? ", unchanged"

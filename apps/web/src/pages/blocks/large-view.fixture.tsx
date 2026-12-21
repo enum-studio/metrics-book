@@ -294,6 +294,7 @@ function seed(client: QueryClient) {
       partial: false,
       capped: false,
       truncated: false,
+      short: false,
       limit: 5000,
       date: null,
       format: EURO,
