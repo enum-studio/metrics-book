@@ -47,6 +47,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A block or page with `csv: false` keeps Download image; the menu then offers the
   image alone.
 
+## 0.5.28 (2026-12-21)
+
+Project format 4. To upgrade: `mb upgrade 0.5.28`.
+
+0.5.27 was tagged but never published: one line of a sample test failed the type
+check of the release checks. Everything listed under 0.5.27 is in this release.
+
+- Bound the write-ahead log of the sample drop test's Postgres ([#893](https://github.com/enum-studio/metrics-book/pull/893))
+- Let mypy read the sample's distinct load dates ([#890](https://github.com/enum-studio/metrics-book/pull/890))
+
 ## 0.5.27 (2026-12-20)
 
 Project format 4. To upgrade: `mb upgrade 0.5.27`.
