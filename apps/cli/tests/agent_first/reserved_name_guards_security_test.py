@@ -61,7 +61,9 @@ def test_the_pull_request_gate_and_the_release_checks_name_both_guards(
 
 
 def test_the_agents_guide_names_both_guards() -> None:
-    guide = (Path(__file__).resolve().parents[4] / "AGENTS.md").read_text()
+    root = Path(__file__).resolve().parents[4]
+    guide = (root / "AGENTS.md").read_text()
+    guide += (root / "docs/agents/checking.md").read_text()
     assert all(guard in guide for guard in GUARDS)
 
 
