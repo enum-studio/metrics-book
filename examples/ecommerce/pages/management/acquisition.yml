@@ -43,19 +43,23 @@ sections:
             - average_cost_per_click_excl_vat
             - click_through_rate
   - title: Acquisition payback
-    hint: First-year value uses cohorts with 365 days of history. Payback counts cohorts that have recovered their acquisition spend. Select Last year to see older cohorts.
+    hint: By the month customers first ordered, over the last 24 months. Payback counts the months until their gross profit covered what they cost to win. Lifetime value needs a full year of orders, so its line stops a year ago.
     blocks:
       - trend:
           grain: month
+          window: 24
+          compare: false
           annotations: false
           metrics:
-            - customer_lifetime_value_to_acquisition_cost_ratio
             - acquisition_cost_payback_period_in_months
+            - customer_lifetime_value_to_acquisition_cost_ratio
   - title: Marketing spend against plan
+    hint: A bar is one month and the line across it is the plan. A full bar spent its plan or more, a light one spent less. Hover a bar for both numbers.
     blocks:
       - trend:
           grain: month
           annotations: false
+          draw: bullet
           metrics:
             - total_marketing_spend_excl_vat
             - plan_total_marketing_spend_excl_vat

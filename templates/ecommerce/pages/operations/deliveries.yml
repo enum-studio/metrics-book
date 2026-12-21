@@ -48,6 +48,7 @@ sections:
           dataset: ecommerce_operations
           columns:
             - dimension: shipping_country_code
+              label: Country
             - late_delivery_rate
             - failed_delivery_rate
             - median_time_to_deliver_in_days
@@ -55,4 +56,5 @@ sections:
           direction: desc
           search: true
           csv: true
+          page_size: 10
           link: operations/city/[city]

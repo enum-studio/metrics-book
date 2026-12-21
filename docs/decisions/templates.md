@@ -439,24 +439,24 @@ has a home in a page. The report pages respect the selected period.
 
 | Former report | Page | What the reader can investigate |
 |---|---|---|
-| `executive/flash.html` | `management/overview` | Monthly net sales, what moved net sales, sales by channel and progress against plan |
+| `executive/flash.html` | `management/overview` | Sales and orders against plan, what moved net sales, and sales by channel, country or customer type |
 | `executive/profit.html` | `management/profit` | The walk from gross to net sales and the costs between net sales and expected contribution |
 | `acquisition/acquisition.html` | `management/acquisition` | Spend, attributed returns and traffic costs by platform or channel, one table with a switch |
 | `customers/retention.html` | `management/retention` | Repeat purchasing and a retention heat table by first-order month and months since |
 | `site/funnel.html` | `management/funnel` | Steps to purchase by device or traffic channel, one table with a switch |
 | `operations/operations.html` | `operations/performance` | Delivery performance, support channels and reasons for returns |
-| `products/inventory.html` | `products/inventory` | Period-end stock, stockouts and estimated lost sales by category |
+| `products/inventory.html` | `products/inventory` | Period-end stock, its value by month, stockouts and estimated lost sales by category |
 | `products/merchandising.html` | `products/merchandising` | Product and category sales, pricing and returns, one table with a switch |
 
 The orders table links each order to its entity page.
 Products have an entity page with record history. The order statement is
 printable. The guide includes the equation, area cards, metric explanations,
-naming and glossary. The management overview uses a level 2 `step_chart`
-drawing because the built-in trend does not draw horizontal steps between
-observations. Queries remain in the built-in trend. The labelled script is a
+naming and glossary. The inventory page uses a level 2 `step_chart`
+drawing for the stock value at each month's end, a level that holds, because the
+built-in trend draws a slope between observations. Queries remain in the built-in trend. The labelled script is a
 `blocks` template part, hashed in the lock and removed with its page. Two more
 scripts follow the same rule: `bullet` draws a month against its plan and its
-variance (overview, profit, retention), and `net_sales_walk` draws the walk from
+variance (overview, profit, acquisition, retention), and `net_sales_walk` draws the walk from
 gross to net sales (profit) and what moved net sales on the comparison period
 (overview). Sales are flows, so the built-in `waterfall`, which needs a balance
 on one day, does not fit them; the scripts add up the trend's own series.

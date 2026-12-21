@@ -237,7 +237,7 @@ Sections and blocks appear in file order. A section has a `blocks` list and can 
   ```
 
 
-Use `mb blocks list --json` for each block's inputs and examples. The ecommerce project draws a trend with `draw: step_chart` in `pages/management/overview.yml`. It combines reading blocks in `pages/guides/how-the-shop-makes-money.yml`.
+Use `mb blocks list --json` for each block's inputs and examples. The ecommerce project draws a trend with `draw: step_chart` in `pages/products/inventory.yml`. It combines reading blocks in `pages/guides/how-the-shop-makes-money.yml`.
 
 Pages inherit all the filters declared in `shell.yml`. Set `filters: [period, compare]` to select two, or `filters: []` to give a guide no filter controls. A fresh project defaults to `month_to_date` and `prior_period`. The ecommerce example sets `year_to_date` and `prior_year` and adds a channel dimension filter. Add shared dimension filters with their fully qualified semantic dimension, for example `{name: channel, dimension: fct_orders_base__orders.channel}`.
 

@@ -49,7 +49,7 @@ sections:
             - average_365_day_net_sales_per_new_customer_excl_vat
             - average_365_day_gross_profit_per_new_customer_excl_vat
   - title: New customers against plan
-    hint: A bar is the month's new customers, in the better colour when it reaches the plan tick and in the worse colour when it does not.
+    hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
           grain: month

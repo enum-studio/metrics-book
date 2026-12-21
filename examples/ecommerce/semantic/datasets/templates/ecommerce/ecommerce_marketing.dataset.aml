@@ -113,6 +113,7 @@ Dataset ecommerce_marketing {
       - Order rows repeat spend.
 
       **Why it matters:** The whole-shop view checks platform claims against the sales available to fund marketing.
+      **Short name:** All sales per euro
       **Also called:** MER, blended ROAS
       **Not the same as:** [[return_on_ad_spend]] uses paid campaign sales and spend, while this includes all sales and marketing.
       **Caveats:** It includes sales from repeat customers and unpaid channels, so it does not establish which ads caused sales.
@@ -153,7 +154,7 @@ Dataset ecommerce_marketing {
       - Order rows repeat spend.
 
       **Why it matters:** It separates first-order sales from the repeat sales that can support the blended marketing return.
-      **Short name:** Marketing efficiency
+      **Short name:** New customer sales per euro
       **Also called:** aMER, new customer MER
       **Not the same as:** [[marketing_efficiency_ratio]] includes repeat-order sales, while this uses identified customers' first orders.
       **Caveats:** A change in customer identification can change first-order sales without changing total shop sales.

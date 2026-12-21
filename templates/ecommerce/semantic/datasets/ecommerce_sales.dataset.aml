@@ -63,6 +63,7 @@ Dataset ecommerce_sales {
 
       **Why it matters:** It is the headline sales number: what customers paid for items once sale prices, discounts and refunds are taken off.
       **Not for:** Reconciling cash receipts or VAT returns. It excludes shipping and VAT and assigns refunds to the original order date, not the payment date.
+      **Short name:** Net sales
       **Also called:** net sales, net revenue, revenue
       **Not the same as:** [[total_net_sales_before_refunds_excl_vat]] leaves refunds in, so it reads higher until refunds arrive. [[total_order_value_incl_vat]] adds shipping and VAT.
       **Caveats:** Recent weeks read high until refunds arrive. Gift cards, cancelled and test orders, shipping and VAT are left out.
@@ -102,6 +103,7 @@ Dataset ecommerce_sales {
       - Refunds not subtracted.
 
       **Why it matters:** It values what was sold at full list price, so it is the base that markdowns and discounts are measured against.
+      **Short name:** Gross sales
       **Also called:** gross revenue, sales at full price
       **Not the same as:** [[total_net_sales_excl_vat]] is what customers paid after price cuts and refunds.
       **Caveats:** Refunds are not subtracted. Shopify's gross sales start at the sale price, so they read lower: take [[total_markdowns_excl_vat]] off this metric to match them.
@@ -140,6 +142,7 @@ Dataset ecommerce_sales {
       - Shipping and VAT excluded.
 
       **Why it matters:** Markdown cost helps judge whether clearing stock justifies the margin given up.
+      **Short name:** Markdowns
       **Also called:** sale price reductions, price cuts
       **Not the same as:** [[total_promotional_discounts_excl_vat]] covers codes and bundle deals applied after any sale price, while this covers sale prices only.
       **Caveats:** Only items sold below list price add to it. Gift cards, cancelled and test orders, shipping and VAT are left out.
@@ -178,7 +181,7 @@ Dataset ecommerce_sales {
       - Shipping and VAT excluded.
 
       **Why it matters:** Promotional cost must earn enough additional demand to justify the price concession.
-      **Short name:** Discounts and deals
+      **Short name:** Discount codes and deals
       **Also called:** promo discounts, voucher discounts
       **Not the same as:** [[total_markdowns_excl_vat]] covers sale prices, while this covers codes and bundle deals.
       **Caveats:** Only price taken off items counts; shipping is excluded, so a free shipping code adds nothing here. Gift cards, cancelled and test orders are left out.
@@ -217,6 +220,7 @@ Dataset ecommerce_sales {
       - Shipping excluded.
 
       **Why it matters:** Total price concessions expose dependence on discounting that sales growth alone can hide.
+      **Short name:** Discounts
       **Also called:** price reductions
       **Not the same as:** [[discount_rate]] states the same cuts as a share of list price.
       **Caveats:** Shipping is excluded and refunds are not subtracted.
@@ -294,6 +298,7 @@ Dataset ecommerce_sales {
       - Shipping refunds excluded.
 
       **Why it matters:** Refunds reveal how much apparent sales success is subsequently reversed.
+      **Short name:** Refunds
       **Also called:** money back, returns refunded
       **Not the same as:** [[total_refunds_processed_excl_vat]] counts the same refunds on the day each was paid.
       **Caveats:** Values end 14 days before the loaded data end, and past months grow as refunds arrive. Refunds of any reason count; shipping refunds are excluded.
@@ -368,6 +373,7 @@ Dataset ecommerce_sales {
       - Orders of only gift cards count.
 
       **Why it matters:** Order volume separates demand growth from changes in basket value.
+      **Short name:** Orders
       **Also called:** order count, transactions
       **Not the same as:** [[number_of_ordering_customers]] counts distinct buyers, while this counts orders, so one customer ordering twice is two orders.
       **Caveats:** Cancelled and test orders are left out, and orders of only gift cards count.
@@ -409,6 +415,7 @@ Dataset ecommerce_sales {
 
       **Why it matters:** Basket value determines how much revenue each acquisition and fulfillment effort can support.
       **Not for:** Measuring the money retained after returns. Its sales numerator is before refunds, so it does not fall when an order is refunded.
+      **Short name:** Average order value
       **Also called:** AOV, basket size, average basket value
       **Not the same as:** [[average_sales_price_excl_vat]] is the price of one item, while this is the value of a whole order.
       **Caveats:** Refunds are not subtracted, so it does not fall as refunds arrive. Gift cards are left out of sales but their orders count.
@@ -995,6 +1002,7 @@ Dataset ecommerce_sales {
       - Budget records may split by country and channel. Totals and budgets split at another level appear in the null member, labelled No budget at this level.
 
       **Why it matters:** It is the order target for the period, so actual orders can be judged against it.
+      **Short name:** Planned orders
       **Also called:** order budget, order target
       **Not the same as:** [[number_of_orders]] is what customers placed, while this is what the budget planned.
       **Caveats:** The period target is spread evenly over the days, so it misses seasons and weekdays. Days with no plan are blank, and country and channel splits follow their conformed dimensions; a total or another split uses the null member, No budget at this level. The page channel filter is on fct_orders_base__orders.channel, so it does not cut this plan; read the plan by dim_ecommerce_high_level__channels.channel instead.

@@ -528,8 +528,8 @@ def test_plan_pages_quote_the_project_and_the_code() -> None:
                 "label: Explain and close follow-up",
                 "target: { records: metric_follow_up, explanation: annotation }",
             ],
-            SAMPLE / "pages/management/overview.yml": [
-                "- title: Monthly net sales",
+            SAMPLE / "pages/products/merchandising.yml": [
+                "- title: Sales and pricing",
                 "- trend:",
                 "grain: month",
             ],

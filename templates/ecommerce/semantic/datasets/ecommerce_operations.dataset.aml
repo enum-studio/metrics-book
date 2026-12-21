@@ -44,6 +44,7 @@ Dataset ecommerce_operations {
       - A few very slow orders have little effect on a median.
 
       **Why it matters:** Dispatch delays are an early operational warning before customers experience late delivery.
+      **Short name:** Hours to ship
       **Also called:** time to ship, fulfillment time, handling time, dispatch time
       **Not the same as:** [[median_time_to_deliver_in_days]] includes the wait until the last parcel arrives, while this stops at first shipment.
       **Caveats:** Unshipped orders are absent, so the median can look better while slow orders wait. Complaint filters do not narrow this population.
@@ -281,6 +282,7 @@ Dataset ecommerce_operations {
       - A few very slow cases have little effect on a median.
 
       **Why it matters:** A slow first response prolongs uncertainty even when the final resolution is quick.
+      **Short name:** Hours to first reply
       **Also called:** first response time, FRT, time to first reply
       **Not the same as:** [[median_time_to_resolve_complaint_in_hours]] measures the wait until settlement, while this stops at the first reply.
       **Caveats:** Unanswered cases do not enter the median. A quick first response does not establish that a case was resolved quickly.
@@ -319,6 +321,7 @@ Dataset ecommerce_operations {
       - A few very slow cases have little effect on a median.
 
       **Why it matters:** Unresolved cases consume service capacity and leave customers waiting for a remedy.
+      **Short name:** Hours to resolve
       **Also called:** resolution time, time to resolve, case resolution time
       **Not the same as:** [[median_time_to_first_response_in_hours]] measures initial acknowledgement, while this measures settlement.
       **Caveats:** Open cases are excluded. Recent order periods can look fast because only their quickest cases have closed.

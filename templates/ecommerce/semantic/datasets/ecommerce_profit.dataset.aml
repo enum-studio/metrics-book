@@ -135,6 +135,7 @@ Dataset ecommerce_profit {
       - Shipping and VAT excluded.
 
       **Why it matters:** Gross profit tests the product economics before delivery, service and acquisition costs.
+      **Short name:** Gross profit
       **Also called:** CM1, contribution margin 1, product margin
       **Not the same as:** [[total_expected_contribution_before_marketing_excl_vat]] adds shipping revenue, then takes off order costs, return costs and expected return losses.
       **Caveats:** Missing costs overstate it. Return reason, status and resolution rows repeat the total for the other selected dimensions, so do not add those rows.
@@ -253,6 +254,7 @@ Dataset ecommerce_profit {
       - Product rows repeat each order's whole costs under every product, so rows exceed the total.
 
       **Why it matters:** Delivery and payment costs can consume otherwise healthy product margins.
+      **Short name:** Order costs
       **Also called:** fulfilment costs, cost to serve
       **Not the same as:** [[total_cost_of_goods_sold_excl_vat]] covers goods and [[total_return_costs_excl_vat]] covers returns, while this covers shipping out, packaging and payment fees.
       **Caveats:** Orders without parcels have only payment fees. Product rows repeat each order's whole costs under every product, so rows exceed the total.
@@ -369,6 +371,7 @@ Dataset ecommerce_profit {
       - Product rows repeat return costs under every product of the order, so rows exceed the total.
 
       **Why it matters:** Return handling and labels are avoidable costs beyond the refund itself.
+      **Short name:** Return costs
       **Also called:** returns handling cost, reverse logistics cost
       **Not the same as:** [[total_refunds_excl_vat]] is money paid back to customers, while this is the cost of handling the return.
       **Caveats:** Values end 14 days before the loaded data end, and past months grow as returns arrive. Rejected returns add their recorded costs. Product rows repeat return costs under every product of the order, so rows exceed the total.

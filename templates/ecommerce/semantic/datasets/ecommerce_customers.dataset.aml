@@ -88,6 +88,7 @@ Dataset ecommerce_customers {
       - Gift-card-only orders count.
 
       **Why it matters:** New buyers expand the identified customer base and form the cohorts used to judge acquisition value.
+      **Short name:** New customers
       **Also called:** first-time customers, acquired customers
       **Not the same as:** [[number_of_ordering_customers]] includes earlier buyers, while this counts first orders in the selected period.
       **Caveats:** A fall in identification can look like a fall in acquisition; read customer coverage beside the count.
@@ -381,6 +382,7 @@ Dataset ecommerce_customers {
       - Lifetime fields such as Acquisition channel can split the metric. Order channels, campaigns and platforms repeat totals.
 
       **Why it matters:** The typical wait helps time retention campaigns before the next purchase is overdue.
+      **Short name:** Days to second order
       **Also called:** time to second order, days between first and second order
       **Not the same as:** [[repeat_purchase_rate_within_90_days]] includes eligible buyers who never returned, while this median excludes them.
       **Caveats:** A shorter median can reflect missing slow repeaters in recent cohorts; it does not establish stronger retention.
@@ -666,6 +668,7 @@ Dataset ecommerce_customers {
       - Daily rows show their month's count, up to the last order day.
 
       **Why it matters:** The active base sets the scale of customers available for repeat sales.
+      **Short name:** Active customers
       **Also called:** customer base, active buyers
       **Not the same as:** [[number_of_ordering_customers]] counts buyers in the selected period, while this takes the final month's rolling 365-day count.
       **Caveats:** A partial month still selects that month's result. Daily rows repeat the monthly snapshot and stop at the last order day.
@@ -751,6 +754,7 @@ Dataset ecommerce_customers {
       - Fields of other tables repeat the whole plan.
 
       **Why it matters:** It supplies the dated baseline for reviewing acquisition against the monthly budget.
+      **Short name:** Planned new customers
       **Also called:** new customer budget, new customer target
       **Not the same as:** [[number_of_new_customers]] counts actual identified new buyers, while this is the phased target.
       **Caveats:** Even daily shares do not describe weekday or seasonal acquisition patterns.

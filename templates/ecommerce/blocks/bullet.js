@@ -1,10 +1,11 @@
 // template: ecommerce@1
-/* global Anfra, document, Option, ResizeObserver */
+/* global Anfra, document, ResizeObserver */
 // Draw each step of a trend as a bullet: the actual as a bar, the plan as a
-// tick across it, and the bar in the better or worse colour by where it ends
-// against the plan. Higher is better. The page lists its metrics in threes:
-// the actual, its plan and the plan's variance (positive when ahead). The
-// reader picks a set.
+// tick across it. One colour: full where the bar is on or above plan, a light
+// tint of it where it is below. The colour says where a month ended, not
+// whether that is good: a budget can be overspent. The page lists its metrics
+// in threes: the actual, its plan and the plan's variance (positive when
+// above). The reader picks a set.
 const { data: entries, inputs } = Anfra.block;
 const grain = inputs.grain ?? "month";
 const svgNamespace = "http://www.w3.org/2000/svg";
@@ -37,25 +38,42 @@ for (let index = 0; index + 2 < entries.length; index += 3)
     variance: entries[index + 2],
   });
 
-// Gains and losses in the kit's better and worse roles, eased towards the
-// surface so they sit calmly beside the page's teal in light and dark.
-const better = "color-mix(in oklab, var(--mb-better) 60%, var(--mb-surface))";
-const worse = "color-mix(in oklab, var(--mb-worse) 60%, var(--mb-surface))";
+const above = "var(--mb-current)";
+const below = "color-mix(in oklab, var(--mb-current) 46%, var(--mb-surface))";
+
+const style = document.createElement("style");
+style.textContent = `
+  .bullet { margin: 0; height: 100vh; box-sizing: border-box; padding: var(--mb-space-2) var(--mb-space-2) var(--mb-space-1); display: flex; flex-direction: column; font: 400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text); color: var(--mb-ink) }
+  .bullet .mb-segmented { align-self: flex-start; margin-block-end: var(--mb-space-2) }
+  .bullet > svg { display: block; flex: 1 1 0; min-height: 0 }
+  .key { display: flex; flex-wrap: wrap; gap: var(--mb-space-1) var(--mb-space-4); padding-inline-start: 56px; font-size: var(--mb-type-meta); line-height: var(--mb-leading-meta); color: var(--mb-chart-text) }
+  .key span { display: inline-flex; align-items: center; gap: var(--mb-space-2) }
+  .key i { width: 10px; height: 10px; border-radius: 2px; background: var(--mark) }
+  .key i[data-tick] { width: 14px; height: 2.5px }
+`;
+document.head.append(style);
 
 const figure = document.createElement("figure");
-figure.style.cssText =
-  "margin:0;height:100vh;display:flex;flex-direction:column";
-const picker = document.createElement("select");
+figure.className = "bullet";
+let chosen = 0;
+const picker = document.createElement("div");
+picker.className = "mb-segmented";
+picker.setAttribute("role", "group");
 picker.setAttribute("aria-label", "Metric");
-picker.style.cssText =
-  "margin:var(--mb-space-2) var(--mb-space-3) 0;align-self:flex-start;" +
-  "max-width:calc(100% - 2 * var(--mb-space-3));min-height:36px;" +
-  "padding:0 var(--mb-space-3);border:1px solid var(--mb-input);" +
-  "border-radius:var(--mb-radius-control);background:var(--mb-surface);" +
-  "color:var(--mb-ink);font:inherit";
-pairs.forEach(({ actual }, index) =>
-  picker.add(new Option(actual.label, index)),
-);
+pairs.forEach(({ actual }, index) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = actual.label;
+  button.setAttribute("aria-pressed", String(index === chosen));
+  button.addEventListener("click", () => {
+    chosen = index;
+    [...picker.children].forEach((each, at) =>
+      each.setAttribute("aria-pressed", String(at === chosen)),
+    );
+    draw();
+  });
+  picker.append(button);
+});
 if (pairs.length > 1) figure.append(picker);
 const plot = node("svg", {
   role: "img",
@@ -63,8 +81,22 @@ const plot = node("svg", {
   "aria-describedby": "bullet-description",
   width: "100%",
 });
-plot.style.cssText = "display:block;flex:1 1 0;min-height:0";
-figure.append(plot);
+// The key stands under the plot, a line of names and no sentence.
+const key = document.createElement("figcaption");
+key.className = "key";
+for (const { text, mark, tick } of [
+  { text: "On or above plan", mark: above },
+  { text: "Below plan", mark: below },
+  { text: "Plan", mark: "var(--mb-ink)", tick: true },
+]) {
+  const item = document.createElement("span");
+  const swatch = document.createElement("i");
+  swatch.style.setProperty("--mark", mark);
+  if (tick) swatch.dataset.tick = "";
+  item.append(swatch, text);
+  key.append(item);
+}
+figure.append(plot, key);
 document.body.append(figure);
 
 function formatter(format, compact = false) {
@@ -101,7 +133,7 @@ function ticks(largest) {
 const measured = (point) => Number.isFinite(point?.value);
 
 function draw() {
-  const { actual, plan, variance } = pairs[Number(picker.value || "0")] ?? {};
+  const { actual, plan, variance } = pairs[chosen] ?? {};
   plot.replaceChildren(
     node("title", { id: "bullet-title" }, actual?.label ?? "Against plan"),
     node("desc", { id: "bullet-description" }),
@@ -156,24 +188,25 @@ function draw() {
   );
   const scale = ticks(largest);
   const ceiling = scale.at(-1) || 1;
+  // The latest bar's number stands beside it. With no month after it, room is
+  // kept at the right.
+  const latest = shown.findLast(measured);
+  const latestText = latest ? compact.format(latest.value) : "";
+  const labelWidth = latestText.length * 7.5 + 8;
   const left = 56;
-  const right = width - 12;
-  const top = 28;
-  // The key, one row when it fits and two when it does not.
-  const key = [
-    { text: "On or above plan", color: better },
-    { text: "Below plan", color: worse },
-    { text: "Plan", tick: true },
-  ];
-  const keyWidth = key.reduce(
-    (sum, { text }) => sum + text.length * 6.6 + 34,
-    0,
-  );
-  const legendRows = keyWidth > width - 68 ? 2 : 1;
-  const bottom = height - 28 - 18 * legendRows - 6;
+  const top = 10;
+  const bottom = height - 24;
   const y = (value) => bottom - (value / ceiling) * (bottom - top);
-  const slot = (right - left) / shown.length;
-  const barWidth = Math.max(4, Math.min(40, slot * 0.6));
+  let right = width - 8;
+  let slot = (right - left) / shown.length;
+  let barWidth = Math.max(4, Math.min(48, slot * 0.56));
+  const after = shown.length - 1 - shown.indexOf(latest);
+  const free = slot * (after + 0.5) - barWidth / 2;
+  if (latest && free < labelWidth) {
+    right -= labelWidth - free;
+    slot = (right - left) / shown.length;
+    barWidth = Math.max(4, Math.min(48, slot * 0.56));
+  }
 
   const axis = node("g", { class: "mb-chart-axis" });
   axis.append(
@@ -194,7 +227,7 @@ function draw() {
       ),
     );
   // A date under a bar only where it fits; the last always shows.
-  const every = Math.ceil(30 / slot);
+  const every = Math.ceil(34 / slot);
   shown.forEach((step, index) => {
     if ((shown.length - 1 - index) % every !== 0) return;
     axis.append(
@@ -202,7 +235,7 @@ function draw() {
         "text",
         {
           x: left + slot * (index + 0.5),
-          y: bottom + 18,
+          y: bottom + 17,
           "text-anchor": "middle",
         },
         stepName.format(new Date(step.date)),
@@ -224,7 +257,7 @@ function draw() {
         : `plan ${numbers.format(step.plan)}${
             step.variance == null
               ? ""
-              : `, ${percents.format(Math.abs(step.variance))} ${step.variance >= 0 ? "ahead" : "behind"}`
+              : `, ${percents.format(Math.abs(step.variance))} ${step.variance >= 0 ? "above" : "below"} it`
           }`;
     group.append(
       node(
@@ -241,12 +274,7 @@ function draw() {
           width: barWidth,
           height: Math.max(1, y(0) - y(Math.max(step.value, 0))),
           rx: 2,
-          fill:
-            step.plan == null
-              ? "var(--mb-current)"
-              : ahead(step)
-                ? better
-                : worse,
+          fill: step.plan == null ? above : ahead(step) ? above : below,
         }),
       );
     if (step.plan != null)
@@ -264,60 +292,29 @@ function draw() {
     plot.append(group);
   });
 
-  // Only the latest bar carries its number; the rest answer on hover.
-  const latest = shown.findLast(measured);
+  // Only the latest bar carries its number, level with the bar's top; a plan
+  // tick in the way moves it down. The rest answer on hover.
   if (latest) {
     const index = shown.indexOf(latest);
-    const centre = left + slot * (index + 0.5);
-    const edge = centre > width - 60 ? "end" : "middle";
+    const x = left + slot * (index + 0.5) + barWidth / 2 + 6;
+    const reach = Math.ceil((labelWidth + barWidth / 2) / slot);
+    const near = shown
+      .slice(index, index + reach + 1)
+      .flatMap((step) => (step.plan == null ? [] : [y(step.plan)]));
+    let level = Math.min(y(Math.max(latest.value, 0)) + 8, bottom - 8);
+    while (
+      level < bottom - 8 &&
+      near.some((tick) => Math.abs(tick - level) < 10)
+    )
+      level += 1;
     plot.append(
       node(
         "text",
-        {
-          x: edge === "end" ? right : centre,
-          y: y(Math.max(latest.value, latest.plan ?? 0)) - 8,
-          "text-anchor": edge,
-          class: "mb-chart-value",
-        },
-        compact.format(latest.value),
+        { x, y: level, dy: ".35em", class: "mb-chart-value" },
+        latestText,
       ),
     );
   }
-
-  const legend = node("g", { class: "mb-chart-label" });
-  let at = left;
-  let row = 0;
-  key.forEach(({ text, color, tick }) => {
-    const size = text.length * 6.6 + 34;
-    if (at + size > right && at > left) {
-      at = left;
-      row += 1;
-    }
-    const baseline = height - 8 - (legendRows - 1 - row) * 18;
-    legend.append(
-      tick
-        ? node("line", {
-            x1: at,
-            x2: at + 14,
-            y1: baseline - 4,
-            y2: baseline - 4,
-            stroke: "var(--mb-ink)",
-            "stroke-width": 2.5,
-            "stroke-linecap": "round",
-          })
-        : node("rect", {
-            x: at,
-            y: baseline - 9,
-            width: 10,
-            height: 10,
-            rx: 2,
-            fill: color,
-          }),
-      node("text", { x: at + 19, y: baseline }, text),
-    );
-    at += size;
-  });
-  plot.append(legend);
 
   const summary = latest
     ? latest.plan == null
@@ -327,6 +324,5 @@ function draw() {
   description.textContent = `Bars of each ${grain} against its plan. ${summary}`;
 }
 
-picker.addEventListener("change", draw);
 new ResizeObserver(draw).observe(plot);
 draw();

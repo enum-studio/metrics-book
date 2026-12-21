@@ -13,30 +13,30 @@ templates:
       actions/save_reorder_decision.yml: 915df22992910a8afde74c36373f4f1b9ecabc0252aaf1d2910c6eb5c9c91d7d
       actions/set_budget.yml: 3361fada3f0e8252480de169bc8ae803af818b978cca0aed82a4b2bb7d5c5e37
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
-      blocks/bullet.js: 37674d23d913510aca3787abc3eaeefd0879892668d5ec21bf78cf3be0d99604
-      blocks/net_sales_walk.js: fb7f2b4ca2f830026b7c5071687731f09ceb11b724dc0813756df44ff6a72dec
+      blocks/bullet.js: 8283e5f027a1888bc815a2d3f7b92b46b3506619fdb7dab7233342909d1a6549
+      blocks/net_sales_walk.js: 34bd74104a45aeca60e36061892427bae95fe86195b261dd4b37e4bfd71ce4a3
       blocks/reorder_planner.js: 691043208b40c35e2859c5b43f64724ee47310b63025296a2cfd8b07538abefe
-      blocks/step_chart.js: f8fdacf3103b9f244392b37b2fb47697139bbec560633eaa6a7a0e13e27bdcb6
+      blocks/step_chart.js: 12d024c44539ebc08047bcfd2c6862b73d39b7b12e29ad3bc31434fdb37e86b0
       goals/2026.yml: 149e4a1a726c31f342c4fa3e17e83cc5ad0f084a8d8207a18c24ad5124ee2b79
       goals/2026/marketing.yml: 3f2396a9725c5f4acc769f955734bef7791418d2f95c1c1a7477265c56c41681
       pages/guides/how-the-shop-makes-money.yml: d905ce5cb9c7fbffd882647a19190928469388245f3d9373ae965e65edac4751
       pages/guides/how-we-work-here.yml: e37ae62af142c32a20261d3d17f594e9d43fa7b3e4967e0b60e8c8a2624f849a
       pages/guides/reading-a-metric-name.yml: 27738cc5c7d8b9d5adf5ffc917155857c20f30a141f98b8913d614df97802b9f
-      pages/management/acquisition.yml: 447683808746a7faeb98afca7b012ac1faa0cd11b105a8d414ff9aeb225d530f
+      pages/management/acquisition.yml: 2fcce5e04c38991930648495233d68f1bffd569f7a2c6b355426af639744c00b
       pages/management/funnel.yml: 805a193d476b848919d59fdcacd5751087dbad4bdb438e6a812bb6913f9651fb
-      pages/management/overview.yml: c57103144817d355d4d00db8c87e8e045a683423e5d3c03365630972676397d4
-      pages/management/profit.yml: 69fa25baa25368faae1810f48d94bb0c39e27597101a8911345298bfc1a80e18
+      pages/management/overview.yml: 196e2331a9dcc5b74c158b56b182a7310ac887e31b4b3389b11ad6b6e41ffd00
+      pages/management/profit.yml: 15a9e40415c9f8a625820c6dc8dce51ea363a16d81c36885596fa45e0435957d
       pages/management/profit/by-market.yml: eab3bac3d57b134f3cd0ad384b5b276e22a214b3e7df79916e07e7e630a7426f
-      pages/management/retention.yml: da4fe8fd0c9b6a005fb3eea96d131088c8ebac6a39c17d77858c19063179aa59
+      pages/management/retention.yml: 037988d7c607e60d7a3a782b464465a33048954b5b8d99fafae80db03e016b49
       pages/operations/[order].yml: fd87ea78b17a7423847aa44b2a35408ae1f1862d547a7bae211175c98c7fcfda
       pages/operations/city/[city].yml: a28b2c8abae80611c8948eb8ba4b4a8475a306f6fcf458043f22218919b84fa5
       pages/operations/city/[city]/orders.yml: 44b2d21503b556aae3b554f3434567142ffbac51bf4a548ece7f6065c702d145
-      pages/operations/deliveries.yml: b1e366a67c1da916d6161dc1604a88e4b1bf6546db87b1914327806dfaa1b7c6
+      pages/operations/deliveries.yml: 8d48066de8f064464be68b9db829470ef464cfc21756b51e7bd664c68e47c28b
       pages/operations/follow-ups.yml: 986c7177dc05ae90a1886e46124a1e774e5b1ead86e1bef5a639371fd6c67e40
       pages/operations/orders.yml: 78371afa899d38c324a994f36231be3fef1b2d1c1dda3afd1b3960a2efb81737
       pages/operations/performance.yml: e1e6aa1b245d4d069c26743dba94e0be6a5348a8beb7e8c98018fe58464a76d5
       pages/products/[product].yml: a44ad96a64f17ca32e249bec200e07ec25238410e4192084049ae5c8eda95c05
-      pages/products/inventory.yml: e01eea9f9685c17631db4bd81ba7fc323545265c0acc34c30923ec3561811e6f
+      pages/products/inventory.yml: fad16b5b6ecf36e01212d04650ed84a813aa6e3bfc3505d93c90b668a9515896
       pages/products/merchandising.yml: 5a1de22662a973b1425a55a35094886fd1b8e048157644958aa3598307820828
       pages/products/overview.yml: 5e95e8ad5f58a1bfb3d95ecdc11055ab0bb0dcb9785ae8c6a56be320ad1b1b94
       pages/products/reorder.yml: 8a9f5600746a930e43db650be40c9f033633d348f0c5db4aabd4972eeac70e7a
@@ -68,17 +68,17 @@ templates:
       semantic/areas/returns.yml: 4b2a31cd0f035a56ec1bd1d9d440ac5d5c54586dcd4803ad8c967bd56eded92a
       semantic/areas/sales.yml: a1973bf68eb3afb8cf6678bdcd13914c13032e8b0b139123528eaf412cf7d920
       semantic/areas/site.yml: 73f7a0d2a245de094437195723760d9a80cb72a95ec1d7c61543a7777feba270
-      semantic/datasets/templates/ecommerce/ecommerce_customers.dataset.aml: 9e31ea88e86ca9efae61269f96f5747b8435c3aaf7983ffff32f724917849e9b
+      semantic/datasets/templates/ecommerce/ecommerce_customers.dataset.aml: ce2f604fac36aa2585e5ebfa0bd2a1fa16c7e40d65a3a5a31067107b4bade489
       semantic/datasets/templates/ecommerce/ecommerce_exchange_rates.dataset.aml: f2f6e760e098fda1ec1bbdfd79b83265d0b3027c1a8945d5370e63af5804842c
-      semantic/datasets/templates/ecommerce/ecommerce_inventory.dataset.aml: 82c9ea9cfef0d0b42e1d89a2c722023cdb566946bcc1a86b222f4c2e17c4563a
-      semantic/datasets/templates/ecommerce/ecommerce_marketing.dataset.aml: 824e7b962b0b5d5fd4a620fbfc15b9564091ae4c3f2421135fcbe986ced361be
-      semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: a8a70769001961916ef478e9f017f91ed119af4898d1e483486575d930701352
-      semantic/datasets/templates/ecommerce/ecommerce_profit.dataset.aml: a9937d8b64af23ce3fe7639a171871a4de90733e027fb0ef31dba3d4f0613e15
-      semantic/datasets/templates/ecommerce/ecommerce_returns.dataset.aml: 9136d91a9c284c5c9d263302ee1898f875f612b5ba11ca2b96722a7439016cf6
-      semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: 9cef35dc7c34819d7cabbfb47c81a534916f8cdc98293ec7396efe20bbb82147
-      semantic/datasets/templates/ecommerce/ecommerce_site.dataset.aml: 747060486864018e32c1d0449542f1da804b2a072e780a17d7a15bc91dd9c941
+      semantic/datasets/templates/ecommerce/ecommerce_inventory.dataset.aml: 21577d555f2712ff7c22edbdd8d30174941bc4bf77f9821383ad15ee64d395dc
+      semantic/datasets/templates/ecommerce/ecommerce_marketing.dataset.aml: 4ae9ce5cf918492e60d8313e864e83460f617c1963c8303e54f9a5c500f616f3
+      semantic/datasets/templates/ecommerce/ecommerce_operations.dataset.aml: 18a84e2ba1a5940ea348f3686feba041805143e30e73989a984600eb0d655ec7
+      semantic/datasets/templates/ecommerce/ecommerce_profit.dataset.aml: e82920fdf49157e3c1afd47e6b18a54f891edfeaec54626c3e255acecdf04642
+      semantic/datasets/templates/ecommerce/ecommerce_returns.dataset.aml: f9a870b17604a8306f3562fd2193ba7daaaa8d644c4b89e04fee047ec4b0f086
+      semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml: a267a789f5c44e9d7f4729f24199910bfc67e94753047783a5409f80c5248870
+      semantic/datasets/templates/ecommerce/ecommerce_site.dataset.aml: 7b46c6b07d558ab2fbbd40c870d0f09af7a389138c5c51cd86ff7ec49d23e7d1
       semantic/metric_tree/templates/ecommerce/metric_tree.yml: 11fc797d4f9e612154ee441106ec341f72161c70d038a5b3dbc709915254bd99
-      semantic/metric_values.yml: 38c94417f6758145f3b4ff5da7e4d332a460e796b9b88564c7da78c45d502520
+      semantic/metric_values.yml: 958458307ac25e357acafeeb9f255690b3bcd8ae1f76d7771b3a338c3ab4712b
       semantic/models/templates/ecommerce/conversion_rates_base/dim_conversion_rates_base__exchange_rates.model.aml: 5f5b0d80263b16cfbf86f4dab11d299c0240be878f856b261127836d34834e08
       semantic/models/templates/ecommerce/customers_base/dim_customers_base__customers.model.aml: a4efa1d78a41d6c303629d9caacb4255bb2ff1aafca872cb40b09c89cdbcd59a
       semantic/models/templates/ecommerce/ecommerce_high_level/dim_ecommerce_high_level__channels.model.aml: 8866df64beaf6dc7155be6e411dc2f91893d8f42180c53be9e78dd3ae4244c04

@@ -24,7 +24,7 @@ sections:
           lines:
             - section: Sales and goods
             - metric: total_net_sales_on_order_lines_excl_vat
-              label: Net sales on order lines
+              label: Net sales
               base: true
             - metric: total_cost_of_goods_sold_excl_vat
               label: Cost of goods sold
@@ -61,7 +61,7 @@ sections:
               label: Contribution margin
               ratio: true
   - title: Contribution against plan
-    hint: A bar is the month's contribution profit, in the better colour when it reaches the plan tick and in the worse colour when it does not.
+    hint: A bar is one month and the line across it is the plan. A full bar reached its plan, a light one did not. Hover a bar for both numbers.
     blocks:
       - trend:
           grain: month

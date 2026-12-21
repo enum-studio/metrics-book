@@ -50,6 +50,7 @@ Dataset ecommerce_site {
       - Split by date, channel or device.
 
       **Why it matters:** Traffic provides the volume context needed to explain changes in online orders.
+      **Short name:** Sessions
       **Also called:** sessions, visits, traffic
       **Not the same as:** [[number_of_store_visits]] counts people at store doors, while this counts tracked web and app visits.
       **Caveats:** A session is not a unique person or an order. Changes in tracking can move traffic without changing actual visits.
@@ -362,6 +363,7 @@ Dataset ecommerce_site {
       - Split by date or store.
 
       **Why it matters:** Footfall distinguishes a quiet location from a store that converts visitors poorly.
+      **Short name:** Store visits
       **Also called:** store footfall, store traffic, door count
       **Not the same as:** [[number_of_sessions]] counts tracked web and app visits, while this counts people at store doors.
       **Caveats:** Door counts do not identify buyers; several visitors can share one order.

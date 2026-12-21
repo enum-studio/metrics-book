@@ -1,44 +1,52 @@
 // template: ecommerce@1
-/* global Anfra, document, ResizeObserver */
-// Walk from one sales figure to another, a step to a row. The page lists its
-// trend's metrics in the order its walk reads them:
+/* global Anfra, document */
+// Walk from one sales figure to another, a step to a row: its name, its bar
+// and its number on one line. The page lists its trend's metrics in the order
+// its walk reads them:
 //   six metrics, "from gross to net": gross sales, markdowns, promotional
 //   discounts, net sales before refunds, refunds, net sales;
 //   four metrics, "what moved net sales": net sales, orders, net sales
 //   before refunds, refunds. The walk goes from the comparison period's net
 //   sales to the period's, through what orders and order value did and what
 //   refunds took.
-// A step is the period's total of its metric; the comparison period's total
-// shows as a tick on the same row, and the number of a step sits at its end.
-const { data: entries } = Anfra.block;
-const svgNamespace = "http://www.w3.org/2000/svg";
+// A step is the period's total of its metric. Hovering a row gives the full
+// number, and on the gross to net walk its change on the comparison period.
+const { data: entries, filters } = Anfra.block;
 const locale = new Intl.NumberFormat().resolvedOptions().locale;
 
-function node(name, attributes = {}, text) {
-  const element = document.createElementNS(svgNamespace, name);
+// Totals in the series colour, what is taken off them in a lighter tint of it.
+// Only a step that helped or hurt takes the better or worse colour, eased
+// towards the surface so it sits calmly beside the rest in light and dark.
+const style = document.createElement("style");
+style.textContent = `
+  .walk { box-sizing: border-box; min-height: 100vh; margin: 0; padding: var(--mb-space-2) var(--mb-space-4); display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-auto-rows: 1fr; column-gap: var(--mb-space-5); font: 400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text); color: var(--mb-ink) }
+  .step { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center }
+  .step > :first-child { color: var(--mb-ink-secondary) }
+  .step[data-kind="total"] > :first-child { color: var(--mb-ink); font-weight: 600 }
+  .track { position: relative; height: 24px; margin-inline-end: calc(var(--digits) * 1ch + var(--mb-space-3)) }
+  .bar { position: absolute; inset-block: 0; min-width: 2px; border-radius: 3px; background: var(--fill) }
+  .bar[data-cut] { border-start-start-radius: 0; border-end-start-radius: 0; background: linear-gradient(to right, transparent, var(--fill) var(--mb-space-8)) }
+  .value { position: absolute; inset-block: 0; display: flex; align-items: center; padding-inline-start: var(--mb-space-2); white-space: nowrap; font-family: var(--mb-font-numbers); font-variant-numeric: tabular-nums; font-weight: 600 }
+  .walk [data-fill="total"] { --fill: var(--mb-current) }
+  .walk [data-fill="less"] { --fill: color-mix(in oklab, var(--mb-current) 46%, var(--mb-surface)) }
+  .walk [data-fill="better"] { --fill: color-mix(in oklab, var(--mb-better) 65%, var(--mb-surface)) }
+  .walk [data-fill="worse"] { --fill: color-mix(in oklab, var(--mb-worse) 65%, var(--mb-surface)) }
+  .none { min-height: 100vh; margin: 0; display: grid; place-items: center; font: 400 var(--mb-type-ui)/var(--mb-leading-ui) var(--mb-font-text); color: var(--mb-ink-secondary) }
+  @media (max-width: 520px) {
+    .walk { grid-template-columns: minmax(0, 1fr); padding-inline: var(--mb-space-3) }
+    .step { align-content: center; row-gap: 2px; grid-template-rows: auto 18px }
+    .track { height: 18px }
+  }
+`;
+document.head.append(style);
+
+function element(name, attributes = {}, ...children) {
+  const made = document.createElement(name);
   for (const [key, value] of Object.entries(attributes))
-    element.setAttribute(key, String(value));
-  if (text !== undefined) element.textContent = text;
-  return element;
+    if (value !== undefined) made.setAttribute(key, String(value));
+  made.append(...children);
+  return made;
 }
-
-// Gains and losses in the kit's better and worse roles, eased towards the
-// surface so they sit calmly beside the page's teal in light and dark.
-const better = "color-mix(in oklab, var(--mb-better) 60%, var(--mb-surface))";
-const worse = "color-mix(in oklab, var(--mb-worse) 60%, var(--mb-surface))";
-
-const figure = document.createElement("figure");
-figure.style.cssText =
-  "margin:0;height:100vh;display:flex;flex-direction:column";
-const plot = node("svg", {
-  role: "img",
-  "aria-labelledby": "walk-title",
-  "aria-describedby": "walk-description",
-  width: "100%",
-});
-plot.style.cssText = "display:block;flex:1 1 0;min-height:0";
-figure.append(plot);
-document.body.append(figure);
 
 const sum = (points) =>
   (points ?? []).reduce(
@@ -48,7 +56,7 @@ const sum = (points) =>
 const has = (points) =>
   (points ?? []).some(({ value }) => Number.isFinite(value));
 
-function formatter(format, compact = false) {
+function formatter(format) {
   const marker = format?.match(/\[\$([^\]]*)\]/u)?.[1];
   const code =
     { "€": "EUR", $: "USD", "£": "GBP", "¥": "JPY" }[marker] ?? marker;
@@ -56,48 +64,34 @@ function formatter(format, compact = false) {
   return new Intl.NumberFormat(locale, {
     style: currency ? "currency" : "decimal",
     ...(currency ? { currency } : {}),
-    ...(compact
-      ? { notation: "compact", maximumSignificantDigits: 3 }
-      : { maximumFractionDigits: 0 }),
+    maximumFractionDigits: 0,
   });
 }
 
 // Each row: its name, whether it is a total or a step, where the step starts
-// and ends on the running scale, and the same for the comparison period.
+// and ends on the running scale, and the comparison period's total of it.
 function grossToNet() {
-  const [gross, markdowns, promotions, before, refunds, net] = entries.map(
-    (entry) => ({ now: sum(entry.current), then: sum(entry.previous) }),
-  );
-  const row = (name, kind, from, to, then) => ({ name, kind, from, to, then });
-  return {
-    compared: entries.some((entry) => has(entry.previous)),
-    rows: [
-      row("Gross sales", "total", 0, gross.now, gross.then),
-      row(
-        "Markdowns",
-        "less",
-        gross.now,
-        gross.now - markdowns.now,
-        markdowns.then,
-      ),
-      row(
-        "Discount codes and deals",
-        "less",
-        gross.now - markdowns.now,
-        gross.now - markdowns.now - promotions.now,
-        promotions.then,
-      ),
-      row("Net sales before refunds", "total", 0, before.now, before.then),
-      row(
-        "Refunds",
-        "less",
-        before.now,
-        before.now - refunds.now,
-        refunds.then,
-      ),
-      row("Net sales", "total", 0, net.now, net.then),
-    ],
-  };
+  const totals = entries.map((entry) => ({
+    now: sum(entry.current),
+    then: has(entry.previous) ? sum(entry.previous) : null,
+  }));
+  const [gross, markdowns, promotions, before, refunds, net] = totals;
+  const row = (index, kind, from, to) => ({
+    name: entries[index].label,
+    kind,
+    from,
+    to,
+    then: totals[index].then,
+  });
+  const marked = gross.now - markdowns.now;
+  return [
+    row(0, "total", 0, gross.now),
+    row(1, "less", gross.now, marked),
+    row(2, "less", marked, marked - promotions.now),
+    row(3, "total", 0, before.now),
+    row(4, "less", before.now, before.now - refunds.now),
+    row(5, "total", 0, net.now),
+  ];
 }
 
 function whatMoved() {
@@ -106,162 +100,109 @@ function whatMoved() {
     then: sum(entry.previous),
     seen: has(entry.previous),
   }));
-  const compared = net.seen && orders.seen && before.seen && refunds.seen;
+  if (![net, orders, before, refunds].every(({ seen }) => seen)) return null;
   // Orders move sales at last period's value of an order; the rest of the
   // move in sales before refunds is what each order was worth.
   const perOrder = orders.then === 0 ? 0 : before.then / orders.then;
   const fromOrders = (orders.now - orders.then) * perOrder;
-  const fromValue = before.now - before.then - fromOrders;
-  const start = net.then;
+  const byOrders = net.then + fromOrders;
+  const byValue = net.then + before.now - before.then;
   const row = (name, kind, from, to) => ({ name, kind, from, to });
-  return {
-    compared,
-    rows: [
-      row("Net sales, comparison period", "total", 0, start),
-      row("More or fewer orders", "move", start, start + fromOrders),
-      row(
-        "Order value",
-        "move",
-        start + fromOrders,
-        start + fromOrders + fromValue,
-      ),
-      row("Refunds", "move", start + fromOrders + fromValue, net.now),
-      row("Net sales, this period", "total", 0, net.now),
-    ],
-  };
+  return [
+    // The names the page's trends and filters use for the two periods.
+    row(
+      filters?.compare === "prior_year" ? "Last year" : "Previous period",
+      "total",
+      0,
+      net.then,
+    ),
+    row("Orders", "move", net.then, byOrders),
+    row("Average order value", "move", byOrders, byValue),
+    row("Refunds", "move", byValue, net.now),
+    row(
+      filters?.period === "year_to_date" ? "This year" : "This period",
+      "total",
+      0,
+      net.now,
+    ),
+  ];
 }
 
-function draw() {
-  const walk = entries.length === 4 ? whatMoved() : grossToNet();
-  const title = node(
-    "title",
-    { id: "walk-title" },
-    "From one sales figure to another",
+const moved = entries.length === 4;
+const rows = moved ? whatMoved() : grossToNet();
+if (rows === null) {
+  document.body.append(
+    element(
+      "p",
+      { class: "none" },
+      "Choose a comparison period to see what moved.",
+    ),
   );
-  const description = node("desc", { id: "walk-description" });
-  plot.replaceChildren(title, description);
-  const width = Math.max(240, plot.clientWidth);
-  const height = Math.max(120, plot.clientHeight);
-  plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
+} else {
   const numbers = formatter(entries[0]?.format);
-  const compact = formatter(entries[0]?.format, true);
-
-  if (!walk.compared && entries.length === 4) {
-    const empty = "Choose a comparison period to see what moved.";
-    description.textContent = empty;
-    plot.append(
-      node(
-        "text",
-        {
-          x: width / 2,
-          y: height / 2,
-          "text-anchor": "middle",
-          class: "mb-chart-label",
-        },
-        empty,
-      ),
-    );
-    return;
+  const ends = rows.flatMap(({ kind, from, to }) =>
+    kind === "total" ? [to] : [from, to],
+  );
+  const high = Math.max(...ends, 0);
+  let low = Math.min(...ends, 0);
+  // A month's move is a sliver of a year's sales. What moved is drawn from
+  // just under the lowest step, and a total's bar fades out where it is cut.
+  if (moved && Math.min(...ends) > 0) {
+    const lowest = Math.min(...ends);
+    low = Math.max(0, lowest - (high - lowest) * 0.5);
+    if (low < lowest / 3) low = 0;
   }
+  const at = (value) => ((value - low) / (high - low || 1)) * 100;
 
-  const { rows } = walk;
-  // What moved sales is drawn as gains and losses either side of zero, the
-  // two totals as figures: against a whole year's sales a month's move is a sliver.
-  const moved = entries.length === 4;
-  const ends = moved
-    ? rows
-        .filter((each) => each.kind === "move")
-        .flatMap((each) => [0, each.to - each.from])
-    : rows.flatMap((each) => [each.from, each.to, each.then ?? 0]);
-  const low = Math.min(0, ...ends);
-  const high = Math.max(...ends, 1);
-  const left = 16;
-  const right = width - 16 - 64;
-  const x = (value) => left + ((value - low) / (high - low)) * (right - left);
-  const rowHeight = Math.max(30, Math.min(52, (height - 12) / rows.length));
-  const barHeight = Math.min(18, rowHeight - 18);
-
-  rows.forEach((each, index) => {
-    const top = 6 + index * rowHeight;
-    const total = each.kind === "total";
-    const start =
-      moved && !total
-        ? Math.min(0, each.to - each.from)
-        : Math.min(each.from, each.to);
-    const stop =
-      moved && !total
-        ? Math.max(0, each.to - each.from)
-        : Math.max(each.from, each.to);
-    const fill = total
-      ? "var(--mb-current)"
-      : each.kind === "move"
-        ? each.to >= each.from
-          ? better
-          : worse
-        : "color-mix(in oklab, var(--mb-current) 35%, var(--mb-surface))";
-    const group = node("g");
-    const signed = each.to - each.from;
-    const detail = total
-      ? numbers.format(each.to)
-      : `${signed < 0 ? "−" : "+"}${numbers.format(Math.abs(signed))}`;
-    // The comparison period's total of the same row, as a change on hover.
-    const against =
-      each.then == null || each.then === 0 || !walk.compared
-        ? ""
-        : `; ${((((total ? each.to : Math.abs(signed)) - each.then) / Math.abs(each.then)) * 100).toFixed(1)}% against the comparison period`;
-    group.append(
-      node("title", {}, `${each.name}: ${detail}${against}`),
-      node(
-        "text",
-        { x: left, y: top + 12, class: "mb-chart-label" },
-        each.name,
-      ),
-      moved && total
-        ? node(
-            "text",
-            {
-              x: left,
-              y: top + 16 + barHeight / 2,
-              dy: ".35em",
-              class: "mb-chart-headline",
-            },
-            numbers.format(each.to),
-          )
-        : node("rect", {
-            x: x(start),
-            y: top + 16,
-            width: Math.max(2, x(stop) - x(start)),
-            height: barHeight,
-            rx: 3,
-            fill,
-          }),
-    );
-    if (!(moved && total))
-      group.append(
-        node(
-          "text",
-          {
-            x: Math.min(width - 4, x(stop) + 6),
-            y: top + 16 + barHeight / 2,
-            dy: ".35em",
-            "text-anchor": x(stop) + 6 + 64 > width ? "end" : "start",
-            class: "mb-chart-value",
-          },
-          total
-            ? compact.format(each.to)
-            : `${signed < 0 ? "−" : "+"}${compact.format(Math.abs(signed))}`,
-        ),
-      );
-    plot.append(group);
+  const figure = ({ kind, from, to }) =>
+    kind === "total"
+      ? numbers.format(to)
+      : `${to < from ? "−" : "+"}${numbers.format(Math.abs(to - from))}`;
+  // The numbers stand after their bars: room for the longest is kept free.
+  const digits = Math.max(...rows.map((each) => figure(each).length));
+  const walk = element("div", {
+    class: "walk",
+    style: `--digits:${digits}`,
+    role: "table",
+    "aria-label": moved ? "What moved net sales" : "From gross to net sales",
   });
-
-  const last = rows.at(-1);
-  const summary =
-    entries.length === 4
-      ? `Net sales went from ${numbers.format(rows[0].to)} to ${numbers.format(last.to)}.`
-      : `Of ${numbers.format(rows[0].to)} in gross sales, ${numbers.format(last.to)} stayed as net sales.`;
-  description.textContent = `Rows from one sales figure to the next. ${summary}`;
+  for (const each of rows) {
+    const { name, kind, from, to, then } = each;
+    const total = kind === "total";
+    const change = to - from;
+    const number = figure(each);
+    // The comparison period's total of the same row, as a change on hover.
+    const against = then
+      ? `, ${(((Math.abs(change) - then) / Math.abs(then)) * 100).toFixed(1)}% against the comparison period`
+      : "";
+    const start = at(
+      total ? Math.max(low, Math.min(0, to)) : Math.min(from, to),
+    );
+    const stop = at(total ? Math.max(low, to) : Math.max(from, to));
+    const fill = kind === "move" ? (change < 0 ? "worse" : "better") : kind;
+    walk.append(
+      element(
+        "div",
+        {
+          class: "step",
+          role: "row",
+          "data-kind": kind,
+          title: `${name}: ${number}${against}`,
+        },
+        element("span", { role: "rowheader" }, name),
+        element(
+          "div",
+          { class: "track", role: "cell" },
+          element("span", {
+            class: "bar",
+            "data-fill": fill,
+            "data-cut": total && low > 0 ? "" : undefined,
+            style: `left:${start}%;width:${stop - start}%`,
+          }),
+          element("span", { class: "value", style: `left:${stop}%` }, number),
+        ),
+      ),
+    );
+  }
+  document.body.append(walk);
 }
-
-new ResizeObserver(draw).observe(plot);
-draw();

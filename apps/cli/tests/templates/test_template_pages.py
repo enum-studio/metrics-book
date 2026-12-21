@@ -83,10 +83,10 @@ def test_custom_trend_drawing_is_installed_locked_and_removed(tmp_path: Path) ->
     assert read_lock(root)[template.id].files[relative] == file_digest(
         relative, drawing.read_bytes()
     )
-    overview = yaml.safe_load((root / "pages/management/overview.yml").read_text())
+    inventory = yaml.safe_load((root / "pages/products/inventory.yml").read_text())
     assert any(
         block.get("trend", {}).get("draw") == "step_chart"
-        for section in overview["sections"]
+        for section in inventory["sections"]
         for block in section["blocks"]
     )
     # The other drawings are installed, labelled and locked the same way.

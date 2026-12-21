@@ -4,8 +4,9 @@ import { runInThisContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 
 // The ecommerce template's walk between sales figures is the project's own
-// block. These prove its shape, not any figure: a row for each step, totals in
-// the current colour, and the comparison needed for what moved sales.
+// block. These prove its shape, not any figure: a row for each step with its
+// name, bar and number, totals in the current colour, and the comparison needed
+// for what moved sales.
 const script = readFileSync(
   fileURLToPath(import.meta.url).replace(
     /apps\/web\/src\/pages\/blocks\/[^/]+$/u,
@@ -26,38 +27,18 @@ const entry = (label: string, current: number[], previous: number[]) => ({
   previous: points(previous),
 });
 
-let width = 0;
-const sizes = ["clientWidth", "clientHeight"] as const;
-const original = sizes.map(
-  (name) =>
-    [name, Object.getOwnPropertyDescriptor(Element.prototype, name)] as const,
-);
 afterEach(() => {
+  document.head.replaceChildren();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
-  for (const [name, descriptor] of original) {
-    if (descriptor) Object.defineProperty(Element.prototype, name, descriptor);
-    else Reflect.deleteProperty(Element.prototype, name);
-  }
 });
 
-function draw(entries: ReturnType<typeof entry>[]) {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe = vi.fn();
-    },
-  );
+function draw(
+  entries: ReturnType<typeof entry>[],
+  filters = { period: "year_to_date", compare: "prior_year" },
+) {
   vi.stubGlobal("Anfra", {
-    block: { data: entries, filters: {}, inputs: { grain: "month" } },
-  });
-  Object.defineProperty(Element.prototype, "clientWidth", {
-    configurable: true,
-    get: () => width,
-  });
-  Object.defineProperty(Element.prototype, "clientHeight", {
-    configurable: true,
-    get: () => 300,
+    block: { data: entries, filters, inputs: { grain: "month" } },
   });
   runInThisContext(`(() => {\n${script}\n})();`);
 }
@@ -88,50 +69,109 @@ const moved = (previous = [70, 70]) => [
     previous.map(() => 5),
   ),
 ];
-const rows = () => [...document.querySelectorAll("svg g")];
+const rows = () =>
+  [...document.querySelectorAll<HTMLElement>("[role='row']")].map((row) => {
+    const bar = row.querySelector<HTMLElement>(".bar");
+    return {
+      name: row.querySelector("[role='rowheader']")?.textContent,
+      number: row.querySelector(".value")?.textContent,
+      fill: bar?.dataset.fill,
+      cut: bar?.dataset.cut !== undefined,
+      from: Number.parseFloat(bar?.style.left ?? ""),
+      to:
+        Number.parseFloat(bar?.style.left ?? "") +
+        Number.parseFloat(bar?.style.width ?? ""),
+      number_at: Number.parseFloat(
+        row.querySelector<HTMLElement>(".value")?.style.left ?? "",
+      ),
+    };
+  });
 
-it.each([240, 375, 768, 1920])(
-  "draws a row for each step from gross to net at %i wide",
-  (shown) => {
-    width = shown;
-    draw(gross());
-    expect(rows()).toHaveLength(6);
-    const fills = rows().map((row) =>
-      row.querySelector("rect")?.getAttribute("fill"),
-    );
-    expect(fills[0]).toBe("var(--mb-current)");
-    expect(fills[3]).toBe("var(--mb-current)");
-    expect(fills[5]).toBe("var(--mb-current)");
-    expect(fills[1]).not.toBe("var(--mb-current)");
-    expect(document.querySelector("svg")?.getAttribute("viewBox")).toBe(
-      `0 0 ${String(Math.max(240, shown))} 300`,
-    );
-  },
-);
+it("draws a row for each step from gross to net, each from where the last ended", () => {
+  draw(gross());
+  const drawn = rows();
+  expect(drawn.map(({ name }) => name)).toEqual([
+    "Gross",
+    "Markdowns",
+    "Discount codes",
+    "Before refunds",
+    "Refunds",
+    "Net",
+  ]);
+  expect(drawn.map(({ fill }) => fill)).toEqual([
+    "total",
+    "less",
+    "less",
+    "total",
+    "less",
+    "total",
+  ]);
+  expect(drawn.map(({ number }) => number?.startsWith("−"))).toEqual([
+    false,
+    true,
+    true,
+    false,
+    true,
+    false,
+  ]);
+  // Totals start at nothing; each step off them ends where the next one starts.
+  for (const total of [0, 3, 5]) expect(drawn[total]?.from).toBe(0);
+  expect(drawn.some(({ cut }) => cut)).toBe(false);
+  expect(drawn[1]?.to).toBeCloseTo(drawn[0]?.to ?? Number.NaN);
+  expect(drawn[2]?.to).toBeCloseTo(drawn[1]?.from ?? Number.NaN);
+  expect(drawn[3]?.to).toBeCloseTo(drawn[2]?.from ?? Number.NaN);
+  expect(drawn[5]?.to).toBeCloseTo(drawn[4]?.from ?? Number.NaN);
+  // Every number stands at the end of its own bar.
+  for (const each of drawn) expect(each.number_at).toBeCloseTo(each.to);
+});
 
-it("draws what moved net sales as gains and losses between two figures", () => {
-  width = 375;
+it("walks from last year's net sales to this year's, better and worse only on a step", () => {
   draw(moved());
-  expect(rows()).toHaveLength(5);
-  const fills = rows().map((row) =>
-    row.querySelector("rect")?.getAttribute("fill"),
-  );
-  // The two totals are figures; the three moves are bars.
-  expect(fills[0]).toBeUndefined();
-  expect(fills[4]).toBeUndefined();
-  for (const fill of fills.slice(1, 4))
-    expect(fill).toMatch(/--mb-(better|worse)/u);
+  const drawn = rows();
+  expect(drawn.map(({ name }) => name)).toEqual([
+    "Last year",
+    "Orders",
+    "Average order value",
+    "Refunds",
+    "This year",
+  ]);
+  expect(drawn[0]?.fill).toBe("total");
+  expect(drawn[4]?.fill).toBe("total");
+  for (const { fill } of drawn.slice(1, 4))
+    expect(["better", "worse"]).toContain(fill);
+  expect(drawn[1]?.from).toBeCloseTo(drawn[0]?.to ?? Number.NaN);
+  // Where a total is cut short so the steps can be seen, its bar says so.
+  expect(drawn[0]?.cut).toBe(drawn[4]?.cut);
   // No sentence over or under the drawing: the first and last rows say it.
-  expect(document.querySelector("figcaption")).toBeNull();
+  expect(document.querySelector("p, figcaption")).toBeNull();
+});
+
+it("cuts the totals short when the steps would be slivers beside them", () => {
+  draw(moved([79, 79]));
+  expect(rows().map(({ cut }) => cut)).toEqual([
+    true,
+    false,
+    false,
+    false,
+    true,
+  ]);
+  expect(
+    rows()
+      .flatMap(({ from, to }) => [from, to])
+      .every((at) => at >= -0.001 && at <= 100.001),
+  ).toBe(true);
+});
+
+it("names the two periods as the page's trends do", () => {
+  draw(moved(), { period: "last_30_days", compare: "prior_period" });
+  expect(rows()[0]?.name).toBe("Previous period");
+  expect(rows()[4]?.name).toBe("This period");
 });
 
 it("asks for a comparison when none is chosen", () => {
-  width = 375;
   draw(
     moved().map((each) => ({ ...each, previous: [] as typeof each.previous })),
   );
   expect(rows()).toHaveLength(0);
-  expect(document.querySelector("svg text")?.textContent).toMatch(
-    /comparison/u,
-  );
+  expect(document.querySelector("p")?.textContent).toMatch(/comparison/u);
 });

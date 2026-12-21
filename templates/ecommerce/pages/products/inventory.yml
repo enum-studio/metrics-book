@@ -17,6 +17,15 @@ sections:
             - latest_total_dead_stock_value_at_cost_excl_vat
             - latest_share_of_variants_out_of_stock
             - latest_weeks_of_stock_cover
+  - title: Stock value at month end
+    hint: What the stock on hand cost to buy in on each month's last day. The latest month is as of its last loaded day.
+    blocks:
+      - trend:
+          metrics:
+            - latest_total_stock_value_at_cost_excl_vat
+          grain: month
+          annotations: false
+          draw: step_chart
   - title: Stockouts and estimated lost sales
     blocks:
       - trend:
