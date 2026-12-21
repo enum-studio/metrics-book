@@ -55,7 +55,7 @@ SLOW_CITY_WEIGHT = 4
 # up of that category alone is to be its. A city without one buys the usual mix.
 TASTES: dict[str, dict[str, float]] = {
     "Copenhagen": {"apparel": 2.5},
-    "Aarhus": {"accessories": 10},
+    "Aarhus": {"accessories": 30},
     "Odense": {"home": 20},
     "Aalborg": {"footwear": 5},
     "Stockholm": {"footwear": 2.5},

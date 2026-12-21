@@ -442,7 +442,7 @@ window, and Meta's tracking change of 1 November 2025 up to one of 29 October
 - **City tastes**: 17 cities have a product category they buy more of than all
   cities together, by 5 points of net sales or more over a year to date, and
   12 have a basket larger or smaller than usual: Amsterdam, Stockholm and
-  Munich spend the most per order, Odense, Rotterdam and Malmö the least. The
+  Munich spend the most per order, Odense, Rotterdam and Cologne the least. The
   other cities buy the usual mix. An order's country is drawn first and its
   city last, from what is in it, so a taste only moves splits by city. Under
   about 30 orders a city's mix is chance.

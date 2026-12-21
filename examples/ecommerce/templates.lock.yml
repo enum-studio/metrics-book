@@ -45,7 +45,7 @@ templates:
       pipelines/sample_ecommerce/after_sale.py: 41f990043188684234555e5f556da09d7b52131b358830db56003ddabb3246fd
       pipelines/sample_ecommerce/catalog.json: 2115d0608dffe82deeaf81ff17d90ccb5569ea14b3f7c037d4717ebcb2b6d0e0
       pipelines/sample_ecommerce/catalog.py: 2e0f2c6fae6d1e962708be091d8a08ed7c8560fab0b39b4c46bb8d4defc18091
-      pipelines/sample_ecommerce/cities.py: 955ff193d55fc8d339f19f30dfc762d4dc64c261e13902e39554f119920d8eb3
+      pipelines/sample_ecommerce/cities.py: 7f846d12ad91137f1e114e1b897c5479e32891ab1e987ee49f3c68a2e2cb0c97
       pipelines/sample_ecommerce/exchange_rates.py: 1fc58bcb56df585a98e038c6101b4f0afb85865d387c50216a504d4d2304a1d1
       pipelines/sample_ecommerce/history.py: a4c1880872028b04eafabb40c5354b7c17b8eec2c4c89d047c8e8f1cb279f4be
       pipelines/sample_ecommerce/inventory.py: d3468e354cdede1408d91c3daa027d775003964b871808d8b86a05620d3630e6
