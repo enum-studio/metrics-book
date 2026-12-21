@@ -34,18 +34,18 @@ The rest of what mb knows is in `.metrics_book/agents/`, one file per topic. The
 | write a `draw` script or a `custom` block, add a page `header`, or link to an entity page | `.metrics_book/agents/page-scripts.md` |
 | add a record type, an action, a connection, an alert rule or a budget, or run an action | `.metrics_book/agents/actions-and-records.md` |
 | change a goal plan under `goals/` or read goals | `.metrics_book/agents/goals.md` |
-| answer a question from governed data through MCP: search, query, warnings, pages and reports | `.metrics_book/agents/connector.md` |
+| answer a question from governed data through MCP: search, query, warnings, pages and reports; or set up CODEOWNERS and review of secret changes | `.metrics_book/agents/connector.md` |
 | read sources, metrics, rows, queries, lineage or reports with `mb`, or save items to a folder | `.metrics_book/agents/cli-reads.md` |
 | log in to a deployment, read access or curation, check secrets status, or touch service accounts and connections | `.metrics_book/agents/access-and-login.md` |
 | read or start an operations job: refresh, rollback, restore test, usage, budgets or monitoring | `.metrics_book/agents/ops.md` |
-| install host metrics, apply sizing or provision secrets on a host | `.metrics_book/agents/host-setup.md` |
+| install host metrics, apply sizing, provision secrets or activate delivery roles on a host, or upgrade mb | `.metrics_book/agents/host-setup.md` |
 | deploy, verify a deployment or hand over a first deploy | `.metrics_book/agents/deploy-and-verify.md` |
 | add, run, resume or discard a sync, or send masked data to another system | `.metrics_book/agents/sync.md` |
 | rebrand, change the sign-in options or build a frontend of your own | `.metrics_book/agents/brand-and-sign-in.md` |
 | write or change a guide, the book or the Guides section | `.metrics_book/agents/book-and-guides.md` |
 | label a resource, declare a domain, change who reads a dataset or raise a quality score | `.metrics_book/agents/quality-labels-domains.md` |
 | run a development chain, a full refresh or a partial build, start monitoring in development, run `mb check`, or enable the anonymous demo | `.metrics_book/agents/workflow.md` |
-| remove a template or prune warehouse objects | `.metrics_book/agents/prune.md` |
+| remove a template, prune warehouse objects, start a service through Infisical (`mb secrets start`), or read or assign metric owners | `.metrics_book/agents/prune.md` |
 | ask or answer a question on a metric, save or pin an item, read usage or close a docs gap | `.metrics_book/agents/questions-and-usage.md` |
 | read your inbox, create or change an alert, or set notifications | `.metrics_book/agents/alerts.md` |
 
@@ -90,6 +90,36 @@ Do not automatically retry a rollback or replace its expectation. Do not resubmi
 an uncertain POST, even after inspection returns 404.
 
 Anonymous demo access: never enable it for real data.
+
+An incremental model whose column was removed or changed type is rebuilt from
+scratch on a deployment, in the jobs service, only when a person asks for it:
+`mbr run chain --args '{"full_refresh": true}' --json`.
+
+A change to a model's code needs no new rows. On a deployment, when a person
+asks for it, a chain can build only what changed from the rows already loaded:
+`mbr run chain --args '{"select": "fct_orders+", "skip_load": true}' --json`.
+
+After recreating Postgres with that override, the person runs the returned `activation_command`.
+An agent never runs activation against a deployment.
+
+Production agents remain read-only and use `mb verify`.
+Only a person with ops write and current caller-plus-sync permission can queue
+`mb sync run NAME --json` or a remote `--dry-run --preview-rows 0`.
+
+Only people may enqueue. Mutation jobs also require
+`ops/rollback` permission.
+
+The MCP URL is absolute and is a bearer link to one result for
+15 minutes. Keep it out of transcripts, logs and other tools.
+
+Report PNGs and CSV files hold warehouse numbers: keep them private and
+out of git.
+
+Changes to `sops.age` recipients or `enc` need explicit review, including a new
+file, a key update or a rotation.
+
+Run `mb alerts reset ID --team ROLE` only when a person asks: it
+messages the whole team.
 
 `mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by
 default). Run it only when a person tells you to: it sends alerts and starts syncs

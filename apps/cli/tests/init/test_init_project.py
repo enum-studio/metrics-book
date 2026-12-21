@@ -499,9 +499,9 @@ def test_the_block_stays_short_and_points_to_each_topic_file_once(acme: Path) ->
 
     assert topics and {t.name for t in topics} == set(topic_files())
     # Claude Code recommends under 200 lines a file; Codex reads 32 KiB of
-    # AGENTS.md files in all, and the project's own part comes after the block.
-    assert block.count("\n") <= 230
-    assert len(block.encode()) <= 16 * 1024
+    # AGENTS.md files in all, and mb init writes the project's own part first.
+    assert block.count("\n") <= 260
+    assert len(block.encode()) <= 20 * 1024
     for topic in topics:
         pointer = f"`.metrics_book/agents/{topic.name}`"
         assert block.count(pointer) == 1, topic.name
@@ -521,6 +521,19 @@ def test_the_always_on_rules_stay_in_the_block_not_behind_a_pointer() -> None:
         "never edit them\n  by hand.",
         "1. A branch per task; never commit to `main`.",
         "A policy tag such as `pii` marks columns whose values not everyone may see.",
+        "on a deployment, in the jobs service, only when a person asks for it",
+        "when a person\nasks for it, a chain can build only what changed",
+        "An agent never runs activation against a deployment.",
+        "Production agents remain read-only and use `mb verify`.",
+        "Only people may enqueue.",
+        "Keep it out of transcripts, logs and other tools.",
+        "keep them private and\nout of git.",
+        "Changes to `sops.age` recipients or `enc` need explicit review",
+        "only when a person asks: it\nmessages the whole team.",
+        "Never roll back\nor open a revert pull request",
+        "Anonymous demo access: never enable it for real data.",
+        "Agents never inspect it.",
+        "Require code owner review on main.",
     ):
         assert rule in block, rule
 

@@ -171,6 +171,25 @@ def test_managed_block_rewritten_with_org_bytes_preserved(
     assert rewritten == prefix + expected + suffix
 
 
+def test_a_project_with_the_old_long_block_gets_the_short_block_and_topic_files(
+    root: Path,
+) -> None:
+    own = "\n## This project\n\nOrders from the test shop are excluded.\n"
+    old_block = "".join(f"old rule {number}\n" for number in range(2200))
+    agents = root / "AGENTS.md"
+    agents.write_text("# acme\n\n" + BEGIN + "\n" + old_block + END + "\n" + own)
+    shutil.rmtree(root / ".metrics_book/agents", ignore_errors=True)
+    commit(root)
+
+    assert invoke().exit_code == 0
+
+    text = agents.read_text()
+    assert text == "# acme\n\n" + managed_block() + own
+    assert "old rule 7" not in text
+    topics = sorted((root / ".metrics_book/agents").glob("*.md"))
+    assert topics and all(topic.read_text() for topic in topics)
+
+
 @pytest.mark.parametrize(
     "text",
     [
