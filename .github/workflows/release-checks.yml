@@ -2,7 +2,9 @@
 # type checks and the API unit tests for TypeScript. It costs 2.5 to 4 minutes,
 # so it runs only before a release: `release.yml` calls it as its first job and
 # every job that builds or publishes needs it. A maintainer can also run it by
-# hand before tagging (Actions, "release-checks", Run workflow). Pull requests
+# hand before tagging (Actions, "release-checks", Run workflow), and
+# `release.py checks-run <version>` refuses the tag without a green run of that
+# commit (docs/decisions/release.md). Pull requests
 # and pushes to main get the light gate in `ci.yml` instead. The maintainers'
 # full suite, `mb check --all --e2e`, runs on their own test VM, not here.
 name: release-checks
@@ -16,12 +18,6 @@ on:
         type: string
         default: ""
   workflow_dispatch:
-    inputs:
-      ref:
-        description: "Branch, tag or commit to check. Empty checks the selected ref."
-        required: false
-        type: string
-        default: ""
 
 permissions: {}
 

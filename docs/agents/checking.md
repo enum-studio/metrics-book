@@ -1,0 +1,153 @@
+# How to check
+
+Moved from the root `AGENTS.md`. Read it before you run a test, choose which tests to run, or ask for a server run.
+
+`uv sync` installs `mb` into the checkout's `.venv`, not onto `PATH`: run it
+as `uv run mb <command>`, or activate `.venv` first. The commands below are
+written as `mb` for short.
+
+```bash
+mb fmt               # every formatter; --check changes nothing
+mb check             # the light set: lint and types of changed files, changed tests,
+                     # the test beside each changed file, and the fast suite
+mb check --no-docker # the light set with Docker tests left out
+mb check --no-tests  # format, lint and types only, as the commit hook runs it
+mb check --area      # every check and test of each area you changed
+mb check --all       # every area and security scanner
+```
+
+Run plain `mb check` on your branch. Before it, `mb check --dry-run --json`
+shows the selected tests, why each was picked, and `area_tests_not_run`: what
+only `--area` runs. The diff is taken from the merge base with `main` or
+`origin/main`, whichever is closer to `HEAD`; nothing is fetched.
+The pre-commit hook runs `mb check --staged --no-tests`: format, lint and
+types of the staged files, and no test. A green commit says nothing about
+tests; it lists them under `area_tests_not_run`. Run the ones your change
+touches before you ask for the merge, on a test server when you have one
+(Test budget, below), and say in the pull request which ran and on which
+commit. Merging
+`main` into your branch checks only the files where the staged tree differs
+from `MERGE_HEAD`: your branch's own work and any conflict resolution. What
+`main` changed was checked on `main`.
+`mb check --only <name> --json` reruns one named check and what it depends
+on. Use `--area` for a change that reaches across its area.
+
+The four big suites run as area shards, one check each: `pytest apps/cli`,
+`pytest stack/runner`, `vitest apps/api` and `vitest apps/web`. A shard is
+named for its area, such as `pytest apps/cli: check` or
+`vitest apps/api: routes`, and `SUITE_SHARDS` in
+`apps/cli/src/metrics_book/checks/builtin.py` lists each one's folders.
+To run the shard of the area you touched, quote its name:
+`mb check --only "pytest apps/cli: check"`. A bare suite name, such as
+`--only "pytest apps/cli"`, runs all of that suite's shards.
+`area_tests_not_run` names the shards. A new test folder goes in one shard's
+list; the shard test fails until it does.
+`stack_tests` and `pytest_agent_evals` split the same way into parts, listed by
+`STACK_TEST_SHARDS` and `AGENT_EVAL_SHARDS`.
+
+| Folder you changed | Shard |
+|---|---|
+| `apps/cli/tests/check` | `pytest apps/cli: check` |
+| `apps/cli/tests/checks`, `anfra_check`, `brand`, `conventions`, `dbt_rules`, `labels`, `marts`, `metric_values`, `palettes`, `perf`, `project_check`, `quality`, `semantic_rules`, `tags`, `template_semantics` | `pytest apps/cli: checks` |
+| `apps/cli/tests/dev`, `host_metrics`, `ops`, `release`, `remote`, `sizing`, `upgrade`, `verify` | `pytest apps/cli: dev` |
+| `apps/cli/tests/templates`, `init` | `pytest apps/cli: templates` |
+| any other `apps/cli` folder | `pytest apps/cli: project` |
+| `stack/tests` | `stack_tests: images`, `gateways`, `packages`, `other` |
+| `apps/cli/tests/agent_evals` | `pytest_agent_evals: tasks`, `wholesale`, `sql`, `other` |
+| `stack/runner` serving, served generation and published export tests | `pytest stack/runner: serving` |
+| other `stack/runner` warehouses, catalog | `pytest stack/runner: warehouses`, `catalog` |
+| backup, restore and rollback jobs | `pytest stack/runner: recovery` |
+| sync and publish jobs | `pytest stack/runner: syncs`, `publish` |
+| other `stack/runner/tests/jobs` | `pytest stack/runner: jobs` |
+| lane and secret boundary security tests | `pytest stack/runner: isolation` |
+| any other `stack/runner` file | `pytest stack/runner: lanes` |
+| `apps/api/src/services` | `vitest apps/api: services` |
+| `apps/api/src/services/query-warning-decisions-*.test.ts` | `vitest apps/api: warnings` |
+| the Vitest `serial` project of `apps/api` | `vitest apps/api: serial` |
+| `apps/api/src` rest, mcp, http, spa, semantic | `vitest apps/api: routes` |
+| `apps/api` access, admin, auth, db, ops, sync, `test/` | `vitest apps/api: access` |
+| `apps/web/src` admin, goals, home, search, settings | `vitest apps/web: stack_admin` |
+| `apps/web/src` catalog, pages, reports | `vitest apps/web: stack_catalog` |
+| any other `apps/web/src` folder | `vitest apps/web: stack_shell` |
+
+The `unit` shards of the API and web run the files of the Vitest `unit`
+project. `SUITE_SHARDS` is the exact list.
+
+`mb check --no-docker` runs the light set without Docker: it applies
+`-m "not docker"` and names the excluded files under `area_tests_not_run`.
+The same works by hand: `uv run pytest <paths> -m "not docker"`. The API's
+`unit` Vitest project needs no services: `pnpm --dir apps/api test:unit`.
+How the `docker` marker is assigned: `docs/build/README.md`.
+
+The fast suite, about 600 tests, is part of every light run:
+
+```bash
+uv run pytest apps/cli/tests/agent_first apps/cli/tests/dev/test_shipped_files.py apps/cli/tests/test_help.py \
+  apps/cli/tests/secrets/host_launch_security_test.py::test_every_compose_interpolation_is_reserved_for_projects \
+  apps/cli/tests/secrets/test_core_secrets.py::test_every_variable_a_core_container_reads_is_declared_or_not_a_secret
+```
+
+The last two fail when a variable the api, the runner, an image or compose
+names is neither declared nor reserved. Declare a secret in `secrets/core.yml`.
+Add any other variable to `PROJECT_RESERVED_NAMES` in `secrets/manifest.py` and
+to `NOT_SECRETS` in the test. A string that only looks like one goes in
+`NOT_SETTINGS`. The two must run: a run that skips or leaves out either fails.
+
+| Tier | Target, not a measurement | Runs |
+|---|---|---|
+| 1 | under 2 minutes | `mb check`, or the one test file you are touching |
+| 2 | minutes | the changed dbt models and downstream on sample data, api tests on real Postgres, the security tests of the areas changed |
+| 3 | about 20 minutes, none over 30 | `mb check --all --e2e`, end to end on `duckdb`, and on `postgres` for warehouse code |
+
+On a branch you run the light set once, `mb check` or the same tests by file
+name on a test server, which covers the test files
+you changed, the test beside each changed file, the fast suite, and lint and
+types for the files you touched. Add tier 2 for the area you changed when it
+is a dbt model, an api route or a security test. Never start a full run on
+a branch: the full suite, tier 3, runs once, alone, at the merge to `main`.
+A full run keeps every `*_security_test` file, lint, types, the scanners,
+the unit suites and the end-to-end groups that hold a security test; the other
+shard files and end-to-end groups, the agent evals and the full numeric
+warning sweep run under `release.py verify --heavy` (`MB_TEST_ROTATION=all`),
+on request, and `--all --dry-run
+--json` lists them under `left_out_by_design`. Why it is split this way: [D8](docs/specs/2026-11-17-test-architecture.md#d8-prove-each-thing-where-it-can-change-martin-17-november-2026), [D9](docs/specs/2026-11-17-test-architecture.md#d9-agents-run-the-light-set-the-full-suite-runs-once-at-the-merge-to-main-martin-19-november-2026)
+and [D11](docs/specs/2026-11-17-test-architecture.md#d11-medium-and-low-tests-measure-a-third-as-much-martin-23-november-2026).
+
+A full run replays a check whose inputs are byte-identical to a green run of
+it: a stopped or failed run's rerun does not repeat what passed. The key covers
+every file of the checkout, the command, the environment (`PATH` too), the
+tools and the date, so any change to any file reruns every check; nothing narrows it to an
+area, because the areas read each other. `--json` shows each check's `cache`
+(status, key, the run it came from) and `result_cache`; `--no-cache` runs and
+keeps nothing, and the light set, `--area`, scanners, `--only` names and
+releases never replay. A security test is replayed only if it passed with no
+skipped test on exactly these bytes. The store lives outside the checkout
+(`MB_CHECK_CACHE_DIR`); never edit it to get a pass, and deleting the folder
+is always safe. Design: [D14](docs/specs/2026-11-17-test-architecture.md#d14-a-full-run-replays-a-green-result-whose-inputs-are-byte-identical-8-december-2026).
+
+High never shrinks: every `*_security_test` file, the protected end-to-end
+groups and the scanners keep measuring all they measure. Medium and Low
+tests measure less instead, and every cut goes in `docs/build/test-cuts.md`
+with what it no longer measures. Other stacks on the machine keep running
+while you test.
+
+A test over 30 minutes is a bug. No single check or test command takes
+longer than 30 minutes on a quiet developer machine, and the whole tier 3
+run aims at 20. A longer run is a bug to fix, not a cost to plan around:
+make it parallel or share its setup, never drop or loosen what it proves.
+Each check keeps within its deadline in [D1](docs/specs/2026-11-17-test-architecture.md#d1-one-scheduler-with-a-deadline-per-check).
+
+On Linux, full runs and Docker proofs can run inside the test image,
+`stack/dev/test.Dockerfile`, so the host needs only Docker and git
+(`stack/dev/README.md`). A tool the tests need goes in `stack/dev/setup.sh`,
+not on the host by hand.
+
+Test budget: a branch tests only what it changes, a few minutes. Name the
+test files your change touches. A pull request gets one server run
+(`test-vm.sh proof`, stopped after 10 minutes; `--minutes N` sets up to 60),
+and merging `main` is no reason for another unless it conflicted in your own
+code. Never run `mb check` on a server. A release gets targeted server runs,
+not the full suite (Through Git, rule 6).
+
+Tests run against real Postgres, never a mock. A skipped test is a failed
+test. Nothing is done before its area's check passes.

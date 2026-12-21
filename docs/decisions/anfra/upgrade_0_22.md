@@ -125,7 +125,8 @@ The sample project's Monday configuration and closed monthly goldens do not chan
 The sample build uses seed 42, scale 0.1 and last date 24 October 2026.
 It passed all 468 dbt models and checks with no skips.
 The before/after comparison queries every template metric at total and daily
-grain, plus every golden query, against the same published sample marts.
+grain, plus every golden query, against the same published sample marts, from
+the sample as it was before it was anchored to the calendar.
 Each version answered all 343 queries with HTTP 200 and no additional page:
 230 metric queries (115 totals and 115 daily series), plus 113 golden queries.
 No numeric value changed when comparing the same calendar period.

@@ -8,6 +8,8 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
+import pytest
+
 type Rows = dict[str, list[dict[str, Any]]]
 
 SIZES_AT_SCALE_ONE = {
@@ -72,6 +74,20 @@ def test_a_different_seed_gives_different_rows(
 def test_sizes_at_scale_one_are_within_ten_percent(rows: Rows) -> None:
     for name, expected in SIZES_AT_SCALE_ONE.items():
         assert 0.9 * expected <= len(rows[name]) <= 1.1 * expected, name
+
+
+def test_a_scale_whose_busiest_day_overflows_the_order_number_is_refused(
+    rows: Rows,
+) -> None:
+    from sample_ecommerce import source
+    from sample_ecommerce.history import MAX_SCALE
+
+    # An order number is the day and a four-digit ordinal; customer ids too.
+    busiest = max(Counter(row["created_at"].date() for row in rows["orders"]).values())
+    assert busiest * MAX_SCALE * 1.5 < 10_000, busiest
+    for scale in (0, -1, MAX_SCALE + 0.1, 26):
+        with pytest.raises(ValueError, match="scale must be above 0 and at most"):
+            source(seed=42, scale=scale)
 
 
 def test_scale_multiplies_orders_and_customers_only(
