@@ -31,6 +31,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
   splits by city move. The city is drawn last, so every other column of every sample table is unchanged.
 - A point without a value on a street map is grey, where it was the accent colour.
 - A street map writes amounts of 10,000 and up short on the map, such as €731.3K, and whole in the list.
+- Back from an opened point, a street map returns to where it stood, so the list shows every place it did
+  before. A map the reader moved in between stays.
+- An entity page that only a `map` links to takes its name from the map's `label`, where it showed the key.
 - The list beside a street map leaves out the empty picture of a place with neither a photo nor a type.
 - The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
 

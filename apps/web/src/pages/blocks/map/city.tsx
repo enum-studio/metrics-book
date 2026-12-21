@@ -449,6 +449,8 @@ export function City({
   }, [openId]);
   const close = () => {
     setOpened(null);
+    // The list holds what the map shows, so the map goes back with it.
+    map.current?.leave();
   };
   const onHover = useCallback((point: MapPoint | null) => {
     setHot(point === null ? null : pointId(point));

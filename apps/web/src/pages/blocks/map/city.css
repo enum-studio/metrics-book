@@ -944,6 +944,14 @@
   gap: var(--space-4);
   padding: 0 var(--space-4) var(--space-4);
 }
+.city-page > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.city-page > section h4 {
+  margin-block-end: 0;
+}
 /* A panel has one column, whatever the page is laid out for. */
 .city-page .grid {
   grid-template-columns: minmax(0, 1fr);

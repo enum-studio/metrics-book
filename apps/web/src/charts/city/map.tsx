@@ -77,6 +77,8 @@ export type CityMapHandle = {
   show: (bounds: Bounds) => void;
   /** Brings one point to the middle, close enough to read the street. */
   reveal: (point: MapPoint) => void;
+  /** Goes back to where the map stood before `reveal`, unless the reader moved it. */
+  leave: () => void;
 };
 
 export type CityMapProps = {
@@ -292,6 +294,10 @@ export default function CityMap({
   const shown = useShownTheme();
   const [map, setMap] = useState<StreetMap | null>(null);
   const [drawn, setDrawn] = useState(false);
+  // Where the map stood when a point opened.
+  const before = useRef<{ center: [number, number]; zoom: number } | null>(
+    null,
+  );
   const openId = open === null ? null : pointId(open);
   const hotId = hot === null ? null : pointId(hot);
   const [seen, setSeen] = useState<Seen | null>(null);
@@ -431,6 +437,10 @@ export default function CityMap({
       made.refreshTiles(STREETS);
     };
     made.on("moveend", tell);
+    // A reader who moves the map themselves stays where they went.
+    made.on("movestart", (event) => {
+      if (event.originalEvent !== undefined) before.current = null;
+    });
     // A number no longer shown gives its image back.
     made.on("idle", () => {
       for (const id of made.listImages())
@@ -576,6 +586,7 @@ export default function CityMap({
     ref,
     () => ({
       show: (bounds) => {
+        before.current = null;
         // The block may have grown since the last frame.
         map?.resize();
         map?.fitBounds(boxOf(bounds), {
@@ -583,11 +594,19 @@ export default function CityMap({
         });
       },
       reveal: (point) => {
-        map?.easeTo({
+        if (map === null) return;
+        const { lng, lat } = map.getCenter();
+        before.current ??= { center: [lng, lat], zoom: map.getZoom() };
+        map.easeTo({
           center: [point.longitude, point.latitude],
           zoom: Math.max(closeUp(point, points, tiles.areas), map.getZoom()),
           duration: 700,
         });
+      },
+      leave: () => {
+        if (before.current === null) return;
+        map?.easeTo({ ...before.current, duration: 700 });
+        before.current = null;
       },
     }),
     [map, points, tiles.areas],
@@ -607,6 +626,7 @@ export default function CityMap({
           aria-label="Zoom in"
           title="Zoom in"
           onClick={() => {
+            before.current = null;
             map?.zoomIn();
           }}
         >
@@ -617,6 +637,7 @@ export default function CityMap({
           aria-label="Zoom out"
           title="Zoom out"
           onClick={() => {
+            before.current = null;
             map?.zoomOut();
           }}
         >

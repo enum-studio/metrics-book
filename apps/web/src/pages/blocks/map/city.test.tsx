@@ -51,6 +51,9 @@ vi.mock("../../../charts/city/map", () => ({
       reveal: ({ label }) => {
         map.shown.push(label);
       },
+      leave: () => {
+        map.shown.push("back");
+      },
     }));
     return <div data-streets />;
   },
@@ -665,7 +668,8 @@ it("offers the same choices as a menu where the buttons would be cut", async () 
 
 it("pictures a place only by its photo or its type", async () => {
   wide();
-  await show(VISITED, { mix: mixed() });
+  const cities = VISITED.map((point) => ({ ...point, category: null }));
+  await show(cities, { mix: mixed() });
   expect(document.querySelector(".city-photo")).toBeNull();
   expect(map.last?.sized).toBe(true);
   await press("Store rating");
@@ -793,6 +797,8 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
   await press("Back to the list");
   expect(cards()).toHaveLength(3);
   expect(map.last?.open).toBeNull();
+  // The map goes back too, or the list would hold the opened point alone.
+  expect(map.shown.at(-1)).toBe("back");
   // The keyboard goes on from the card it left.
   expect(document.activeElement?.textContent).toContain("Cedar Gym");
 });

@@ -55,7 +55,7 @@ List it in a `shell.yml` group like any page, its path quoted:
 the reader opened last, or a searchable list to choose from; a button beside
 the title switches partner and keeps the filters and the tab. Names come from
 the `label` of the page's `statement`, else of a table of partners on it, else
-of the table that links to it (`entity_label` in `mb page list --json`); without
+of the table or map that links to it (`entity_label` in `mb page list --json`); without
 one the list shows keys, so give one of them a `label`.
 
 A page's sub pages are the files in the folder named after it, shown as tabs

@@ -407,6 +407,12 @@ def test_a_maps_count_names_its_metrics_dataset(catalog_project: Path) -> None:
         "longitude": "orders.id",
         "metrics": ["number_of_orders"],
         "count": count,
+        "places": [
+            {
+                "name": "Lisbon",
+                "bounds": {"west": -9.25, "south": 38.68, "east": -9.08, "north": 38.8},
+            }
+        ],
     }
     document["sections"] = [{"blocks": [{"map": chart}]}]
     path.write_text(yaml.safe_dump(document))
@@ -590,6 +596,17 @@ def test_an_entity_page_takes_the_label_a_block_already_gives_its_entities(
     assert entity_labels(catalog_project) == {
         "[order]": {"dimension": "orders.id", "dataset": None, "datasets": ["sales"]}
     }
+
+    # So does a map that opens an order from its point.
+    chart = {
+        "points": "orders.order",
+        "latitude": "orders.id",
+        "longitude": "orders.id",
+        "metrics": ["number_of_orders"],
+    }
+    mapped = {"map": {**chart, "label": "orders.country", "link": "[order]"}}
+    write_page(catalog_project, "overview", mapped)
+    assert entity_labels(catalog_project)["[order]"]["dimension"] == "orders.country"
 
     # A table of orders on the page itself goes before it, and a tab shares it.
     write_page(catalog_project, "[order]", named, subpages=["items"])
