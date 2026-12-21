@@ -1,16 +1,14 @@
 import { numberKind } from "@metrics-book/charts/page-queries";
 import { drawnRefsOf, type DrawnRef } from "@metrics-book/charts/drawn-refs";
 import {
-  changeRoundsToZero,
   changeText,
   formatDifference,
   percentFormat,
-  pointsRoundToZero,
   pointsText,
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { changeArrow, verdict } from "../../../charts/change";
+import { changeArrow, judgeChange } from "../../../charts/change";
 import { readable } from "../../../shell/text";
 import type { PageDrawnMetrics } from "../../data";
 import { directionOfTag } from "../data";
@@ -61,17 +59,13 @@ export const resolveMetricSource = () => resolveMetricKey.toString();
 
 /**
  * What a block's drawing is told, from the page's drawn metrics: the metrics
- * the block names (`refs`, for a built-in block) and every metric of the
- * datasets it lists (`datasets`, for a custom block). Each is under its
+ * the block names (`refs`). Each is under its
  * `dataset.metric` key; a name that only one of them answers to is under its
  * bare name too, so `mb.format` and `mb.meaning` read it as the data names it.
  */
 export function figuresOfDrawn(
   items: PageDrawnMetrics | undefined,
-  wanted: {
-    refs?: readonly DrawnRef[];
-    datasets?: readonly string[];
-  },
+  refs: readonly DrawnRef[],
 ): { formats: Record<string, string | null> } & Required<
   Omit<DrawnFigures, "formats">
 > {
@@ -80,13 +74,10 @@ export function figuresOfDrawn(
   const metrics: Record<string, MetricFigure> = {};
   if (items === undefined) return { formats, meanings, metrics };
   const keys = new Set<string>();
-  for (const { dataset, metric } of wanted.refs ?? []) {
+  for (const { dataset, metric } of refs) {
     const key = `${dataset}.${metric}`;
     if (Object.hasOwn(items, key)) keys.add(key);
   }
-  for (const dataset of wanted.datasets ?? [])
-    for (const key of Object.keys(items))
-      if (key.startsWith(`${dataset}.`)) keys.add(key);
   const bare = new Map<string, number>();
   for (const key of keys) {
     const name = key.slice(key.indexOf(".") + 1);
@@ -115,6 +106,17 @@ export function figuresOfDrawn(
   return { formats, meanings, metrics };
 }
 
+/** A number as a query answers it: a number, or the decimal text of one (`"120.50"`). */
+const numeric = (value: unknown): number | undefined => {
+  const number =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^-?\d+(?:\.\d+)?$/u.test(value.trim())
+        ? Number(value)
+        : Number.NaN;
+  return Number.isFinite(number) ? number : undefined;
+};
+
 /**
  * A change as a table writes it, for a drawing: a rate changes in points,
  * anything else in a share of the comparison (or, asked `as: "number"`, in its
@@ -129,26 +131,21 @@ export function changeOf(
   as: "percent" | "number",
   brand: NumberBrand,
 ): MetricChange | undefined {
-  if (
-    typeof value !== "number" ||
-    typeof base !== "number" ||
-    !Number.isFinite(value) ||
-    !Number.isFinite(base)
-  )
-    return undefined;
+  const [now, before] = [numeric(value), numeric(base)];
+  if (now === undefined || before === undefined) return undefined;
   const points = percentFormat(figure.format);
   const change =
-    points || as === "number" ? value - base : relativeChange(value, base);
+    points || as === "number" ? now - before : relativeChange(now, before);
   if (change === null) return undefined;
   const relative = !points && as === "percent" ? change : null;
-  const result = verdict(
+  const result = judgeChange({
     change,
-    directionOfTag(figure.direction),
     relative,
-    points
-      ? pointsRoundToZero(change, figure.format)
-      : changeRoundsToZero(change, relative, figure.format, brand),
-  );
+    points,
+    format: figure.format,
+    direction: directionOfTag(figure.direction),
+    brand,
+  });
   const signed = { ...brand, signDisplay: "exceptZero" } as const;
   return {
     change,
@@ -165,18 +162,14 @@ export function changeOf(
 
 /**
  * The figures a block's drawing is handed, from what the page read described:
- * a built-in drawn block gets the metrics it names (the same function the
- * server selected them with), a custom block those of the datasets it lists.
+ * the metrics the block itself names, chosen by the one function the server
+ * selected them with (`drawnRefsOf`). A block that names none is told of none,
+ * and a metric another block named is not given to this one.
  */
 export function figuresOfBlock(
   kind: string,
   inputs: Readonly<Record<string, unknown>>,
   drawn: PageDrawnMetrics | undefined,
-  listed: readonly string[] | undefined,
-): DrawnFigures | undefined {
-  if (kind === "custom")
-    return listed === undefined
-      ? undefined
-      : figuresOfDrawn(drawn, { datasets: listed });
-  return figuresOfDrawn(drawn, { refs: drawnRefsOf(kind, inputs) });
+): ReturnType<typeof figuresOfDrawn> {
+  return figuresOfDrawn(drawn, drawnRefsOf(kind, inputs));
 }

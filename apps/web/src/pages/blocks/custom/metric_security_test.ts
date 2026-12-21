@@ -30,6 +30,9 @@ const SCRIPT = `
     say("flat", await mb.change("net_sales", 100.01, 100));
     say("rate", await mb.change("conversion", 0.25, 0.2));
     say("none", [await mb.change("net_sales", 5, 0), await mb.change("margin", 5, 1), await mb.change("net_sales", "x", 1)]);
+    // Figures that arrive later reach a drawing that was mounted before them:
+    // the same change is judged by the metric's new direction.
+    mb.onData(async () => say("streamed", await mb.change("net_sales", 120, 100)));
     say("done", true);
   })();
 `;
@@ -46,7 +49,7 @@ it("answers a metric only from what the page read described, and tells no reason
         } else if (url.startsWith("/pages/")) {
           response.setHeader("content-type", "text/html");
           const html = `<!doctype html><body><div id="root"></div><script type="module">
-        import {createElement as h} from "react";
+        import {createElement as h, useState} from "react";
         import {createRoot} from "react-dom/client";
         import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
         import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
@@ -63,9 +66,10 @@ it("answers a metric only from what the page read described, and tells no reason
           "sales.conversion": item("Conversion", "Visits that buy.", ["unit:rate", "direction:higher_is_better"], "0.0%"),
           "ops.net_sales": item("Net sales (ops)", "Not for this block.", [], null),
         };
-        const wanted = {
-          datasets: ["sales", "returns"],
-        };
+        const wanted = [
+          {dataset: "sales", metric: "net_sales"}, {dataset: "sales", metric: "orders"},
+          {dataset: "returns", metric: "orders"}, {dataset: "sales", metric: "conversion"},
+        ];
         const made = figuresOfDrawn(drawn, wanted);
         const fixed = {
           script: ${JSON.stringify(SCRIPT)}, data: [], datasets: {}, actions: [],
@@ -74,7 +78,12 @@ it("answers a metric only from what the page read described, and tells no reason
           figures: made,
         };
         const root = createRootRoute();
-        const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, fixed)});
+        const Host = () => {
+          const [figures, setFigures] = useState(made);
+          window.restream = next => setFigures(next);
+          return h(CustomFrame, {...fixed, figures});
+        };
+        const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(Host)});
         createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
       </script>`;
           void server.transformIndexHtml(url, html).then((html) => {
@@ -98,6 +107,37 @@ it("answers a metric only from what the page read described, and tells no reason
     });
     await page.goto(`${vite.origin}/pages/sales/overview`);
     await expect.poll(() => said.has("done"), { timeout: 30_000 }).toBe(true);
+    // Net sales now gets better as it falls: a rise is worse, though the
+    // frame mounted when it was the other way round.
+    await page.evaluate(() => {
+      const again = (
+        window as unknown as { restream: (figures: unknown) => void }
+      ).restream;
+      again({
+        formats: { net_sales: "$#,##0", "sales.net_sales": "$#,##0" },
+        meanings: {},
+        metrics: {
+          "sales.net_sales": {
+            name: "Net sales",
+            short_name: null,
+            dataset: "sales",
+            text: "Sales after returns.",
+            format: "$#,##0",
+            unit: "money",
+            rollup: "sum",
+            direction: "lower_is_better",
+            adds_up: true,
+          },
+        },
+      });
+    });
+    await expect
+      .poll(() => said.has("streamed"), { timeout: 30_000 })
+      .toBe(true);
+    expect(JSON.parse(said.get("streamed") ?? "null")).toMatchObject({
+      text: "+20.0%",
+      tone: "worse",
+    });
     expect(said.get("known")).toBe(
       JSON.stringify([
         "Net sales",

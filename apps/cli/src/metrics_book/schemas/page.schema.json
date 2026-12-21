@@ -2117,6 +2117,18 @@
           "description": "More entity pages the block may open, beside link. The script names one of them with mb.open(key, page), page being the declared page exactly as written here, such as people/[member]; any other page is refused. mb.open(key) opens link.",
           "examples": [["people/[member]", "venues/[venue]"]]
         },
+        "metrics": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The metrics the script may ask about, as dataset.metric, such as sales.net_sales (a bare name works where one dataset holds it). It is told, for each, the name the page shows for it, its first sentence, number format and what kind of number it is, and nothing else: it reads them with mb.metric, mb.meaning, mb.format and mb.change, and shows a name with mb.metricName. A block that names none is told of none, whatever datasets it lists. A metric the reader may not see is left out for them, and a name the project does not have is refused by mb check.",
+          "examples": [["sales.net_sales", "sales.number_of_orders"]]
+        },
         "settings": {
           "type": "object",
           "minProperties": 1,

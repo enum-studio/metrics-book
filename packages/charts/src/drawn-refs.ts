@@ -4,6 +4,9 @@ import { waterfallOf, waterfallRefs } from "@metrics-book/charts/waterfall";
 /** A metric a block names, as the page file wrote it. */
 export type DrawnRef = { dataset: string; metric: string };
 
+/** The most metrics a custom block may name (the page schema says the same). */
+export const CUSTOM_METRICS_MOST = 30;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -23,7 +26,8 @@ const listOf = (value: unknown): DrawnRef[] =>
  * handed), so the two never name different metrics. Tiles, trends, pivots and
  * maps name them in `metrics`; a notice, metric card and equation in `metric`;
  * a table in its metric columns; a statement in its lines; a waterfall in its
- * count, start and step terms.
+ * count, start and step terms; a `custom` block in the `metrics` its page file
+ * lists (at most 30), and in nothing else: a block that names none is told of none.
  */
 export function drawnRefsOf(
   kind: string,
@@ -36,6 +40,8 @@ export function drawnRefsOf(
       case "pivot":
       case "map":
         return listOf(inputs.metrics);
+      case "custom":
+        return listOf(inputs.metrics).slice(0, CUSTOM_METRICS_MOST);
       case "notice":
       case "metric_card":
       case "equation":

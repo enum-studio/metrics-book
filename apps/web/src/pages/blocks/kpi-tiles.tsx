@@ -4,7 +4,6 @@ import {
   changeText,
   differenceRoundsToZero,
   percentFormat,
-  pointsRoundToZero,
   pointsText,
   formatDifference,
   formatStatus,
@@ -30,7 +29,7 @@ import {
   useHoveredPoint,
   type SeriesScope,
 } from "../../charts/hover-sync";
-import { changeArrow, verdict } from "../../charts/change";
+import { changeArrow, judgeChange } from "../../charts/change";
 import { compactValue } from "../../charts/compact-value";
 import { lastToDate, withToDate, type ToDate } from "../../charts/to-date";
 import { ReportLine } from "./deferred";
@@ -579,14 +578,14 @@ function Figures({
   const result =
     delta === null
       ? null
-      : points
-        ? verdict(delta, direction, null, pointsRoundToZero(delta, format))
-        : verdict(
-            delta,
-            direction,
-            percent,
-            changeRoundsToZero(delta, percent, format, brand),
-          );
+      : judgeChange({
+          change: delta,
+          relative: percent,
+          points,
+          format,
+          direction,
+          brand,
+        });
   // The kit colours a change by its outcome; flat or no direction stays secondary.
   const outcome =
     result === "better" || result === "worse" ? result : undefined;

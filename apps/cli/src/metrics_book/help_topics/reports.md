@@ -201,8 +201,10 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
 - `await mb.metric(name)` answers what the semantic layer already says of a metric,
   for every drawn block, with no line in the page file and no request: `{name,
   short_name, dataset, text, format, unit, rollup, direction, adds_up}`, in the words a
-  table column reads. A tile, trend, pivot, map, notice or table has its own metrics; a
-  `custom` block has every metric of the datasets it lists. Ask as `sales.net_sales`, or
+  table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own
+  metrics; a `custom` block those its `metrics: [sales.net_sales, ...]` key lists (at most
+  30; `mb check` refuses a name the project does not have and gives the nearest), and a
+  block that names none is told of none. Ask as `sales.net_sales`, or
   as `net_sales` when only one of the block's metrics has that name; a bare name two
   datasets share is an error that says to use `dataset.metric`. A name that is not a
   metric of the block, that is not a plain name, or that the reader may not see answers

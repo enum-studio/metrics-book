@@ -849,6 +849,52 @@ def test_a_custom_blocks_links_name_entity_pages(page_project: Path) -> None:
         assert problem.suggestion == "partners/[partner]"
 
 
+def metrics_page(root: Path, names: list[str]) -> None:
+    (root / "blocks").mkdir(exist_ok=True)
+    (root / "blocks/step_chart.js").write_text("document.body.textContent = 1;")
+    write_page(
+        root,
+        [{"custom": {"script": "step_chart", "datasets": ["sales"], "metrics": names}}],
+    )
+
+
+def test_a_custom_block_names_the_metrics_its_script_is_told_of(
+    page_project: Path,
+) -> None:
+    for names in (
+        ["sales.number_of_partners"],
+        # A bare name works where one dataset holds it.
+        ["number_of_partners"],
+    ):
+        metrics_page(page_project, names)
+        assert findings(page_project) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "nearest"),
+    [
+        ("sales.number_of_partner", "sales.number_of_partners"),
+        ("number_of_partnerz", "sales.number_of_partners"),
+        # A metric in a dataset that does not hold it.
+        ("members.number_of_partners", "sales.number_of_partners"),
+    ],
+)
+def test_a_custom_blocks_metrics_must_exist_with_the_nearest_name(
+    page_project: Path, name: str, nearest: str
+) -> None:
+    metrics_page(page_project, [name])
+    [problem] = findings(page_project)
+    assert problem.code == "pages.unknown_metric"
+    assert problem.field.endswith(".custom.metrics.0") and problem.value == name
+    assert problem.suggestion == nearest
+
+
+def test_a_custom_block_names_at_most_thirty_metrics(page_project: Path) -> None:
+    metrics_page(page_project, [f"sales.metric_{n}" for n in range(31)])
+    with pytest.raises(ProjectError, match="metrics"):
+        load_pages(page_project)
+
+
 def write_settings(root: Path, settings: str) -> None:
     (root / "blocks").mkdir(exist_ok=True)
     (root / "blocks/split_change.js").write_text("document.body.textContent = 1;")

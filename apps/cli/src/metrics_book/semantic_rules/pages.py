@@ -2649,6 +2649,36 @@ def check_pages(
                             codes.PAGES_UNKNOWN_PAGE,
                             "A custom block's links are entity pages of the project",
                         )
+                    # The metrics the script is told of, as dataset.metric: each
+                    # must be one the project has, in the dataset it names, and
+                    # a bare name must be held by one dataset alone.
+                    named_metrics = sorted(
+                        f"{dataset}.{metric}"
+                        for metric, datasets in metric_datasets.items()
+                        for dataset in datasets
+                    )
+                    for k, metric_name in enumerate(inputs.get("metrics", [])):
+                        held = metric_datasets.get(metric_name, set())
+                        if "." not in str(metric_name) and len(held) == 1:
+                            continue
+                        if metric_name in named_metrics:
+                            continue
+                        refuse_at(
+                            document,
+                            (*where, "metrics", k),
+                            codes.PAGES_UNKNOWN_METRIC,
+                            metric_name,
+                            "A custom block's metrics are metrics of the project, "
+                            "written dataset.metric"
+                            if held == set() or "." in str(metric_name)
+                            else f"{metric_name} is in more than one dataset",
+                            (
+                                get_close_matches(
+                                    str(metric_name), named_metrics, n=1, cutoff=0
+                                )
+                                or ["Name a metric of the project"]
+                            )[0],
+                        )
                     for key, setting in inputs.get("settings", {}).items():
                         listed = isinstance(setting, list)
                         for k, value in enumerate(setting if listed else [setting]):
@@ -2688,7 +2718,8 @@ def check_pages(
                     "records": (entity_records, codes.PAGES_UNKNOWN_RECORD_TYPE),
                 }
                 for key, (choices, code) in references.items():
-                    if key not in inputs:
+                    # A custom block's `metrics` were checked above, with their dataset.
+                    if key not in inputs or (name == "custom" and key == "metrics"):
                         continue
                     raw = inputs[key]
                     values = raw if isinstance(raw, list) else [raw]

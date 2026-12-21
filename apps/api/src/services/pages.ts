@@ -1432,7 +1432,10 @@ export function createPageService({
               ? "anonymous"
               : `person:${principal.id}`;
           // Independent catalog reads for the visible sections.
-          const wantsDrawn = drawnMetricWants(visible);
+          // Words for a drawing are for a page that is shown, in every place
+          // it is shown; a plan reads none.
+          const wantsDrawn =
+            mode === "display" ? drawnMetricWants(visible) : [];
           const [tree, descriptors, descriptions, freshness, labels, drawn] =
             inOrder(
               await Promise.allSettled([
@@ -1453,9 +1456,24 @@ export function createPageService({
                       freshnessMetrics,
                     ),
                 figureNames([page.path], datasets),
-                wantsDrawn.metrics.length + wantsDrawn.custom.length === 0
+                wantsDrawn.length === 0
                   ? undefined
-                  : catalogService.drawnMetrics(principal, wantsDrawn),
+                  : catalogService.drawnMetrics(principal, wantsDrawn).then(
+                      (answer) => answer,
+                      // Not decided: the page comes without its words, never
+                      // with metrics nobody has ruled on.
+                      (error: unknown) => {
+                        logger?.warn(
+                          "a drawing's metric words are not decided",
+                          {
+                            page: page.path,
+                            error:
+                              error instanceof Error ? error.message : "failed",
+                          },
+                        );
+                        return undefined;
+                      },
+                    ),
               ]),
             );
           const sections = namedFigures(visible, labels);

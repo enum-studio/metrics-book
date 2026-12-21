@@ -41,9 +41,9 @@ const drawn = {
 function mounted(options: { rows?: boolean } = {}) {
   const shown: (NameShown | null)[] = [];
   const opened: [string, RowsGroup[]][] = [];
-  const figures = figuresOfDrawn(drawn, {
-    refs: [{ dataset: "sales", metric: "net_sales" }],
-  });
+  const figures = figuresOfDrawn(drawn, [
+    { dataset: "sales", metric: "net_sales" },
+  ]);
   const mount = mountReport(
     document.body,
     blockDefinition(""),
@@ -188,15 +188,14 @@ describe("every metric a block names can be opened", () => {
     "%s: each named metric is there to be explained",
     (kind, inputs) => {
       const refs = drawnRefsOf(kind, inputs);
-      const figures = figuresOfBlock(kind, inputs, drawn, undefined);
-      expect(figures).toBeDefined();
+      const figures = figuresOfBlock(kind, inputs, drawn);
       // The block's drawing is told of exactly the metrics it names, each with
       // words to show; one it names and cannot be told of would be a name with
       // nothing to open, and fails here with the metric's name.
       for (const { dataset, metric } of refs) {
         const key = `${dataset}.${metric}`;
         expect(
-          figures?.metrics?.[key],
+          figures.metrics[key],
           `${key} has no words to open`,
         ).toBeDefined();
       }

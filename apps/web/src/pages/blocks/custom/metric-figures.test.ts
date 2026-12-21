@@ -39,9 +39,9 @@ const items = {
 
 describe("figuresOfDrawn", () => {
   it("words a metric as a table column does, under dataset.metric", () => {
-    const { metrics, formats, meanings } = figuresOfDrawn(items, {
-      refs: [{ dataset: "sales", metric: "net_sales" }],
-    });
+    const { metrics, formats, meanings } = figuresOfDrawn(items, [
+      { dataset: "sales", metric: "net_sales" },
+    ]);
     expect(metrics["sales.net_sales"]).toEqual({
       name: "Net sales",
       short_name: "Sales",
@@ -64,21 +64,22 @@ describe("figuresOfDrawn", () => {
     });
   });
 
-  it("takes every metric of the datasets a custom block lists, and none of another", () => {
-    const { metrics } = figuresOfDrawn(items, {
-      datasets: ["sales", "returns"],
-    });
+  it("takes exactly the metrics it is asked for, and none of the same dataset it is not", () => {
+    const { metrics } = figuresOfDrawn(items, [
+      { dataset: "sales", metric: "orders" },
+      { dataset: "returns", metric: "orders" },
+    ]);
     expect(Object.keys(metrics).sort()).toEqual([
       "returns.orders",
-      "sales.net_sales",
       "sales.orders",
     ]);
   });
 
   it("leaves a bare name two datasets share to its qualified keys", () => {
-    const { formats } = figuresOfDrawn(items, {
-      datasets: ["sales", "returns"],
-    });
+    const { formats } = figuresOfDrawn(items, [
+      { dataset: "sales", metric: "orders" },
+      { dataset: "returns", metric: "orders" },
+    ]);
     expect(formats).not.toHaveProperty("orders");
     expect(formats).toHaveProperty("sales.orders");
     expect(formats).toHaveProperty("returns.orders");
@@ -86,19 +87,19 @@ describe("figuresOfDrawn", () => {
 
   it("holds nothing for a metric the page read did not describe, or without a page read", () => {
     expect(
-      figuresOfDrawn(items, { refs: [{ dataset: "sales", metric: "secret" }] })
-        .metrics,
+      figuresOfDrawn(items, [{ dataset: "sales", metric: "secret" }]).metrics,
     ).toEqual({});
     expect(
-      figuresOfDrawn(undefined, {
-        refs: [{ dataset: "sales", metric: "net_sales" }],
-      }).metrics,
+      figuresOfDrawn(undefined, [{ dataset: "sales", metric: "net_sales" }])
+        .metrics,
     ).toEqual({});
   });
 
   it("falls back to a readable name where the metric has no label", () => {
     expect(
-      figuresOfDrawn(items, { datasets: ["ops"] }).metrics["ops.margin"]?.name,
+      figuresOfDrawn(items, [{ dataset: "ops", metric: "margin" }]).metrics[
+        "ops.margin"
+      ]?.name,
     ).toBe("Margin");
   });
 });
@@ -185,6 +186,11 @@ describe("changeOf", () => {
       tone: "better",
     });
   });
+  it("reads decimal text, as a query answers it, like a number", () => {
+    const text = changeOf(up, "120.50", "100.00", "percent", brand);
+    expect(text).toEqual(changeOf(up, 120.5, 100, "percent", brand));
+    expect(text?.change).toBeCloseTo(0.205);
+  });
   it("is undefined where there is nothing to compare", () => {
     expect(changeOf(up, 5, 0, "percent", brand)).toBeUndefined();
     expect(changeOf(up, "x", 1, "percent", brand)).toBeUndefined();
@@ -199,26 +205,36 @@ describe("what a block's drawing is handed", () => {
       "kpi_tiles",
       { metrics: [ref("net_sales")], draw: "big" },
       items,
-      undefined,
     );
-    expect(Object.keys(figures?.metrics ?? {})).toEqual(["sales.net_sales"]);
-    expect(figures?.meanings.net_sales?.text).toBe("Sales after returns.");
+    expect(Object.keys(figures.metrics)).toEqual(["sales.net_sales"]);
+    expect(figures.meanings.net_sales?.text).toBe("Sales after returns.");
   });
-  it("gives a custom block the metrics of the datasets it lists", () => {
-    const figures = figuresOfBlock("custom", { script: "s" }, items, [
-      "returns",
-    ]);
-    expect(Object.keys(figures?.metrics ?? {})).toEqual(["returns.orders"]);
-    expect(figuresOfBlock("custom", {}, items, undefined)).toBeUndefined();
+  it("gives a custom block the metrics its page file names and no other, and an equation or metric card its own", () => {
+    const figures = figuresOfBlock(
+      "custom",
+      { script: "s", metrics: [{ dataset: "returns", metric: "orders" }] },
+      items,
+    );
+    expect(Object.keys(figures.metrics)).toEqual(["returns.orders"]);
+    // A block that names none is told of none, however many its datasets hold.
+    expect(
+      figuresOfBlock("custom", { script: "s", datasets: ["sales"] }, items)
+        .metrics,
+    ).toEqual({});
+    for (const kind of ["equation", "metric_card"])
+      expect(
+        Object.keys(
+          figuresOfBlock(kind, { metric: ref("orders") }, items).metrics,
+        ),
+      ).toEqual(["sales.orders"]);
   });
   it("describes nothing the page did not send", () => {
     const figures = figuresOfBlock(
       "kpi_tiles",
       { metrics: [ref("net_sales")] },
       {},
-      undefined,
     );
-    expect(figures?.metrics).toEqual({});
+    expect(figures.metrics).toEqual({});
   });
 });
 
