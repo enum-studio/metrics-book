@@ -7,6 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Changed**
+
+- A table's change column now has its heading over its values, aligned the same way, and
+  reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
+  its own metric. A screen reader and a hover still hear the whole name, as do the CSV,
+  a phone's cards and the PDF.
+- Dates in a table or pivot read as dates, "7 Sept 2026", where they were the stored
+  "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
+  "Jan 2026". Queries, filters, links, addresses, sort
+  order and the CSV keep the stored value.
+
 **Fixed**
 
 - The sample shop's past days now hold from one run day to the next. A sample day's rows depend only on the seed, the scale and that date, and its patterns sit at calendar dates, so the history still reaches yesterday while closed days stay put. Totals by event date (orders placed, refunds paid, spend, sessions, stock) are equal on every day two runs both cover; refunds count only orders inside the window, so in its first 120 days they lack those of orders that have left it, and a customer whose first order has left the window counts as new at their next order, so new-customer counts move in those days too. "Closed" means order-date totals stop changing 120 days after the order: an order on 1 March refunded on 20 April changes 1 March's net sales on 20 April, and from 29 June on they never change again. Seasonal patterns repeat every year: footwear size returns double from 1 July for 60 days, the best seller is out of stock for 21 days from 10 September, and paid social's share of paid spend climbs from 25% to 50% from 1 June until January. Footwear prices rise 8% on 1 March 2025 and Meta's tracking change comes on 1 November 2025, once each. The store opened before the window, so the launch ramp is gone. Ids now come from the day: an order is `ord_` and its number, the day as `yyyymmdd` and its number that day, such as `ord_202611030057`; the four staff accounts that place test orders are `cus_000001` to `cus_000004`. Tables, columns, keys and types are unchanged. `scale` is now at most 10, since an order's number holds 9,999 orders a day.
