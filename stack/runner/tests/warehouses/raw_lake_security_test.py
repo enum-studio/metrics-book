@@ -27,6 +27,20 @@ def loaded(duckdb_warehouse: DuckdbWarehouse, tmp_path: Path) -> DuckdbWarehouse
     return duckdb_warehouse
 
 
+def name_the_file(warehouse: DuckdbWarehouse, path: Path) -> None:
+    """Edits the catalog, as a step could, to name another file for the table."""
+    with catalog(warehouse) as connection:
+        edited = connection.execute(
+            "update ducklake_data_file set path = ?, path_is_relative = false "
+            "where table_id = (select table_id from ducklake_table "
+            "where table_name = 'documents' and end_snapshot is null and schema_id = "
+            "(select schema_id from ducklake_schema where schema_name = 'raw_shop' "
+            "and end_snapshot is null)) returning data_file_id",
+            [str(path)],
+        ).fetchall()
+    assert len(edited) == 1
+
+
 def test_a_reader_opens_no_file_outside_the_lake_that_its_catalog_names(
     loaded: DuckdbWarehouse, tmp_path: Path
 ) -> None:
@@ -34,24 +48,15 @@ def test_a_reader_opens_no_file_outside_the_lake_that_its_catalog_names(
     (file,) = loaded.raw_lake.folder.glob("data-*/raw_shop/documents/*.parquet")
     outside = tmp_path / "outside.parquet"
     inside = file.with_name("moved.parquet")
-    rename = (
-        "update ducklake_data_file set path = ?, path_is_relative = false "
-        "where table_id = (select table_id from ducklake_table "
-        "where table_name = 'documents' and end_snapshot is null and schema_id = "
-        "(select schema_id from ducklake_schema where schema_name = 'raw_shop' "
-        "and end_snapshot is null)) returning data_file_id"
-    )
 
     # The same edit, to a place inside the lake, reads: the next refusal is the
     # folder's and not the edit's.
     shutil.copy(file, inside)
-    with catalog(loaded) as connection:
-        assert len(connection.execute(rename, [str(inside)]).fetchall()) == 1
+    name_the_file(loaded, inside)
     assert set(loaded.read_model_previews(VIEW)) == {"view"}
 
     shutil.copy(file, outside)
-    with catalog(loaded) as connection:
-        assert len(connection.execute(rename, [str(outside)]).fetchall()) == 1
+    name_the_file(loaded, outside)
     assert loaded.read_model_previews(VIEW) == {}
 
 
@@ -137,6 +142,28 @@ def test_the_copy_refuses_a_lake_that_writes_somewhere_else(
     assert kept.read_bytes() == b"not the lake's"
 
 
+def test_the_copy_reads_no_file_outside_the_lake_that_its_catalog_names(
+    loaded: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    (file,) = loaded.raw_lake.folder.glob("data-*/raw_shop/documents/*.parquet")
+    outside = tmp_path / "outside.parquet"
+    inside = file.with_name("moved.parquet")
+    shutil.copy(file, outside)
+    shutil.copy(file, inside)
+
+    name_the_file(loaded, outside)
+    before = loaded.raw_lake.catalog.stat().st_ino
+    with pytest.raises(StepFailedError, match="disabled by configuration"):
+        copy(loaded)
+    assert loaded.raw_lake.catalog.stat().st_ino == before
+
+    # The same edit, to a place inside the lake, copies: the refusal was the
+    # folder's and not the edit's.
+    name_the_file(loaded, inside)
+    copy(loaded)
+    assert loaded.raw_lake.catalog.stat().st_ino != before
+
+
 def test_the_lakes_place_takes_nothing_from_the_projects_environment(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,9 +191,11 @@ from pathlib import Path
 os.environ['MARTS_URI'] = 'file:///data/marts'
 os.environ['BUILD_ARTIFACTS_URI'] = 'file:///data/build/artifacts'
 os.environ['LAKE_URI'] = 'file:///data/build/lake'
+os.umask(0o002)  # as entry.py sets it for the worker and its children
 from metrics_book.project import WarehouseConfig
+from metrics_book_runner.context import BASE_STEP_ENVIRONMENT
 from metrics_book_runner.identity import child_command
-from metrics_book_runner.warehouses import load_warehouse
+from metrics_book_runner.warehouses import child_environment, load_warehouse
 from metrics_book_runner.warehouses.model_preview import ModelPreviewRelation
 """
     + LAKE_BUILD
@@ -187,7 +216,11 @@ with duckdb.connect(str(here.build_path)) as connection:
     connection.execute('create view staging.stg_docs as '
                        'select id from raw_lake.raw_shop.documents')
 """
-environment = {**os.environ, 'HOME': '/tmp', 'RUNTIME__DLTHUB_TELEMETRY': 'false'}
+# What a load child gets, and PYTHONPATH for the sources under test.
+policy = child_environment(WarehouseConfig('duckdb', {}), 'dlt_pipeline', set())
+inherited = {*BASE_STEP_ENVIRONMENT, *policy.inherited, 'PYTHONPATH'}
+environment = {**{n: os.environ[n] for n in inherited if n in os.environ},
+               'HOME': '/tmp', 'RUNTIME__DLTHUB_TELEMETRY': 'false'}
 subprocess.run(child_command([sys.executable, '-c', load]), env=environment, check=True)
 here = load_warehouse(WarehouseConfig('duckdb', {}))
 assert os.getuid() == 1001

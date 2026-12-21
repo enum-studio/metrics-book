@@ -251,6 +251,8 @@ def create(folder: Path, extension: str) -> None:
         make(connection, folder / NEW_CATALOG, new_data(folder), ALIAS)
     finally:
         connection.close()
+    # The load's umask lets its group write, and the worker is in that group.
+    os.chmod(folder / NEW_CATALOG, 0o640)
     take_the_name(folder)
 
 

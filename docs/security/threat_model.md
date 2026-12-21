@@ -6816,6 +6816,12 @@ hold, on the same volume, written by the same identity.
   folder and the raw lake's, then locks. A catalog edited to name a file elsewhere,
   or a view that reads one, gives no rows. A reader of a mart gets no second
   folder. Each path is a folder or a regular file before anything opens it.
+- **Schema names and dlt's own tables are read without that lock.** A load, prune
+  and the source catalog open the lake as the step identity to ask which schemas
+  and tables it holds, as they do the build file.
+- **The load child gets one name more**, `MB_DUCKDB_EXTENSION_DIR`: the jobs image's
+  folder of pinned extensions, which root owns. It is no secret, and without it a
+  load is refused, never fetched for.
 - **The weekly copy runs no project code.** `lake_raw_copy` is `python -I` with the
   standard library and duckdb, gets no secret, opens files in the raw lake's folder
   and the extension's alone, and refuses a catalog whose data path is not a folder

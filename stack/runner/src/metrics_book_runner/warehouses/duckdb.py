@@ -844,9 +844,17 @@ def child_environment(kind: str, declared: set[str]) -> ChildEnvironment:
             for name in declared
             if name.startswith("DESTINATION__DUCKDB__CREDENTIALS__")
         }
-        # The load's DuckDB takes the build's budget (resolved_credentials).
+        # The load's DuckDB takes the build's budget (resolved_credentials), and
+        # opens the raw lake with the image's pinned extension.
         return ChildEnvironment(
-            inherited=frozenset({"MARTS_URI", DUCKDB_HEADROOM_SETTING, *credentials})
+            inherited=frozenset(
+                {
+                    "MARTS_URI",
+                    DUCKDB_HEADROOM_SETTING,
+                    lake.EXTENSION_DIRECTORY,
+                    *credentials,
+                }
+            )
         )
     return ChildEnvironment()
 
@@ -1561,7 +1569,8 @@ class DuckdbWarehouse(PruningWarehouse):
                     if id(source) in cte_references:
                         continue
                     if source.catalog.casefold() == raw_lake.ALIAS:
-                        # Prune drops nothing in the raw lake.
+                        # Not a name of the build file. make_prune_plan holds a
+                        # raw lake schema that any view's text names.
                         continue
                     if isinstance(source.this, exp.Func):
                         if isinstance(

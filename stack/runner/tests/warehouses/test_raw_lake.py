@@ -1,8 +1,5 @@
 """Raw tables in a DuckLake of their own (docs/specs/2026-12-18-raw-lake.md)."""
 
-import os
-import subprocess
-import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,11 +25,13 @@ from raw_lake_support import (
     relation,
     step_command,
 )
-from runner_support import write_project
 from testkit.dbt import run_dbt
 
 from metrics_book.output import codes
+from metrics_book.project import load_project
 from metrics_book.project.warehouse_drops import DropEntry
+from metrics_book_runner.context import JobContext
+from metrics_book_runner.jobs import find_job
 from metrics_book_runner.warehouses import (
     WarehouseRefusal,
     lake,
@@ -452,68 +451,74 @@ def test_a_copy_does_not_start_while_a_load_has_the_lake_open(
 
 
 VISITS = """
-import os, sys, dlt
+import os, dlt
 
 @dlt.resource(name='visits', write_disposition='merge', primary_key='number')
 def visits(number=dlt.sources.incremental('number')):
-    print('asked from', number.last_value, file=sys.stderr)
-    upto = int(os.environ['UPTO'])
-    yield [{'number': n} for n in range((number.last_value or 0) + 1, upto + 1)]
+    upto = int(os.environ['SOURCES__{NAME}__UPTO'])
+    yield [{'number': n, 'asked_from': number.last_value or 0}
+           for n in range((number.last_value or 0) + 1, upto + 1)]
 
-@dlt.source(name='shop', max_table_nesting=0)
+@dlt.source(name='{name}', max_table_nesting=0)
 def source():
     return visits
 """
 
 
-def test_the_load_child_goes_on_from_its_place_after_a_copy(
-    duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
+def test_the_load_job_fills_both_stores_and_goes_on_from_its_place_after_a_copy(
+    duckdb_warehouse: DuckdbWarehouse,
+    context: JobContext,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Read again from the start, it would ask a live source for everything."""
+    """Through the job, so each child has the environment the runner gives it. Read
+    again from the start, a load would ask a live source for everything."""
     warehouse = duckdb_warehouse
-    root = write_project(tmp_path / "project")
+    root = context.project.root
     stack = yaml.safe_load((root / "stack.yml").read_text())
-    stack["warehouse"]["settings"] = {"path": str(warehouse.build_path)}
+    stack["warehouse"] = {
+        "type": "duckdb",
+        "settings": {"path": str(warehouse.build_path)},
+    }
     (root / "stack.yml").write_text(yaml.safe_dump(stack))
-    (root / "pipelines/shop").mkdir(parents=True)
-    (root / "pipelines/shop/__init__.py").write_text(VISITS)
+    for package in ("shop", "till"):
+        (root / "pipelines" / package).mkdir(parents=True)
+        source = VISITS.replace("{NAME}", package.upper()).replace("{name}", package)
+        (root / "pipelines" / package / "__init__.py").write_text(source)
     (root / "pipelines/shop/pipeline.yml").write_text("store: lake\n")
+    warehouse.build_path.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("MARTS_URI", warehouse.marts.as_uri())
+    job = JobContext(
+        connection=context.connection,
+        run_id=context.run_id,
+        project=load_project(root),
+        git_sha=context.git_sha,
+        args={},
+        secret_values=context.secret_values,
+    )
 
-    def night(upto: int) -> str:
-        """The child a load job starts, from an empty working folder."""
-        work = tmp_path / f"night_{upto}"
-        work.mkdir()
-        done = subprocess.run(
-            [
-                *(sys.executable, "-m", "metrics_book_runner.jobs.load"),
-                *("--child", "shop", "--project-root", str(root)),
-                *("--result", str(work / "result.json")),
-            ],
-            env={
-                **os.environ,
-                "MARTS_URI": warehouse.marts.as_uri(),
-                "DLT_DATA_DIR": str(work / "dlt"),
-                "TMPDIR": str(work),
-                "UPTO": str(upto),
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert done.returncode == 0, done.stderr
-        return done.stderr
+    def night(upto: int) -> None:
+        for package in ("SHOP", "TILL"):
+            monkeypatch.setenv(f"SOURCES__{package}__UPTO", str(upto))
+        find_job("load", root)(job)
 
-    assert "asked from None" in night(10)
+    night(10)
     place = "select state, version from raw_lake.raw_shop._dlt_pipeline_state"
     before = lake_rows(warehouse, place)
     copy(warehouse)
     assert lake_rows(warehouse, place) == before
-    assert "asked from 10" in night(20)
+    night(20)
 
-    assert lake_rows(
-        warehouse, "select count(*), max(number) from raw_lake.raw_shop.visits"
-    ) == [(20, 20)]
-    assert not warehouse.build_path.exists()
+    asked = "select asked_from, count(*), max(number) from {} group by 1 order by 1"
+    expected = [(0, 10, 10), (10, 10, 20)]
+    assert lake_rows(warehouse, asked.format("raw_lake.raw_shop.visits")) == expected
+    # The other pipeline loads into the build file, beside the lake.
+    with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
+        assert connection.execute(asked.format("raw_till.visits")).fetchall() == (
+            expected
+        )
+        assert connection.execute(
+            "select count(*) from duckdb_schemas() where schema_name = 'raw_shop'"
+        ).fetchall() == [(0,)]
 
 
 def test_a_load_into_the_lake_spills_to_the_packages_scratch(
