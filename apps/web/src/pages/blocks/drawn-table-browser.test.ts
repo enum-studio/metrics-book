@@ -47,6 +47,13 @@ async function open(width: number, search = "", dark = false) {
   const page = await browser.newPage({
     viewport: { width, height: width < 640 ? 812 : 1000 },
   });
+  page.on("console", (message) => {
+    if (["error", "warning"].includes(message.type()))
+      console.log("page said:", message.text().slice(0, 400));
+  });
+  page.on("pageerror", (error) => {
+    console.log("page failed:", error.message.slice(0, 400));
+  });
   await page.goto(`${vite.origin}${path}${search}`);
   if (dark)
     await page.evaluate(() => {
@@ -59,7 +66,18 @@ async function open(width: number, search = "", dark = false) {
 const drawing = (page: Page) =>
   page.frameLocator("[data-block=table] iframe").frameLocator("iframe");
 
-const rowsDrawn = (page: Page) =>
+const rowsDrawn = async (page: Page) => {
+  const found = await rowsIn(page);
+  if (found.length === 0)
+    console.log(
+      "page shows:",
+      (await page.locator("body").innerText()).slice(0, 600),
+      String(await page.locator("[data-block=table]").count()) + " tables",
+      String(await page.locator("iframe").count()) + " frames",
+    );
+  return found;
+};
+const rowsIn = (page: Page) =>
   drawing(page)
     .locator("[data-row]")
     .evaluateAll((rows) =>
