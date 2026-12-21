@@ -117,6 +117,34 @@ name. Tests: no number column or tile without a heading, no line or bar role
 without a legend entry, no number drawn by a template that is not the contract's
 `short`, over every core template and a project's script alike.
 
+**A metric can always be opened.** Decided 21 December 2026: "I don't see any metric
+in that, so I don't have a way to click in and see what the metric I'm looking at
+actually is." So a drawn block cannot draw a metric that has no way in:
+
+- *The name is one shared element.* Wherever a template places a metric's name it
+  uses the kit's metric name: the governed name (short where the room is tight),
+  opening the same metric card as a table or a tile, with the full name and first
+  sentence on hover, focus and tap, by keyboard too. A core template places the
+  component; a sandboxed script calls `mb.metricName(element, name)` (or sets a
+  data attribute the host wires up), and the host does the rest. Only a metric the
+  block names can be opened, by the same selection that sends its descriptor
+  (`drawnRefsOf`, and for a custom block its named metrics or listed datasets), so
+  a script learns nothing and cannot open what it was not given.
+- *A number opens its rows.* A value in a drawing opens the rows behind it where a
+  table's number does today (`mb.rows`), through the same host panel and the same
+  rule for when the rows add up to the number.
+- *A comparison says who it is with.* Beside its name ("vs last year"), a
+  comparison carries its group and size where there is one: "23 hotels in the UAE",
+  "Normal for similar partners (23)". The core works it out with the comparison
+  and sends it as `with: {group, count}`; no template words it.
+- *A test finds the gap.* For each metric in a block's inputs the contract test
+  opens it from the drawing and checks the card is the metric's; a drawing that
+  names none of its metrics fails with the metric's name.
+
+This is the descriptor of #912 (name, short name, first sentence) plus host
+behaviour, so it is its own pull request right after #912 and before the table
+template: the element and its test first, then every template uses it.
+
 *One neutral colour.* The theme gets a token for marks that are neither the accent
 nor better or worse (a bar in a ranking, a plain actual, an earlier year):
 `--mb-mark-neutral`, set by the look from `--mb-ink-secondary` by default, in light
@@ -520,6 +548,9 @@ contract tests drawn with scripts written against each released contract.
   column, tile and chart has its small heading, each line, bar and marker its role
   in a legend, each comparison its name. A test finds none without, and none that
   formats a number itself.
+- Every metric a drawing shows can be opened from it: its name opens the metric
+  card, its numbers open their rows, and a test fails a drawing that names a
+  metric of its block without a way in.
 
 - Every feature the inventory lists for a block works on its drawing, or the
   spec names why not.
