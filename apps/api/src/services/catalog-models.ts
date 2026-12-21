@@ -440,7 +440,11 @@ export function placeModels(
      */
     fileOf: (row: ModelNodeRow) => string | undefined;
     text: (value: string | null, id: string) => string | null;
-    summary: (value: string | null) => string;
+    /**
+     * The model's one-line summary from its stored description, redacted once:
+     * never from `text`, which is already redacted.
+     */
+    summary: (value: string | null, id: string) => string;
     metrics: ReadonlyMap<string, number>;
   },
 ): { models: PlacedModel[]; unplaced: number; lastRunAt: string | null } {
@@ -456,7 +460,7 @@ export function placeModels(
       continue;
     }
     const text = options.text(row.description, row.id) ?? "";
-    const description = options.summary(text) || null;
+    const description = options.summary(row.description, row.id) || null;
     const tests =
       build === undefined || build.passed === null || build.failed === null
         ? null

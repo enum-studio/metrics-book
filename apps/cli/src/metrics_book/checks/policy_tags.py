@@ -70,6 +70,7 @@ from metrics_book.project.policy_tags import (
     read_document,
 )
 from metrics_book.project.slack_channels import PREFIX as CHANNEL
+from metrics_book.project.value_descriptions import meta_value_descriptions
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, AmlReadError, read_repo
 from metrics_book.semantic_rules.tagged_fields import SOURCE_COLUMN, Read, TaggedFields
 from metrics_book.semantic_rules.writes import target_metrics
@@ -340,6 +341,7 @@ def findings(root: Path) -> Iterator[Finding]:
     fields = tagged_fields(names, columns, blocks, lineage)
     yield from _narrow_by_tagged(root, names, fields.dimension_tags)
     yield from _values_tagged(root, fields.dimension_tags)
+    yield from _column_values_tagged(root, columns, fields)
     yield from _unplaced_dimensions(root, names, blocks, fields)
     yield from _targets_untagged(root, declared, fields)
     yield from _channel_alerts_tagged(root, declared, fields)
@@ -449,6 +451,12 @@ def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[F
             "Names are",
             "its values need no names",
         ),
+        (
+            "value_descriptions",
+            codes.POLICY_TAGS_VALUE_DESCRIPTIONS_TAGGED,
+            "Descriptions are",
+            "its values need no descriptions",
+        ),
     ):
         fields = document.get(setting)
         for dimension in sorted(fields) if isinstance(fields, dict) else ():
@@ -468,6 +476,35 @@ def _values_tagged(root: Path, tags_of: Callable[[str], set[str]]) -> Iterator[F
                 "a policy tag masks.",
                 f"Remove {setting}.{dimension}; {after}.",
             )
+
+
+def _column_values_tagged(
+    root: Path, columns: list[DbtColumn], fields: TaggedFields
+) -> Iterator[Finding]:
+    """Refuses `meta.value_descriptions` on a dbt column that carries a policy
+    tag: the text names the values the tag masks, and reaches every reader of
+    the column as written."""
+    for column in columns:
+        if meta_value_descriptions(column.meta) is None:
+            continue
+        tags = sorted(fields.carried(column))
+        if not tags:
+            continue
+        where = f"{column.file}:{column.owner}.{column.name}.meta.value_descriptions"
+        yield _finding(
+            root,
+            column.file,
+            column.line,
+            codes.POLICY_TAGS_VALUE_DESCRIPTIONS_TAGGED,
+            f"{column.owner}.{column.name} describes its values and carries the "
+            f"policy tag{'s' if len(tags) > 1 else ''} {', '.join(tags)}",
+            where,
+            f"{column.owner}.{column.name}",
+            "Descriptions are sent with the page as written, and may not name "
+            "values a policy tag masks.",
+            f"Remove meta.value_descriptions from {column.owner}.{column.name}; "
+            "its values need no descriptions.",
+        )
 
 
 def _line_under(text: str, setting: str, key: str) -> int | None:

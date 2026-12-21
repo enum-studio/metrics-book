@@ -6,6 +6,7 @@ import { DataRow, DataTable } from "../shell/data-table";
 import { EmptyState, ErrorState, Loading } from "../shell/states";
 import { sentence } from "../shell/text";
 import { datasetQuery } from "./dataset/queries";
+import { shortText, treeLabels } from "./short-text";
 
 const HEAD = ["Dataset", "Models", "Metrics", "What it covers"] as const;
 
@@ -18,6 +19,7 @@ export function firstSentence(text: string) {
 /** Every dataset the viewer may describe, with how many models and metrics it holds. */
 export default function DatasetList() {
   const tree = useQuery(treeQuery);
+  const named = treeLabels(tree.data);
   const datasets = tree.data?.datasets ?? [];
   const details = useQueries({
     queries: datasets.map((dataset) => datasetQuery(dataset.name)),
@@ -61,9 +63,9 @@ export default function DatasetList() {
                       <span
                         key="covers"
                         className="line-clamp-2"
-                        title={detail.description}
+                        title={shortText(detail.description, named)}
                       >
-                        {firstSentence(detail.description)}
+                        {shortText(firstSentence(detail.description), named)}
                       </span>
                     ),
                   ]}

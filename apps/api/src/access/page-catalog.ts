@@ -798,6 +798,7 @@ const namedField = z.strictObject({
   key: z.literal(true).optional(),
   names: z.record(z.string(), z.string()).optional(),
   order: z.array(z.string()).optional(),
+  descriptions: z.record(z.string(), z.string()).optional(),
 });
 const catalog = z
   .strictObject({

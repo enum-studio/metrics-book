@@ -1,4 +1,5 @@
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -32,6 +33,16 @@ def sample_drop_server(docker_engine: None) -> Iterator[tuple[str, str]]:
             )
             == "512 true 536870912"
         )
+        # The data directory is a tmpfs, so its write-ahead log counts toward the
+        # memory limit. At the default 1GB the log grows with each case that shares
+        # the server, which can take it past the limit.
+        operator = ("exec", name, "psql", "-U", "postgres", "-Atc")
+        docker(*operator, "alter system set max_wal_size = '64MB'")
+        docker(*operator, "select pg_reload_conf()")
+        deadline = time.monotonic() + 30
+        while docker(*operator, "show max_wal_size") != "64MB":
+            assert time.monotonic() < deadline, "Postgres kept its default log size"
+            time.sleep(0.1)
         yield (
             Database(name, database.port, dbname="warehouse").url("warehouse"),
             database.url("jobs_rw"),
@@ -93,9 +104,14 @@ def test_template_drop_removes_both_dlt_datasets(
         dataset_name="raw_sample_ecommerce",
         pipelines_dir=str(tmp_path / "dlt"),
     )
-    pipeline.run(
-        source(seed=42, scale=0.01, end_date="2026-10-24")
-    ).raise_on_failed_jobs()
+    # The sample merged before 0.5.27, and a project that loaded it then still
+    # holds the staging dataset that merge left; the drop must remove it too.
+    # The sample replaces now, which leaves no staging dataset of its own: the
+    # staging_exists=False cases stand for a project that only ever replaced.
+    loaded = source(seed=42, scale=0.01, end_date="2026-10-24")
+    for resource in loaded.resources.values():
+        resource.apply_hints(write_disposition="merge")
+    pipeline.run(loaded).raise_on_failed_jobs()
     # The published budget record type's table, as the load job writes it.
     # Postgres cases share a server; dlt would trust an earlier case's schema.
     with warehouse.prune_session(write=True) as connection:

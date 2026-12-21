@@ -150,3 +150,52 @@ def test_a_pipeline_loads_every_table_into_raw_sample_ecommerce(
     assert types["orders", "created_at"] == "TIMESTAMP WITH TIME ZONE"
     assert types["inventory_snapshots", "snapshot_date"] == "DATE"
     assert orders == expected_orders
+
+
+def test_a_load_on_the_next_day_holds_only_that_days_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A daily chain moves end_date by a day. Each table then holds exactly the
+    newest run's rows: none of the earlier history stays behind, even where the
+    earlier run merged, as the sample did before it replaced."""
+    from sample_ecommerce import source
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RUNTIME__DLTHUB_TELEMETRY", "false")
+    pipeline = dlt.pipeline(
+        pipeline_name="sample_ecommerce",
+        destination="duckdb",
+        dataset_name="raw_sample_ecommerce",
+        pipelines_dir=str(tmp_path / "pipelines"),
+    )
+    first, second = "2026-10-24", "2026-10-25"
+    merged = source(seed=42, scale=0.01, end_date=first)
+    for resource in merged.resources.values():
+        resource.apply_hints(write_disposition="merge")
+    pipeline.run(merged)
+    pipeline.run(source(seed=42, scale=0.01, end_date=second))
+    expected = {
+        name: len(list(resource))
+        for name, resource in source(
+            seed=42, scale=0.01, end_date=second
+        ).resources.items()
+    }
+    with pipeline.sql_client() as client:
+        for name, count in expected.items():
+            assert client.execute_sql(f"select count(*) from {name}") == [(count,)], (
+                name
+            )
+        dates = {
+            row[0]
+            for row in client.execute_sql("select distinct date from web_sessions")
+            or []
+        }
+
+    def days(end_date: str) -> set[object]:
+        rows = source(seed=42, scale=0.01, end_date=end_date).resources["web_sessions"]
+        return {row["date"] for row in rows}
+
+    # The first run held a day the second does not, so a merge would have
+    # left it behind; the replace load holds the second run's days only.
+    assert days(first) - days(second)
+    assert dates == days(second)

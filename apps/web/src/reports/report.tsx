@@ -27,6 +27,7 @@ import { appPlugin } from "./calls";
 import { mountReport, type Datasets } from "./host";
 import { shellQuery } from "../pages/data";
 import { useValueNames } from "../pages/value-names";
+import { ShortText } from "../catalog/short-text";
 import { usePageViewer } from "../pages/viewer";
 import "../pages/fill-page.css";
 import "./reports.css";
@@ -236,7 +237,9 @@ function AboutReport({ report }: { report: Report }) {
     <div data-about>
       <h2 className="mb-4 text-heading">{report.label}</h2>
       {report.description !== "" && (
-        <p className="mb-4 text-ink-secondary">{report.description}</p>
+        <p className="mb-4 text-ink-secondary">
+          <ShortText text={report.description} />
+        </p>
       )}
       <dl className="facts border-t border-border pt-4">
         {report.audience.length > 0 && (

@@ -8,7 +8,6 @@ import {
   constraintOf,
   createGate,
   invalidBody,
-  noLongerAvailable,
   SAVED_KINDS,
   targetKey,
   type TargetResolver,
@@ -129,7 +128,7 @@ export const folderShape = z.object({
     .number()
     .int()
     .describe(
-      "Saved items in this folder and every folder below it, including ones no longer available.",
+      "Saved items in this folder and every folder below it that the person may open.",
     ),
 });
 export const savedBlockShape = z
@@ -147,7 +146,7 @@ export const savedItemShape = z.object({
   kind: savedKind,
   target: z.string(),
   folder_id: z.uuid().nullable(),
-  /** Its order within its folder. */
+  /** Its place among the items of its folder the person may open, from 0. */
   position: z.number().int(),
   created_at: z.iso.datetime({ offset: true }),
   /** The person's own name for it, which label then shows; null for none. */
@@ -155,7 +154,8 @@ export const savedItemShape = z.object({
   label: z.string(),
   href: z.string().nullable(),
   link_target: linkTarget.nullable(),
-  state: z.enum(["ok", "moved_or_removed"]),
+  /** Always ok: an item the person may not open is left out of the answer. */
+  state: z.literal("ok"),
   /** A block's page, place and kept filters; null for every other kind. */
   block: savedBlockShape.nullable(),
 });
@@ -292,7 +292,7 @@ const REFUSALS: Record<string, () => ServiceError> = {
       {
         field: "items",
         value: ITEM_LIMIT,
-        rule: "at most 500 saved items per person",
+        rule: "at most 500 saved items per person, the ones they can no longer open included",
         suggestion:
           "Remove an item with DELETE /api/v1/me/saved/items?kind=&target=.",
       },
@@ -415,33 +415,36 @@ export function createSaved(deps: {
     );
     return rows[0]?.next ?? 0;
   };
-  /**
-   * Saved items in the folder and every folder below it, each one counted
-   * whether the person may still open it or it shows as no longer available.
-   */
-  const itemCount = async (client: pg.PoolClient, user: string, id: string) => {
+  /** Saved items in the folder and every folder below it. */
+  const itemsBelow = async (
+    client: pg.PoolClient,
+    user: string,
+    id: string,
+  ) => {
     const { rows } = await client
-      .query<{ count: number }>(
+      .query<{ kind: string; target: string }>(
         `with recursive tree(id) as (
            select id from saved_folder where user_id=$1 and id=$2
            union all
            select f.id from saved_folder f join tree t on f.parent_id=t.id where f.user_id=$1
          )
-         select count(*)::int as count from saved_item where user_id=$1 and folder_id in (select id from tree)`,
+         select kind, target from saved_item where user_id=$1 and folder_id in (select id from tree)`,
         [user, id],
       )
       .catch(refuse);
-    return rows[0]?.count ?? 0;
+    return rows;
   };
   /**
    * Each block item the person may see now (spec Y3), at its place on the
    * page as they see it. One that is missing here, hidden from them or gone
-   * from the project, is shown as no longer available by the read.
+   * from the project, is left out of every answer.
    */
   async function findBlocks(
     principal: Principal,
     rows: readonly ItemRow[],
     requestId: string,
+    /** A write decides on every figure or answers 503, never on fewer. */
+    exact = false,
   ) {
     const found = new Map<
       string,
@@ -456,7 +459,7 @@ export function createSaved(deps: {
     const pages = deps.pages;
     if (rows.length === 0 || pages === undefined) return found;
     const visible = new Map(
-      (await pages.linkPages(principal, requestId, false, "authored")).map(
+      (await pages.linkPages(principal, requestId, exact, "authored")).map(
         (page) => [page.path, page],
       ),
     );
@@ -490,6 +493,67 @@ export function createSaved(deps: {
     }
     return found;
   }
+  const readItems = (client: pg.Pool | pg.PoolClient, user: string) =>
+    client
+      .query<ItemRow>(
+        `select kind, target, folder_id, position, created_at, name, page_path, block_place, block_key, filters
+           from saved_item where user_id=$1 order by position, created_at, kind, target limit $2`,
+        [user, ITEM_LIMIT],
+      )
+      .then((result) => result.rows)
+      .catch(refuse);
+  /**
+   * What each of these items and pins points at, for the ones the person may
+   * open now. An item they may not open, hidden from them or gone from the
+   * project, is in no answer of theirs: not listed, counted, placed or
+   * changed. So nothing they read changes when such an item is deleted for
+   * everyone (saved-prune.ts), and they cannot tell the two cases apart.
+   */
+  async function resolveOpen(
+    principal: Principal,
+    requestId: string,
+    items: readonly ItemRow[],
+    pins: readonly { kind: string; target: string }[] = [],
+    exact = false,
+  ) {
+    const [found, blocks] = await Promise.all([
+      resolve(
+        principal,
+        [...items.filter((row) => row.kind !== "block"), ...pins].map(
+          ({ kind, target }) => ({ kind: kind as never, target }),
+        ),
+        requestId,
+      ),
+      findBlocks(
+        principal,
+        items.filter((row) => row.kind === "block"),
+        requestId,
+        exact,
+      ),
+    ]);
+    const answer = (row: { kind: string; target: string }) => {
+      const resolved =
+        row.kind === "block"
+          ? blocks.get(row.target)
+          : found.get(targetKey(row.kind, row.target));
+      return resolved?.state === "ok" ? resolved : undefined;
+    };
+    const open = (row: { kind: string; target: string }) =>
+      answer(row) !== undefined;
+    return { answer, open };
+  }
+  /**
+   * The person's items, and which of them they may open now. A write reads
+   * them exactly: a figure that cannot be read answers 503 rather than
+   * deciding as if its blocks were gone.
+   */
+  const opened = async (principal: Principal, requestId: string) => {
+    const items = await readItems(pool, principal.id);
+    return {
+      items,
+      ...(await resolveOpen(principal, requestId, items, [], true)),
+    };
+  };
   /** The place after the last item of a folder. */
   const nextItemPosition = async (
     client: pg.PoolClient,
@@ -525,13 +589,7 @@ export function createSaved(deps: {
         async (allow) => {
           const [folderRows, items, pins] = await Promise.all([
             folders(pool, principal.id),
-            pool
-              .query<ItemRow>(
-                `select kind, target, folder_id, position, created_at, name, page_path, block_place, block_key, filters
-                   from saved_item where user_id=$1 order by position, created_at, kind, target limit $2`,
-                [principal.id, ITEM_LIMIT],
-              )
-              .then((result) => result.rows),
+            readItems(pool, principal.id),
             pool
               .query<{ kind: string; target: string }>(
                 "select kind, target from pin where user_id=$1",
@@ -539,49 +597,33 @@ export function createSaved(deps: {
               )
               .then((result) => result.rows),
           ]).catch(refuse);
-          const [found, blocks] = await Promise.all([
-            resolve(
-              principal,
-              items
-                .filter((row) => row.kind !== "block")
-                .map(({ kind, target }) => ({ kind: kind as never, target })),
-              requestId,
-            ),
-            findBlocks(
-              principal,
-              items.filter((row) => row.kind === "block"),
-              requestId,
-            ),
-          ]);
-          // Every item keeps its place and its count. One the person may no
-          // longer open, hidden from them or deleted alike, is the same card,
-          // built only from what they stored.
-          const shown = items.map((row) => {
-            const resolved =
-              row.kind === "block"
-                ? blocks.get(row.target)
-                : found.get(targetKey(row.kind, row.target));
-            const answer =
-              resolved?.state === "ok"
-                ? resolved
-                : {
-                    ...noLongerAvailable(
-                      // A block's target is its own id: nothing of its page.
-                      row.kind === "block" ? "A saved block" : row.target,
-                    ),
-                    block: null,
-                  };
-            return savedItemShape.parse({
-              kind: row.kind,
-              target: row.target,
-              folder_id: row.folder_id,
-              position: row.position,
-              created_at: row.created_at.toISOString(),
-              name: row.name,
-              block: null,
-              ...answer,
-              label: row.name ?? answer.label,
-            });
+          const { answer, open } = await resolveOpen(
+            principal,
+            requestId,
+            items,
+            pins,
+          );
+          // Each item in its order, numbered within its folder among the
+          // ones the person may open.
+          const placeIn = new Map<string | null, number>();
+          const shown = items.flatMap((row) => {
+            const resolved = answer(row);
+            if (resolved === undefined) return [];
+            const position = placeIn.get(row.folder_id) ?? 0;
+            placeIn.set(row.folder_id, position + 1);
+            return [
+              savedItemShape.parse({
+                kind: row.kind,
+                target: row.target,
+                folder_id: row.folder_id,
+                position,
+                created_at: row.created_at.toISOString(),
+                name: row.name,
+                block: null,
+                ...resolved,
+                label: row.name ?? resolved.label,
+              }),
+            ];
           });
           const parentOf = new Map(
             folderRows.map((row) => [row.id, row.parent_id]),
@@ -598,7 +640,7 @@ export function createSaved(deps: {
           return savedShape.parse({
             folders: folderRows.map((row) => toShape(row, counts.get(row.id))),
             items: shown,
-            pinned_count: pins.length,
+            pinned_count: pins.filter(open).length,
           });
         },
       );
@@ -615,6 +657,17 @@ export function createSaved(deps: {
         "describe",
         "state",
         async (allow) => {
+          // A target the person may not open is neither pinned nor saved for
+          // them, hidden or gone alike, whatever rows they still hold.
+          const found = await resolve(principal, [input], requestId);
+          if (found.get(targetKey(input.kind, input.target))?.state !== "ok") {
+            await allow();
+            return savedStateShape.parse({
+              pinned: false,
+              saved: false,
+              folder_id: null,
+            });
+          }
           const [pinned, saved] = await Promise.all([
             pool.query(
               "select 1 from pin where user_id=$1 and kind=$2 and target=$3",
@@ -724,83 +777,96 @@ export function createSaved(deps: {
       requestId: string,
       { id }: z.infer<typeof folderId>,
     ) {
-      return decide(KIND, principal, requestId, "delete_folder", id, (allow) =>
-        transaction(lock(principal), async (client) => {
-          const all = await folders(client, principal.id);
-          const folder = all.find((row) => row.id === id);
-          if (folder === undefined) throw notFound("saved.folder_unavailable");
-          const children = all.filter((row) => row.parent_id === id);
-          // A sub-folder moves up next to the folder's siblings; one that
-          // shares a sibling's name would be refused, so name it. The folder's
-          // own name never counts: it is gone when the children arrive.
-          const siblings = all.filter(
-            (row) => row.parent_id === folder.parent_id && row.id !== folder.id,
-          );
-          const clash = children.find((child) =>
-            siblings.some((row) => row.name === child.name),
-          );
-          if (clash !== undefined)
-            throw refusal(
-              409,
-              "saved.name_taken",
-              `The sub-folder ${clash.name} would move next to a folder of the same name.`,
-              {
-                field: "name",
-                value: clash.name,
-                rule: "unique within its parent folder, the top level included",
-                suggestion: `Rename the sub-folder ${clash.name} with PATCH /api/v1/me/saved/folders/${clash.id}, then delete this folder again.`,
-              },
+      return decide(
+        KIND,
+        principal,
+        requestId,
+        "delete_folder",
+        id,
+        async (allow) => {
+          const { open } = await opened(principal, requestId);
+          return transaction(lock(principal), async (client) => {
+            const all = await folders(client, principal.id);
+            const folder = all.find((row) => row.id === id);
+            if (folder === undefined)
+              throw notFound("saved.folder_unavailable");
+            const children = all.filter((row) => row.parent_id === id);
+            // A sub-folder moves up next to the folder's siblings; one that
+            // shares a sibling's name would be refused, so name it. The folder's
+            // own name never counts: it is gone when the children arrive.
+            const siblings = all.filter(
+              (row) =>
+                row.parent_id === folder.parent_id && row.id !== folder.id,
             );
-          const { rows: items } = await client.query<{
-            kind: string;
-            target: string;
-          }>(
-            "select kind, target from saved_item where user_id=$1 and folder_id=$2 order by kind, target",
-            [principal.id, id],
-          );
-          // The foreign keys restrict deleting a folder that still has children,
-          // so the folder gives up its name first (its id is a name nobody
-          // else holds): a sub-folder with the folder's own name can then move up.
-          await client
-            .query(
-              "update saved_folder set name=$3 where user_id=$1 and id=$2",
-              [principal.id, id, id],
-            )
-            .catch(refuse);
-          // Moving up cannot deepen anything; a sibling of the same name can still refuse it.
-          await client
-            .query(
-              "update saved_folder set parent_id=$3 where user_id=$1 and parent_id=$2",
-              [principal.id, id, folder.parent_id],
-            )
-            .catch(refuse);
-          await client
-            .query(
-              "update saved_item set folder_id=$3 where user_id=$1 and folder_id=$2",
-              [principal.id, id, folder.parent_id],
-            )
-            .catch(refuse);
-          await client
-            .query("delete from saved_folder where user_id=$1 and id=$2", [
-              principal.id,
-              id,
-            ])
-            .catch(refuse);
-          await allow();
-          return folderRemovedShape.parse({
-            removed: true,
-            undo: {
-              folder: {
-                id: folder.id,
-                name: folder.name,
-                parent_id: folder.parent_id,
-                position: folder.position,
+            const clash = children.find((child) =>
+              siblings.some((row) => row.name === child.name),
+            );
+            if (clash !== undefined)
+              throw refusal(
+                409,
+                "saved.name_taken",
+                `The sub-folder ${clash.name} would move next to a folder of the same name.`,
+                {
+                  field: "name",
+                  value: clash.name,
+                  rule: "unique within its parent folder, the top level included",
+                  suggestion: `Rename the sub-folder ${clash.name} with PATCH /api/v1/me/saved/folders/${clash.id}, then delete this folder again.`,
+                },
+              );
+            const { rows: items } = await client.query<{
+              kind: string;
+              target: string;
+            }>(
+              "select kind, target from saved_item where user_id=$1 and folder_id=$2 order by kind, target",
+              [principal.id, id],
+            );
+            // Every item moves up with the folder's sub-folders; the undo names
+            // only the ones the person may open, and puts back only those.
+            const undoItems = items.filter(open);
+            // The foreign keys restrict deleting a folder that still has children,
+            // so the folder gives up its name first (its id is a name nobody
+            // else holds): a sub-folder with the folder's own name can then move up.
+            await client
+              .query(
+                "update saved_folder set name=$3 where user_id=$1 and id=$2",
+                [principal.id, id, id],
+              )
+              .catch(refuse);
+            // Moving up cannot deepen anything; a sibling of the same name can still refuse it.
+            await client
+              .query(
+                "update saved_folder set parent_id=$3 where user_id=$1 and parent_id=$2",
+                [principal.id, id, folder.parent_id],
+              )
+              .catch(refuse);
+            await client
+              .query(
+                "update saved_item set folder_id=$3 where user_id=$1 and folder_id=$2",
+                [principal.id, id, folder.parent_id],
+              )
+              .catch(refuse);
+            await client
+              .query("delete from saved_folder where user_id=$1 and id=$2", [
+                principal.id,
+                id,
+              ])
+              .catch(refuse);
+            await allow();
+            return folderRemovedShape.parse({
+              removed: true,
+              undo: {
+                folder: {
+                  id: folder.id,
+                  name: folder.name,
+                  parent_id: folder.parent_id,
+                  position: folder.position,
+                },
+                folder_ids: children.map((row) => row.id),
+                items: undoItems,
               },
-              folder_ids: children.map((row) => row.id),
-              items,
-            },
+            });
           });
-        }),
+        },
       );
     },
     restoreFolder(
@@ -814,8 +880,23 @@ export function createSaved(deps: {
         requestId,
         "restore_folder",
         undo.folder.id,
-        (allow) =>
-          transaction(lock(principal), async (client) => {
+        async (allow) => {
+          // The undo checks and moves the items the person may open now,
+          // and refuses when they moved or removed one of them since. Every
+          // other item it names is left out, stored or not: one hidden from
+          // them and one deleted for everyone (saved-prune.ts) answer alike,
+          // and a row they may not open never moves. A block no longer
+          // stored is left out too: the undo does not name its page.
+          const items = await readItems(pool, principal.id);
+          const { open } = await resolveOpen(
+            principal,
+            requestId,
+            items,
+            undo.items.filter((item) => item.kind !== "block"),
+            true,
+          );
+          const wanted = undo.items.filter(open);
+          return transaction(lock(principal), async (client) => {
             const all = await folders(client, principal.id);
             const parent = undo.folder.parent_id;
             if (parent !== null && !all.some((row) => row.id === parent))
@@ -834,11 +915,11 @@ export function createSaved(deps: {
               [
                 principal.id,
                 parent,
-                undo.items.map((item) => item.kind),
-                undo.items.map((item) => item.target),
+                wanted.map((item) => item.kind),
+                wanted.map((item) => item.target),
               ],
             );
-            if (items.rowCount !== undo.items.length)
+            if (items.rowCount !== wanted.length)
               throw restoreConflict("undo.items");
             // The database sets a new folder's id, so the restored folder has a new one.
             const { rows } = await client
@@ -862,8 +943,8 @@ export function createSaved(deps: {
                 [
                   principal.id,
                   created.id,
-                  undo.items.map((item) => item.kind),
-                  undo.items.map((item) => item.target),
+                  wanted.map((item) => item.kind),
+                  wanted.map((item) => item.target),
                 ],
               )
               .catch(refuse);
@@ -873,10 +954,13 @@ export function createSaved(deps: {
               previous_id: undo.folder.id,
               folder: toShape(
                 created,
-                await itemCount(client, principal.id, created.id),
+                (await itemsBelow(client, principal.id, created.id)).filter(
+                  open,
+                ).length,
               ),
             });
-          }),
+          });
+        },
       );
     },
     saveItem(
@@ -892,18 +976,15 @@ export function createSaved(deps: {
         "new",
         async (allow) => {
           const key = `${input.kind}:${input.target}`;
-          // A target that is hidden answers exactly like one that never existed.
-          const known = await pool
-            .query(
-              "select 1 from saved_item where user_id=$1 and kind=$2 and target=$3",
-              [principal.id, input.kind, input.target],
-            )
-            .then((result) => result.rowCount === 1)
-            .catch(refuse);
-          if (!known) {
+          // A target the person may not open answers exactly like one that
+          // never existed, whether they saved it before or not.
+          if (input.kind === "block") {
+            const { open } = await opened(principal, requestId);
+            if (!open(input)) throw notFound("saved.target_unavailable");
+          } else {
             const found = await resolve(
               principal,
-              [{ kind: input.kind as never, target: input.target }],
+              [{ kind: input.kind, target: input.target }],
               requestId,
             );
             if (found.get(targetKey(input.kind, input.target))?.state !== "ok")
@@ -1040,8 +1121,11 @@ export function createSaved(deps: {
         requestId,
         "update_item",
         "target",
-        (allow) =>
-          transaction(lock(principal), async (client) => {
+        async (allow) => {
+          // An item the person may not open answers exactly like a missing one.
+          const { open } = await opened(principal, requestId);
+          if (!open(input)) throw notFound("saved.target_unavailable");
+          return transaction(lock(principal), async (client) => {
             const { rows } = await client
               .query<ItemRow>(
                 "select kind, target, folder_id, position, name from saved_item where user_id=$1 and kind=$2 and target=$3",
@@ -1064,24 +1148,36 @@ export function createSaved(deps: {
                 [principal.id, input.kind, input.target, folder, name],
               )
               .catch(refuse);
-            let position = before.position;
+            const { rows: inFolder } = await client
+              .query<{ kind: string; target: string }>(
+                `select kind, target from saved_item
+                  where user_id=$1 and folder_id is not distinct from $2
+                  order by position, created_at, kind, target`,
+                [principal.id, folder],
+              )
+              .catch(refuse);
+            const self = (row: { kind: string; target: string }) =>
+              row.kind === input.kind && row.target === input.target;
+            // Its place among the items the person may open: the ones they
+            // may not open keep their places around it.
+            const was = moved ? -1 : inFolder.filter(open).findIndex(self);
+            const siblings = inFolder.filter((row) => !self(row));
+            const shown = siblings.filter(open);
+            let position = was;
             if (moved || input.index !== undefined) {
-              const { rows: siblings } = await client
-                .query<{ kind: string; target: string }>(
-                  `select kind, target from saved_item
-                    where user_id=$1 and folder_id is not distinct from $2 and not (kind=$3 and target=$4)
-                    order by position, created_at, kind, target`,
-                  [principal.id, folder, input.kind, input.target],
-                )
-                .catch(refuse);
-              const order = placed(
-                siblings,
+              position = Math.min(input.index ?? shown.length, shown.length);
+              const placedShown = placed(
+                shown,
                 { kind: input.kind, target: input.target },
-                Math.min(input.index ?? siblings.length, siblings.length),
+                position,
               );
-              position = order.findIndex(
-                (row) => row.kind === input.kind && row.target === input.target,
-              );
+              let at = 0;
+              const order = [
+                ...siblings.map((row) =>
+                  open(row) ? (placedShown[at++] ?? row) : row,
+                ),
+                ...placedShown.slice(shown.length),
+              ];
               await client
                 .query(
                   `update saved_item s set position = v.position
@@ -1091,22 +1187,22 @@ export function createSaved(deps: {
                     principal.id,
                     order.map((row) => row.kind),
                     order.map((row) => row.target),
-                    order.map((_, at) => at),
+                    order.map((_, index) => index),
                   ],
                 )
                 .catch(refuse);
             }
             await allow(`${input.kind}:${input.target}`);
             return itemChangedShape.parse({
-              changed:
-                moved || name !== before.name || position !== before.position,
+              changed: moved || name !== before.name || position !== was,
               kind: input.kind,
               target: input.target,
               folder_id: folder,
               position,
               name,
             });
-          }),
+          });
+        },
       );
     },
     removeItem(
@@ -1120,8 +1216,11 @@ export function createSaved(deps: {
         requestId,
         "remove_item",
         "target",
-        (allow) =>
-          transaction(lock(principal), async (client) => {
+        async (allow) => {
+          // An item the person may not open answers exactly like a missing one.
+          const { open } = await opened(principal, requestId);
+          if (!open(input)) throw notFound("saved.target_unavailable");
+          return transaction(lock(principal), async (client) => {
             const deleted = await client
               .query(
                 "delete from saved_item where user_id=$1 and kind=$2 and target=$3",
@@ -1133,7 +1232,8 @@ export function createSaved(deps: {
               throw notFound("saved.target_unavailable");
             await allow(`${input.kind}:${input.target}`);
             return savedRemovedShape.parse({ removed: true });
-          }),
+          });
+        },
       );
     },
   };

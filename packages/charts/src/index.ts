@@ -10,11 +10,12 @@ import {
   trailingSigns,
   type FormatStatus,
 } from "./number-format.js";
-import { ACRONYM_WORDS } from "./acronyms.js";
 import { dateTimeFormat, numberFormat } from "./intl.js";
 
 export { dateTimeFormat, numberFormat } from "./intl.js";
+export { namedReferences, sentence, spelled } from "./references.js";
 export {
+  valueDescription,
   valueMatches,
   valueName,
   valueNamerSource,
@@ -462,20 +463,6 @@ export const formatIsTextOnly = (
   if (parsed === null || value === null) return false;
   if (typeof value === "string" && !isDecimal(value)) return true;
   return sectionFor(parsed, Number(value))?.section.text ?? false;
-};
-
-const ACRONYMS = new RegExp(`\\b(?:${ACRONYM_WORDS})\\b`, "gu");
-
-/** A name from a file or a table in words: no underscores, acronyms in capitals. */
-export const spelled = (name: string) =>
-  name
-    .replace(/_+/gu, " ")
-    .replace(ACRONYMS, (acronym) => acronym.toUpperCase());
-
-/** A name as a person reads it at the start of a line: first letter up. */
-export const sentence = (name: string) => {
-  const spaced = spelled(name);
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
 
 const DATE_PARTS = {

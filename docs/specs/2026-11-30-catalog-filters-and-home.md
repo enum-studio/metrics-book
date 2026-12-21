@@ -203,7 +203,8 @@ New table `pin`: `user_id` (FK, cascade), `kind` (`metric`, `page`, `report`,
   only, refused during impersonation, audited in the same transaction.
 - A pin you can no longer see is hidden, not deleted. A pin whose target was
   renamed or removed shows as "Moved or removed" with an unpin button, the rule
-  team curation uses.
+  team curation uses. Superseded by your-space Y3 (20 December 2026): such a
+  pin is left out alike, and deleted once its target is gone for everyone.
 - A pinned metric whose number you may not see reads "Hidden for you", with an
   unpin button (`state: "hidden"`). A key number of the project's that you may
   not see is left out before the home takes its eight. The API decides both by
