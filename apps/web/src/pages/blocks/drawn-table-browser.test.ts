@@ -46,12 +46,9 @@ async function open(width: number, search = "", dark = false) {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({
     viewport: { width, height: width < 640 ? 812 : 1000 },
+    colorScheme: dark ? "dark" : "light",
   });
   await page.goto(`${vite.origin}${path}${search}`);
-  if (dark)
-    await page.evaluate(() => {
-      document.documentElement.classList.add("dark");
-    });
   return page;
 }
 
@@ -231,7 +228,8 @@ it("stands around a script that listens, with its Total and its count", async ()
 }, 120_000);
 
 it("takes a script that listens late: its room is kept where its text says so, and its rows come in place", async () => {
-  const page = await open(1280, "#late");
+  // On a phone the controls take lines of their own above the drawing.
+  const page = await open(375, "#late");
   await drawn(page);
   const top = async () =>
     (await block(page).locator("iframe").boundingBox())?.y ?? 0;

@@ -14,6 +14,7 @@ import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
 import { pageFilters } from "../filters";
+import kit from "./custom/look.fixture.json";
 import { tableQuery } from "./table/data";
 import "../../styles.css";
 import { STANDARD_LAYOUT } from "../test-layouts";
@@ -251,7 +252,11 @@ const SHOPS = [
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
-  client.setQueryData(brandQuery.queryKey, sampleBrand());
+  // The tokens a drawing draws with; its fonts are links to another site.
+  client.setQueryData(
+    brandQuery.queryKey,
+    sampleBrand({ kit: { ...kit, fonts: [] } }),
+  );
   client.setQueryData(meQuery.queryKey, {
     kind: "person",
     id: "viewer",
@@ -259,7 +264,7 @@ function seed(client: QueryClient) {
     email: "viewer@example.com",
     may_admin: false,
     access_version: "v1",
-    theme: "light",
+    theme: "system",
   });
   client.setQueryData(viewingQuery.queryKey, null);
   client.setQueryData(ownHomeQuery.queryKey, {
