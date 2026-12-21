@@ -847,8 +847,10 @@ def named_fields(
 ) -> list[dict[str, Any]]:
     """The dimensions whose values the reader's side cannot name or order by
     itself: those metric_values.yml names or orders, and text primary keys, whose
-    values may be ids, shown as they are stored. A key called `_id`, `_key`,
-    `_sk` or `_sku` is left out: the reader's side knows it by its name. Each
+    values may be ids, shown as they are stored. So is a dimension that shows the
+    key's column under another name, such as `order` over `order_id`. A key called
+    `_id`, `_key`, `_sk` or `_sku` is left out: the reader's side knows it by its
+    name. Each
     with the datasets that hold it, so the api can keep the values from a reader
     who may not see every one."""
     own = values.get("value_names", {})
@@ -869,9 +871,17 @@ def named_fields(
         for field in block.fields
         if field.kind == "dimension"
     }
+    keys = {
+        (block.name, field.definition)
+        for block in blocks
+        for field in block.fields
+        if field.primary_key and field.definition is not None
+    }
     named: list[dict[str, Any]] = []
     for name, field in sorted(fields.items()):
-        key = field.type in ("text", "truefalse") and field.primary_key
+        key = field.type in ("text", "truefalse") and (
+            field.primary_key or (name.split(".")[0], field.definition) in keys
+        )
         if not (
             name in own
             or name in orders

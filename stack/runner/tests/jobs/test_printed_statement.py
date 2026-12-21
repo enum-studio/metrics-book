@@ -16,7 +16,8 @@ from urllib.parse import quote
 from jobs.pdf_text import pdf_text, squash
 
 ROOT = Path(__file__).resolve().parents[4]
-PAGE = "print_probe/prd_0202"
+# A shoe the sample shop sells in every month, so each block has rows to print.
+PAGE = "print_probe/prd_0222"
 # Every section of the probe page, in order.
 TITLES = [
     "Filler A",
@@ -149,7 +150,7 @@ def test_a_dashboard_pdf_keeps_the_table_with_its_heading_and_omits_csv(
     # The sample shop gives each order a twelve-digit key: its day, then its
     # number that day. Read its date too, so a key alone at a page break cannot
     # pass for a complete row.
-    row = re.compile(r"ord_(\d{12})\d{4}-\d{2}-\d{2}")
+    row = re.compile(r"ord_(\d{12})\d{1,2}[A-Z][a-z]{2,3}\d{4}")
     headed = next(page for page in pages if title in page)
     assert header in headed.split(title, 1)[1]
     assert row.search(headed.split(header, 1)[1])
