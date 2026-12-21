@@ -105,9 +105,7 @@ it("draws the short number on the page and the full one in every file and in Pre
     <PreviewIdentity value="person">{figure}</PreviewIdentity>,
     <Presenting value={true}>{figure}</Presenting>,
     <PdfLayout value={true}>{figure}</PdfLayout>,
-    <PrintMode value={{ empty: new Set(), report: () => undefined }}>
-      {figure}
-    </PrintMode>,
+    <PrintMode value="paper">{figure}</PrintMode>,
   ];
   for (const file of files)
     expect(renderToStaticMarkup(file)).toBe("9,025,535");

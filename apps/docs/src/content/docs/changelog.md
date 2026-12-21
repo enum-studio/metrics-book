@@ -19,6 +19,22 @@ Each release gets an entry here, newest first, with what it adds, what it change
   and the CSV, PDF, PowerPoint and Markdown keep it. A table drawn by a script keeps full numbers, in
   the drawing and in the Total row beside it.
 
+**Changed**
+
+- A page with a `statement` block shows only the sections that have something. The others take
+  no room, the numbers have no gap, and one line at the end names them: "Nothing in this
+  period: Day passes, Lane hire". A section that failed, that the reader may not see, or that
+  is empty while a filter other than the dates is set stays with its message, and so does a
+  table that reads all dates. Other pages keep every section.
+- The PDF of such a page leaves out every section with nothing to print, now also one whose
+  `trend`, `pivot`, `map` or `profit_and_loss` has no data. It prints an empty table that has a
+  column withheld from the reader.
+- A map without points says when its heat layer has places and is not shown.
+- A table on such a page shows 0 where a count is missing beside another count in its row.
+  Amounts, rates, balances and rows with no count still say "No value". The CSV, Markdown and
+  `get_page` keep what the query returned. A script that does not listen gets its rows and
+  totals unchanged, and now always gets the metrics' tags in `data.tags`.
+
 **Fixed**
 
 - An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.

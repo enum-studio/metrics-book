@@ -285,14 +285,32 @@ A Page with a `statement` block prints as a document when exported to PDF; any o
 
 - The statement block prints a masthead where it sits (put it first): the logo when the brand has its own, the Page title, the statement's label, the period and "Issued" with the date, the time zone (UTC) and the project's date format.
 - Every table prints as a plain table with all its rows in the declared `sort` order, its header repeated on each page, and no search, sort, paging or download controls. Change chips are left out, status chips stay.
-- A section whose tables read no rows is left out, and so is a table column with no value in any row. Other blocks print as they are, without their controls (metric tabs, view and size pickers, "Show every point", download links). A section's heading stays with the block under it: a chart, map or grid that does not fit moves to the next page whole, with its heading. A real zero is a value and stays.
+- A section with nothing to print is left out ([below](#sections-with-nothing-to-show)), and so is a table column with no value in any row. Other blocks print as they are, without their controls (metric tabs, view and size pickers, "Show every point", download links). A section's heading stays with the block under it: a chart, map or grid that does not fit moves to the next page whole, with its heading. A real zero is a value and stays.
 - The foot of each page holds the brand's `statement_footer` ([Brand your workspace](/docs/guides/appearance/)) and "Page X of N".
 
 A statement lists extra facts about its entity with `facts: [partners.country, partners.manager]`. Each is a text dimension of the label's model, read with the same query and the same access as the label, and printed under it. A fact that is not text, or has no value, is left out. `mb check` refuses a fact on a statement with no label and dataset (`pages.statement_fact`).
 
 A table column takes a printed heading with `label`, for example `{metric: number_of_orders, label: Orders}`. The label is 1 to 60 characters (`pages.column_label_empty`, `pages.column_label_long`) and changes only what the page shows. The governed name stays in the catalog and in the CSV.
 
-A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
+A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays. The setting changes the PDF only.
+
+### Sections with nothing to show
+
+A Page with a `statement` block is one entity's report, and some of its sections fit only some entities. On the screen, a section whose blocks all have nothing to show takes no room. The others are numbered without a gap, and one line under the last section names what was left out: "Nothing in this period: Day passes, Lane hire". There is no setting for it. A Page without a `statement` keeps every section.
+
+A section stays, with its message, when:
+
+- a block in it failed to load, or holds something the reader may not see
+- a filter other than the dates is set, since the section may have something without it. A filter the Page needs does not count
+- it has no title, since the line could not name it
+- its table says "All dates" or "Rows from all dates", since the line says "in this period"
+- it holds a block that is never empty, such as `kpi_tiles` or `prose`, or one drawn by a script that does not listen with `mb.onData`. A table counts as empty when it has no rows, or no value beside its row names; a real zero is a value. A `trend`, `pivot`, `map` or `profit_and_loss` counts as empty when it has no data, and a block with metric or split buttons only when no other choice could hold something. A `map` with a `heat` layer also needs that layer to have no places and no note, and a street map (`places`) never counts as empty
+
+Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once. Another split or an unfolded tile leaves the closing line as it is.
+
+The PDF prints no line, and leaves out every section with nothing to print: also while a filter is set, without a title, or with a table of all dates. A block that failed or holds something the reader may not see still prints. Present, PowerPoint, Markdown and `get_page` keep every section. A section the reader may not see at all is in none of them, and the line never names it.
+
+A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. A count that shows its change (`change`) says that its row was counted, but its own cell keeps the rule for a change. The parts of an opened row and the Total row follow the same rule. The PDF, Present and PowerPoint show the same 0, but the PDF leaves out a count column that is empty in every row, where the screen shows 0. Markdown, `get_page` and the CSV keep what the query returned, and a script that does not listen gets its rows and totals unchanged.
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 
@@ -556,7 +574,7 @@ A map can show where one thing gathers and where another stands: where customers
 
 The heat reads the page's filters, and its period where the metric has a date. It never reads the comparison: on a map with `compare: true` it lies under the current period's half. Each place weighs its value against the heaviest place, as the heatmap view weighs points, and small groups are drawn as they are, with no floor. A place without a value, or with zero, adds no heat, so the heat's places may share a model with places the metric does not count. The points stay on top with their colours, labels and links, and the heat lets every click and hover through. Under the map, or in a street map's bar, a legend shows the heat's colours and its metric's name; pressing it turns the heat off and on. The heat uses the street map's yellow to red in light and dark, so it reads apart from the points' own colours.
 
-The heat is one query of its own in the page read, so it counts in `mb pages plan` and towards the page's 40 queries. It caps by itself, as the points do: 5,000 places, or 2,000 in the public demo, keeping the heaviest, with a sentence under the map when it cut. A reader who may not open the heat's dataset gets the map without it and no word about it, as a table leaves out a column. A reader who sees the heat's latitude, longitude or metric masked gets the points and a sentence that the heat is not shown.
+The heat is one query of its own in the page read, so it counts in `mb pages plan` and towards the page's 40 queries. It caps by itself, as the points do: 5,000 places, or 2,000 in the public demo, keeping the heaviest, with a sentence under the map when it cut. A reader who may not open the heat's dataset gets the map without it and no word about it, as a table leaves out a column. A reader who sees the heat's latitude, longitude or metric masked gets the points and a sentence that the heat is not shown. A map without points draws no heat either, and says so when the heat has places.
 
 Without `views`, the map is the heat with the points over it, and shows no view picker. The points keep their own metric picker, `category` colours, `label` and `link`; the heat has its one metric and needs no picker. With `views`, the picker switches the points alone, between points and clusters, and the heat stays under either. A heatmap of the points would hide the heat, so a map with `heat` has no heatmap view.
 

@@ -547,7 +547,15 @@ function TrendLine({
     if (data === undefined || brand === undefined)
       return <Loading what="the trend" />;
     if (data.current.length === 0)
-      return <BlockEmpty filtered>No values in this period.</BlockEmpty>;
+      return (
+        // Another of its metrics may have values.
+        <BlockEmpty
+          filtered
+          nothing={metricRefs(props.inputs.metrics).length === 1}
+        >
+          No values in this period.
+        </BlockEmpty>
+      );
     return (
       <>
         {covered !== null && (

@@ -1190,6 +1190,57 @@ table on one row. The first number of one product stood 557 px down the page at
 This stops being right when an entity needs more than one status, or a picture
 of its own.
 
+## A page with a statement leaves out its empty sections
+
+Such a page is one report for many entities, and a section about something an
+entity does not have read "Nothing to show" at full height. The page now shows
+what the entity has, numbered without a gap, and names the rest in one line.
+
+- **The rule needs no setting.** The `statement` block already says that the page
+  is one entity's report. An ordinary dashboard keeps every section: its reader
+  learns where things stand, and an empty list there can be the answer.
+- **The screen and the PDF hear the same words from the blocks**
+  (`apps/web/src/pages/empty-sections.ts`). A block says that it still reads or
+  that it read nothing. A block that says neither is drawn, so a failure, a
+  refusal, a withheld value and a new kind of block are all shown without a line
+  of code.
+- **A filter other than the dates keeps every section.** The section may hold
+  something without the filter, and the reader needs the message that offers to
+  clear it. The dates do not count: the line says "in this period". A filter the
+  page needs does not count either, since it names what the page is about. A
+  table that reads all dates stays, since the line would be untrue of it.
+- **The PDF leaves out whatever has nothing to print**, under a filter and for a
+  table of all dates too. Its reader has no filter to clear. A column of zeros
+  that is left out on paper leaves a table with rows and nothing to print, and
+  "No rows" would be false of it.
+- **The page never shrinks under the reader.** On the first load a section shows
+  once all above it have answered. The cost is that one slow section holds back
+  those below it. After a change of dates the page changes once, when every
+  block has answered.
+- **A missing count beside another count is 0 there.** The row was counted, and
+  none of that kind was found, so "No value" reads as a fault. Only `unit:count`
+  with `rollup:sum` or `rollup:distinct` qualifies. A row with no count at all
+  keeps its gaps, and so do amounts, rates and snapshots. A count that shows its
+  change proves that its row was counted, but keeps its own rule for its own
+  cell. A value withheld from the reader stays marked. A read that failed or was
+  cut short refuses the table, so neither can read as 0.
+- **The line tells nobody that something is hidden from them.** The API leaves a
+  block, a column and a section of a closed dataset out of the page, so the
+  browser cannot name them. A table with a withheld column shows that column
+  marked, so its section stays.
+- **Present, PowerPoint, Markdown and `get_page` keep every section for now.**
+  Present and PowerPoint have a step or a slide for each, and an agent that reads
+  a page needs to know that a section was read and held nothing. Markdown,
+  `get_page` and the CSV also keep the missing count as the query returned it.
+- **A drawn table that listens follows the same rules.** Its script gets the 0,
+  and its section is left out when it has no rows. A script that does not listen
+  has its own words for both, so its rows and totals are unchanged and its
+  section stays.
+
+This stops being right when a statement needs a section that says it is empty,
+or when a count is null because its source is unknown: a count tag cannot tell
+that null from none.
+
 ## A table's rows may be a choice, and its columns may show their change
 
 One table lists the dimensions it can be read by, and buttons switch between
