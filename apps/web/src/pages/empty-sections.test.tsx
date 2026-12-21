@@ -457,30 +457,47 @@ it("leaves a missing count without a value on a page without a statement", async
   expect(cells()[0]).toEqual(["4", "No value", "No value"]);
 });
 
-it("leaves a table's gaps and its empty answer to a script that does not listen, and not to one that does", async () => {
-  const drawnBy = (text: string): Section => ({
-    title: "Visits",
-    blocks: [{ table: { ...table("visits"), draw: "bars", code: { text } } }],
-  });
-  const deaf = page(STATEMENT, drawnBy("draw(Anfra.block);"));
-  const listens = page(STATEMENT, drawnBy("mb.onData(draw);"));
-  await openAt("/pages/sales/overview", gaps(deaf, 1));
-  expect(drawn.rows[0]).toMatchObject({ orders: 4, returns: null });
-  close();
-  await openAt("/pages/sales/overview", gaps(listens, 1));
+/** A section whose only block is a table drawn by a script: one that listens, and one written before it could. */
+const drawnBy = (text: string): Section => ({
+  title: "Passes",
+  blocks: [{ table: { ...table("passes"), draw: "bars", code: { text } } }],
+});
+const LISTENS = drawnBy("mb.onData(draw);");
+const DEAF = drawnBy("draw(Anfra.block);");
+
+it("leaves out a drawn table without rows as it does a plain one", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(page(STATEMENT, section("Visits"), LISTENS), {
+      1: FULL("visits"),
+      2: NONE("passes"),
+    }),
+  );
+  expect(seen()).toEqual(["Visits"]);
+  expect(closing()).toBe("Nothing in this period: Passes");
+});
+
+it("keeps a drawn table without rows whose script does not listen, as it has its own words for that", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(page(STATEMENT, section("Visits"), DEAF), {
+      1: FULL("visits"),
+      2: NONE("passes"),
+    }),
+  );
+  expect(seen()).toEqual(["Visits", "Passes"]);
+  expect(document.querySelector("[data-drawn]")).not.toBeNull();
+  expect(closing()).toBeUndefined();
+});
+
+it("hands a script that listens the 0 for a missing count, and any other its answer as it was read", async () => {
+  await openAt("/pages/sales/overview", gaps(page(STATEMENT, LISTENS), 1));
   expect(drawn.rows[0]).toMatchObject({
     orders: 4,
     returns: 0,
     net_sales: null,
   });
   close();
-  const none = { 1: NONE("visits") };
-  await openAt("/pages/sales/overview", answers(deaf, none));
-  // It has its own words for no rows.
-  expect(seen()).toEqual(["Visits"]);
-  expect(document.querySelector("[data-drawn]")).not.toBeNull();
-  close();
-  await openAt("/pages/sales/overview", answers(listens, none));
-  expect(seen()).toEqual([]);
-  expect(closing()).toBe("Nothing in this period: Visits");
+  await openAt("/pages/sales/overview", gaps(page(STATEMENT, DEAF), 1));
+  expect(drawn.rows[0]).toMatchObject({ orders: 4, returns: null });
 });
