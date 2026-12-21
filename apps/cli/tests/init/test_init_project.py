@@ -525,7 +525,7 @@ def test_the_always_on_rules_stay_in_the_block_not_behind_a_pointer() -> None:
         "when a person\nasks for it, a chain can build only what changed",
         "An agent never runs activation against a deployment.",
         "Production agents remain read-only and use `mb verify`.",
-        "Only people may enqueue.",
+        "Only people may enqueue an operations job",
         "Keep it out of transcripts, logs and other tools.",
         "keep them private and\nout of git.",
         "Changes to `sops.age` recipients or `enc` need explicit review",
