@@ -79,6 +79,8 @@ import { accountQueryReference } from "../../../api/account-reference";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
+import { gridValue } from "../../../charts/compact-value";
+import { Figure } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
@@ -786,6 +788,16 @@ function SplitTable({
                 semantic_type: answer.data.types[column.name] ?? undefined,
               }),
             );
+    // What stands in the cell: a large number is short, its bar's name is not.
+    const drawn =
+      column.kind === "metric" && number !== null ? (
+        <Figure
+          full={formatted}
+          short={gridValue(Number(number), format, brand.data)}
+        />
+      ) : (
+        formatted
+      );
     // A value the project described: its name, with its meaning on hover and tap.
     if (
       index === 0 &&
@@ -835,7 +847,7 @@ function SplitTable({
             <StatusChip status={formatStatus(number, format)}>
               {number === null
                 ? formatted
-                : opens(row, column, index, formatted, groups)}
+                : opens(row, column, index, drawn, groups)}
             </StatusChip>
           </span>
         </div>
@@ -854,7 +866,7 @@ function SplitTable({
         <StatusChip status={formatStatus(number, format)}>
           {number === null
             ? formatted
-            : opens(row, column, index, formatted, groups)}
+            : opens(row, column, index, drawn, groups)}
         </StatusChip>
       </span>
     ) : index === 0 && formatted === "" ? (
@@ -902,7 +914,10 @@ function SplitTable({
       <RowsNumber
         target={behind(column, index, narrow === undefined ? [] : [narrow])}
       >
-        {formatValue(value, format, brand.data)}
+        <Figure
+          full={formatValue(value, format, brand.data)}
+          short={gridValue(Number(value), format, brand.data)}
+        />
       </RowsNumber>
     );
     return column.bar ? (

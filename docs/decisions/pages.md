@@ -360,6 +360,21 @@ blocks before reading their data or definitions, and print and Present hosts
 do not mount them. Present uses one section per step, or one block per step
 on phones, with the step preserved in the URL.
 
+## A large number in a table or pivot is short
+
+A table is read to compare rows, and seven digits in every cell hide which row
+is large. From 10,000 up a cell, a change and a Total show three significant
+digits, such as 9.03M. The limit is the one KPI tiles use. Each number decides
+for itself, never its column: one large row would otherwise turn the small ones
+into 0.00M. Sorting, bars and shares use the stored value.
+
+The full number is the cell's title and what a screen reader says. View large
+and every file show it, since a file has no hover. A `profit_and_loss` block
+keeps whole units, as a statement is checked line by line.
+
+This stops being right when a table is read to match exact amounts, such as
+invoices, more often than to compare. Then a table needs a setting for it.
+
 ## A PowerPoint table fits its place on the slide
 
 PowerPoint makes a row taller when its text wraps, and moves nothing below it.

@@ -1,4 +1,8 @@
-import { formatValue, type NumberBrand } from "@metrics-book/charts";
+import {
+  formatDifference,
+  formatValue,
+  type NumberBrand,
+} from "@metrics-book/charts";
 
 /**
  * The significant digits a tick has, so its compact label keeps them all: an
@@ -34,4 +38,24 @@ export function compactValue(
     maximumFractionDigits: digits,
   });
   return compact.length < full.length ? compact : null;
+}
+
+/**
+ * A number of a table or pivot at three significant digits, which is what an
+ * eye compares down a column: 9.03M, 678K. Null below 10,000, and where the
+ * full one is no longer.
+ */
+export function gridValue(
+  value: number,
+  format: string | null,
+  options: NumberBrand & Pick<Intl.NumberFormatOptions, "signDisplay">,
+  write: typeof formatValue | typeof formatDifference = formatValue,
+) {
+  if (Math.abs(value) < COMPACT_FROM) return null;
+  const short = write(value, format, {
+    ...options,
+    notation: "compact",
+    maximumSignificantDigits: 3,
+  });
+  return short.length < write(value, format, options).length ? short : null;
 }

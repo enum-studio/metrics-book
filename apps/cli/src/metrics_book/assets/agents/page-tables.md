@@ -70,7 +70,9 @@ of the rows' model in the first column while the stable key still links the
 row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
-shows as text. Each table keeps its own search, sort and page in the address,
+shows as text. From 10,000 up a table or pivot shows a number short, `9.03M`,
+with the full one on hover, in View large and in every file: never add a metric
+in thousands or millions for it. Each table keeps its own search, sort and page in the address,
 so two tables with the same rows never share them. Metric columns may come
 from several datasets: the main one (`dataset`, else the first in column order
 that answers a metric and holds the rows, label, dimension columns and segments)
