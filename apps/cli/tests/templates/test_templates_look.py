@@ -56,9 +56,9 @@ def test_a_look_taken_before_plain_tile_labels_is_told_the_one_key_to_set(
 ) -> None:
     assert look(project)[0] == 0
     stack = project / "stack.yml"
-    document = yaml.safe_load(stack.read_text())
-    document["brand"]["components"]["kpi_tiles"]["label"] = "dotted"
-    stack.write_text(yaml.safe_dump(document))
+    text = stack.read_text()
+    assert "label: plain" in text
+    stack.write_text(text.replace("label: plain", "label: dotted"))
 
     code, refused = look(project)
 
