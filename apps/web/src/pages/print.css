@@ -25,6 +25,16 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
   width: calc(215.9mm - 32mm);
 }
 
+/*
+ * A block's picture is that block's element, so its margin is the element's.
+ * The renderer's window is wider by the same margin on both sides
+ * (PICTURE_MARGIN in jobs/report_previews.py), and the block keeps its width.
+ */
+[data-picture] [data-block-id] {
+  padding: 24px;
+  background: var(--mb-surface);
+}
+
 /* A block's picture is a screenshot: no control of the screen is in it. */
 [data-picture] [data-screen-only] {
   display: none !important;

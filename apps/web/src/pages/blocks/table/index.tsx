@@ -1329,6 +1329,7 @@ function SplitTable({
         {breakdown !== undefined && (
           <button
             type="button"
+            data-screen-only=""
             className="mb-button"
             onClick={() => {
               setBlankToggled(false);
@@ -1344,6 +1345,7 @@ function SplitTable({
         )}
         {inputs.search === true && (
           <input
+            data-screen-only=""
             className="field min-w-0"
             type="search"
             aria-label="Search rows"
@@ -1562,6 +1564,7 @@ function SplitTable({
             { label: "Next", page: current + 1 },
           ].map((step) => (
             <button
+              data-screen-only=""
               className="mb-button"
               key={step.label}
               disabled={step.page < 0 || step.page > last}

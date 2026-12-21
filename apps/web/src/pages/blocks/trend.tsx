@@ -664,6 +664,7 @@ function ViewSwitch({
       role="group"
       aria-label="Show as"
       data-trend-view
+      data-screen-only=""
       className="mb-segmented"
     >
       {(

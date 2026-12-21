@@ -266,7 +266,7 @@ it("draws a block's picture alone with its title and the words of the page's fil
   expect(spans.length).toBeGreaterThan(0);
   for (const span of spans)
     expect(span.classList).toContain("whitespace-nowrap");
-  // No margin around it: its width is the window's.
+  // The sheet adds no margin: the block's own is in its element (print.css).
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
   // The block's download control is drawn, and marked screen-only.
   const controls = [...(block?.querySelectorAll("[data-download]") ?? [])];

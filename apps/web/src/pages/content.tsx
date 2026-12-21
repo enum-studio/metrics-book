@@ -212,15 +212,16 @@ function PictureHeader({
         <p className="font-semibold text-ink">{title}</p>
       )}
       {words.length > 0 && (
-        <p className="text-meta text-ink-secondary">
-          {/* A short phrase, such as a period, stays whole on one line. */}
-          {words.map((word, index) => (
-            <Fragment key={word}>
-              {index > 0 && " · "}
-              <span className={word.length <= 48 ? "whitespace-nowrap" : ""}>
-                {word}
-              </span>
-            </Fragment>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-ink-secondary">
+          {/* A short phrase, such as a period, stays whole on one line. The
+              gap parts them: a sign between two could end a line alone. */}
+          {words.map((word) => (
+            <span
+              key={word}
+              className={word.length <= 48 ? "whitespace-nowrap" : ""}
+            >
+              {word}
+            </span>
           ))}
         </p>
       )}

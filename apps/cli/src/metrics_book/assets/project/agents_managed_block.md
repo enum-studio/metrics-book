@@ -1254,9 +1254,11 @@ PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 `--png --block 0.1` saves one block as a picture, the second of the first
 section, drawn as the page shows it, where the page's and the block's `exports`
-hold `png`. The picture is 2x sharp, `--width` pixels wide (default 1280, 160 to
-2000) and in `--theme`, with a header of the block's title, the page's filters
-and its period. A reader's Download image sends the block's own width and theme.
+hold `png`. The picture is 2x sharp and in `--theme`: the block drawn `--width`
+pixels wide (default 1280, 160 to 2000) with a margin of 24 around it, under its
+title, the page's filters and its period. It leaves out what only a screen can
+press, such as a search box. A reader's Download image sends the block's own
+width and theme.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
 names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;

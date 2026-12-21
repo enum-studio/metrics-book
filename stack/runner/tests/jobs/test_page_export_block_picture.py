@@ -22,9 +22,9 @@ from testkit.postgres import Database
 
 from metrics_book_runner.jobs import page_exports
 
-# Two drawn blocks; the second is the picture's. It fills the window, so its
-# width is the width the export asked for, and its download button is the
-# reader's and stays out of the picture.
+# Two drawn blocks; the second is the picture's. It fills the window, so it is
+# the width the export asked for and a margin on both sides, and its download
+# button is the reader's and stays out of the picture.
 PAGE = (
     b'<!doctype html><html><head><link rel="icon" href="data:,"></head>'
     b'<body data-page-settled="passed" style="margin:0;background:#fff">'
@@ -124,8 +124,8 @@ def test_a_png_export_saves_its_one_block_at_twice_its_size(
     }
     with Image.open(io.BytesIO(bytes(file))) as image:
         assert image.format == "PNG"
-        # The block alone, at the width asked for (343) and device scale 2, its
-        # button left out: all red.
-        assert image.size == (686, 240)
+        # The block alone, at the width asked for (343) with its margin of 24 on
+        # both sides and device scale 2, its button left out: all red.
+        assert image.size == (782, 240)
         colours = image.convert("RGB").getcolors(maxcolors=4)
-    assert colours == [(686 * 240, (255, 0, 0))]
+    assert colours == [(782 * 240, (255, 0, 0))]

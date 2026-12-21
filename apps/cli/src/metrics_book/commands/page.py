@@ -576,7 +576,7 @@ def export_page(
     width: Annotated[
         int | None,
         typer.Option(
-            help="The picture's width in pixels, 160 to 2000 (1280 by default); "
+            help="The block's width in the picture, 160 to 2000 (1280 by default); "
             "with --png only."
         ),
     ] = None,

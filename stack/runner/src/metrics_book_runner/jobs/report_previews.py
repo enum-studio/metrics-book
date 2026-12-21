@@ -55,11 +55,13 @@ OUTPUT_MAX_BYTES = PNG_MAX_BYTES + 1024
 PDF_MAX_BYTES = 20 * 1024 * 1024
 PPTX_MAX_BYTES = 50 * 1024 * 1024
 # A block's picture is drawn at the width of the block on its reader's screen,
-# 160 to 2,000 pixels as the api checks, at twice that scale, so it is at most
-# 4,000 pixels wide; a long table may run tall, never past Chromium's texture.
+# 160 to 2,000 pixels as the api checks, with the page's margin on both sides
+# (print.css, [data-picture]), at twice that scale, so it is at most 4,096
+# pixels wide; a long table may run tall, never past Chromium's texture.
 BLOCK_WIDTHS = range(160, 2001)
+PICTURE_MARGIN = 24
 BLOCK_PNG_MAX_BYTES = 20 * 1024 * 1024
-BLOCK_PNG_MAX_SIZE = (2 * BLOCK_WIDTHS.stop - 2, 16384)
+BLOCK_PNG_MAX_SIZE = (2 * (BLOCK_WIDTHS.stop - 1 + 2 * PICTURE_MARGIN), 16384)
 # A block's place on its page, `<section>.<block>`, as page_export keeps it.
 BLOCK = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 CONSOLE_MAX_MESSAGES = 20
@@ -1875,7 +1877,7 @@ def render_page(
     # A chart or map keeps the drawing it measured when the PDF lays the page out
     # again at the paper's width, so a page's window is that width from the start.
     window = (
-        width
+        width + 2 * PICTURE_MARGIN
         if block is not None and width is not None
         else PAPER_WIDTH
         if (kind, output_format) == ("page", "pdf")

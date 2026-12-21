@@ -119,7 +119,7 @@ export function PagePreview({
         <PreviewProse.Provider value={names}>
           <main
             className={`preview-sheet min-h-screen bg-surface text-ink ${
-              // A block's picture is as wide as its window: no margin around it.
+              // A block's picture has its margin inside its own element (print.css).
               parameters.block === undefined ? "p-6" : ""
             }`}
           >

@@ -70,7 +70,10 @@ function MetricList({
   return (
     <>
       {search && (
-        <label className="mb-3 flex flex-col gap-1 text-ink-secondary">
+        <label
+          data-screen-only=""
+          className="mb-3 flex flex-col gap-1 text-ink-secondary"
+        >
           Search metrics
           <input
             type="search"
