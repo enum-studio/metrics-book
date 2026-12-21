@@ -1130,6 +1130,16 @@ what the entity has, numbered without a gap, and names the rest in one line.
   none of that kind was found, so "No value" reads as a fault. Only
   `unit:count` with `rollup:sum` or `rollup:distinct` qualifies. A row with no
   count at all keeps its gaps, and so do amounts, rates and snapshots.
+  A value withheld from the reader stays marked. A read that failed or was cut
+  short refuses the table, so neither can read as 0.
+- **The line tells nobody that something is hidden from them.** The API leaves a
+  block, a column and a section of a closed dataset out of the page, so the
+  browser cannot name them. A table with a withheld column shows that column
+  marked, so its section stays.
+- **Present, PowerPoint, Markdown and `get_page` keep every section for now.**
+  Present and PowerPoint have a step or a slide for each, and an agent that reads
+  a page needs to know that a section was read and held nothing. Markdown,
+  `get_page` and the CSV also keep the missing count as the query returned it.
 
 This stops being right when a statement needs a section that says it is empty,
 or when a count is null because its source is unknown: a count tag cannot tell

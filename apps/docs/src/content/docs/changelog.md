@@ -27,8 +27,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
   filter other than the dates is set, and one whose table has a column withheld from the
   reader.
 - A table on such a page shows 0 where a count is missing beside another count in its row.
-  Amounts, rates, balances and rows with no count still say "No value", and the CSV keeps
-  what the query returned.
+  Amounts, rates, balances and rows with no count still say "No value". The CSV, Markdown and
+  `get_page` keep what the query returned.
 
 **Changed**
 

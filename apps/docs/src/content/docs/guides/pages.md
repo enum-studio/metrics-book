@@ -305,9 +305,9 @@ A section stays, with its message, when:
 
 Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once.
 
-The PDF follows the same rule and prints no line. Present, Markdown and PowerPoint keep every section.
+The PDF follows the same rule and prints no line. Present, PowerPoint, Markdown and `get_page` keep every section. A section the reader may not see at all is in none of them, and the line never names it.
 
-A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. The CSV keeps what the query returned.
+A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. The PDF, Present and PowerPoint show the same 0. Markdown, `get_page` and the CSV keep what the query returned.
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 

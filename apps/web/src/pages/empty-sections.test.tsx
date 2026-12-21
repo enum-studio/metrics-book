@@ -343,6 +343,71 @@ it("shows 0 for a count that is missing beside another count, and no value for a
   ]);
 });
 
+/** A table whose only count with a value stands beside one gap of each kind. */
+const KINDS = {
+  title: "Visits",
+  blocks: [
+    {
+      table: {
+        rows: "shop.visits",
+        columns: ["orders", "returns", "members", "return_rate", "cost"].map(
+          (metric) => ({ metric, dataset: "shop" }),
+        ),
+      },
+    },
+  ],
+};
+const KIND_ROWS = {
+  ...rowsOf("visits", [{ "shop.visits": "One", orders: 4 }]),
+  tags: {
+    orders: ["unit:count", "rollup:sum"],
+    returns: ["unit:count", "rollup:distinct"],
+    members: ["unit:count", "rollup:last"],
+    return_rate: ["unit:rate", "rollup:rate"],
+    cost: ["unit:count", "rollup:sum"],
+  },
+  dataset: "shop",
+  withheld: [
+    {
+      dataset: "shop",
+      name: "cost",
+      error: {
+        status: 403,
+        code: "masked_field_use",
+        message: "Masked.",
+        value: "supplier_terms",
+      },
+    },
+  ],
+} as unknown as Answer;
+
+it("never shows 0 for a latest value, a rate or a count withheld from the reader", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(page(STATEMENT, KINDS), { 1: KIND_ROWS }),
+  );
+  const [row] = cells();
+  expect(row?.slice(0, 4)).toEqual(["4", "0", "No value", "No value"]);
+  expect(row?.[4]).not.toMatch(/\d/u);
+  expect(
+    document.querySelector('tbody [data-masked-value="supplier_terms"]'),
+  ).not.toBeNull();
+});
+
+it.each([
+  ["failed", new ApiError(503, "unavailable", "No answer")],
+  ["was refused", new ApiError(403, "forbidden", "You may not read this.")],
+])("shows no number at all where the read %s", async (_, error) => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(page(STATEMENT, section("Visits")), { 1: error }),
+  );
+  expect(seen()).toEqual(["Visits"]);
+  expect(cells()).toEqual([]);
+  expect(sections()[1]?.textContent).not.toMatch(/\d/u);
+  expect(closing()).toBeUndefined();
+});
+
 it("leaves a missing count without a value on a page without a statement", async () => {
   await openAt("/pages/sales/overview", gaps(page(section("Visits")), 0));
   expect(cells()[0]).toEqual(["4", "No value", "No value"]);
