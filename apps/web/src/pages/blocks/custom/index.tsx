@@ -20,7 +20,9 @@ import {
 import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
+import { ExplainedAt } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
+import { groupFilter, pageTarget, useRowsOpener } from "../../../rows/open";
 import { BlockFailure } from "../state";
 import {
   usePageDrawnMetrics,
@@ -35,6 +37,7 @@ import { changeOf, figuresOfBlock, resolveMetricKey } from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
+  type NameShown,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
   LISTENS_WITHIN_MS,
@@ -152,6 +155,51 @@ export function CustomFrame({
   );
   const names = usePageValueNames();
   const open = useOpenPage();
+  // A metric's name explained under the drawing's own frame, and a number's
+  // rows opened on the reader's click, by the one card and panel the page has.
+  const [named, setNamed] = useState<NameShown | null>(null);
+  const rowsOpener = useRowsOpener();
+  const rowsFrom = useRef({ rowsOpener, props, figures });
+  rowsFrom.current = { rowsOpener, props, figures };
+  const showName = useCallback((shown: NameShown | null) => {
+    setNamed(shown);
+  }, []);
+  const showRows = useCallback(
+    (key: string, groups: { field: string; value: unknown }[]) => {
+      const {
+        rowsOpener: opener,
+        props: now,
+        figures: given,
+      } = rowsFrom.current;
+      const figure = given?.metrics?.[key];
+      const filters = groups.map(({ field, value }) =>
+        groupFilter(field, value),
+      );
+      if (
+        opener === undefined ||
+        figure === undefined ||
+        filters.some((one) => one === null)
+      )
+        return false;
+      opener(
+        pageTarget(
+          {
+            dataset: figure.dataset,
+            metric: key.slice(figure.dataset.length + 1),
+          },
+          {
+            label: figure.short_name ?? figure.name,
+            filters: now.filters,
+            parameter: now.parameter,
+            groups: filters.filter((one) => one !== null),
+          },
+        ),
+        mounted.current?.frame ?? null,
+      );
+      return true;
+    },
+    [],
+  );
   const readable = useContext(PageDefinition)?.actions;
   const { confirm, dialog } = useActionConfirm(readable ?? NO_ACTIONS);
   // The page's answer holds only the actions this reader may run.
@@ -308,6 +356,8 @@ export function CustomFrame({
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
               change: changing,
+              showName,
+              showRows,
             },
           ),
         ],
@@ -392,6 +442,8 @@ export function CustomFrame({
     settle,
     settleFitted,
     framePath,
+    showName,
+    showRows,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -400,6 +452,17 @@ export function CustomFrame({
     <>
       {error && <BlockFailure error={error} />}
       {dialog}
+      {named !== null && frame.current !== null && (
+        <ExplainedAt
+          meaning={named.meaning}
+          box={named.box}
+          state={named.state}
+          where={() => drawingRect(frame.current, mounted.current?.frame)}
+          close={() => {
+            setNamed(null);
+          }}
+        />
+      )}
       <iframe
         ref={frame}
         hidden={error !== undefined}
@@ -415,6 +478,19 @@ export function CustomFrame({
       />
     </>
   );
+}
+
+/** Where the drawing stands on the page: its own frame inside the block's. */
+function drawingRect(
+  outer: HTMLElement | null,
+  inner: HTMLElement | undefined,
+): DOMRect | null {
+  if (outer === null || !outer.isConnected) return null;
+  const at = outer.getBoundingClientRect();
+  const own = inner?.getBoundingClientRect();
+  return own === undefined
+    ? at
+    : new DOMRect(at.left + own.left, at.top + own.top, own.width, own.height);
 }
 
 /** The brand, the kit's look and its fonts a frame draws with. */

@@ -32,6 +32,10 @@ may not see, answers `undefined`. `name`, `short_name` and `text` are text: writ
 (`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
 `"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's
 format, unit or direction into a page or a script: name the metric.
+`mb.metricName(element, name)` makes an element the metric's name, which opens its governed
+name and first sentence on pointing, a tap, Enter or focus: call it for every name the
+drawing shows. `await mb.rows(name, groups)` opens the rows behind a number on the
+reader's click (`groups`: up to three `{field, value}`); false where a page cannot.
 `mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;

@@ -1,7 +1,9 @@
 import {
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -216,24 +218,136 @@ function Name({
         </span>
       )}
       {open !== false && (
-        <span
-          ref={panel}
-          popover="manual"
-          // The control's description says it: here it would join its name.
-          aria-hidden="true"
-          data-explained={open}
-          className="mb-tooltip hint-panel"
-          // Reading or copying the text is not a click on the control.
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-        >
-          <span className="explained-title">{meaning.name}</span>
-          {meaning.text}
-          {note !== undefined && <span className="explained-note">{note}</span>}
-        </span>
+        <ExplainedBox
+          panel={panel}
+          state={open}
+          meaning={meaning}
+          note={note}
+        />
       )}
     </span>
   );
+}
+
+/** The box itself, one for every name that says what it means (and for a drawing's). */
+function ExplainedBox({
+  panel,
+  state,
+  meaning,
+  note,
+  sheet = false,
+}: {
+  panel: RefObject<HTMLSpanElement | null>;
+  state: "pointed" | "kept";
+  meaning: Meaning;
+  note?: string;
+  /** On a phone, at the foot of the screen, where a finger does not cover it. */
+  sheet?: boolean;
+}) {
+  return (
+    <span
+      ref={panel}
+      popover="manual"
+      // The control's description says it: here it would join its name.
+      aria-hidden="true"
+      data-explained={state}
+      data-sheet={sheet ? "" : undefined}
+      className="mb-tooltip hint-panel"
+      // Reading or copying the text is not a click on the control.
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <span className="explained-title">{meaning.name}</span>
+      {meaning.text}
+      {note !== undefined && <span className="explained-note">{note}</span>}
+    </span>
+  );
+}
+
+/** Where a drawing's name stands in its own frame, in the frame's pixels. */
+export type NameBox = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * The same box for a name drawn inside a frame, which this document cannot
+ * point at: the frame says where the name is, the host puts the box under it,
+ * as it does for every other name, and fixes the place to the frame, so a
+ * script can name only a spot inside its own block. The text is the metric's
+ * own, never the script's. It follows the frame as the page scrolls.
+ */
+export function ExplainedAt({
+  meaning,
+  box,
+  where,
+  state,
+  close,
+}: {
+  meaning: Meaning;
+  box: NameBox;
+  /** Where the drawing stands on the page now; null once it is gone. */
+  where: () => DOMRect | null;
+  state: "pointed" | "kept";
+  close: () => void;
+}) {
+  const wrapper = useRef<HTMLSpanElement>(null);
+  const name = useRef<HTMLSpanElement>(null);
+  const panel = useRef<HTMLSpanElement>(null);
+  const phone = useCoarse();
+  // Before the box is placed under the name: scrolling moves the frame first.
+  useLayoutEffect(() => {
+    const follow = () => {
+      const at = where();
+      if (at === null) return;
+      const left = Math.min(Math.max(box.left, 0), at.width);
+      const top = Math.min(Math.max(box.top, 0), at.height);
+      const element = name.current;
+      if (element === null) return;
+      element.style.left = `${String(at.left + left)}px`;
+      element.style.top = `${String(at.top + top)}px`;
+      element.style.width = `${String(Math.min(box.width, at.width - left))}px`;
+      element.style.height = `${String(Math.min(box.height, at.height - top))}px`;
+    };
+    follow();
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [box, where]);
+  useTopLayer(true, close, { wrapper, anchor: name, panel });
+  return (
+    <span ref={wrapper} className="explained explained-at">
+      <span ref={name} className="explained-name explained-anchor" />
+      <ExplainedBox
+        panel={panel}
+        state={state}
+        meaning={meaning}
+        sheet={phone}
+      />
+    </span>
+  );
+}
+
+/** A phone: a finger that points, or a narrow window. */
+function useCoarse() {
+  const query = "(pointer: coarse), (width < 640px)";
+  const [coarse, setCoarse] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => {
+      setCoarse(list.matches);
+    };
+    list.addEventListener("change", change);
+    return () => {
+      list.removeEventListener("change", change);
+    };
+  }, []);
+  return coarse;
 }

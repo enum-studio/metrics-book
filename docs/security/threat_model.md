@@ -1387,7 +1387,14 @@ file and grants no read or write operation.
   text a project's own authors wrote in the semantic layer; a script must write them
   with `textContent`, and they may leave through the frame's known channels like any
   other text it holds. `mb.change` is computed by the host from the same descriptors
-  with the table's rule, and needs no press. Tests:
+  with the table's rule, and needs no press. `mb.metricName` shows a box the host
+  draws: its words are the metric's descriptor (never script text), only for a
+  metric the block was told of, and its place is clamped to the drawing's own frame,
+  so a script can put a box nowhere but on its own block, and a press elsewhere
+  closes it. `mb.rows` opens the rows panel, a page's own surface, on the reader's
+  press as `mb.open` does (one per press); the api decides what the reader may see
+  of the rows, so naming a group gives nothing a click on the table's number would
+  not. Tests: `pages/blocks/custom/metric-name.test.tsx`, and:
   `pages/blocks/custom/metric_security_test.ts`, `metric-figures.test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script

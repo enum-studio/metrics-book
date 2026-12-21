@@ -12,7 +12,7 @@ from metrics_book.project.pages import block_catalog
 # The version of what a drawing reads and may ask for. It only grows. The web
 # app's `DRAWING_CONTRACT` (blocks/drawn-marks.ts) is the same string, which a
 # test holds equal.
-DRAWING_CONTRACT = "1.3"
+DRAWING_CONTRACT = "1.4"
 
 # What every drawing, whatever its block, may read of the metrics it uses. It
 # is the semantic layer's own definition, in the words a table column reads,
@@ -33,7 +33,16 @@ METRIC_FIGURES = {
     "base) work for the same names. mb.change writes a change as the table "
     "does, in a share of the comparison, or in points for a rate (`as: "
     '"number"` gives the difference), and says better, worse or neither from '
-    "the metric's direction tag; a change that rounds to zero is flat",
+    "the metric's direction tag; a change that rounds to zero is flat. "
+    "mb.metricName(element, name) makes an element the metric's name as every "
+    "name in the app is: pointing, a tap, Enter or the keyboard's focus opens "
+    "the metric's governed name and first sentence in the page's own box (at "
+    "the foot of the screen on a phone), so a reader can always see what a "
+    "name in a drawing is; it answers true for a metric of the block and "
+    "false otherwise. await mb.rows(name, groups) opens the rows behind a "
+    "number on the reader's own click, for the page's filters and, for a "
+    "number of one group, `groups` as up to three `{field, value}`; it "
+    "answers false where a page cannot open rows",
     "fields": {
         "name": "the governed name, in full, as a table column words it",
         "short_name": "its short name, or null; use `short_name ?? name` where "
@@ -119,6 +128,8 @@ TABLE_DRAWING = {
         "mb.meaning(name)",
         "mb.metric(name)",
         "mb.change(name, value, base)",
+        "mb.metricName(element, name)",
+        "mb.rows(name, groups)",
         "mb.valueName(value, field)",
         "mb.action(name, body)",
         "mb.open(key, page)",

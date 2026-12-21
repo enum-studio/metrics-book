@@ -20,6 +20,9 @@ import {
   type DrawnChoices,
   type FrameFigures,
   type MetricChange,
+  type MetricFigure,
+  type NameBox,
+  type NameShown,
 } from "../drawn-marks";
 import { resolveMetricSource } from "./metric-figures";
 
@@ -254,6 +257,63 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
   return { stops, deaf };
 }
 
+/** A group a number is read for: a field of the metric's model and the value. */
+export type RowsGroup = {
+  field: string;
+  value: string | number | boolean | null;
+};
+
+const figureOf = (
+  metrics: Readonly<Record<string, MetricFigure>> | undefined,
+  key: unknown,
+) =>
+  typeof key === "string" &&
+  metrics !== undefined &&
+  Object.hasOwn(metrics, key)
+    ? metrics[key]
+    : undefined;
+
+/** A place inside a frame: four finite, modest numbers. */
+function boxOf(value: unknown): NameBox | undefined {
+  if (!record(value)) return undefined;
+  const box = {
+    left: value.left,
+    top: value.top,
+    width: value.width,
+    height: value.height,
+  };
+  return Object.values(box).every(
+    (each) =>
+      typeof each === "number" &&
+      Number.isFinite(each) &&
+      Math.abs(each) < 100_000,
+  )
+    ? (box as NameBox)
+    : undefined;
+}
+
+/** At most three `{field, value}` groups; anything else is refused whole. */
+function groupsOf(value: unknown): RowsGroup[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 3) return undefined;
+  const groups: RowsGroup[] = [];
+  for (const each of value as unknown[]) {
+    if (
+      !record(each) ||
+      typeof each.field !== "string" ||
+      !(
+        each.value === null ||
+        typeof each.value === "string" ||
+        typeof each.value === "number" ||
+        typeof each.value === "boolean"
+      )
+    )
+      return undefined;
+    groups.push({ field: each.field, value: each.value });
+  }
+  return groups;
+}
+
 export function blockPlugin(
   props: Pick<BlockProps, "filters" | "parameter" | "width"> & {
     inputs?: BlockProps["inputs"];
@@ -291,6 +351,14 @@ export function blockPlugin(
       base: unknown,
       as: "percent" | "number",
     ) => MetricChange | undefined;
+    /** Shows a metric's name explained, or closes the box (null). Absent where a page cannot. */
+    showName?: (shown: NameShown | null) => void;
+    /**
+     * Opens the rows behind a number: the metric (`dataset.metric`) and the
+     * groups it is read for. Returns false where no rows can open (an export,
+     * a preview); absent, `mb.rows` answers false.
+     */
+    showRows?: (key: string, groups: RowsGroup[]) => boolean;
   } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
@@ -304,6 +372,8 @@ export function blockPlugin(
     pending = false,
     figures,
     change,
+    showName,
+    showRows,
   } = drawn;
   // A press that counts is the reader's latest, in this drawing.
   const drawing = {};
@@ -450,6 +520,56 @@ export function blockPlugin(
             }
           },
         },
+        // A metric's name explained where the drawing says it stands: the
+        // words are the metric's own, never the script's, the place is held to
+        // the frame, and nothing happens but a box that closes on any press.
+        name: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request)) throw forbidden("Say which name to explain");
+            if (request.key === null) {
+              showName?.(null);
+              return true;
+            }
+            const figure = figureOf(figures?.metrics, request.key);
+            const box = boxOf(request.box);
+            if (figure === undefined || box === undefined)
+              throw forbidden("Not a metric of this block, or no place for it");
+            showName?.({
+              meaning: { name: figure.name, text: figure.text },
+              box,
+              state: request.state === "kept" ? "kept" : "pointed",
+            });
+            return true;
+          },
+        },
+        // The rows behind a number: the reader's own press on the drawing, as
+        // a click opens a page, and what opens is the rows panel of the metric
+        // with the page's filters and the groups named. The api decides what
+        // this reader may see of them.
+        rows: {
+          frame: true,
+          handler: (request: unknown) => {
+            if (!record(request)) throw forbidden("Say which number to open");
+            const figure = figureOf(figures?.metrics, request.key);
+            if (figure === undefined || typeof request.key !== "string")
+              throw forbidden("Not a metric of this block");
+            const groups = groupsOf(request.groups);
+            if (groups === undefined)
+              throw forbidden(
+                "Name at most three groups, each a field and a value",
+              );
+            if (showRows === undefined) return false;
+            if (!arrived() || !pressed() || latest === undefined)
+              throw forbidden(
+                "Opening rows requires transient user activation on the page",
+              );
+            // The calls of one handler, or of a loop, make one press.
+            if (latest.used) throw forbidden("One press opens one thing");
+            latest.used = true;
+            return showRows(request.key, groups);
+          },
+        },
         fit: {
           frame: true,
           handler: (request: unknown) => {
@@ -590,6 +710,63 @@ export function blockPlugin(
         const found = await context.call("block.change", { name: key, value, base, as });
         return found === null ? undefined : found;
       };
+      // A metric's name that opens what it means. Nothing marks it until the
+      // pointer is on it, as every name in the app; pointing rests 150 ms, a
+      // click, a tap, Enter or the keyboard's focus keeps the box, Escape or a
+      // press elsewhere closes it. The words are the metric's own, drawn by
+      // the host under the name. True when the name is a metric of this block.
+      const doc = context.window.document;
+      const look = doc.createElement("style");
+      look.textContent = ".mb-metric-name{cursor:pointer;transition:color 120ms ease-out}@media (hover:hover){.mb-metric-name:hover{color:var(--mb-accent,inherit)}}.mb-metric-name:focus-visible{outline:var(--mb-focus-width,2px) solid var(--mb-ring,currentColor);outline-offset:var(--mb-focus-offset,2px)}";
+      doc.head.append(look);
+      let shown;
+      const place = element => { const at = element.getBoundingClientRect(); return { left: at.left, top: at.top, width: at.width, height: at.height }; };
+      const say = (key, element, state) => context.call("block.name", key === null ? { key: null } : { key, box: place(element), state }).catch(() => undefined);
+      const hideName = () => { if (shown === undefined) return; shown = undefined; say(null); };
+      const showName = (key, element, state) => { shown = { element, state }; say(key, element, state); };
+      doc.addEventListener("pointerdown", event => { if (shown !== undefined && !(event.target instanceof context.window.Node && shown.element.contains(event.target))) hideName(); }, true);
+      doc.addEventListener("keydown", event => { if (event.key === "Escape") hideName(); }, true);
+      context.window.addEventListener("scroll", hideName, true);
+      context.window.addEventListener("resize", hideName);
+      const metricName = (element, name) => {
+        if (!(element instanceof context.window.Element)) throw new TypeError("mb.metricName takes the element that holds the name");
+        const key = keyOf(name);
+        if (key === undefined) return false;
+        element.classList.add("mb-metric-name");
+        if (!element.matches("a[href], button, input, select, textarea, [tabindex]")) {
+          element.tabIndex = 0;
+          element.setAttribute("role", "button");
+        }
+        let rest;
+        element.addEventListener("pointerenter", event => {
+          if (event.pointerType !== "mouse" || shown?.element === element) return;
+          rest = setTimeout(() => showName(key, element, "pointed"), 150);
+        });
+        element.addEventListener("pointerleave", event => {
+          if (event.pointerType !== "mouse") return;
+          clearTimeout(rest);
+          if (shown?.element === element && shown.state === "pointed") hideName();
+        });
+        element.addEventListener("click", () => {
+          clearTimeout(rest);
+          if (shown?.element === element && shown.state === "kept") hideName();
+          else showName(key, element, "kept");
+        });
+        element.addEventListener("keydown", event => {
+          if (event.target === element && (event.key === "Enter" || event.key === " ") && element.getAttribute("role") === "button") { event.preventDefault(); element.click(); }
+        });
+        element.addEventListener("focus", () => { if (element.matches(":focus-visible")) showName(key, element, "kept"); });
+        element.addEventListener("blur", () => { if (shown?.element === element) hideName(); });
+        return true;
+      };
+      // The rows behind a number, on the reader's click: the metric of this
+      // block and, for a number of one group, that group as {field, value}.
+      // False where this page cannot open rows (an export, a preview).
+      const rows = async (name, groups) => {
+        const key = keyOf(name);
+        if (key === undefined) return false;
+        return context.call("block.rows", { key, groups });
+      };
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -613,9 +790,10 @@ export function blockPlugin(
         }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
+        hideName();
         for (const draw of [...listeners]) void run(draw);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, metric, change, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, metric, change, metricName, rows, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;
