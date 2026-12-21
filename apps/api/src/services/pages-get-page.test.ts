@@ -114,8 +114,13 @@ const CALENDAR = [
 ];
 
 let ticking = false;
+/** What the page read asked `drawnMetrics` for, and whether it fails. */
+const drawnAsked: string[][] = [];
+let drawnFails = false;
 afterEach(() => {
   ticking = false;
+  drawnAsked.length = 0;
+  drawnFails = false;
 });
 
 function service(
@@ -219,6 +224,19 @@ function service(
     catalogService: {
       catalogTree: () => Promise.resolve({ domains: [] }),
       pageMetricDescriptors: () => Promise.resolve({}),
+      drawnMetrics: (_principal: Principal, names: string[]) => {
+        drawnAsked.push([...names]);
+        return drawnFails
+          ? Promise.reject(new Error("Cerbos could not answer"))
+          : Promise.resolve(
+              Object.fromEntries(
+                names.map((name) => [
+                  name,
+                  { label: name, text: "", format: null, tags: [] },
+                ]),
+              ),
+            );
+      },
       pageDescriptions: () => Promise.resolve({ metrics: {}, dimensions: {} }),
       pageDataFreshness: () => Promise.resolve({}),
     },
@@ -971,4 +989,85 @@ it("lists the questions a page answers, not a project's own rows", () => {
   expect(pageService.purposeOf("overview")).toEqual(["Who buys again?"]);
   expect(pageService.purposeOf("customers")).toEqual(["Who buys again?"]);
   expect(pageService.purposeOf("missing")).toBeNull();
+});
+
+const ref = (metric: string, dataset = "sales") => ({ dataset, metric });
+const drawnPage = [
+  {
+    blocks: [
+      // Not drawn: the page's own descriptors serve it.
+      { kpi_tiles: { metrics: [ref("plain")] } },
+      { kpi_tiles: { metrics: [ref("tile")], draw: "big" } },
+      { equation: { metric: ref("eq"), draw: "bars" } },
+      {
+        custom: {
+          script: "split",
+          datasets: ["sales", "profit"],
+          metrics: [ref("orders"), ref("margin", "profit")],
+        },
+      },
+      // Names none, so it is told of none.
+      { custom: { script: "bare", datasets: ["sales"] } },
+    ],
+  },
+];
+const printing = (format: "pdf" | "pptx") =>
+  ({
+    ...person,
+    page_export: {
+      id: "print",
+      catalog_datasets: ["sales", "profit"],
+      query_datasets: ["sales", "profit"],
+      row_scopes: {},
+      alert_sources: {},
+      record_sources: {},
+      alert_rules: [],
+      conditions: [],
+      filters: [],
+      reference_date: "2026-12-01",
+      format,
+    },
+  }) as Principal;
+
+it("describes the metrics each drawn block names for the screen, an export and a stored preview, never for a plan", async () => {
+  const { pageService } = service(undefined, undefined, [], drawnPage);
+  const wanted = ["sales.tile", "sales.eq", "sales.orders", "profit.margin"];
+  const screen = await pageService.getPage(person, "overview");
+  expect(drawnAsked).toEqual([wanted]);
+  expect(screen.drawn_metrics?.viewer).toBe("person:u1");
+  expect(Object.keys(screen.drawn_metrics?.items ?? {})).toEqual(wanted);
+  drawnAsked.length = 0;
+  const printed = await pageService.getPage(printing("pdf"), "overview");
+  expect(drawnAsked).toEqual([wanted]);
+  expect(Object.keys(printed.drawn_metrics?.items ?? {})).toEqual(wanted);
+  drawnAsked.length = 0;
+  const planned = await pageService.getPage(
+    person,
+    "overview",
+    undefined,
+    "plan",
+  );
+  expect(drawnAsked).toEqual([]);
+  expect(planned.drawn_metrics).toBeUndefined();
+});
+
+it("gives the page without a drawing's words, never undecided ones, when they cannot be decided", async () => {
+  const { pageService, warned } = service(undefined, undefined, [], drawnPage);
+  drawnFails = true;
+  const answer = await pageService.getPage(person, "overview");
+  expect(answer.drawn_metrics).toBeUndefined();
+  expect(answer.sections).toHaveLength(1);
+  expect(warned).toContain("a drawing's metric words are not decided");
+});
+
+it("asks nothing for a page that draws nothing", async () => {
+  const { pageService } = service(
+    undefined,
+    undefined,
+    [],
+    [{ blocks: [{ kpi_tiles: { metrics: [ref("plain")] } }] }],
+  );
+  const answer = await pageService.getPage(person, "overview");
+  expect(drawnAsked).toEqual([]);
+  expect(answer.drawn_metrics).toBeUndefined();
 });

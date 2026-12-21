@@ -1,13 +1,15 @@
 import {
-  changeRoundsToZero,
   formatDifference,
   formatValue,
   percentFormat,
-  pointsRoundToZero,
   pointsText,
   type NumberBrand,
 } from "@metrics-book/charts";
-import { changeArrow, verdict, type Direction } from "../../../charts/change";
+import {
+  changeArrow,
+  judgeChange,
+  type Direction,
+} from "../../../charts/change";
 import type { PageFilters } from "../../filters";
 
 /** What a change is measured against, as a tile says it. */
@@ -41,14 +43,14 @@ export function Change({
     );
   const points = percentFormat(format);
   const relative = !points && as === "percent" ? change : null;
-  const result = verdict(
+  const result = judgeChange({
     change,
-    direction,
     relative,
-    points
-      ? pointsRoundToZero(change, format)
-      : changeRoundsToZero(change, relative, format, brand),
-  );
+    points,
+    format,
+    direction,
+    brand,
+  });
   const unsigned = { ...brand, signDisplay: "never" } as const;
   return (
     <span

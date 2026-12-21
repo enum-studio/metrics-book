@@ -1628,8 +1628,9 @@ function SplitTable({
           };
           // What the page read says of the metrics of the columns drawn: a
           // withheld column is not among them.
-          const told = figuresOfDrawn(drawnMetrics, {
-            refs: declared.flatMap((column) =>
+          const told = figuresOfDrawn(
+            drawnMetrics,
+            declared.flatMap((column) =>
               column.kind === "metric" &&
               !away.has(column.name) &&
               column.dataset !== undefined
@@ -1641,7 +1642,7 @@ function SplitTable({
                   ]
                 : [],
             ),
-          });
+          );
           return (
             <DrawnTable
               {...asked}

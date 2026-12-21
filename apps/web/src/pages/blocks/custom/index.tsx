@@ -199,6 +199,14 @@ export function CustomFrame({
       },
     [figures, brand],
   );
+  // The frame mounts once and keeps what it was given then, so it is given a
+  // function that reads the latest figures, never the first.
+  const changingNow = useRef(changing);
+  changingNow.current = changing;
+  const askChange = useCallback<typeof changing>(
+    (name, value, base, as) => changingNow.current(name, value, base, as),
+    [],
+  );
   const update = useMemo(
     () => ({
       data,
@@ -307,7 +315,7 @@ export function CustomFrame({
               stream: line,
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
-              change: changing,
+              change: askChange,
             },
           ),
         ],
@@ -508,13 +516,9 @@ export default function CustomBlock(props: BlockProps) {
     block === "map" ||
     block === "pivot" ||
     block === "profit_and_loss";
-  const viewer = usePageViewer(
-    alerts ||
-      records ||
-      metrics ||
-      declaredRecords.length > 0 ||
-      (props.actions?.length ?? 0) > 0,
-  );
+  // Every drawing waits for who is looking: the figures it is handed are that
+  // reader's, and a frame that began before them would start again.
+  const viewer = usePageViewer(true);
   const signedIn = viewer != null && viewer !== "anonymous";
   const hideMemberBlock = (alerts || records) && !signedIn;
   const unresolved = viewer === undefined || (metrics && viewer === null);
@@ -536,24 +540,22 @@ export default function CustomBlock(props: BlockProps) {
       ? { ...query, enabled: false }
       : query,
   );
-  const listed = content.data?.datasets;
   // What the semantic layer says of the metrics the block names, handed over
   // with no line in the page file and no request: the page read described
-  // them for this reader. A built-in block gets the metrics it names, a custom
-  // block those of the datasets it lists. Kept as it is between renders, or
-  // the drawing would start again each time.
+  // them for this reader. A block gets the metrics it names itself (a custom
+  // block in its `metrics`) and none that another block named. Kept as it is
+  // between renders, or the drawing would start again each time.
   const { inputs } = props;
   const figures = useMemo<DrawnFigures | undefined>(
     () =>
       alerts || records
         ? undefined
         : figuresOfBlock(
-            metrics ? (typeof block === "string" ? block : "") : "custom",
+            typeof block === "string" ? block : "custom",
             inputs,
             drawn,
-            listed === undefined ? undefined : Object.keys(listed),
           ),
-    [alerts, records, metrics, block, inputs, drawn, listed],
+    [alerts, records, block, inputs, drawn],
   );
   if (hideMemberBlock) return null;
   if (unresolved) return <Loading what="the custom block" />;

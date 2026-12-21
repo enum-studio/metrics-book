@@ -22,12 +22,14 @@ false for a rate, share or average, so a script never guesses from a name).
 `mb.meaning(name)` gives a name's governed sentence. In every drawn block, whatever
 its kind, `await mb.metric(name)` answers what the semantic layer already says of a metric,
 in the words a table column reads (`name`, `short_name`, `text`, `format`, `unit`,
-`rollup`, `direction`, `adds_up`), for the metrics the block names and, in a `custom`
-block, for every metric of the datasets it lists that the reader may see. It asks for
-nothing: the page read described them. Ask by `dataset.metric`, or by `metric` alone when
+`rollup`, `direction`, `adds_up`), for the metrics the block names: its own metrics in a
+tile, trend, pivot, map, notice, table, equation or metric card, and in a `custom` block
+the ones its `metrics: [sales.net_sales, ...]` list (at most 30). A block that names none
+is told of none, and `mb.metric` says which key to add. It asks for nothing: the page
+read described them, for the reader looking. Ask by `dataset.metric`, or by `metric` alone when
 only one of the block's metrics has that name; a name two datasets share is an error that
-says to use `dataset.metric`. A name that is not a metric of the block, or that the reader
-may not see, answers `undefined`. `name`, `short_name` and `text` are text: write them with
+says to use `dataset.metric`. A metric of the block that the reader
+may not see answers `undefined`, as does a name the block does not hold. `name`, `short_name` and `text` are text: write them with
 `textContent`. `await mb.change(name, value, base)` writes a change as the table does
 (`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
 `"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's

@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
 import type { CatalogPage } from "../access/page-catalog.js";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
+import { loadPageCatalog } from "../access/page-catalog.js";
 import {
   describedDimensionNames,
   descriptorMetricNames,
@@ -120,40 +125,81 @@ it("names each dimension a table, its label or a pivot shows, in full and once",
   ]);
 });
 
-it("wants the metrics of each drawn block, and a custom block's named metrics or datasets", () => {
-  const sections = [
-    {
-      blocks: [
-        // Not drawn: its descriptors are the page's own, not a script's.
-        { kpi_tiles: { metrics: [ref("plain")] } },
-        { kpi_tiles: { metrics: [ref("a"), ref("a")], draw: "big" } },
-        { table: { columns: [{ metric: "e", dataset: "shop" }], code: "x" } },
-        {
-          custom: {
-            script: "s",
-            datasets: ["shop", "ops"],
-            settings: {
-              metric: "net_sales",
-              also: ["shop.orders", "x.y"],
-              n: 3,
+it("wants the metrics each drawn block names, a custom block's `metrics` included, read through the real page schema", () => {
+  const root = mkdtempSync(join(tmpdir(), "mb_drawn_wants_"));
+  const metric = (name: string, dataset = "shop") => ({
+    dataset,
+    metric: name,
+  });
+  const page = {
+    path: "overview",
+    title: "Overview",
+    parent: null,
+    subpages: [],
+    tab: "Overview",
+    subtitle: "",
+    kind: "dashboard",
+    layout_definition: STANDARD_LAYOUT,
+    audience: "everyone",
+    parameter: null,
+    dimension: null,
+    filters: [],
+    exports: [],
+    csv: true,
+    sections: [
+      {
+        blocks: [
+          // Not drawn: its descriptors are the page's own, not a script's.
+          { kpi_tiles: { metrics: [metric("plain")] } },
+          { kpi_tiles: { metrics: [metric("a"), metric("a")], draw: "big" } },
+          { equation: { metric: metric("eq"), draw: "bars" } },
+          { metric_card: { metric: metric("card"), draw: "card" } },
+          {
+            custom: {
+              script: "s",
+              datasets: ["shop", "ops"],
+              // What the script's own words say names nothing.
+              settings: [
+                { name: "metric", value: "net_sales" },
+                { name: "also", value: ["shop.orders", "ops.y"] },
+              ],
+              metrics: [metric("net_sales"), metric("y", "ops")],
             },
           },
-        },
-        { custom: { script: "t", datasets: ["ops", 7] } },
-        // A custom block that lists none wants none.
-        { custom: { script: "u" } },
-      ],
-    },
-  ] as unknown as CatalogPage["sections"];
-  expect(drawnMetricWants(sections)).toEqual({
-    metrics: ["shop.a", "shop.e"],
-    custom: [
-      {
-        datasets: ["shop", "ops"],
-        named: ["shop.net_sales", "ops.net_sales", "shop.orders"],
+          // A custom block that names none is told of none, whatever it lists.
+          { custom: { script: "t", datasets: ["ops"] } },
+        ],
       },
-      { datasets: ["ops"], named: [] },
     ],
-  });
-  expect(drawnMetricWants([])).toEqual({ metrics: [], custom: [] });
+  };
+  try {
+    mkdirSync(join(root, "catalog"));
+    writeFileSync(
+      join(root, "catalog/pages.json"),
+      JSON.stringify({
+        shell: {
+          groups: [],
+          filters: [],
+          exports: ["present", "markdown", "pdf", "pptx"],
+          csv: true,
+        },
+        pages: [page],
+        actions: [],
+        record_types: [],
+        connections: [],
+        alert_rules: [],
+      }),
+    );
+    const { sections } = loadPageCatalog(root).pages[0] ?? { sections: [] };
+    expect(drawnMetricWants(sections)).toEqual([
+      "shop.a",
+      "shop.eq",
+      "shop.card",
+      "shop.net_sales",
+      "ops.y",
+    ]);
+    expect(drawnMetricWants([])).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
