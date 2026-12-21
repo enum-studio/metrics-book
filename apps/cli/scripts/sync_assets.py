@@ -34,7 +34,13 @@ from metrics_book.assets import ASSETS
 from metrics_book.checks.tools import ASSETS_MOUNT, GITLEAKS_HISTORY_RULES
 from metrics_book.definition_digest import PATHS
 from metrics_book.dev.workspace import SHIPPED
-from metrics_book.init import STANDARDS, access_files, managed_files, write_file
+from metrics_book.init import (
+    AGENT_TOPICS,
+    STANDARDS,
+    access_files,
+    managed_files,
+    write_file,
+)
 from metrics_book.init.agents import with_managed_block
 from metrics_book.init.compose import STACK
 from metrics_book.layouts import NAMES, resolve_document
@@ -171,6 +177,7 @@ ASSET_FOLDERS = (
 # to the defaults is compiled and tested there by mb check.
 EXAMPLE_FOLDERS = (
     EXAMPLE / STANDARDS,
+    EXAMPLE / AGENT_TOPICS,
     EXAMPLE / STACK,
     EXAMPLE / "access/policies",
     EXAMPLE / "access/tests",

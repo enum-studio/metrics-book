@@ -212,7 +212,7 @@ def test_warning_sample_covers_catalog_without_the_cartesian_product() -> None:
 
 def test_warning_guidance_does_not_guarantee_composite_parts() -> None:
     guidance = " ".join(
-        (CORE_ROOT / "apps/cli/src/metrics_book/assets/project/agents_managed_block.md")
+        (CORE_ROOT / "apps/cli/src/metrics_book/assets/agents/connector.md")
         .read_text()
         .split()
     )

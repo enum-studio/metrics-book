@@ -24,7 +24,7 @@ from metrics_book import project as project_module
 from metrics_book import upgrade
 from metrics_book.cli import app
 from metrics_book.commands import upgrade as command
-from metrics_book.init.agents import BEGIN, END, managed_block
+from metrics_book.init.agents import BEGIN, END, all_guidance, managed_block
 from metrics_book.init.managed_lock import LOCK_PATH
 from metrics_book.output.dry_run import files_under
 from metrics_book.output.refusal import RefusalError
@@ -169,6 +169,25 @@ def test_managed_block_rewritten_with_org_bytes_preserved(
     rewritten = agents.read_bytes()
     expected = managed_block().replace("\n", newline).encode()
     assert rewritten == prefix + expected + suffix
+
+
+def test_a_project_with_the_old_long_block_gets_the_short_block_and_topic_files(
+    root: Path,
+) -> None:
+    own = "\n## This project\n\nOrders from the test shop are excluded.\n"
+    old_block = "".join(f"old rule {number}\n" for number in range(2200))
+    agents = root / "AGENTS.md"
+    agents.write_text("# acme\n\n" + BEGIN + "\n" + old_block + END + "\n" + own)
+    shutil.rmtree(root / ".metrics_book/agents", ignore_errors=True)
+    commit(root)
+
+    assert invoke().exit_code == 0
+
+    text = agents.read_text()
+    assert text == "# acme\n\n" + managed_block() + own
+    assert "old rule 7" not in text
+    topics = sorted((root / ".metrics_book/agents").glob("*.md"))
+    assert topics and all(topic.read_text() for topic in topics)
 
 
 @pytest.mark.parametrize(
@@ -474,7 +493,7 @@ def test_upgrade_help_states_kill_limit_and_top_level_keys() -> None:
     assert help_text is not None
     assert "SIGKILL" in help_text and "Git shows what changed" in help_text
     assert "top-level undo" in help_text
-    assert "`kept` is a top-level JSON key" in managed_block()
+    assert "`kept` is a top-level JSON key" in all_guidance()
 
 
 def test_pipeline_named_backups_is_still_in_preview(root: Path) -> None:

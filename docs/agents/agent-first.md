@@ -22,6 +22,7 @@ just taken over:
   rule and a `suggestion` that would pass.
 - Anything visual has a preview an agent can read, such as a PNG.
 - Each feature is documented where agents look: the project's `AGENTS.md`
-  managed block and `mb <command> --help`.
+  managed block, the topic files in `.metrics_book/agents/` it points to, and
+  `mb <command> --help`.
 
 A screen for people is welcome, but it adds nothing the CLI lacks.

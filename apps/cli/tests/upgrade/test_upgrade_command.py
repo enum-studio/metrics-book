@@ -88,6 +88,10 @@ def test_refresh_preserves_owned_files_and_prunes_only_tracked(
     root = testkit.project(tmp_path / "project", "upgrade_test")
     stale = root / ".metrics_book/standards/retired.md"
     stale.write_text("old standard")
+    retired_topic = root / ".metrics_book/agents/retired.md"
+    retired_topic.write_text("old topic")
+    edited_topic = root / ".metrics_book/agents/workflow.md"
+    edited_topic.write_text("edited by hand")
     untracked = root / ".metrics_book/stack/monitoring/textfiles/local.prom"
     untracked.write_text("local measurement")
     owned = "# owned\nlocal.prom\nruntime/\n"
@@ -118,11 +122,16 @@ def test_refresh_preserves_owned_files_and_prunes_only_tracked(
     assert document["kept"] == [".gitignore"]
     assert document["migrations"] == document["changelog"] == []
     assert "compose.yml" in document["changed"] and "retired.md" in document["diff"]
+    assert ".metrics_book/agents/workflow.md" in document["changed"]
     if dry_run:
         assert snapshot(root) == before and not calls
     else:
         assert calls == [root]
-        assert not stale.exists()
+        assert not stale.exists() and not retired_topic.exists()
+        assert (
+            edited_topic.read_text()
+            == managed_files("upgrade_test")[".metrics_book/agents/workflow.md"]
+        )
         assert untracked.read_text() == "local measurement"
         assert runtime.read_text() == "live"
         assert (root / "compose.yml").read_text() == managed_files("upgrade_test")[

@@ -76,6 +76,7 @@ FOLDERS = (
 )
 
 STANDARDS = ".metrics_book/standards"
+AGENT_TOPICS = ".metrics_book/agents"
 
 FIRST_COMMIT_MESSAGE = "Start the project with mb init"
 
@@ -249,6 +250,7 @@ def access_files() -> dict[str, str]:
 def managed_files(name: str) -> dict[str, str]:
     """The files mb writes and rewrites in full, by their path in the project."""
     standards = sorted((ASSETS / "standards").glob("*.md"))
+    topics = sorted((ASSETS / "agents").glob("*.md"))
     stack = sorted(path for path in (ASSETS / "stack").rglob("*") if path.is_file())
     return {
         "compose.yml": project_compose(name),
@@ -256,6 +258,7 @@ def managed_files(name: str) -> dict[str, str]:
             name, "compose.warehouse_gateway.yml"
         ),
         **{f"{STANDARDS}/{source.name}": source.read_text() for source in standards},
+        **{f"{AGENT_TOPICS}/{source.name}": source.read_text() for source in topics},
         **{
             f"{STACK}/{source.relative_to(ASSETS / 'stack').as_posix()}": (
                 source.read_text()
