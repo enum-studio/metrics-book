@@ -157,6 +157,19 @@ def typescript_tests(tree: Tree, path: str) -> dict[str, str]:
     return found
 
 
+def mentioning_tests(tree: Tree, path: str) -> dict[str, str]:
+    """For a script or data file, the tests that name its path or file name."""
+    name = path.rpartition("/")[2]
+    found: dict[str, str] = {}
+    if "." not in name or len(name) < 8:
+        return found
+    for candidate in tree.tests:
+        text = tree.read(candidate)
+        if path in text or name in text:
+            found[candidate] = f"names {name}"
+    return found
+
+
 def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     changed = changed_files(root, base, sha)
     tree = Tree(root, sha)
@@ -172,7 +185,11 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         if is_docs(path):
             skipped.append(path)
             continue
-        found = python_tests(tree, path) or typescript_tests(tree, path)
+        found = (
+            python_tests(tree, path)
+            or typescript_tests(tree, path)
+            or mentioning_tests(tree, path)
+        )
         if not found:
             unmapped.append(path)
         for candidate, why in found.items():
@@ -231,7 +248,7 @@ def render(result: dict[str, object]) -> str:
         lines.append("no test found for these changed files; decide what proves them:")
         lines.extend(f"  {path}" for path in unmapped)
     if result["docs_only"]:
-        lines.append(f"{result['docs_only']} changed docs files need no test file")
+        lines.append(f"changed docs: {result['docs_only']}, no test file needed")
     if len(files) > WIDE:
         lines.append(
             f"a wide change ({len(files)} files): split it by area, one proof each"

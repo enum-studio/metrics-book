@@ -35,6 +35,8 @@ BASE = {
     "apps/api/src/c/qux.ts": "export const qux = 1\n",
     "docs/guide.md": "one\n",
     "apps/cli/pyproject.toml": "[project]\n",
+    "stack/dev/runner-tool.sh": "echo one\n",
+    "apps/cli/tests/dev/test_runner_tool.py": "SCRIPT = 'stack/dev/runner-tool.sh'\n",
 }
 CHANGED = {
     "apps/cli/src/metrics_book/pkg/mod.py": "A = 2\n",
@@ -43,6 +45,7 @@ CHANGED = {
     "apps/cli/src/metrics_book/lone/thing.py": "C = 2\n",
     "docs/guide.md": "two\n",
     "apps/cli/pyproject.toml": "[project]\nname = 'x'\n",
+    "stack/dev/runner-tool.sh": "echo two\n",
 }
 
 
@@ -96,9 +99,13 @@ def test_a_diff_maps_to_the_tests_that_import_its_code(
     assert set(result["files"]) == {
         "apps/cli/tests/pkg/guard_security_test.py",
         "apps/cli/tests/pkg/test_mod.py",
+        "apps/cli/tests/dev/test_runner_tool.py",
         "apps/api/src/a/foo.test.ts",
         "apps/api/src/b/bar_security_test.ts",
     }
+    assert result["files"]["apps/cli/tests/dev/test_runner_tool.py"] == (
+        "names runner-tool.sh"
+    )
     assert result["security"] == [
         "apps/api/src/b/bar_security_test.ts",
         "apps/cli/tests/pkg/guard_security_test.py",
