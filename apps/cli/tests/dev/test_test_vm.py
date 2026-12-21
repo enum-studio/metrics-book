@@ -2080,3 +2080,112 @@ def test_install_changes_nothing_when_docker_reports_an_unknown_state(
     assert "said 'paused'" in result.stderr
     assert not [call for call in calls if call.startswith("docker build")]
     assert not replaced(calls)
+
+
+def test_a_proof_naming_test_files_is_declared_and_gets_a_receipt(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        "--minutes",
+        "12",
+        SHA,
+        "--",
+        "uv",
+        "run",
+        "--frozen",
+        "pytest",
+        "-q",
+        "apps/cli/tests/a/test_one.py::test_x",
+        "apps/cli/tests/b/test_two.py",
+    )
+
+    assert result.returncode == 0, result.stderr
+    document = summary(checkouts, "proof")
+    assert document["command_kind"] == "declared"
+    assert document["test_files"] == 2
+    assert document["why"] == ""
+    [results] = (checkouts / "results" / SHA).glob("proof-*")
+    text = (results / "summary.txt").read_text()
+    assert "receipt: declared command, 2 test files named, 0." in text
+    assert "of 12 minutes" in text
+    assert "runs a script" not in result.stderr
+    assert "names no test file" not in result.stderr
+
+
+def test_a_proof_that_names_no_test_file_is_said_to_run_a_whole_folder(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "uv", "run", "pytest", "apps/cli/tests"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "names no test file" in result.stderr
+    assert summary(checkouts, "proof")["test_files"] == 0
+
+
+def test_a_script_proof_is_opaque_and_records_why_it_is_one(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script = ["bash", "-c", "echo hidden"]
+    for name in "ab":
+        (tmp_path / name).mkdir()
+    plain, checkouts, _ = run_vm(repo_root, tmp_path / "a", "proof", SHA, "--", *script)
+    assert plain.returncode == 0, plain.stderr
+    assert "runs a script" in plain.stderr
+    assert summary(checkouts, "proof")["command_kind"] == "opaque"
+
+    explained, checkouts, _ = run_vm(
+        repo_root,
+        tmp_path / "b",
+        "proof",
+        "--why",
+        "needs the sample stack up first",
+        SHA,
+        "--",
+        *script,
+    )
+    assert explained.returncode == 0, explained.stderr
+    assert "runs a script" not in explained.stderr
+    document = summary(checkouts, "proof")
+    assert document["command_kind"] == "opaque"
+    assert document["why"] == "needs the sample stack up first"
+
+
+def test_a_full_run_is_a_suite_and_why_belongs_to_proofs(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(repo_root, tmp_path, "full", SHA)
+    assert result.returncode == 0, result.stderr
+    assert summary(checkouts, "full")["command_kind"] == "suite"
+
+    (tmp_path / "x").mkdir()
+    refused, _, _ = run_vm(repo_root, tmp_path / "x", "full", "--why", "x", SHA)
+    assert refused.returncode != 0
+    assert "--why explains a proof's command" in refused.stderr
+
+
+def test_plan_hands_over_to_the_planner_without_a_queue(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    planner = checkouts / "main/apps/cli/scripts/proof_plan.py"
+    planner.parent.mkdir(parents=True)
+    shutil.copy(repo_root / "apps/cli/scripts/proof_plan.py", planner)
+    bash = shutil.which("bash")
+    assert bash
+
+    result = subprocess.run(
+        [bash, str(script), "plan", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--base" in result.stdout
+    assert not log.exists() or "flock" not in log.read_text()

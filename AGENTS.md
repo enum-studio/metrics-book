@@ -353,12 +353,22 @@ On Linux, full runs and Docker proofs can run inside the test image,
 (`stack/dev/README.md`). A tool the tests need goes in `stack/dev/setup.sh`,
 not on the host by hand.
 
-Test budget: a branch tests only what it changes, a few minutes. Name the
-test files your change touches. A pull request gets one server run
-(`test-vm.sh proof`, stopped after 10 minutes; `--minutes N` sets up to 60),
-and merging `main` is no reason for another unless it conflicted in your own
-code. Never run `mb check` on a server. A release gets targeted server runs,
-not the full suite (Through Git, rule 6).
+Test budget: a branch tests only what it changes, a few minutes. Commit,
+then run `stack/dev/test-vm.sh plan` from your checkout. It reads git, runs
+nothing, and lists the test files for the diff: the tests you changed, the
+tests that import each changed module or file, and the security tests beside
+or importing the changed code. Keep every security test it lists. A changed
+file under "no test found" needs a decision from you, not a wider run. Paste
+the proof command it prints, with its `--minutes`.
+
+A pull request gets one server run (`test-vm.sh proof`, stopped after 10
+minutes; `--minutes N` sets up to 60), and merging `main` is no reason for
+another unless it conflicted in your own code. Name the test files in the
+command. A folder or a script hides what runs: a script needs `--why TEXT`,
+and the run's `receipt:` line says the files named and the minutes used
+against the limit. Never run `mb check` on a server, never start a second copy
+of a proof that is queued or running, and never set 60 minutes by habit. A
+release gets targeted server runs, not the full suite (Through Git, rule 6).
 
 Tests run against real Postgres, never a mock. A skipped test is a failed
 test. Nothing is done before its area's check passes.
