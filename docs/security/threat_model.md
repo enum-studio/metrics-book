@@ -1380,7 +1380,8 @@ file and grants no read or write operation.
   what this reader may see and query: a metric whose dataset they may not query, that
   a policy tag masks for them or that a lineage lock withholds has no entry, so a
   script cannot tell it from a name that does not exist. A page describes at most
-  1,000 metrics. A name is checked against a plain-identifier pattern, and a bare
+  300 metrics by name and 150 more from whole datasets, and a `custom` block whose
+  `settings` name one of its datasets' metrics is told of those alone. A name is checked against a plain-identifier pattern, and a bare
   name two datasets share is an error that asks for `dataset.metric`. The formula,
   the AQL, the owners, the labels and the policy tags are never given. The words are
   text a project's own authors wrote in the semantic layer; a script must write them

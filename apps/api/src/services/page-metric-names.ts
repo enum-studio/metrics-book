@@ -112,26 +112,53 @@ export function describedDimensionNames(
 
 /**
  * What the page's drawings are told of, for the sections a principal may see:
- * the metrics a drawn built-in block names, and the datasets a `custom` block
- * lists, whose every metric its script may ask about. A page with no drawing
- * wants nothing, so it costs no read.
+ * the metrics a drawn built-in block names, and for a `custom` block the metrics
+ * its page file names in its `settings` (a value that is a metric of a listed
+ * dataset, as `net_sales` or `sales.net_sales`: a guess the catalog confirms),
+ * else every metric of the datasets it lists. A page with no drawing wants
+ * nothing, so it costs no read.
  */
 export function drawnMetricWants(sections: CatalogPage["sections"]) {
   const metrics = new Set<string>();
-  const datasets = new Set<string>();
+  const custom: { datasets: string[]; named: string[] }[] = [];
   for (const section of sections)
     for (const block of section.blocks)
       for (const [kind, given] of Object.entries(block)) {
         const inputs = given as Record<string, unknown>;
-        if (inputs.draw === undefined && inputs.code === undefined) continue;
         if (kind === "custom") {
-          if (Array.isArray(inputs.datasets))
-            for (const dataset of inputs.datasets)
-              if (typeof dataset === "string") datasets.add(dataset);
+          const datasets = Array.isArray(inputs.datasets)
+            ? inputs.datasets.filter(
+                (dataset): dataset is string => typeof dataset === "string",
+              )
+            : [];
+          if (datasets.length > 0)
+            custom.push({ datasets, named: settingsNames(inputs, datasets) });
           continue;
         }
+        if (inputs.draw === undefined && inputs.code === undefined) continue;
         for (const { dataset, metric } of drawnRefsOf(kind, inputs))
           metrics.add(`${dataset}.${metric}`);
       }
-  return { metrics: [...metrics], datasets: [...datasets] };
+  return { metrics: [...metrics], custom };
+}
+
+/** Every `dataset.metric` a block's settings could mean, whether or not it exists. */
+function settingsNames(
+  inputs: Record<string, unknown>,
+  datasets: readonly string[],
+): string[] {
+  const settings = inputs.settings;
+  if (typeof settings !== "object" || settings === null) return [];
+  const names = new Set<string>();
+  for (const value of Object.values(settings)) {
+    for (const each of Array.isArray(value) ? value : [value]) {
+      if (typeof each !== "string" || !/^[a-z][a-z0-9_.]{0,119}$/u.test(each))
+        continue;
+      const dot = each.indexOf(".");
+      if (dot === -1)
+        for (const dataset of datasets) names.add(`${dataset}.${each}`);
+      else if (datasets.includes(each.slice(0, dot))) names.add(each);
+    }
+  }
+  return [...names];
 }

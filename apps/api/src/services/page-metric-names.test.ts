@@ -120,7 +120,7 @@ it("names each dimension a table, its label or a pivot shows, in full and once",
   ]);
 });
 
-it("wants the metrics of each drawn block, and every dataset a custom block lists", () => {
+it("wants the metrics of each drawn block, and a custom block's named metrics or datasets", () => {
   const sections = [
     {
       blocks: [
@@ -128,7 +128,17 @@ it("wants the metrics of each drawn block, and every dataset a custom block list
         { kpi_tiles: { metrics: [ref("plain")] } },
         { kpi_tiles: { metrics: [ref("a"), ref("a")], draw: "big" } },
         { table: { columns: [{ metric: "e", dataset: "shop" }], code: "x" } },
-        { custom: { script: "s", datasets: ["shop", "ops"] } },
+        {
+          custom: {
+            script: "s",
+            datasets: ["shop", "ops"],
+            settings: {
+              metric: "net_sales",
+              also: ["shop.orders", "x.y"],
+              n: 3,
+            },
+          },
+        },
         { custom: { script: "t", datasets: ["ops", 7] } },
         // A custom block that lists none wants none.
         { custom: { script: "u" } },
@@ -137,7 +147,13 @@ it("wants the metrics of each drawn block, and every dataset a custom block list
   ] as unknown as CatalogPage["sections"];
   expect(drawnMetricWants(sections)).toEqual({
     metrics: ["shop.a", "shop.e"],
-    datasets: ["shop", "ops"],
+    custom: [
+      {
+        datasets: ["shop", "ops"],
+        named: ["shop.net_sales", "ops.net_sales", "shop.orders"],
+      },
+      { datasets: ["ops"], named: [] },
+    ],
   });
-  expect(drawnMetricWants([])).toEqual({ metrics: [], datasets: [] });
+  expect(drawnMetricWants([])).toEqual({ metrics: [], custom: [] });
 });

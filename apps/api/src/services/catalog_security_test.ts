@@ -568,7 +568,6 @@ it.each(["sales_viewer", "finance_viewer"])(
     // What a drawing is told of the metrics its block uses.
     const drawn = await service().drawnMetrics(principal, {
       metrics: [own.slice("metric:".length)],
-      datasets: [],
     });
     expect(Object.keys(drawn)).toEqual([own.slice("metric:".length)]);
     for (const surface of [
@@ -3332,7 +3331,7 @@ describe("what a drawing is told of its metrics", () => {
 
   it("holds only the metrics the caller may query, by name or by dataset, and never a definition", async () => {
     const { sales, finance } = ids();
-    const asked = { metrics: [sales, finance], datasets: [] as string[] };
+    const asked = { metrics: [sales, finance] };
     const seen = await service().drawnMetrics(caller(["sales_viewer"]), asked);
     expect(Object.keys(seen)).toEqual([sales]);
     const other = await service().drawnMetrics(
@@ -3343,10 +3342,33 @@ describe("what a drawing is told of its metrics", () => {
     // A dataset's every metric is the same read; an unlisted one is not there.
     const whole = await service().drawnMetrics(caller(["sales_viewer"]), {
       metrics: [],
-      datasets: [fixture.sales, fixture.finance],
+      custom: [{ datasets: [fixture.sales, fixture.finance], named: [] }],
     });
     expect(Object.keys(whole)).toContain(sales);
     expect(Object.keys(whole)).not.toContain(finance);
+    // A custom block that names one of its metrics is told of that one alone.
+    const named = await service().drawnMetrics(caller(["sales_viewer"]), {
+      metrics: [],
+      custom: [
+        {
+          datasets: [fixture.sales],
+          named: [sales, `${fixture.sales}.not_a_metric`],
+        },
+      ],
+    });
+    expect(Object.keys(named)).toEqual([sales]);
+    // A guess that is no metric, or that the reader may not see, names nothing:
+    // the datasets are described whole.
+    const guessed = await service().drawnMetrics(caller(["sales_viewer"]), {
+      metrics: [],
+      custom: [
+        {
+          datasets: [fixture.sales],
+          named: [`${fixture.sales}.not_a_metric`, finance],
+        },
+      ],
+    });
+    expect(Object.keys(guessed)).toContain(sales);
     for (const answer of [seen, other, whole])
       for (const item of Object.values(answer))
         expect(Object.keys(item).sort()).toEqual(
@@ -3359,7 +3381,7 @@ describe("what a drawing is told of its metrics", () => {
 
   it("leaves out a metric that a policy tag or a lineage lock withholds", async () => {
     const { sales } = ids();
-    const asked = { metrics: [sales], datasets: [] as string[] };
+    const asked = { metrics: [sales] };
     const reader = caller(["sales_viewer"]);
     expect(Object.keys(await service().drawnMetrics(reader, asked))).toEqual([
       sales,
@@ -3382,7 +3404,6 @@ describe("what a drawing is told of its metrics", () => {
     expect(
       await service().drawnMetrics(caller(["sales_viewer"]), {
         metrics: [],
-        datasets: [],
       }),
     ).toEqual({});
   });

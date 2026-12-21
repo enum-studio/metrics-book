@@ -1453,7 +1453,7 @@ export function createPageService({
                       freshnessMetrics,
                     ),
                 figureNames([page.path], datasets),
-                wantsDrawn.metrics.length + wantsDrawn.datasets.length === 0
+                wantsDrawn.metrics.length + wantsDrawn.custom.length === 0
                   ? undefined
                   : catalogService.drawnMetrics(principal, wantsDrawn),
               ]),

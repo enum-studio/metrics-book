@@ -1,5 +1,5 @@
 import { numberKind } from "@metrics-book/charts/page-queries";
-import type { DrawnRef } from "@metrics-book/charts/drawn-refs";
+import { drawnRefsOf, type DrawnRef } from "@metrics-book/charts/drawn-refs";
 import {
   changeRoundsToZero,
   changeText,
@@ -161,4 +161,22 @@ export function changeOf(
     tone: result === "better" || result === "worse" ? result : "neither",
     flat: result === "flat",
   };
+}
+
+/**
+ * The figures a block's drawing is handed, from what the page read described:
+ * a built-in drawn block gets the metrics it names (the same function the
+ * server selected them with), a custom block those of the datasets it lists.
+ */
+export function figuresOfBlock(
+  kind: string,
+  inputs: Readonly<Record<string, unknown>>,
+  drawn: PageDrawnMetrics | undefined,
+  listed: readonly string[] | undefined,
+): DrawnFigures | undefined {
+  if (kind === "custom")
+    return listed === undefined
+      ? undefined
+      : figuresOfDrawn(drawn, { datasets: listed });
+  return figuresOfDrawn(drawn, { refs: drawnRefsOf(kind, inputs) });
 }

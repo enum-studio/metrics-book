@@ -31,8 +31,7 @@ import {
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
-import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
-import { changeOf, figuresOfDrawn, resolveMetricKey } from "./metric-figures";
+import { changeOf, figuresOfBlock, resolveMetricKey } from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
@@ -544,16 +543,18 @@ export default function CustomBlock(props: BlockProps) {
   // block those of the datasets it lists. Kept as it is between renders, or
   // the drawing would start again each time.
   const { inputs } = props;
-  const figures = useMemo<DrawnFigures | undefined>(() => {
-    if (alerts || records) return undefined;
-    if (metrics)
-      return figuresOfDrawn(drawn, {
-        refs: drawnRefsOf(typeof block === "string" ? block : "", inputs),
-      });
-    return listed === undefined
-      ? undefined
-      : figuresOfDrawn(drawn, { datasets: Object.keys(listed) });
-  }, [alerts, records, metrics, block, inputs, drawn, listed]);
+  const figures = useMemo<DrawnFigures | undefined>(
+    () =>
+      alerts || records
+        ? undefined
+        : figuresOfBlock(
+            metrics ? (typeof block === "string" ? block : "") : "custom",
+            inputs,
+            drawn,
+            listed === undefined ? undefined : Object.keys(listed),
+          ),
+    [alerts, records, metrics, block, inputs, drawn, listed],
+  );
   if (hideMemberBlock) return null;
   if (unresolved) return <Loading what="the custom block" />;
   const script = scriptText(props.inputs);

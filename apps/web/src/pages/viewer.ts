@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 import { accountQueryReference } from "../api/account-reference";
 import { PageDefinition } from "./definition-context";
+import { acceptedDrawn } from "./drawn-accept";
 import type { MetricRef, PageDrawnMetrics, PageMetricDescriptor } from "./data";
 import { PreviewIdentity, type PreviewViewer } from "./preview-context";
 
@@ -92,8 +93,5 @@ export function usePageDrawnMetrics(): PageDrawnMetrics | undefined {
   const drawn = useContext(PageDefinition)?.drawn_metrics;
   const preview = useContext(PreviewIdentity);
   const viewer = usePageViewer(true);
-  if (drawn === undefined) return undefined;
-  return preview !== undefined || drawn.viewer === viewer
-    ? drawn.items
-    : undefined;
+  return acceptedDrawn(drawn, preview !== undefined, viewer)?.items;
 }

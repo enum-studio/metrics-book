@@ -1,8 +1,10 @@
 import { runInNewContext } from "node:vm";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { describe, expect, it } from "vitest";
+import { acceptedDrawn } from "../../drawn-accept";
 import {
   changeOf,
+  figuresOfBlock,
   figuresOfDrawn,
   resolveMetricKey,
   resolveMetricSource,
@@ -187,5 +189,47 @@ describe("changeOf", () => {
     expect(changeOf(up, 5, 0, "percent", brand)).toBeUndefined();
     expect(changeOf(up, "x", 1, "percent", brand)).toBeUndefined();
     expect(changeOf(up, 5, null, "percent", brand)).toBeUndefined();
+  });
+});
+
+describe("what a block's drawing is handed", () => {
+  const ref = (metric: string) => ({ dataset: "sales", metric });
+  it("gives a drawn tile the metrics it names and no others", () => {
+    const figures = figuresOfBlock(
+      "kpi_tiles",
+      { metrics: [ref("net_sales")], draw: "big" },
+      items,
+      undefined,
+    );
+    expect(Object.keys(figures?.metrics ?? {})).toEqual(["sales.net_sales"]);
+    expect(figures?.meanings.net_sales?.text).toBe("Sales after returns.");
+  });
+  it("gives a custom block the metrics of the datasets it lists", () => {
+    const figures = figuresOfBlock("custom", { script: "s" }, items, [
+      "returns",
+    ]);
+    expect(Object.keys(figures?.metrics ?? {})).toEqual(["returns.orders"]);
+    expect(figuresOfBlock("custom", {}, items, undefined)).toBeUndefined();
+  });
+  it("describes nothing the page did not send", () => {
+    const figures = figuresOfBlock(
+      "kpi_tiles",
+      { metrics: [ref("net_sales")] },
+      {},
+      undefined,
+    );
+    expect(figures?.metrics).toEqual({});
+  });
+});
+
+describe("whose answer a drawing may read", () => {
+  const drawn = { viewer: "ana", items };
+  it("takes the signed-in reader's answer, and no other reader's", () => {
+    expect(acceptedDrawn(drawn, false, "ana")).toBe(drawn);
+    expect(acceptedDrawn(drawn, false, "bo")).toBeUndefined();
+    expect(acceptedDrawn(undefined, false, "ana")).toBeUndefined();
+  });
+  it("takes an export's or preview's answer, made for the identity it renders as", () => {
+    expect(acceptedDrawn(drawn, true, "someone else")).toBe(drawn);
   });
 });
