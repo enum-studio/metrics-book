@@ -1,7 +1,9 @@
 """Raw tables in a DuckLake of their own (docs/specs/2026-12-18-raw-lake.md)."""
 
+import os
 import tempfile
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import dlt
@@ -30,7 +32,7 @@ from testkit.dbt import run_dbt
 from metrics_book.output import codes
 from metrics_book.project import load_project
 from metrics_book.project.warehouse_drops import DropEntry
-from metrics_book_runner.context import JobContext
+from metrics_book_runner.context import BASE_STEP_ENVIRONMENT, JobContext
 from metrics_book_runner.jobs import find_job
 from metrics_book_runner.warehouses import (
     WarehouseRefusal,
@@ -779,10 +781,13 @@ def test_dbt_builds_a_staging_view_and_describes_a_source_in_the_raw_lake(
         "from {{ source('raw_shop', 'documents') }}"
     )
     folders = ("--project-dir", str(project), "--profiles-dir", str(project))
+    # What the runner's build child gets, not all that this process has.
+    environment = {n: os.environ[n] for n in BASE_STEP_ENVIRONMENT if n in os.environ}
+    dbt = partial(run_dbt, environment=environment, check=False, timeout=300)
     if loaded:
-        built = run_dbt("build", *folders, check=False, timeout=300)
+        built = dbt("build", *folders)
         assert built.returncode == 0, built.stdout + built.stderr
-    documented = run_dbt("docs", "generate", *folders, check=False, timeout=300)
+    documented = dbt("docs", "generate", *folders)
 
     assert documented.returncode == 0, documented.stdout + documented.stderr
     found = (project / "target/catalog.json").read_text()
