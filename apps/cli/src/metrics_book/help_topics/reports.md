@@ -190,7 +190,7 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   `adds_up: true`, and compare a column with `adds_up: false` on its own scale
   or as a mark's position, never as a share of a total. `mb blocks list --json`
   states these fields under the table's `drawing`.
-- `mb.format(value, name)` writes a number as the table does, by the metric
+- `mb.format(value, name)` writes a number in full, by the metric
   column's `name`: `mb.format(row.net_sales, "net_sales")`. `mb.format(value,
   name, true)` writes it short as a tile without room does: `1.2m` for
   1,234,567, and a number under 10,000 in full. It runs in the frame, so hovering costs

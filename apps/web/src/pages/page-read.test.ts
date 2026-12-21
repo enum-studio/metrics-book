@@ -811,6 +811,7 @@ const PIVOT_BLOCK = {
 const PIVOT_DESCRIPTORS = {
   "shop.total_net_sales_excl_vat": {
     format: "#,##0",
+    tags: [],
     values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
   },
 } as never;
