@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { pointId, type MapPoint } from "../../../charts/map-layout";
 import { countsOf, trustedPoints } from "./count";
+import { amountOf } from "./data";
 
 const city = (key: string, value: MapPoint["value"]): MapPoint => ({
   key,
@@ -30,4 +31,21 @@ it("holds nothing back when the reader sees no counts", () => {
   const masked = countsOf({ points: [city("small", "h_0123")] }, 30);
   expect(masked).toBeNull();
   expect(trustedPoints({ points, amount: false }, masked)).toBe(points);
+});
+
+it("takes a sum, a count and a balance for amounts, and no rate, average or median", () => {
+  const is = (tag: string, format = "#,##0") =>
+    amountOf({ format, tags: ["unit:count", `rollup:${tag}`] });
+  expect(["sum", "distinct", "first", "last"].map((tag) => is(tag))).toEqual([
+    true,
+    true,
+    true,
+    true,
+  ]);
+  expect(["ratio", "average", "median"].map((tag) => is(tag))).toEqual([
+    false,
+    false,
+    false,
+  ]);
+  expect(is("last", "0.0%")).toBe(false);
 });

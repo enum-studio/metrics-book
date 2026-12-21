@@ -149,6 +149,18 @@ export function mapPoints(
   return { points, missing };
 }
 
+/** The `rollup:` tags of a rate, an average or a median: a larger one is not more. */
+const COMPARED = ["rollup:ratio", "rollup:average", "rollup:median"];
+
+/** Whether a metric is an amount or a count, which a larger mark may stand for. */
+export const amountOf = ({
+  format,
+  tags,
+}: {
+  format: string | null;
+  tags: readonly string[];
+}) => !percentFormat(format) && !tags.some((tag) => COMPARED.includes(tag));
+
 /**
  * One map metric over one period, through the query service; from the page
  * read's `map:<index>` part when `source` names it. A comparison of a metric
@@ -193,9 +205,7 @@ export const mapQuery = (
         label: ref.heading ?? metric.label ?? ref.metric,
         format: metric.format,
         direction: tileDefinition(metric, ref).direction,
-        amount:
-          !percentFormat(metric.format) &&
-          !metric.tags.includes("rollup:ratio"),
+        amount: amountOf(metric),
         dated: date !== null,
       };
       const range: Range | null =

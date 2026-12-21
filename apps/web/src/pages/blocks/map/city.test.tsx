@@ -214,7 +214,7 @@ const show = async (
       "comparison",
       answer([store("1", "Amber Gym", 600), store("3", "Cedar Gym", 800)]),
     );
-    const rating = { label: "Store rating", format: "0.0" };
+    const rating = { label: "Store rating", format: "0.0", amount: false };
     put(
       RATING,
       "current",
