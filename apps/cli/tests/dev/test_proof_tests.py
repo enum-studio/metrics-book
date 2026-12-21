@@ -242,3 +242,16 @@ def test_run_group_collects_skipped_lines_and_a_vitest_summary() -> None:
 
     assert status == 0
     assert len(skipped) == 2
+
+
+def test_a_test_id_that_contains_the_word_skipped_is_not_a_skip() -> None:
+    skipped: list[str] = []
+    code = (
+        "print('a/b.py::t[x::y SKIPPED (no docker) [ 60%]] PASSED [ 91%]');"
+        "print('a/b.py::t2 SKIPPED [ 92%]');"
+        "print('a/b.py::t3 SKIPPED (why not) [ 93%]')"
+    )
+
+    proof_tests.run_group([sys.executable, "-c", code], lambda _: None, skipped=skipped)
+
+    assert [line.split()[0] for line in skipped] == ["a/b.py::t2", "a/b.py::t3"]

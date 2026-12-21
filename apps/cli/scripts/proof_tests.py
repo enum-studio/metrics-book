@@ -36,7 +36,10 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 QUIET_SECONDS = 180
 TS_TEST = (".test.ts", ".test.tsx", "_security_test.ts", "_security_test.tsx")
-SKIPPED = re.compile(r"^\S+::.* SKIPPED\b|^\s*Tests\s.*\b[1-9]\d* (skipped|todo)\b")
+SKIPPED = re.compile(
+    r"^\S+::.* SKIPPED(?: \([^\n]*\))? \[\s*\d+%\]\s*$"
+    r"|^\s*Tests\s.*\b[1-9]\d* (skipped|todo)\b"
+)
 
 
 class RefusedError(Exception):
