@@ -7,7 +7,24 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- The sample shop's past days now hold from one run day to the next. A sample day's rows depend only on the seed, the scale and that date, and its patterns sit at calendar dates, so the history still reaches yesterday while closed days stay put. Totals by event date (orders placed, refunds paid, spend, sessions, stock) are equal on every day two runs both cover; refunds count only orders inside the window, so in its first 120 days they lack those of orders that have left it, and a customer whose first order has left the window counts as new at their next order, so new-customer counts move in those days too. "Closed" means order-date totals stop changing 120 days after the order: an order on 1 March refunded on 20 April changes 1 March's net sales on 20 April, and from 29 June on they never change again. Seasonal patterns repeat every year: footwear size returns double from 1 July for 60 days, the best seller is out of stock for 21 days from 10 September, and paid social's share of paid spend climbs from 25% to 50% from 1 June until January. Footwear prices rise 8% on 1 March 2025 and Meta's tracking change comes on 1 November 2025, once each. The store opened before the window, so the launch ramp is gone. Ids now come from the day: an order is `ord_` and its number, the day as `yyyymmdd` and its number that day, such as `ord_202611030057`; the four staff accounts that place test orders are `cus_000001` to `cus_000004`. Tables, columns, keys and types are unchanged. `scale` is now at most 10, since an order's number holds 9,999 orders a day.
+
+**After you upgrade**
+
+- If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/` files and its README among them, and their digests in `templates.lock.yml`. Where you edited one, make the same change by hand. An open demo must hold them unedited: its `anonymous_access` check compares them byte for byte with the installed template.
+- The first chain after that loads the calendar-anchored history, whose ids and numbers all differ from the old one's. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, and its columns and types are unchanged, so it follows without `full_refresh`. Records or notes a project wrote against an old sample id, such as an order or customer note, point at an id the sample no longer has and show as orphans in `mb records orphans`.
+
+## 0.5.28 (2026-12-21)
+
+Project format 4. To upgrade: `mb upgrade 0.5.28`.
+
+0.5.27 was tagged but never published: one line of a sample test failed the type
+check of the release checks. Everything listed under 0.5.27 is in this release.
+
+- Bound the write-ahead log of the sample drop test's Postgres ([#893](https://github.com/enum-studio/metrics-book/pull/893))
+- Let mypy read the sample's distinct load dates ([#890](https://github.com/enum-studio/metrics-book/pull/890))
 
 ## 0.5.27 (2026-12-20)
 

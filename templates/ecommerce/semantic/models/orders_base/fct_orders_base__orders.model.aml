@@ -32,7 +32,7 @@ Model fct_orders_base__orders {
   dimension order_number {
     label: 'Order number'
     type: 'number'
-    description: '''The number the customer sees, counted up from 1001.'''
+    description: '''The number the customer sees. In the sample it is the day as yyyymmdd and the order's number that day, such as 202611030057.'''
     definition: @sql {{ #SOURCE.order_number }};;
   }
   dimension customer_id {

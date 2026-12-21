@@ -99,9 +99,12 @@ def inventory_figures(rows: Rows) -> dict[str, Any]:
         "sell_through": units_kept / (units[counted(WINDOW[0])] + received),
         "dead_share": sum(map(dead_share, ends)) / 12,
         "turnover": cost_kept / (sum(value[counted(d)] for d in WINDOW) / 365),
+        # The stock-out comes every September; this counts the last year's.
         "best_seller_days_out_of_stock": 7
         * sum(
-            count["variant_id"] == best and count["units_on_hand"] == 0
+            count["variant_id"] == best
+            and count["units_on_hand"] == 0
+            and count["snapshot_date"] >= WINDOW[0]
             for count in rows["inventory_snapshots"]
         ),
         "month_ends_with_other_stock_outs": sum(
