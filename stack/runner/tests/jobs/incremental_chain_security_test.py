@@ -431,13 +431,11 @@ def test_people_read_the_same_after_a_later_run(
     runs.check(step, clean_build(shop.lines.values()))
 
 
-def raw_schemas(warehouse: DuckdbWarehouse) -> tuple[set[str], set[str]]:
-    """The raw schemas of the raw lake, and those of the build file."""
+def packages_loaded(warehouse: DuckdbWarehouse) -> tuple[list[str], list[str]]:
+    """The packages' schemas in the raw lake, and those in the build file."""
     with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
-        rows = connection.execute(
-            "select schema_name from duckdb_schemas() where schema_name like 'raw%'"
-        ).fetchall()
-    return set(warehouse.raw_lake.loaded_schemas()), {str(name) for (name,) in rows}
+        in_build = raw_lake.loaded_schemas(connection)
+    return sorted(warehouse.raw_lake.loaded_schemas()), sorted(in_build)
 
 
 def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
@@ -455,8 +453,8 @@ def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
 
     warehouse = load_warehouse(shop.project().stack.warehouse)
     assert isinstance(warehouse, DuckdbWarehouse)
-    stores = ({"raw_fixture_shop"}, {"raw_fixture_till"})
-    assert raw_schemas(warehouse) == stores
+    stores = (["raw_fixture_shop"], ["raw_fixture_till"])
+    assert packages_loaded(warehouse) == stores
 
     # Both sources have a new line, and one line in each store changed.
     step = "a load into the lake that is there"
@@ -468,7 +466,7 @@ def test_people_read_both_stores_after_a_load_into_a_lake_that_is_there(
     )
     runs.chain(step)
     runs.check(step, clean_build(shop.lines.values()))
-    assert raw_schemas(warehouse) == stores
+    assert packages_loaded(warehouse) == stores
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
         copies = connection.execute(
             "select status from run_step where name = %s", (raw_lake.STEP,)
