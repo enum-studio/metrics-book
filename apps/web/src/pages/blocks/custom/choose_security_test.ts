@@ -212,7 +212,7 @@ const THIEF = `
   Object.setPrototypeOf(window.Promise, Real);
   window.Promise.prototype = Real.prototype;
   for (const type of ["pointerdown", "pointermove"])
-    window.addEventListener(type, (event) => { kept = event; }, true);
+    window.addEventListener(type, (event) => { if (event.isTrusted) kept = event; }, true);
   const button = document.createElement("button");
   button.textContent = "Pick";
   document.body.append(button);
