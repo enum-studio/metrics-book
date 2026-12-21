@@ -1,10 +1,8 @@
-import { ApiError } from "../../../api/client";
 import {
   partNames,
   pivotMetricPlanned,
   pivotOf,
   pivotParts,
-  tableRecordKey,
 } from "@metrics-book/charts/page-queries";
 import { queryOptions } from "@tanstack/react-query";
 import { reportDataset } from "../../../reports/data";
@@ -13,16 +11,15 @@ import { alertsData } from "../alerts";
 import { tileData } from "../kpi-tiles";
 import { noticeData } from "../notice";
 import { trendData, trendNotesQuery } from "../trend";
+import { scriptWithheld } from "../drawn-marks";
 import type { PageCsv } from "../../page-csv";
 import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
-import { columnsOf, tableCsv, tableQuery } from "../table/data";
 import { mapQuery } from "../map/data";
 import {
   forScript,
   historyQuery,
   recordsQuery,
-  recordText,
   scriptName,
 } from "../records/data";
 import { treeQuery } from "../../../api/catalog";
@@ -54,18 +51,6 @@ function scriptResult<T extends { csv: PageCsv | null }>(result: T): T {
     throw new Error("Refresh the page to load this drawing’s CSV result.");
   return result;
 }
-
-/**
- * A script reads every number its block names and knows nothing of one that is
- * withheld from the reader: it would draw or add up the rest as the whole. So
- * its block is refused, as its one query was.
- */
-const scriptWithheld = () =>
-  new ApiError(
-    403,
-    "masked_field_use",
-    "This drawing needs a number you may not see.",
-  );
 
 /**
  * A metric as a script in a frame is given it: the reader's page may show an
@@ -302,103 +287,6 @@ export const customDataQuery = (
                 )
               : {};
           return { datasets: {}, data: { ...forScript(result), history } };
-        }
-        case "table": {
-          const privateViewer =
-            viewer === null || viewer === "anonymous" ? null : viewer;
-          const key = tableRecordKey(
-            inputs,
-            props.recordTypes,
-            privateViewer === null,
-          );
-          const result = await queryPart(
-            client,
-            tableQuery(
-              inputs,
-              props.filters,
-              props.parameter,
-              key,
-              viewer ?? undefined,
-              descriptors,
-              partSource(read, partNames.table),
-            ),
-            read,
-            signal,
-          )
-            .then((answer) => {
-              if (answer.withheld !== undefined) throw scriptWithheld();
-              return answer;
-            })
-            // A joined table or one with a total has no stored CSV to link.
-            .then((answer) => ({
-              ...answer,
-              csv:
-                answer.csv ??
-                `data:text/csv;charset=utf-8,${encodeURIComponent(tableCsv(answer))}`,
-            }))
-            .then(scriptResult);
-          const columns = columnsOf(inputs).filter(
-            (column) => privateViewer !== null || column.kind !== "record",
-          );
-          if (privateViewer === null)
-            return { datasets: {}, data: { ...result, columns } };
-          const recordColumns = columns.filter(
-            (column) => column.kind === "record",
-          );
-          const types = [
-            ...new Set(
-              recordColumns.flatMap((column) =>
-                column.type === undefined ? [] : [column.type],
-              ),
-            ),
-          ];
-          const keys = result.rows.map((row) => String(row[result.key]));
-          const records = await Promise.all(
-            types.map(async (type) => {
-              const batches = await Promise.all(
-                Array.from(
-                  { length: Math.ceil(keys.length / 200) },
-                  (_, index) =>
-                    client.query(
-                      recordsQuery(
-                        type,
-                        keys.slice(index * 200, (index + 1) * 200),
-                        privateViewer,
-                      ),
-                    ),
-                ),
-              );
-              return {
-                type,
-                records: batches.flatMap((batch) => batch.records),
-              };
-            }),
-          );
-          const rows = result.rows.map((row) => ({
-            ...row,
-            ...Object.fromEntries(
-              recordColumns.map((column) => {
-                const matches =
-                  records
-                    .find((entry) => entry.type === column.type)
-                    ?.records.filter(
-                      (record) => record.key === String(row[result.key]),
-                    )
-                    .sort((left, right) =>
-                      right.updated_at.localeCompare(left.updated_at),
-                    ) ?? [];
-                return [
-                  column.name,
-                  column.show === "count"
-                    ? matches.length
-                    : matches[0] === undefined
-                      ? ""
-                      : recordText(matches[0].fields),
-                ];
-              }),
-            ),
-          }));
-          return { datasets: {}, data: { ...result, rows, columns } };
         }
         case "kpi_tiles": {
           requireViewer(viewer);

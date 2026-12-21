@@ -123,8 +123,8 @@ metric by the row and the part at once, with the column's own `where`. It refuse
 one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
 such join (`pages.table_breakdown_fan_out`), the rows' own dimension
 (`pages.table_breakdown_same`), a column limited by the part's own field
-(`pages.where_is_breakdown`), and `segments`, `actions`, `draw`, a dimension
-column, a metric of another dataset than the table's, or no metric column
+(`pages.where_is_breakdown`), and `segments`, `actions`, a dimension column,
+a metric of another dataset than the table's, or no metric column
 (`pages.table_breakdown_unsupported`).
 
 A table with several `rows`, or with a `change`, shows each group the number its
@@ -165,7 +165,7 @@ its metrics have a date: rows, columns of other datasets, totals and opened rows
 on the screen, in `get_page` and in every export. Without it, a page that lists no
 period still narrows a table with dated metrics to the shell's default period.
 `change` compares two periods, so `mb check` refuses it there
-(`pages.table_change`). Such a table says `All dates`, unless a script draws it. One
+(`pages.table_change`). Such a table says `All dates`, unless a script that does not listen draws it. One
 whose rows ignore the period a page lists says so too, or `Rows from all dates`
 when a column of another dataset still follows it. A page where nothing follows
 the period offers no period or comparison filter.

@@ -18,8 +18,8 @@ export type Renderer = "line" | "markdown" | "custom";
  * the two equal.
  */
 export function renderersOf(block: object): Renderer[] {
-  // A block with `draw` is drawn by the custom block's code
-  // (pages/content.tsx), whatever its name.
+  // A block with `draw` draws its marks with the custom block's code
+  // (pages/content.tsx), whatever its name; a table keeps its own around them.
   const drawn = Object.values(block).some(
     (inputs: unknown) =>
       typeof inputs === "object" &&
