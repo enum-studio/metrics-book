@@ -166,9 +166,10 @@ def test_an_area_with_no_security_test_and_no_file_is_an_empty_run_and_refused(
         "apps/cli/tests/missing_test.py",
         "apps/cli/tests/notes.txt",
         "apps/api/src/plain.ts",
+        "apps/site/src/pages/test_page.py",
     ],
 )
-def test_a_name_that_is_not_a_tracked_test_file_is_refused_not_dropped(
+def test_a_name_a_proof_cannot_run_is_refused_not_dropped(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -180,6 +181,7 @@ def test_a_name_that_is_not_a_tracked_test_file_is_refused_not_dropped(
             "docs/agents/checking.md": "x\n",
             "apps/cli/tests/notes.txt": "x\n",
             "apps/api/src/plain.ts": "x\n",
+            "apps/site/src/pages/test_page.py": "x\n",
             "apps/cli/tests/ok_test.py": "x\n",
         },
     )

@@ -25,14 +25,16 @@ import re
 import shlex
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 
-def load_release() -> Any:
-    """release.py, the one place the areas a change needs are worked out."""
-    path = Path(__file__).resolve().with_name("release.py")
-    spec = importlib.util.spec_from_file_location("release", path)
+def load(name: str) -> Any:
+    """A script beside this one: release.py works out the areas a change needs,
+    proof_tests.py says which files a proof can run."""
+    path = Path(__file__).resolve().with_name(f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -87,6 +89,7 @@ class Tree:
         listing = git(root, "ls-tree", "-r", "--name-only", sha)
         self.files = [line for line in listing.splitlines() if line]
         self.tests = [path for path in self.files if is_test(path)]
+        self.names = Counter(path.rpartition("/")[2] for path in self.files)
         self.text: dict[str, str] = {}
 
     def read(self, path: str) -> str:
@@ -209,13 +212,21 @@ def typescript_tests(tree: Tree, path: str) -> dict[str, str]:
 
 def mentioning_tests(tree: Tree, path: str, by_name: bool = True) -> dict[str, str]:
     """For a script, data or Markdown file, the tests that name its path, or its
-    file name when by_name is set and the name is distinctive."""
+    file name when by_name is set and the name is distinctive.
+
+    Many Markdown files share a name (AGENTS.md, README.md), and tests write files
+    of that name into projects of their own. For those, a test counts when it
+    names this file's path or looks for the name everywhere ("*/AGENTS.md")."""
     name = path.rpartition("/")[2]
+    named = [path]
+    if is_markdown(path) and tree.names[name] > 1:
+        named = [f"*/{name}", f'ROOT / "{name}"' if path == name else path]
+    elif by_name and "." in name and len(name) >= 8:
+        named.append(name)
     found: dict[str, str] = {}
-    by_name = by_name and "." in name and len(name) >= 8
     for candidate in tree.tests:
         text = tree.read(candidate)
-        if path in text or (by_name and name in text):
+        if any(form in text for form in named):
             found[candidate] = f"names {name}"
     return found
 
@@ -241,7 +252,8 @@ def security_files(tree: Tree, release: Any) -> list[str]:
 
 
 def plan(root: Path, base: str, sha: str) -> dict[str, object]:
-    release = load_release()
+    release = load("release")
+    needs_built_site = load("proof_tests").needs_built_site
     changed = changed_files(root, base, sha)
     tree = Tree(root, sha)
     chosen: dict[str, str] = {}
@@ -274,6 +286,9 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
             unmapped.append(path if exists else f"{path} (deleted or renamed away)")
         for candidate, why in found.items():
             chosen.setdefault(candidate, why)
+    site = [path for path in chosen if needs_built_site(path)]
+    for path in site:
+        del chosen[path]
     # The areas by the release's rule, from the paths alone: a proof clone has
     # no tags. A file the rule cannot place makes every area. The release also
     # adds the whole stack's areas for a change in an app or the stack; a branch
@@ -308,6 +323,7 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         uncommitted=len(git(root, "status", "--porcelain").splitlines()),
         security_floor=floor,
         unmapped=unmapped,
+        site_tests=sorted(site),
         docs_only=len(skipped),
         needs_docker=sorted(docker),
         minutes=minutes,
@@ -358,6 +374,13 @@ def render(result: dict[str, object]) -> str:
     if unmapped:
         lines.append("no test found for these changed files; decide what proves them:")
         lines.extend(f"  {path}" for path in unmapped)
+    site = result["site_tests"]
+    assert isinstance(site, list)
+    if site:
+        lines.append(
+            "these read the built site, so a proof cannot run them; mb check's "
+            f"site_pages builds it and runs them: {', '.join(site)}"
+        )
     optional = result["optional_areas"]
     assert isinstance(optional, list)
     if optional:

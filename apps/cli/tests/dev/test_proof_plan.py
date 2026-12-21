@@ -450,6 +450,50 @@ def test_shipped_markdown_with_a_test_is_planned_and_a_doc_is_not(
     assert result["docs_only"] == 1
 
 
+def test_a_markdown_name_many_files_share_plans_only_tests_of_this_file(
+    tmp_path: Path,
+) -> None:
+    tests = {
+        "apps/cli/tests/test_root.py": "TEXT = (ROOT / 'SHARED.md').read_text()\n",
+        "apps/cli/tests/test_every.py": "FILES = ls('*/SHARED.md')\n",
+        "apps/cli/tests/test_nested.py": "TEXT = read('apps/web/SHARED.md')\n",
+        "apps/cli/tests/test_own.py": "(tmp_path / 'SHARED.md').write_text('')\n",
+        "apps/cli/tests/test_comment.py": "# SHARED.md rule 4\n",
+    }
+    tests = {path: text.replace("'", '"') for path, text in tests.items()}
+    before = {**tests, "SHARED.md": "one\n", "apps/web/SHARED.md": "one\n"}
+
+    root = make(tmp_path / "a", before, {"SHARED.md": "two\n"})
+    nested = make(tmp_path / "b", before, {"apps/web/SHARED.md": "two\n"})
+
+    assert list(root["files"]) == [
+        "apps/cli/tests/test_every.py",
+        "apps/cli/tests/test_root.py",
+    ]
+    assert list(nested["files"]) == [
+        "apps/cli/tests/test_every.py",
+        "apps/cli/tests/test_nested.py",
+    ]
+
+
+def test_a_test_of_the_built_site_is_named_with_its_check_not_planned(
+    tmp_path: Path,
+) -> None:
+    result = make(
+        tmp_path,
+        {
+            "apps/cli/src/metrics_book/pkg/mod.py": "A = 1\n",
+            "apps/site/src/pages/test_page.py": "from metrics_book.pkg.mod import A\n",
+        },
+        {"apps/cli/src/metrics_book/pkg/mod.py": "A = 2\n"},
+    )
+
+    assert not result["files"]
+    assert result["site_tests"] == ["apps/site/src/pages/test_page.py"]
+    assert not result["unmapped"]
+    assert "site_pages builds it and runs them" in proof_plan.render(result)
+
+
 def test_uncommitted_changes_are_said_not_planned(
     repository: tuple[Path, str],
 ) -> None:

@@ -68,6 +68,11 @@ def tracked_files(root: Path) -> set[str]:
     return set(listed.stdout.splitlines())
 
 
+def needs_built_site(path: str) -> bool:
+    """The site's Python tests read apps/site/dist, which no proof builds."""
+    return path.startswith("apps/site/") and path.endswith(".py")
+
+
 def check_files(files: Sequence[str], tracked: set[str]) -> None:
     """Refuse a name that is not a tracked test file, instead of dropping it."""
     bad = [
@@ -79,6 +84,12 @@ def check_files(files: Sequence[str], tracked: set[str]) -> None:
         raise RefusedError(
             "not a tracked test file (a .py file, or a TypeScript .test or "
             "_security_test file): " + ", ".join(bad)
+        )
+    site = [path for path in files if needs_built_site(path)]
+    if site:
+        raise RefusedError(
+            "these read the built site; mb check's site_pages builds it and runs "
+            "them: " + ", ".join(site)
         )
 
 

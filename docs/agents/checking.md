@@ -154,7 +154,9 @@ minutes, for a change that reaches that far. A file the rule cannot place makes
 it every area, except `stack/dev/test-vm.sh`, which is an area of its own here
 (no security test exercises it). A changed file under "no test found", a deleted
 file nothing imports and uncommitted changes are each said in the plan: they need
-a decision from you, not a wider run. Paste the proof command it prints.
+a decision from you, not a wider run. The Python tests of `apps/site` read the
+built site, so a proof refuses them and the plan points to `mb check`'s
+`site_pages`. Paste the proof command it prints.
 
 A pull request gets one server run, `test-vm.sh proof --tests SHA --areas A
 FILE...`, stopped after 10 minutes (`--minutes N` sets up to 60); merging `main`
