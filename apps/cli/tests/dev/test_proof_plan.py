@@ -115,7 +115,7 @@ def test_the_areas_and_security_floor_come_from_the_release_rule(
     repository: tuple[Path, str],
 ) -> None:
     root, sha = repository
-    release = proof_plan.load_release()
+    release = proof_plan.load("release")
 
     result = proof_plan.plan(root, "main", sha)
 
@@ -463,6 +463,8 @@ def test_a_markdown_name_many_files_share_plans_only_tests_of_this_file(
     tests = {path: text.replace("'", '"') for path, text in tests.items()}
     before = {**tests, "SHARED.md": "one\n", "apps/web/SHARED.md": "one\n"}
 
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
     root = make(tmp_path / "a", before, {"SHARED.md": "two\n"})
     nested = make(tmp_path / "b", before, {"apps/web/SHARED.md": "two\n"})
 
