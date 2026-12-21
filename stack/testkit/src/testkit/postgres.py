@@ -315,11 +315,9 @@ def start_database(
     pids_limit: int | None = None,
     init: bool = False,
     memory: str | None = None,
-    settings: tuple[str, ...] = (),
     migrated: bool = True,
 ) -> Database:
-    """migrated=False leaves the migrations to the api's own migration step.
-    settings are server settings, such as "max_wal_size=64MB"."""
+    """migrated=False leaves the migrations to the api's own migration step."""
     name = name or container_name()
     if docker("ps", "--all", "--quiet", "--filter", f"name=^{name}$"):
         docker("rm", "--force", "--volumes", name)
@@ -342,7 +340,6 @@ def start_database(
             # In memory, so every session starts from the init scripts.
             "--tmpfs=/var/lib/postgresql",
             postgres_image(),
-            *(part for setting in settings for part in ("-c", setting)),
         )
         port = published_port(name)
         database = Database(name, port)

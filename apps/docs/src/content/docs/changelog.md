@@ -16,6 +16,16 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/` files and its README among them, and their digests in `templates.lock.yml`. Where you edited one, make the same change by hand. An open demo must hold them unedited: its `anonymous_access` check compares them byte for byte with the installed template.
 - The first chain after that loads the calendar-anchored history, whose ids and numbers all differ from the old one's. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, and its columns and types are unchanged, so it follows without `full_refresh`. Records or notes a project wrote against an old sample id, such as an order or customer note, point at an id the sample no longer has and show as orphans in `mb records orphans`.
 
+## 0.5.28 (2026-12-21)
+
+Project format 4. To upgrade: `mb upgrade 0.5.28`.
+
+0.5.27 was tagged but never published: one line of a sample test failed the type
+check of the release checks. Everything listed under 0.5.27 is in this release.
+
+- Bound the write-ahead log of the sample drop test's Postgres ([#893](https://github.com/enum-studio/metrics-book/pull/893))
+- Let mypy read the sample's distinct load dates ([#890](https://github.com/enum-studio/metrics-book/pull/890))
+
 ## 0.5.27 (2026-12-20)
 
 Project format 4. To upgrade: `mb upgrade 0.5.27`.

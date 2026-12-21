@@ -129,9 +129,8 @@ on their import path. pytest's `pythonpath` setting does not set their
 - `testkit.postgres.published_port(container, port="5432/tcp", timeout=300)`:
   wait for a published port, reporting a stopped container's state and logs.
 - `testkit.postgres.start_database(*, name=None, pids_limit=None, init=False,
-  memory=None, settings=(), migrated=True)`: start Postgres with the stack's
-  roles and API migrations. Tests about their own server can retain its name and
-  hardening settings, and pass server settings such as `"max_wal_size=64MB"`.
+  memory=None)`: start Postgres with the stack's roles and API migrations.
+  Tests about their own server can retain its name and hardening settings.
 - `testkit.postgres.wait_for(database, timeout_seconds=60)`: wait until the
   initialized server accepts TCP connections.
 - `testkit.postgres.migrate(database)`: apply the API migrations as migrator.
