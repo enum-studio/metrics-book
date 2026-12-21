@@ -509,7 +509,12 @@ function PlainMap(
         )}
       </div>
       {answer.points.length === 0 ? (
-        <BlockEmpty filtered>No points in this period.</BlockEmpty>
+        <BlockEmpty
+          filtered
+          nothing={choices.length === 1 && answer.data.rows.length === 0}
+        >
+          No points in this period.
+        </BlockEmpty>
       ) : (
         <div
           className={

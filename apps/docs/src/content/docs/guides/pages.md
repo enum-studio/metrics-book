@@ -283,7 +283,7 @@ A Page with a `statement` block prints as a document when exported to PDF; any o
 
 - The statement block prints a masthead where it sits (put it first): the logo when the brand has its own, the Page title, the statement's label, the period and "Issued" with the date, the time zone (UTC) and the project's date format.
 - Every table prints as a plain table with all its rows in the declared `sort` order, its header repeated on each page, and no search, sort, paging or download controls. Change chips are left out, status chips stay.
-- A section whose tables read no rows is left out, and so is a table column with no value in any row. Other blocks print as they are, without their controls (metric tabs, view and size pickers, "Show every point", download links). A section's heading stays with the block under it: a chart, map or grid that does not fit moves to the next page whole, with its heading. A real zero is a value and stays.
+- A section with nothing to show is left out by the rule the screen follows ([below](#sections-with-nothing-to-show)), and so is a table column with no value in any row. Other blocks print as they are, without their controls (metric tabs, view and size pickers, "Show every point", download links). A section's heading stays with the block under it: a chart, map or grid that does not fit moves to the next page whole, with its heading. A real zero is a value and stays.
 - The foot of each page holds the brand's `statement_footer` ([Brand your workspace](/docs/guides/appearance/)) and "Page X of N".
 
 A statement lists extra facts about its entity with `facts: [partners.country, partners.manager]`. Each is a text dimension of the label's model, read with the same query and the same access as the label, and printed under it. A fact that is not text, or has no value, is left out. `mb check` refuses a fact on a statement with no label and dataset (`pages.statement_fact`).
@@ -291,6 +291,23 @@ A statement lists extra facts about its entity with `facts: [partners.country, p
 A table column takes a printed heading with `label`, for example `{metric: number_of_orders, label: Orders}`. The label is 1 to 60 characters (`pages.column_label_empty`, `pages.column_label_long`) and changes only what the page shows. The governed name stays in the catalog and in the CSV.
 
 A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
+
+### Sections with nothing to show
+
+A Page with a `statement` block is one entity's report, and some of its sections fit only some entities. On the screen, a section whose blocks all have nothing to show takes no room. The others are numbered without a gap, and one line under the last section names what was left out: "Nothing in this period: Day passes, Lane hire". There is no setting for it. A Page without a `statement` keeps every section.
+
+A section stays, with its message, when:
+
+- a block in it failed to load, or holds something the reader may not see
+- a filter other than the dates is set, since the section may have something without it. A filter the Page needs does not count
+- it has no title, since the line could not name it. The PDF leaves this one out
+- it holds a block that is never empty, such as `kpi_tiles` or `prose`. A table counts as empty when it has no rows, or no value beside its row names. A `trend`, `pivot`, `map` or `profit_and_loss` counts as empty when it has no data, and a block with metric or split buttons only when no other choice could hold something
+
+Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once.
+
+The PDF follows the same rule and prints no line. Present, Markdown and PowerPoint keep every section.
+
+A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. The CSV keeps what the query returned.
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 

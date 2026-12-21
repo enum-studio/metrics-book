@@ -276,7 +276,7 @@ export type TableAnswer = {
   /** Why a table with `totals: rows` shows no Total row. */
   totalsMissing?: string;
   formats: Record<string, string | null>;
-  /** The tags of each metric that shows a change, whose direction colours it, or whose parts a reader can open. */
+  /** The tags of each metric: a change takes its colour from them, and a count is told from an amount. */
   tags?: Record<string, readonly string[]>;
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
@@ -812,14 +812,9 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
-          ...((changes.length > 0 || tableBreakdown(inputs) !== undefined) && {
-            tags: Object.fromEntries(
-              (tableBreakdown(inputs) === undefined
-                ? changes.flatMap(({ change }) => change?.of ?? [])
-                : metrics
-              ).map((column) => [column.name, factsOf(column).tags]),
-            ),
-          }),
+          tags: Object.fromEntries(
+            metrics.map((column) => [column.name, factsOf(column).tags]),
+          ),
           behind: {
             dataset: layout.dataset,
             dates: Object.fromEntries(dated),

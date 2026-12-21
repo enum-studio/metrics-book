@@ -64,7 +64,7 @@ import {
 } from "../../../shell/data-table";
 import { Explained } from "../../../shell/explained";
 import { LINK_CARD_TARGET } from "../../../shell/link-card";
-import { Loading } from "../../../shell/states";
+import { Loading, useSays } from "../../../shell/states";
 import { StatusChip } from "../../../shell/status-chip";
 import { readable, shownName } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
@@ -108,6 +108,8 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { countColumns, withZeroCounts } from "./counts";
+import { isStatement } from "../../empty-sections";
 import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { useMeanings } from "../../meanings";
@@ -118,7 +120,6 @@ import {
   isZero,
   usePdfLayout,
   usePrintMode,
-  useReportEmpty,
 } from "../../print-mode";
 import {
   usePageMetricDescriptors,
@@ -440,7 +441,20 @@ function SplitTable({
       ? [{ value: "mine", title: "Mine", matches: mine }]
       : []),
   ];
-  const rows = answer.data?.rows ?? [];
+  const readRows = answer.data?.rows ?? [];
+  // A statement's table reads a missing count beside another count as 0.
+  const counts =
+    page !== undefined && isStatement(page)
+      ? countColumns(
+          declared,
+          answer.data?.tags,
+          (column) => withheld(column) !== undefined,
+        )
+      : [];
+  const rows =
+    counts.length === 0
+      ? readRows
+      : readRows.map((row) => withZeroCounts(row, counts));
   // A date column reads as a date, and the row field's as months where its groups
   // are months (see `dateWords`); the rows keep the stored value.
   const dateColumns = new Map<string, ReturnType<typeof dateWords>>();
@@ -487,31 +501,28 @@ function SplitTable({
       ? { ...partsQuery, enabled: false }
       : partsQuery,
   );
-  // A printed table leaves out a column with no value in any row, and the
-  // block is left out when only its row key remains. A zero is a value, and a
-  // column withheld from this reader prints marked, as it shows.
-  const printed =
-    print === null
-      ? declared
-      : declared.filter(
-          (column, index) =>
-            index === 0 ||
-            column.kind === "record" ||
-            withheld(column) !== undefined ||
-            rows.some(
-              (row) =>
-                !isEmptyValue(row[column.name]) &&
-                !(column.hideWhenAllZero === true && isZero(row[column.name])),
-            ),
-        );
-  useReportEmpty(
-    place === undefined
-      ? undefined
-      : `${String(place.section)}.${String(place.block)}`,
-    print !== null &&
-      answer.data !== undefined &&
-      (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
+  // The columns that hold a value in some row. A zero is a value, and a column
+  // withheld from this reader stays marked, as it shows.
+  const valued = declared.filter(
+    (column, index) =>
+      index === 0 ||
+      column.kind === "record" ||
+      withheld(column) !== undefined ||
+      readRows.some(
+        (row) =>
+          !isEmptyValue(row[column.name]) &&
+          !(column.hideWhenAllZero === true && isZero(row[column.name])),
+      ),
   );
+  // A printed table leaves out the other columns.
+  const printed = print === null ? declared : valued;
+  // The table read nothing: no rows, or rows with no value beside their key. A
+  // withheld column may have had rows, and so may the split the table opens on.
+  const nothing =
+    answer.data !== undefined &&
+    answer.data.withheld === undefined &&
+    (splits.length < 2 || inputs.rows === splits[0]?.rows) &&
+    (readRows.length === 0 || (declared.length > 1 && valued.length === 1));
   const matches = (row: TableRow, column: string) =>
     valueMatches(
       term,
@@ -611,6 +622,7 @@ function SplitTable({
     brand.error ??
     records.find((record) => record.error)?.error ??
     (viewer === null ? person.error : null);
+  useSays(nothing && error === null ? "empty" : undefined);
   const section =
     place === undefined ? undefined : page?.sections[place.section]?.title;
   const frame = {
@@ -632,14 +644,16 @@ function SplitTable({
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";
-  if (!rows.length)
-    return print === null
-      ? without(
-          <BlockEmpty filtered>
-            {undated ? "No rows across all dates." : "No rows in this period."}
-          </BlockEmpty>,
-        )
-      : null;
+  if (!rows.length) {
+    const empty = (
+      <BlockEmpty filtered>
+        {undated ? "No rows across all dates." : "No rows in this period."}
+      </BlockEmpty>
+    );
+    // On paper only a table that may have had rows says it has none.
+    if (print !== null) return nothing && !print.narrowed ? null : empty;
+    return without(empty);
+  }
   // A note or a long text wraps; everything else keeps one line.
   const long = (column: TableColumn) =>
     column.kind === "record"
@@ -759,7 +773,7 @@ function SplitTable({
     const value =
       column.kind === "record"
         ? recordValues.get(`${column.name}:${text(row[key])}`)
-        : row[column.name];
+        : withZeroCounts(row, counts)[column.name];
     // A text or date metric, such as a status or a latest order date, reads as
     // text: only a number takes the metric's number format.
     const asText =
@@ -864,7 +878,9 @@ function SplitTable({
   // A total comes from its own query, over every row the filters select or,
   // with `totals: rows`, over the rows the table read, whatever the search.
   // Only a metric column has one; a text or date metric's is empty.
-  const { totals, totalsOf, totalsMissing } = answer.data;
+  const { totalsOf, totalsMissing } = answer.data;
+  const totals =
+    answer.data.totals && withZeroCounts(answer.data.totals, counts);
   const dates =
     datesText === undefined ? undefined : (
       <p

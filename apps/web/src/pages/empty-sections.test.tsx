@@ -1,0 +1,349 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { act } from "react";
+import { afterEach, expect, it } from "vitest";
+import { ApiError } from "../api/client";
+import { tableQuery } from "./blocks/table/data";
+import { inputsOf } from "./blocks/types";
+import { pageQuery, type Page } from "./data";
+import { pageFilters, type FilterSearch } from "./filters";
+import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "./test-open";
+
+type Section = Page["sections"][number];
+type Answer = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof tableQuery>["queryFn"]>>
+>;
+
+const STATEMENT: Section = { blocks: [{ statement: { size: "a4" } }] };
+const table = (rows: string) => ({
+  rows: `shop.${rows}`,
+  columns: [
+    { metric: "orders", dataset: "shop", label: "Orders" },
+    { metric: "returns", dataset: "shop", label: "Returns" },
+    { metric: "net_sales", dataset: "shop", label: "Net sales" },
+  ],
+});
+/** A section with one table, named after the field its rows are read by. */
+const section = (title: string): Section => ({
+  title,
+  blocks: [{ table: table(title.toLowerCase()) }],
+});
+const page = (...sections: Section[]): Page => ({
+  ...PAGE,
+  exports: ["present", "pdf"],
+  sections,
+});
+const rowsOf = (name: string, rows: Record<string, unknown>[]) =>
+  ({
+    rows,
+    key: `shop.${name}`,
+    types: {},
+    data: { columns: [], rows: [] },
+    formats: {},
+    csv: "/api/v1/query-results/result.csv",
+    capped: false,
+  }) as unknown as Answer;
+const FULL = (name: string) =>
+  rowsOf(name, [
+    { [`shop.${name}`]: "One", orders: 4, returns: 1, net_sales: 90 },
+  ]);
+const NONE = (name: string) => rowsOf(name, []);
+
+/** Where the open page keeps the table of the section at `at`. */
+function tableKey(
+  client: QueryClient,
+  of: Page,
+  at: number,
+  search: FilterSearch = {},
+) {
+  const block = of.sections[at]?.blocks[0]?.["table"];
+  if (block === undefined) throw new Error("No table there");
+  const filters = pageFilters(SHELL.filters, search, {
+    today: TODAY,
+    weekStarts: "monday",
+  });
+  const part = seedRead(client, { filters: search });
+  return tableQuery(
+    inputsOf(block),
+    filters,
+    null,
+    undefined,
+    "person:viewer",
+    undefined,
+    part(`${String(at)}.0`, "table"),
+  ).queryKey;
+}
+/** Answers the tables of a page, by their section's place in the file; one left out still loads. */
+const answers =
+  (
+    of: Page,
+    given: Record<number, Answer | ApiError>,
+    search: FilterSearch = {},
+  ) =>
+  (client: QueryClient) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, of);
+    for (const [at, answer] of Object.entries(given)) {
+      const queryKey = tableKey(client, of, Number(at), search);
+      if (answer instanceof ApiError)
+        client.getQueryCache().build(client, { queryKey }).setState({
+          status: "error",
+          error: answer,
+          errorUpdateCount: 1,
+          errorUpdatedAt: Date.now(),
+        });
+      else client.setQueryData(queryKey, answer);
+    }
+  };
+
+const sections = () => [
+  ...document.querySelectorAll<HTMLElement>(".block-stack > section"),
+];
+/** The titles the reader sees, in the order the numbers count them. */
+const seen = () =>
+  sections()
+    .filter((each) => !each.hidden && !each.hasAttribute("data-section-held"))
+    .flatMap((each) => each.querySelector("h2")?.textContent ?? []);
+const closing = () =>
+  document.querySelector("[data-sections-empty]")?.textContent;
+const reading = () =>
+  document.querySelector(".block-stack > [data-loading]")?.textContent;
+afterEach(close);
+
+const REPORT = page(
+  STATEMENT,
+  section("Visits"),
+  section("Passes"),
+  section("Classes"),
+  section("Lockers"),
+);
+
+it("leaves out the empty sections of a page with a statement and names them in one line after the last", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(REPORT, {
+      1: FULL("visits"),
+      2: NONE("passes"),
+      3: FULL("classes"),
+      4: NONE("lockers"),
+    }),
+  );
+  expect(seen()).toEqual(["Visits", "Classes"]);
+  // Not drawn at all, so the page's counter gives them no number.
+  expect(sections().map((each) => each.hidden)).toEqual([
+    false,
+    false,
+    true,
+    false,
+    true,
+  ]);
+  expect(closing()).toBe("Nothing in this period: Passes, Lockers");
+  expect(
+    document
+      .querySelector(".block-stack")
+      ?.lastElementChild?.matches("[data-sections-empty]"),
+  ).toBe(true);
+});
+
+it("reads rows without one value as empty", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(REPORT, {
+      1: FULL("visits"),
+      2: rowsOf("passes", [
+        { "shop.passes": "One", orders: null, returns: null, net_sales: null },
+      ]),
+      3: rowsOf("classes", [
+        { "shop.classes": "One", orders: 0, returns: null, net_sales: null },
+      ]),
+      4: FULL("lockers"),
+    }),
+  );
+  expect(seen()).toEqual(["Visits", "Classes", "Lockers"]);
+  expect(closing()).toBe("Nothing in this period: Passes");
+});
+
+it("says nothing when every section has something", async () => {
+  const report = page(STATEMENT, section("Visits"));
+  await openAt("/pages/sales/overview", answers(report, { 1: FULL("visits") }));
+  expect(seen()).toEqual(["Visits"]);
+  expect(closing()).toBeUndefined();
+});
+
+it("keeps a section that failed or that the reader may not see, with its message", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    answers(REPORT, {
+      1: new ApiError(503, "unavailable", "No answer"),
+      2: new ApiError(403, "forbidden", "You may not read this metric."),
+      3: {
+        ...NONE("classes"),
+        dataset: "shop",
+        withheld: [
+          {
+            dataset: "shop",
+            name: "net_sales",
+            error: {
+              status: 403,
+              code: "masked_field_use",
+              message: "Masked.",
+              value: "supplier_terms",
+            },
+          },
+        ],
+      },
+      4: NONE("lockers"),
+    }),
+  );
+  expect(seen()).toEqual(["Visits", "Passes", "Classes"]);
+  expect(sections()[1]?.textContent).toContain("Not available right now");
+  expect(sections()[2]?.querySelector("[data-refusal]")).not.toBeNull();
+  expect(sections()[3]?.textContent).toContain("No rows in this period.");
+  expect(closing()).toBe("Nothing in this period: Lockers");
+});
+
+it("keeps a section that is empty while a filter is set, and offers to clear it", async () => {
+  await openAt(
+    "/pages/sales/overview?country=DK",
+    answers(
+      REPORT,
+      {
+        1: FULL("visits"),
+        2: NONE("passes"),
+        3: FULL("classes"),
+        4: NONE("lockers"),
+      },
+      { country: "DK" },
+    ),
+  );
+  expect(seen()).toEqual(["Visits", "Passes", "Classes", "Lockers"]);
+  expect(sections()[2]?.textContent).toContain("No data for these filters");
+  expect(closing()).toBeUndefined();
+});
+
+it("leaves empty sections out for a period the reader chose, as for the page's own", async () => {
+  const report = page(STATEMENT, section("Visits"), section("Passes"));
+  await openAt(
+    "/pages/sales/overview?period=last_month",
+    answers(
+      report,
+      { 1: FULL("visits"), 2: NONE("passes") },
+      { period: "last_month" },
+    ),
+  );
+  expect(seen()).toEqual(["Visits"]);
+  expect(closing()).toBe("Nothing in this period: Passes");
+});
+
+it("shows sections from the top as they answer, so nothing drawn moves", async () => {
+  const { client } = await openAt(
+    "/pages/sales/overview",
+    answers(REPORT, { 2: NONE("passes"), 3: FULL("classes") }),
+  );
+  // The first table still loads: what is under it waits out of sight.
+  expect(seen()).toEqual([]);
+  expect(closing()).toBeUndefined();
+  expect(reading()).toBe("Loading the rest of the report");
+  const answer = (at: number, given: Answer) =>
+    act(async () => {
+      client.setQueryData(tableKey(client, REPORT, at), given);
+      await Promise.resolve();
+    });
+  await answer(1, FULL("visits"));
+  expect(seen()).toEqual(["Visits", "Classes"]);
+  expect(closing()).toBeUndefined();
+  expect(reading()).toBe("Loading the rest of the report");
+  await answer(4, NONE("lockers"));
+  expect(seen()).toEqual(["Visits", "Classes"]);
+  expect(closing()).toBe("Nothing in this period: Passes, Lockers");
+  expect(reading()).toBeUndefined();
+});
+
+it("keeps the page's sections until every one has answered for new dates", async () => {
+  const report = page(
+    STATEMENT,
+    section("Visits"),
+    section("Passes"),
+    section("Classes"),
+  );
+  const { client, router } = await openAt(
+    "/pages/sales/overview",
+    answers(report, {
+      1: FULL("visits"),
+      2: NONE("passes"),
+      3: FULL("classes"),
+    }),
+  );
+  expect(seen()).toEqual(["Visits", "Classes"]);
+  const search = { period: "last_month" };
+  answers(report, { 1: NONE("visits"), 2: FULL("passes") }, search)(client);
+  await act(() => router.navigate({ to: ".", search }));
+  // Visits has nothing now and Passes has something, but Classes still loads.
+  expect(seen()).toEqual(["Visits", "Classes"]);
+  await act(async () => {
+    client.setQueryData(tableKey(client, report, 3, search), FULL("classes"));
+    await Promise.resolve();
+  });
+  expect(seen()).toEqual(["Passes", "Classes"]);
+  expect(closing()).toBe("Nothing in this period: Visits");
+});
+
+it("keeps an empty section without a title, which the line could not name", async () => {
+  const report = page(
+    STATEMENT,
+    { blocks: section("Visits").blocks },
+    section("Passes"),
+  );
+  await openAt(
+    "/pages/sales/overview",
+    answers(report, { 1: NONE("visits"), 2: FULL("passes") }),
+  );
+  expect(sections()[1]?.hidden).toBe(false);
+  expect(sections()[1]?.textContent).toContain("No rows in this period.");
+  expect(closing()).toBeUndefined();
+});
+
+it("keeps every section of a page without a statement", async () => {
+  const dashboard = page(section("Visits"), section("Passes"));
+  await openAt(
+    "/pages/sales/overview",
+    answers(dashboard, { 0: FULL("visits"), 1: NONE("passes") }),
+  );
+  expect(seen()).toEqual(["Visits", "Passes"]);
+  expect(sections()[1]?.textContent).toContain("Nothing to show");
+  expect(closing()).toBeUndefined();
+});
+
+/** The table of a page whose rows miss a count, an amount, and both counts. */
+const gaps = (report: Page, at: number) =>
+  answers(report, {
+    [at]: {
+      ...rowsOf("visits", [
+        { "shop.visits": "One", orders: 4, returns: null, net_sales: null },
+        { "shop.visits": "Two", orders: null, returns: null, net_sales: 90 },
+      ]),
+      tags: {
+        orders: ["unit:count", "rollup:sum"],
+        returns: ["unit:count", "rollup:sum"],
+        net_sales: ["unit:money", "rollup:sum"],
+      },
+    },
+  });
+const cells = () =>
+  [...document.querySelectorAll("tbody tr")].map((row) =>
+    [...row.children].slice(1).map((cell) => cell.textContent),
+  );
+
+it("shows 0 for a count that is missing beside another count, and no value for an amount", async () => {
+  await openAt(
+    "/pages/sales/overview",
+    gaps(page(STATEMENT, section("Visits")), 1),
+  );
+  expect(cells()).toEqual([
+    ["4", "0", "No value"],
+    ["No value", "No value", "90"],
+  ]);
+});
+
+it("leaves a missing count without a value on a page without a statement", async () => {
+  await openAt("/pages/sales/overview", gaps(page(section("Visits")), 0));
+  expect(cells()[0]).toEqual(["4", "No value", "No value"]);
+});

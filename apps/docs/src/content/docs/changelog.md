@@ -18,6 +18,18 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The sample shop's tile names show plainly, without a dotted underline: its look sets
   `label: plain` under `components.kpi_tiles`.
 
+- A page with a `statement` block shows only the sections that have something. The others take
+  no room, the numbers have no gap, and one line at the end names them: "Nothing in this
+  period: Day passes, Lane hire". A section that failed, that the reader may not see, or that
+  is empty while a filter other than the dates is set stays with its message. Other pages keep
+  every section.
+- The PDF of such a page follows the same rule, so it now prints an empty section while a
+  filter other than the dates is set, and one whose table has a column withheld from the
+  reader.
+- A table on such a page shows 0 where a count is missing beside another count in its row.
+  Amounts, rates, balances and rows with no count still say "No value", and the CSV keeps
+  what the query returned.
+
 **Changed**
 
 - A table's change column now has its heading over its values, aligned the same way, and

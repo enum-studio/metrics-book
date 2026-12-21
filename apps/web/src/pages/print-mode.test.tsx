@@ -220,7 +220,31 @@ it("leaves out a printed section whose blocks read nothing, and keeps one that r
     false,
     true,
   ]);
-  expect(sections[2]?.hasAttribute("data-print-empty")).toBe(true);
+  expect(sections[2]?.hasAttribute("data-section-empty")).toBe(true);
+  // Paper names no section it leaves out.
+  expect(document.querySelector("[data-sections-empty]")).toBeNull();
+});
+
+it("prints a section that is empty while a filter is set, as the screen shows it", async () => {
+  const narrowed = pageFilters(
+    SHELL.filters,
+    { country: "DK" },
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const document_ = page(
+    { blocks: [STATEMENT] },
+    { title: "Gaps", blocks: [{ table: EMPTY }] },
+  );
+  await openAt("/pages/sales/overview?export=pdf&country=DK", (client) => {
+    seed(document_)(client);
+    client.setQueryData(
+      tableQuery(EMPTY, narrowed, null, undefined, "person:viewer").queryKey,
+      result([], "shop.gap"),
+    );
+  });
+  const gaps = [...document.querySelectorAll(".block-stack > section")][1];
+  expect(gaps?.hasAttribute("hidden")).toBe(false);
+  expect(gaps?.querySelector("[data-empty-state]")).not.toBeNull();
 });
 
 it("prints ordinary PDFs without controls, keeping the table's order, page size and links", async () => {

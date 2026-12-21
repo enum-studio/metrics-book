@@ -1105,6 +1105,36 @@ table on one row. The first number of one product stood 557 px down the page at
 This stops being right when an entity needs more than one status, or a picture
 of its own.
 
+## A page with a statement leaves out its empty sections
+
+Such a page is one report for many entities, and a section about something an
+entity does not have read "Nothing to show" at full height. The page now shows
+what the entity has, numbered without a gap, and names the rest in one line.
+
+- **The rule needs no setting.** The `statement` block already says that the page
+  is one entity's report. An ordinary dashboard keeps every section: its reader
+  learns where things stand, and an empty list there can be the answer.
+- **One rule serves the screen and the PDF** (`apps/web/src/pages/empty-sections.ts`).
+  A block says that it still reads or that it read nothing. A block that says
+  neither is drawn, so a failure, a refusal, a withheld value and a new kind of
+  block are all shown without a line of code.
+- **A filter other than the dates keeps every section.** The section may hold
+  something without the filter, and the reader needs the message that offers to
+  clear it. The dates do not count: the line says "in this period". A filter the
+  page needs does not count either, since it names what the page is about.
+- **The page never shrinks under the reader.** On the first load a section shows
+  once all above it have answered. The cost is that one slow section holds back
+  those below it. After a change of dates the page changes once, when every
+  block has answered.
+- **A missing count beside another count is 0 there.** The row was counted, and
+  none of that kind was found, so "No value" reads as a fault. Only
+  `unit:count` with `rollup:sum` or `rollup:distinct` qualifies. A row with no
+  count at all keeps its gaps, and so do amounts, rates and snapshots.
+
+This stops being right when a statement needs a section that says it is empty,
+or when a count is null because its source is unknown: a count tag cannot tell
+that null from none.
+
 ## A table's rows may be a choice, and its columns may show their change
 
 One table lists the dimensions it can be read by, and buttons switch between

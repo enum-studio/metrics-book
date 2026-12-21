@@ -700,6 +700,14 @@ export const countsUp = (tags: readonly string[]) =>
   ["sum", "last", "first", "distinct"].includes(tagOf(tags, "rollup"));
 
 /**
+ * Whether a metric counts things over a period. An amount may be unknown and a
+ * snapshot may not have been taken, but a count with nothing to count is none.
+ */
+export const countsThings = (tags: readonly string[]) =>
+  tagOf(tags, "unit") === "count" &&
+  ["sum", "distinct"].includes(tagOf(tags, "rollup"));
+
+/**
  * The form a metric's tags ask for (docs/standards/naming.md, `unit:` and
  * `rollup:`): a rate is a meter, unless no part reaches 20%, where the bars
  * would all read as empty, and a count, quantity or amount that rolls up
