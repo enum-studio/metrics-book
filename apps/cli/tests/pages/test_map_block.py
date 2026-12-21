@@ -322,7 +322,7 @@ def test_map_mix_splits_an_additive_first_metric_by_a_dimension_of_its_dataset(
 
     write_map(page_project, {**shops, "metrics": ["shop_basket", "shop_net_sales"]})
     [problem] = findings(page_project, "pages.map_mix")
-    assert problem.field.endswith(".map.metrics[0]")
+    assert problem.field.endswith(".map.metrics.0")
     assert problem.value == "shop_basket"
 
     # The count that says how much a point rests on is a metric of the map.

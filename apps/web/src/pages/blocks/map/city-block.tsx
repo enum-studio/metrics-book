@@ -159,10 +159,14 @@ export default function CityBlock({
   const heat = useHeatLayer({ inputs, filters, parameter, scope, anonymous });
   // One of the map's own metrics says how much each point rests on.
   const count = useMemo(() => mapCountOf(inputs), [inputs]);
-  const countAt = useMemo(() => {
-    const [ref] = metricRefs(count === null ? [] : [count.metric]);
-    return metrics.findIndex(({ metric }) => metric === ref?.metric);
-  }, [count, metrics]);
+  const countAt = useMemo(
+    () =>
+      metrics.findIndex(
+        ({ dataset, metric }) =>
+          dataset === count?.metric.dataset && metric === count.metric.metric,
+      ),
+    [count, metrics],
+  );
   const period = (at: number, which: "current" | "comparison") => {
     const ref = metrics[at] ?? { dataset: "", metric: "" };
     const planned = mapMetricPlanned(at);

@@ -947,7 +947,10 @@ describe("map queries", () => {
   });
 
   it("names what each point rests on", () => {
-    const count = { metric: "number_of_orders", label: "orders" };
+    const count = {
+      metric: { dataset: "sales", metric: "number_of_orders" },
+      label: "orders",
+    };
     expect(mapCountOf({ count })).toEqual({ ...count, atLeast: 30 });
     expect(mapCountOf({ count: { ...count, at_least: 5 } })?.atLeast).toBe(5);
     expect(mapCountOf(STORES)).toBeNull();

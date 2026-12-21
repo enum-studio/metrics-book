@@ -181,6 +181,13 @@ function sectionRows(section: PlacedSection, dashboard: boolean) {
 /** The blocks with a row of tools, which draw their (?) in it (BlockToolsHint). */
 const HINT_IN_TOOLS = new Set(["trend", "table", "pivot", "profit_and_loss"]);
 
+/**
+ * The blocks that keep their own frame when a script draws them: they hand
+ * the script only their marks (pages/blocks/drawn-marks.ts). Every other
+ * drawn block is still the custom block's frame alone.
+ */
+const KEEPS_ITS_FRAME = new Set(["table"]);
+
 /** What the (?) of a block without a title says it is about, where "this <name>" reads wrong. */
 const UNTITLED: Readonly<Record<string, string>> = {
   kpi_tiles: "these numbers",
@@ -198,7 +205,12 @@ function PageBlock({
   inputs: unknown;
   blocks: Readonly<Record<string, Block>>;
 }) {
-  const Block = blocks[inputsOf(inputs).draw !== undefined ? "custom" : name];
+  const Block =
+    blocks[
+      inputsOf(inputs).draw !== undefined && !KEEPS_ITS_FRAME.has(name)
+        ? "custom"
+        : name
+    ];
   const blockInputs = useMemo(
     () =>
       name === "custom" || inputsOf(inputs).draw !== undefined

@@ -420,7 +420,7 @@ def test_a_citys_taste_and_basket_stand_out_in_its_orders(rows: Rows) -> None:
         assert max(lifts, key=lifts.__getitem__) in taste, (name, lifts)
         assert max(lifts.values()) >= 0.05, (name, lifts)
     placed = Counter(city.values())
-    basket = {name: sold[name].total() / placed[name] for name in BASKETS}
+    basket = {name: float(sold[name].total()) / placed[name] for name in BASKETS}
     big = [basket[name] for name, lean in BASKETS.items() if lean >= 0.5]
     small = [basket[name] for name, lean in BASKETS.items() if lean <= -0.5]
     assert min(big) > 1.1 * max(small), basket

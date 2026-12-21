@@ -601,7 +601,7 @@ it("shows what each place has more of, and every part's difference in an open on
 
 it("says how much each point rests on, and compares none that rests on too little", async () => {
   const count = {
-    metric: "number_of_store_visits",
+    metric: VISITS,
     label: "visits",
     at_least: 400,
   };
@@ -628,7 +628,7 @@ it("says how much each point rests on, and compares none that rests on too littl
 });
 
 it("gives the metric that counts no button of its own, and keeps it as a filter", async () => {
-  const count = { metric: "store_rating", label: "stars", at_least: 1 };
+  const count = { metric: RATING, label: "stars", at_least: 1 };
   await show(VISITED, { mix: mixed(), count });
   expect(
     [...document.querySelectorAll(".city-switch button")].map(

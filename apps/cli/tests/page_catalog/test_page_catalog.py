@@ -396,6 +396,25 @@ def test_new_folders_are_project_files_and_refuse_links(
         require_project_files(root)
 
 
+def test_a_maps_count_names_its_metrics_dataset(catalog_project: Path) -> None:
+    """The app reads the count's metric as it reads the map's own (mapCountOf)."""
+    path = catalog_project / "pages/overview.yml"
+    document = yaml.safe_load(path.read_text())
+    count = {"metric": "number_of_orders", "label": "orders", "at_least": 30}
+    chart = {
+        "points": "orders.order",
+        "latitude": "orders.id",
+        "longitude": "orders.id",
+        "metrics": ["number_of_orders"],
+        "count": count,
+    }
+    document["sections"] = [{"blocks": [{"map": chart}]}]
+    path.write_text(yaml.safe_dump(document))
+    catalog = json.loads(page_catalog_json(catalog_project))
+    drawn = catalog["pages"][1]["sections"][0]["blocks"][0]["map"]
+    assert drawn["count"] == {**count, "metric": drawn["metrics"][0]}
+
+
 def test_block_exports_resolve_page_then_shell(catalog_project: Path) -> None:
     path = catalog_project / "pages/overview.yml"
     document = yaml.safe_load(path.read_text())

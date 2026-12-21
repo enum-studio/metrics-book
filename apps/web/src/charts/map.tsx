@@ -330,7 +330,7 @@ function viewOption(
       symbolSize: 2 * (sized ? radiusOf(point.value, largest) : EVEN_RADIUS),
       label: {
         show: named.has(point),
-        formatter: () => point.label,
+        formatter: "{b}",
         position: "right" as const,
         distance: 4,
         color: roles.ink,
