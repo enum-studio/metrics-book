@@ -498,7 +498,7 @@ def test_the_dev_build_serves_sales_plan_and_sessions(
         assert connection.execute(
             "SELECT count(*) FROM marts.fct_orders_base__orders "
             "WHERE NOT is_cancelled_order"
-        ).fetchone() == (8253,)
+        ).fetchone() == (8152,)
         assert connection.execute(
             "SELECT count(*) > 0 FROM marts.fct_planning_base__daily_targets"
         ).fetchone() == (True,)

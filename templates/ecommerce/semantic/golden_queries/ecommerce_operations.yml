@@ -3,77 +3,70 @@
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_ship_in_hours } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "19.437778"]
+  expected: [["2026-09-01", "18.629028"]]
 - question: How many days did September 2026's orders take to arrive, in the middle?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_deliver_in_days } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "2.603594"]
+  expected: [["2026-09-01", "2.5402546296296293"]]
 - question: What share of September 2026's delivered orders arrived by the promised day?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { on_time_delivery_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "0.943750"]
+  expected: [["2026-09-01", "0.9102564102564102"]]
 - question: What share of September 2026's delivered orders arrived after the promised day?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { late_delivery_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "0.056250"]
+  expected: [["2026-09-01", "0.08974358974358974"]]
 - question: What share of September 2026's shipped orders had a parcel the carrier could not deliver?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { failed_delivery_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "0.030303"]
+  expected: [["2026-09-01", "0.012658"]]
 - question: How many complaints did September 2026's orders lead to, per order?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { complaint_rate } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "0.020000"]
+  expected: [["2026-09-01", "0.020513"]]
 - question: How many hours did customers wait for a first reply to a complaint about September 2026's orders, in the middle?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_first_response_in_hours } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "0.568056"]
+  expected: [["2026-09-01", "0.078889"]]
 - question: How many hours did it take to resolve complaints about September 2026's orders, in the middle?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { month: fct_orders_base__orders.order_created_date | month() } measures { median_time_to_resolve_complaint_in_hours } filters { fct_orders_base__orders.order_created_date | month() == @2026-09 } }
   tolerance: 0.000001
-  expected:
-    - ["2026-09-01", "9.303056"]
+  expected: [["2026-09-01", "40.48916666666666"]]
 - question: Over the whole history, how fast did orders ship and arrive, and how often did they arrive late or fail?
   dataset: ecommerce_operations
   aql: >-
     explore { measures { median_time_to_ship_in_hours, median_time_to_deliver_in_days, on_time_delivery_rate, failed_delivery_rate } }
   tolerance: 0.000001
   expected:
-    - ["20.172917", "2.569606", "0.944195", "0.010599"]
+    [["20.076111", "2.5927372685185186", "0.939354", "0.007571345369831101"]]
 - question: Over the whole history, how often did an order lead to a complaint, and how fast was it answered and settled?
   dataset: ecommerce_operations
   aql: >-
     explore { measures { complaint_rate, median_time_to_first_response_in_hours, median_time_to_resolve_complaint_in_hours } }
   tolerance: 0.000001
-  expected:
-    - ["0.020356", "0.198056", "21.159167"]
+  expected: [["0.019627", "0.223611", "18.2225"]]
 - question: Which contact channel brings the most complaints, and which answers fastest?
   dataset: ecommerce_operations
   aql: >-
     explore { dimensions { c: fct_service_base__complaints.contact_channel } measures { complaint_rate, median_time_to_first_response_in_hours } sorts { complaint_rate desc } }
   tolerance: 0.000001
   expected:
-    - ["email", "0.009572", "3.966944"]
-    - ["chat", "0.007512", "0.080833"]
-    - ["phone", "0.003272", "0.026389"]
+    [
+      ["email", "0.009200", "3.172778"],
+      ["chat", "0.007360", "0.07333333333333333"],
+      ["phone", "0.0030667320902845927", "0.035555555555555556"],
+    ]

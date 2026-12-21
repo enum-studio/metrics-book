@@ -481,7 +481,7 @@ In `docs/design/sample_data.md`, deterministic like the rest:
   years, 2025 and 2026 at the default end date, last year's month times 1.12
   with noise, for the five planned metrics.
 - Patterns to find, beside today's: Meta's over-attribution rising after a
-  tracking change at day -200; exchanges peaking with the footwear size
+  tracking change on 1 November 2025; exchanges peaking with the footwear size
   returns.
 
 ## What the marts add

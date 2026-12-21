@@ -9,7 +9,8 @@ page blocks, the metric page, MCP and `mb`.
 
 ## What was measured first
 
-Run on the ecommerce sample data (August 2026) against anfra 0.26.0. Each list
+Run on the ecommerce sample data (August 2026) against anfra 0.26.0, before the
+sample was anchored to the calendar, so today's sample gives other figures. Each list
 is the metric grouped by its model's key, under the number's own filters.
 
 | Metric | Rows | Sum of the rows | The number |
