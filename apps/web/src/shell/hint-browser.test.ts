@@ -458,25 +458,7 @@ it("says it to a finger that holds the heading, inside a phone's screen, and a t
   const box = await text.boundingBox();
   expect(box !== null && box.x >= 0 && box.x + box.width <= 375).toBe(true);
   expect(await sort.getAttribute("data-sorted")).toBeNull();
-  console.log(
-    "COVER",
-    JSON.stringify(
-      await page.evaluate(() => {
-        const b = document.querySelector("#sort")?.getBoundingClientRect();
-        const el =
-          b && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-        const c = document.querySelector("[data-explained]");
-        return {
-          top: el?.outerHTML.slice(0, 160),
-          card: c ? JSON.stringify(c.getBoundingClientRect()) : null,
-          kind: c?.getAttribute("data-explained"),
-          btn: JSON.stringify(b),
-          active: document.activeElement?.outerHTML.slice(0, 100),
-        };
-      }),
-    ),
-  );
-  await sort.tap({ timeout: 5000 });
+  await sort.tap();
   expect(await sort.getAttribute("data-sorted")).toBe("");
   await page.context().close();
 }, 60_000);

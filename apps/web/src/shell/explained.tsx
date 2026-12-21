@@ -332,16 +332,6 @@ function ExplainedBox({
           close(true);
         }
       }}
-      onBlur={(event) => {
-        if (
-          card &&
-          !(
-            event.relatedTarget instanceof Node &&
-            panel.current?.contains(event.relatedTarget)
-          )
-        )
-          close();
-      }}
     >
       {card ? (
         <>

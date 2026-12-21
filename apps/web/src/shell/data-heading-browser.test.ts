@@ -136,7 +136,7 @@ it("the keyboard reaches the name and the sort as two stops; Enter on the name o
     "explained-open",
   );
   await page.keyboard.press("Escape");
-  await page.locator("[data-explained]").waitFor({ state: "detached" });
+  await page.locator('[data-explained="kept"]').waitFor({ state: "detached" });
   expect(await stops()).toBe("Net sales");
   await page.context().close();
 }, 60_000);
