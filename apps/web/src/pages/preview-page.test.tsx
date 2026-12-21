@@ -259,8 +259,13 @@ it("draws a block's picture alone with its title and the words of the page's fil
   expect(header?.textContent).toContain("Headline");
   // The dates as the filter bar writes them, each kept whole on one line.
   const words = header?.textContent ?? "";
-  expect(words).toContain("1\u202f–\u202f24\u00a0Nov\u00a02026");
-  expect(words).toContain("Prior period: 1\u202f–\u202f24\u00a0Oct\u00a02026");
+  expect(words).toMatch(/1\s–\s24 Nov 2026/u);
+  expect(words).toMatch(/Prior period: 1\s–\s24 Oct 2026/u);
+  // A short phrase, such as a period, is a span that does not wrap.
+  const spans = [...(header?.querySelectorAll("p span") ?? [])];
+  expect(spans.length).toBeGreaterThan(0);
+  for (const span of spans)
+    expect(span.classList).toContain("whitespace-nowrap");
   // No margin around it: its width is the window's.
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
   // The block's download control is drawn, and marked screen-only.

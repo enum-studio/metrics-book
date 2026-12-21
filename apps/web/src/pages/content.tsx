@@ -212,7 +212,17 @@ function PictureHeader({
         <p className="font-semibold text-ink">{title}</p>
       )}
       {words.length > 0 && (
-        <p className="text-meta text-ink-secondary">{words.join(" · ")}</p>
+        <p className="text-meta text-ink-secondary">
+          {/* A short phrase, such as a period, stays whole on one line. */}
+          {words.map((word, index) => (
+            <Fragment key={word}>
+              {index > 0 && " · "}
+              <span className={word.length <= 48 ? "whitespace-nowrap" : ""}>
+                {word}
+              </span>
+            </Fragment>
+          ))}
+        </p>
       )}
     </header>
   );
@@ -631,14 +641,10 @@ function PageBody({
   );
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
-  // Dates as the filter bar writes them ("1 Jan – 20 Dec 2026"), each kept
-  // whole on one line.
+  // Dates as the filter bar writes them: "1 Jan – 20 Dec 2026".
   const { data: brand } = useQuery(brandQuery);
   const dateWords = (start: string, end: string) =>
-    periodText(start, end, brand?.locale ?? "en-GB", "short")
-      .replace(/ /gu, "\u00a0")
-      // The thin spaces round the dash of a range, which also break lines.
-      .replace(/\u2009/gu, "\u202f");
+    periodText(start, end, brand?.locale ?? "en-GB", "short");
   const filterWords = [
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
