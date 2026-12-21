@@ -590,6 +590,11 @@ it("shows what each place has more of, and every part's difference in an open on
   await settle();
   const rows = [...document.querySelectorAll(".city-mix li")];
   expect(rows).toHaveLength(2);
+  // Every number stands under a heading, and the parts say it once.
+  expect(document.querySelector(".city-mix-head")?.textContent).toBe(
+    "Number of store visitsSharevs all places",
+  );
+  expect(document.querySelector(".city-open-value")).toBeNull();
   expect(rows[0]?.textContent).toMatch(/Shoes.*\+\d/u);
   expect(rows[1]?.textContent).toMatch(/Apparel.*-\d/u);
 });

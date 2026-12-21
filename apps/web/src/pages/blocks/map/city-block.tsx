@@ -410,14 +410,19 @@ export default function CityBlock({
   );
 
   const countText = said[countAt]?.text;
+  const countMeaning = said[countAt]?.meaning;
   const countOf = useCallback(
     (point: MapPoint) => {
       const found = counts?.get(pointId(point));
       return count === null || found === undefined || countText === undefined
         ? null
-        : `${countText(found.value ?? 0)} ${count.label}`;
+        : {
+            text: countText(found.value ?? 0),
+            label: count.label,
+            meaning: countMeaning,
+          };
     },
-    [count, counts, countText],
+    [count, counts, countText, countMeaning],
   );
   const few = (point: MapPoint) =>
     held?.now.amount === false && counts?.get(pointId(point))?.few === true;
@@ -500,6 +505,8 @@ export default function CityBlock({
                 parts !== undefined && (
                   <MixBars
                     parts={parts}
+                    metric={said[0]?.name ?? ""}
+                    meaning={said[0]?.meaning}
                     nameOf={(name) => nameOf(name, mix.by)}
                     colours={kinds}
                     brand={brand}

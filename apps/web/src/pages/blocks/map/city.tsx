@@ -42,7 +42,7 @@ import {
   shownCategory,
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
-import type { Meaning } from "../../../shell/explained";
+import { Explained, type Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
 import { Presenting } from "../../preview-context";
 import { MetricSelect } from "../metric-select";
@@ -99,6 +99,13 @@ function Change({ text, change, direction }: PointChange) {
   );
 }
 
+/** What a point rests on, such as 536 orders, and what that metric is. */
+export type PointCount = {
+  text: string;
+  label: string;
+  meaning?: Meaning | undefined;
+};
+
 /** One metric the reader can sort and filter the places by. */
 export type CityMetric = {
   value: string;
@@ -148,7 +155,7 @@ export type CityProps = {
   onFilters: () => void;
   changeOf: (point: MapPoint) => PointChange | null;
   /** What a point rests on, such as its orders. */
-  countOf?: (point: MapPoint) => string | null;
+  countOf?: (point: MapPoint) => PointCount | null;
   /** Why a point shows no value, such as too few orders; null when it shows one. */
   quietOf?: (point: MapPoint) => string | null;
   views: readonly View[];
@@ -464,12 +471,11 @@ export function City({
               key={value}
               type="button"
               aria-pressed={value === chosen}
-              title={meaning?.text}
               onClick={() => {
                 onMetric(value);
               }}
             >
-              {name}
+              <Explained meaning={meaning}>{name}</Explained>
             </button>
           ))}
         </div>
@@ -826,7 +832,13 @@ export function City({
                         {change !== null && <Change {...change} />}
                       </span>
                       {count !== null && (
-                        <span className="city-card-kind">{count}</span>
+                        <span className="city-card-kind">
+                          {count.text}{" "}
+                          {/* The card opens the place; the keyboard on it says that, not this. */}
+                          <Explained meaning={count.meaning} focus={false}>
+                            {count.label}
+                          </Explained>
+                        </span>
                       )}
                       {point.category !== null && (
                         <span className="city-card-kind">
@@ -919,12 +931,28 @@ export function City({
               <h3>{open.label}</h3>
             </div>
             <div className="city-scroll" data-open>
-              <p className="city-open-value">
-                <strong>{text(open.value)}</strong> {metricName}
-                {((change) => change !== null && <Change {...change} />)(
-                  changeOf(open),
-                )}
-              </p>
+              {/* What a place has more of is said by the parts below, each with its number. */}
+              {open.id === undefined && (
+                <p className="city-open-value">
+                  <Explained
+                    alone
+                    meaning={
+                      metrics.find(({ value }) => value === drawn)?.meaning
+                    }
+                  >
+                    {metricName}
+                  </Explained>
+                  {((quiet) =>
+                    quiet === null ? (
+                      <strong>{text(open.value)}</strong>
+                    ) : (
+                      <span className="city-card-quiet">{quiet}</span>
+                    ))(quietOf?.(open) ?? null)}
+                  {((change) => change !== null && <Change {...change} />)(
+                    changeOf(open),
+                  )}
+                </p>
+              )}
               {mix?.(open)}
               {page?.(open)}
             </div>

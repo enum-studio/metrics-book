@@ -2,17 +2,30 @@
 .city-mix {
   padding: var(--space-2) var(--space-4) var(--space-4);
 }
-.city-mix h4 {
-  margin-block-end: var(--space-2);
+.city-mix-head,
+.city-mix li {
+  display: grid;
+  align-items: center;
+  column-gap: var(--space-2);
+  grid-template-columns: 20px minmax(0, 7.5rem) 2.5rem minmax(0, 1fr) 4.25rem;
+}
+/* The headings stand over their numbers: the share, then the bar and its points. */
+.city-mix-head {
+  margin-block-end: var(--space-1);
   color: var(--mb-ink-muted);
   font-size: 13px;
 }
+.city-mix-head h4 {
+  grid-column: 1 / 3;
+}
+.city-mix-head > span {
+  text-align: end;
+}
+.city-mix-head > span:last-child {
+  grid-column: 4 / 6;
+}
 .city-mix li {
-  display: grid;
   height: 32px;
-  align-items: center;
-  column-gap: var(--space-2);
-  grid-template-columns: 20px minmax(0, 9.5rem) minmax(0, 1fr) 4.25rem;
   font-size: 14px;
 }
 .city-mix-icon {
@@ -25,10 +38,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.city-mix-name small {
-  color: var(--mb-ink-muted);
-  font-size: 13px;
+.city-mix-share {
+  color: var(--mb-ink-secondary);
   font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 .city-mix-bar {
   position: relative;

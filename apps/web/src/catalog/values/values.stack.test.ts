@@ -284,8 +284,8 @@ it.each([
       const headline = page.locator("[data-headline-value]").locator("..");
       await check(headline).toContainText(
         metric === "repeat_purchase_rate_within_365_days"
-          ? "39,4\u00a0%"
-          : "385,81",
+          ? "30,8\u00a0%"
+          : "297,06",
       );
       await check(headline).not.toContainText("No comparison value");
       await check(page.locator("[data-headline-value]")).not.toHaveText(

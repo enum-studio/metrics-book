@@ -18,6 +18,7 @@ import {
 import type { PageFilters } from "../../filters";
 import { pageCsv, type PageCsv } from "../../page-csv";
 import { readKeyed, type QueryAnswer } from "../../page-read";
+import { Explained, type Meaning } from "../../../shell/explained";
 import type { PageMetricRead } from "../../viewer";
 import { scopedInput, type Parameter } from "../types";
 import { CategoryIcon, tint } from "./category";
@@ -239,11 +240,16 @@ const LEAST_SCALE = 0.05;
 
 /** A place's parts beside those of all places: longer to the right is more of it, to the left less. */
 export function MixBars({
+  metric,
+  meaning,
   parts,
   nameOf,
   colours,
   brand,
 }: {
+  /** The metric the shares are of, by its name. */
+  metric: string;
+  meaning: Meaning | undefined;
   parts: readonly MixPart[];
   nameOf: (name: string) => string;
   colours: ReadonlyMap<string, string>;
@@ -259,7 +265,15 @@ export function MixBars({
   );
   return (
     <section className="city-mix" aria-label="Compared with all places">
-      <h4>Compared with all places</h4>
+      <div className="city-mix-head">
+        <h4>
+          <Explained alone meaning={meaning}>
+            {metric}
+          </Explained>
+        </h4>
+        <span>Share</span>
+        <span>vs all places</span>
+      </div>
       <ul>
         {shown.map((part) => {
           const by = lift(part);
@@ -281,9 +295,8 @@ export function MixBars({
               <span className="city-mix-icon">
                 <CategoryIcon category={part.name} size={16} />
               </span>
-              <span className="city-mix-name">
-                {nameOf(part.name)} <small>{share}</small>
-              </span>
+              <span className="city-mix-name">{nameOf(part.name)}</span>
+              <span className="city-mix-share">{share}</span>
               <span className="city-mix-bar" aria-hidden="true" />
               <span className="city-mix-by">{pointsText(by, "0%", brand)}</span>
             </li>
