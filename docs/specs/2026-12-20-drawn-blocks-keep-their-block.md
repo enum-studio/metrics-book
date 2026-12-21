@@ -605,6 +605,69 @@ The keys are proposals, named in their own pull requests. Each of the five uses 
 template from the core (`table`, `lines`, `waterfall`) or one short project
 template (1 and 2) that draws marks only.
 
+### The window and the series answer (steps 1b and 2)
+
+**One window, one word.** A window decides which data comes; the template only
+draws it. It is the same object on a column, a block and a trend, and a project
+never works one out in a script:
+
+```yaml
+window: {latest: week, closed: true}       # the last week the loaded data completes
+window: {from: today, days: 30}            # forward from today
+window: {from: loaded_end, days: -28}      # back from the last loaded day
+window: month                              # the month the period ends in, to the last loaded day
+```
+
+Keys: `from` (`today`, `loaded_end` or `period_end`), `days` (N forward, -N back),
+`latest` (`day`, `week`, `month`) and `closed` (only complete steps). "Loaded" and
+"complete" come from the metric's `freshness_date` and `matures_after_days`, so a
+day not loaded never reads as a day of nothing. A column's window replaces the
+page's period for that column, and the table's Total, search, CSV and rows panel read
+the same window. `mb check` refuses an unknown key, `latest` with `from`, and a
+window that needs a loaded end for a metric that has none.
+
+**Named comparisons** replace free text: `prior_period`, `same_period_last_year`,
+`same_month_last_year`, `same_iso_week_last_year` (empty where that year has no
+such week), and `{average_of: N, periods_before: 1}`. `base_min: N` writes a change
+as a difference, not a percent, while its base is under N.
+
+**The `series` answer**, per metric. The core works every value out once from the
+page's one planned read; a script and a template read them and compute none:
+
+```
+{ metric, step: day|week|month|quarter|year, window: {from, to},
+  points: [{ start, end, value | null,
+             complete, to_date, days_covered,
+             compare, compare_start,            # aligned to this point
+             plan, gap,                         # gap counted only where a plan exists
+             cumulative, cumulative_compare, cumulative_plan }],
+  lines: [{ key, label, points }],              # one line per calendar year, when asked
+  plan: { metric, by: [...], left_out: null | "plan_not_set_at" },
+  notes: [...], withheld: [...] }
+```
+
+Rules the core keeps: `cumulative` runs from the first day of the window and aligns
+by day of month, so a shorter February ends early on a shared axis; a running
+month is cut at the last loaded day and marked `to_date`; `lines` align by day of
+the year over the same step; a plan set at some dimensions (`by`) is left out, with
+`left_out` saying so, where the reader chooses a filter it is not set at, as a
+block does for a withheld number. Choices: `step`, `metric`, `view` (chart or table)
+and, where a block lists `windows: [...]`, the window. Keys are additive: a key
+added later is ignored by a script that does not know it.
+
+**Cost.** Points, comparison, plan and years read the same fact once per grouped
+step. Cumulative, gap and alignment are worked out in the core from those rows, not
+queried, so a running total with a comparison and a plan costs the page no extra
+query over a plain trend with a comparison.
+
+**The `steps` contract** (a waterfall) likewise carries `parts` for each step: rows
+with a `where` on the step's terms, `only` for a subset of its metrics and `neutral`
+for a part that is neither better nor worse, and a last "other" row so the parts
+always add up to the step.
+
+The template side of all this is marks: the lines, the dotted plan, the unfinished
+mark, a label on the last point, the parts table.
+
 **Built so far** (PR 912, step 0): `mb.metric(name)` gives every drawn block, a free
 `custom` block's own datasets included, the meaning of its metrics with no new line
 in a page file; a name the reader may not see answers `undefined`, a drawing may
