@@ -771,6 +771,7 @@ it("binds a picture's bearer to its one block, and a PDF's to none", async () =>
     access_token: string,
     format: string,
     block: string | undefined,
+    theme: string,
   ) => {
     const probe = new Hono();
     probe.get("/page-preview", async (c) =>
@@ -778,7 +779,7 @@ it("binds a picture's bearer to its one block, and a PDF's to none", async () =>
     );
     const search = new URLSearchParams({
       path: "sales/overview",
-      theme: "dark",
+      theme,
       export: format,
       filters: JSON.stringify({ channel: ["web"] }),
       ...(block === undefined ? {} : { block }),
@@ -793,16 +794,16 @@ it("binds a picture's bearer to its one block, and a PDF's to none", async () =>
   const { access_token: pictured } = await render.exchange(
     await claim(picture.export_id),
   );
-  expect(await preview(pictured, "png", "0.0")).toBe(200);
+  expect(await preview(pictured, "png", "0.0", "dark")).toBe(200);
   // Another block, or none: the bearer draws the one block it was made for.
-  expect(await preview(pictured, "png", "0.1")).toBe(401);
-  expect(await preview(pictured, "png", undefined)).toBe(401);
+  expect(await preview(pictured, "png", "0.1", "dark")).toBe(401);
+  expect(await preview(pictured, "png", undefined, "dark")).toBe(401);
   const document = await queue("pdf");
   const { access_token: whole } = await render.exchange(
     await claim(document.export_id),
   );
-  expect(await preview(whole, "pdf", undefined)).toBe(200);
-  expect(await preview(whole, "pdf", "0.0")).toBe(401);
+  expect(await preview(whole, "pdf", undefined, "light")).toBe(200);
+  expect(await preview(whole, "pdf", "0.0", "light")).toBe(401);
 });
 
 it("plans only the pictured block when the page is read under a picture's bearer", async () => {
@@ -2182,9 +2183,15 @@ it("pins nothing beyond the page's range for a malformed trend window", async ()
   const pinned = async () => {
     const app = application(undefined, { now: NOW });
     const { export_id } = await queue("pdf", app);
-    return (await pinnedConditions(export_id)).find(
+    const condition = (await pinnedConditions(export_id)).find(
       (entry) => entry.dataset === RULE.metric.dataset,
     )?.condition;
+    // Done with it, so the person's few queued places are free for the next.
+    await migrator.query(
+      "update page_export set status='failed',reason='render_failed' where id=$1",
+      [export_id],
+    );
+    return condition;
   };
   await withBlocks(
     [{ kpi_tiles: { metrics: [RULE.metric] } }],

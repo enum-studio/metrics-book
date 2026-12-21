@@ -137,7 +137,10 @@ it.each([true, false])(
     });
     const dates = document.querySelector("[data-export-filters]")?.textContent;
     if (follows_period) {
-      expect(dates).toMatch(/\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/u);
+      // The period as the filter bar words it: "1 – 24 Nov 2026".
+      expect(dates).toMatch(
+        /\d{1,2}\u202f–\u202f\d{1,2}\u00a0\p{L}+\u00a0\d{4}/u,
+      );
       expect(dates).not.toContain("All dates");
     } else {
       expect(dates).toMatch(/^All dates\b/u);
