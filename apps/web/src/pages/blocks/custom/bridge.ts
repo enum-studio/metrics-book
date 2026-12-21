@@ -181,6 +181,7 @@ export function blockPlugin(
       events: {
         failure: (value: unknown) => (value === true ? true : undefined),
         listening: (value: unknown) => (value === true ? true : undefined),
+        undrawn: (value: unknown) => (value === true ? true : undefined),
       },
       mount(context) {
         const deaf = hearPresses(drawing, context.frame);
@@ -190,8 +191,12 @@ export function blockPlugin(
         const stop = context.on("block.listening", () => {
           if (stream !== undefined) stream.listening = true;
         });
+        const stopUndrawn = context.on("block.undrawn", () => {
+          if (stream !== undefined) stream.undrawn = true;
+        });
         return () => {
           stop();
+          stopUndrawn();
           detach?.();
           deaf();
         };
@@ -288,6 +293,9 @@ export function blockPlugin(
     },
     frame: {
       setup: `var __anfraPlugin = { default(context) {
+      // Strict, so a function the script puts in place of a built-in cannot read
+      // which function called it and take the listeners below.
+      "use strict";
       // A resize observer that runs out of time in a frame is no fault of the script.
       context.window.addEventListener("error", event => { if (!String(event.message).startsWith("ResizeObserver loop")) context.emit("failure", true); });
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
@@ -350,6 +358,12 @@ export function blockPlugin(
         if (listeners.length === 1) context.emit("listening", true);
         return () => { const at = listeners.indexOf(draw); if (at >= 0) listeners.splice(at, 1); };
       };
+      // The SDK swallows what a listener throws, so a draw that fails is told
+      // here, first as a draw and then as any fault; the others still draw.
+      const run = async draw => {
+        try { await draw(block); }
+        catch { context.emit("undrawn", true); context.emit("failure", true); }
+      };
       context.on("data", update => {
         Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
         if (update.figures !== undefined) {
@@ -358,7 +372,7 @@ export function blockPlugin(
         }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
-        for (const draw of [...listeners]) draw(block);
+        for (const draw of [...listeners]) void run(draw);
       });
       context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, contract: data.contract });
       context.provide(block);

@@ -101,6 +101,10 @@ export type DrawingUpdate = {
  */
 export class DrawingStream {
   listening = false;
+  /** Whether a draw of an update failed: what stands is not that answer. */
+  undrawn = false;
+  /** When the last update was sent in place, if any was. */
+  private sent: number | undefined;
   private emit: ((update: DrawingUpdate) => void) | undefined;
   constructor(public current: DrawingUpdate) {}
   attach(emit: (update: DrawingUpdate) => void) {
@@ -120,8 +124,21 @@ export class DrawingStream {
     this.current = update;
     this.settling = performance.now();
     if (!this.listening || this.emit === undefined) return false;
+    this.sent = this.settling;
     this.emit(update);
     return true;
+  }
+  /**
+   * Whether a fault now leaves an older answer's marks standing: a draw of an
+   * update failed, or it came as an update was drawn, as from an animation
+   * frame. One later on, as in a click, leaves the drawing as it was.
+   */
+  get stale() {
+    return (
+      this.undrawn ||
+      (this.sent !== undefined &&
+        performance.now() - this.sent <= FIT_SETTLES_MS)
+    );
   }
 }
 

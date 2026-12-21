@@ -12,7 +12,15 @@ import { PagePreview } from "../../preview-page";
 import { previewRoot } from "../../preview-root";
 import { pageSettled } from "../../settled";
 import { PAGE } from "../../test-open";
-import { button, open, press, rows, settle, TABLE } from "./test-breakdown";
+import {
+  button,
+  notes,
+  open,
+  press,
+  rows,
+  settle,
+  TABLE,
+} from "./test-breakdown";
 import { METRICS, parts, served } from "./test-breakdown-client";
 
 vi.mock("../../../api/client", async (importOriginal) =>
@@ -20,6 +28,11 @@ vi.mock("../../../api/client", async (importOriginal) =>
     await importOriginal<typeof import("../../../api/client")>(),
   ),
 );
+// The drawing's own frame needs a browser; what stands beside it does not.
+vi.mock("../drawn-marks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../drawn-marks")>()),
+  DrawnMarks: () => <div data-drawn />,
+}));
 // jsdom draws no fonts, so only the marker is left out, not what decides it.
 vi.mock("../../settled", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../settled")>()),
@@ -37,6 +50,7 @@ afterEach(() => {
 async function draw(
   exportFormat: "pdf" | "pptx",
   filters: Record<string, string | string[]>,
+  table: Record<string, unknown> = TABLE,
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -53,7 +67,7 @@ async function draw(
     ...PAGE,
     exports: ["pdf", "pptx"],
     reference_date: "2026-11-24",
-    sections: [{ blocks: [{ table: TABLE }] }],
+    sections: [{ blocks: [{ table }] }],
   } as unknown as Page);
   // The renderer reads each metric itself; that is metadata, no data.
   for (const [metric, described] of [
@@ -237,3 +251,51 @@ it("waits with the download until the parts are there, and leaves a row without 
   await settle();
   expect(button("Download CSV").disabled).toBe(false);
 });
+
+const DRAWN = { ...TABLE, draw: "bars", code: { text: "draw()" } };
+
+it("says beside a drawing what the table says of an open row's parts", async () => {
+  const metric = (label: string, rollup: string[]) => ({
+    label,
+    format: "#,##0.##",
+    tags: ["unit:count", ...rollup],
+    values: { date: "orders.ordered_at" },
+  });
+  await open("?table.0.0.openall=1", DRAWN, {
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: {
+        "shop.net_sales": metric("Net sales", ["rollup:sum"]),
+        "shop.customers": metric("Customers", ["rollup:distinct"]),
+        "shop.rating": metric("Rating", []),
+      },
+    },
+  });
+  expect(document.querySelector("[data-drawn]")).not.toBeNull();
+  // What holds of both rows is said once; a difference names its row.
+  expect(notes()).toEqual([
+    "Parts by sub category overlap in Customers: they can add up to more than Footwear.",
+    "Not checked: whether the parts of Rating add up.",
+    "Bags: Does not add up: the parts make 7 in Net sales, not 8.",
+  ]);
+  await press("Close all");
+  expect(notes()).toEqual([]);
+});
+
+it.each(["pdf", "pptx"] as const)(
+  "counts every row a drawing holds in a %s, not the table's first page",
+  async (format) => {
+    await draw(
+      format,
+      { "table.0.0.open": ["Bags"] },
+      { ...DRAWN, page_size: 1 },
+    );
+    expect(document.querySelector("[data-drawn]")).not.toBeNull();
+    expect(document.querySelector("[data-parts-left]")?.textContent).toBe(
+      "Parts by sub category are not shown for 1 of 2 rows.",
+    );
+    expect(notes()).toEqual([
+      "Bags: Does not add up: the parts make 7 in Net sales, not 8.",
+    ]);
+  },
+);

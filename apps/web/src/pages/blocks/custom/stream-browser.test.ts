@@ -14,6 +14,29 @@ const LISTENS = `
 const DOES_NOT = `
   document.body.dataset.drawn = JSON.stringify([Anfra.block.data.n, Anfra.block.chosen.split, Anfra.block.pending, Anfra.block.filters.input.conditions.length, mb.format(0.5, "rate")]);
 `;
+// Two listeners: the first fails to draw the second answer, the other goes on.
+const FAILS = (fault: string) => `
+  const draw = (block) => {
+    if (block.data.n === 2) { ${fault} }
+    document.body.dataset.drawn = String(block.data.n);
+  };
+  draw(Anfra.block);
+  mb.onData(draw);
+  mb.onData((block) => { document.body.dataset.other = String(block.data.n); });
+`;
+const FAULTS: Record<string, string> = {
+  throws: FAILS(`throw new Error("no draw");`),
+  rejects: FAILS(`return Promise.reject(new Error("no draw"));`),
+  // Told by the browser alone, as the draw had returned.
+  frames: FAILS(
+    `requestAnimationFrame(() => { throw new Error("no draw"); }); return;`,
+  ),
+};
+const SCRIPTS: Record<string, string> = {
+  listens: LISTENS,
+  "does-not": DOES_NOT,
+  ...FAULTS,
+};
 
 const fixture = (
   script: string,
@@ -33,9 +56,9 @@ const fixture = (
     choices, choose: () => undefined,
   };
   function Drawn() {
-    const [state, set] = useState({n: 1, split: "a", pending: false, conditions: [], figures: {formats: {}, meanings: {}}});
+    const [state, set] = useState({n: 1, split: "a", pending: false, conditions: [], figures: {formats: {}, meanings: {}}, actions: steady.actions});
     window.next = (change) => set((before) => ({...before, ...change}));
-    return h(CustomFrame, {...steady, data: {n: state.n}, chosen: {split: state.split}, pending: state.pending, figures: state.figures, filters: {input: {conditions: state.conditions}}});
+    return h(CustomFrame, {...steady, data: {n: state.n}, chosen: {split: state.split}, pending: state.pending, figures: state.figures, actions: state.actions, filters: {input: {conditions: state.conditions}}});
   }
   const root = createRootRoute();
   const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: Drawn});
@@ -49,16 +72,20 @@ async function next(page: Page, change: Record<string, unknown>) {
   }, change);
 }
 
-async function drawn(page: Page) {
+async function drawn(page: Page, name = "drawn") {
   return page
     .frameLocator("iframe")
     .frameLocator("iframe")
     .locator("body")
-    .getAttribute("data-drawn");
+    .getAttribute(`data-${name}`);
 }
 
-it("draws a new answer in place for a drawing that listens, and starts again for one that does not", async () => {
-  const vite = await startTestVite({
+/** What the outer frame tells an export. */
+const settled = (page: Page) =>
+  page.locator("iframe").first().getAttribute("data-custom-settled");
+
+const served = () =>
+  startTestVite({
     name: "stream-test",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
@@ -68,7 +95,7 @@ it("draws a new answer in place for a drawing that listens, and starts again for
           response.end("<!doctype html><title>Report</title>");
         } else if (url.startsWith("/pages/")) {
           response.setHeader("content-type", "text/html");
-          const html = fixture(url.includes("listens") ? LISTENS : DOES_NOT);
+          const html = fixture(SCRIPTS[url.split("/").at(-1) ?? ""] ?? "");
           void server.transformIndexHtml(url, html).then((text) => {
             response.end(text);
           }, next);
@@ -76,6 +103,9 @@ it("draws a new answer in place for a drawing that listens, and starts again for
       });
     },
   });
+
+it("draws a new answer in place for a drawing that listens, and starts again for one that does not", async () => {
+  const vite = await served();
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch();
@@ -103,10 +133,77 @@ it("draws a new answer in place for a drawing that listens, and starts again for
 
     await page.goto(`${vite.origin}/pages/does-not`);
     await expect.poll(() => drawn(page)).toBe('[1,"a",false,0,"0.5"]');
+    await expect.poll(() => settled(page)).toBe("passed");
+    // What an export would read in the moment the new, empty document stands
+    // in the frame: a late answer, then anything else that starts it again.
+    await page.evaluate(() => {
+      const outer = document.querySelector("iframe");
+      const seen: unknown[] = [];
+      Reflect.set(window, "seen", seen);
+      new MutationObserver((changes) => {
+        if (changes.some(({ addedNodes }) => addedNodes.length > 0))
+          seen.push(outer?.getAttribute("data-custom-settled"));
+      }).observe(outer?.contentDocument?.body ?? document, { childList: true });
+    });
+    const seen = () =>
+      page.evaluate((): unknown => Reflect.get(window, "seen"));
     await next(page, { n: 3 });
     await expect.poll(() => drawn(page)).toBe('[3,"a",false,0,"0.5"]');
+    await expect.poll(() => settled(page)).toBe("passed");
+    expect(await seen()).toEqual(["pending"]);
+    await next(page, { actions: [] });
+    await expect.poll(seen).toEqual(["pending", "pending"]);
+    await expect.poll(() => settled(page)).toBe("passed");
   } finally {
     await browser?.close();
     await vite.close();
   }
 }, 60_000);
+
+it("shows an error where a later answer cannot be drawn, tells an export, and draws the next one", async () => {
+  const vite = await served();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    const alert = page.getByRole("alert");
+    for (const fault of Object.keys(FAULTS)) {
+      await page.goto(`${vite.origin}/pages/${fault}`);
+      await expect.poll(() => drawn(page), { message: fault }).toBe("1");
+      await expect.poll(() => settled(page)).toBe("passed");
+      await next(page, { n: 2 });
+      await alert.waitFor();
+      expect(await page.locator("iframe").first().isVisible()).toBe(false);
+      expect(await settled(page)).toBe("failed");
+      // The other listener was called all the same.
+      expect(await drawn(page, "other")).toBe("2");
+      await next(page, { n: 3 });
+      await expect.poll(() => drawn(page), { message: fault }).toBe("3");
+      await alert.waitFor({ state: "detached" });
+      await expect.poll(() => settled(page)).toBe("passed");
+    }
+    // A fault long after an update, as in a click, takes nothing off the screen.
+    await next(page, { n: 4 });
+    await expect.poll(() => drawn(page)).toBe("4");
+    await page.waitForTimeout(1700);
+    await page
+      .frameLocator("iframe")
+      .frameLocator("iframe")
+      .locator("body")
+      .evaluate(() => {
+        setTimeout(() => {
+          throw new Error("late");
+        });
+      });
+    await expect.poll(() => settled(page)).toBe("failed");
+    expect(await alert.count()).toBe(0);
+    expect(await page.locator("iframe").first().isVisible()).toBe(true);
+    // The next answer starts it again, so an export passes once more.
+    await next(page, { n: 5 });
+    await expect.poll(() => drawn(page)).toBe("5");
+    await expect.poll(() => settled(page)).toBe("passed");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 90_000);

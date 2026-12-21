@@ -205,20 +205,27 @@ export function CustomFrame({
     }
     settle("pending");
     // A frame later, so a fit asked at the window's end has landed.
-    settling.current = window.setTimeout(() => {
+    const turn = window.setTimeout(() => {
       requestAnimationFrame(() => {
-        settle("passed");
+        // Unless it failed or started again in that frame.
+        if (settling.current === turn) settle("passed");
       });
     }, FIT_SETTLES_MS + 100);
+    settling.current = turn;
   }, [fits, settle]);
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
     const line = stream.current;
     if (line === undefined || line.current === update) return;
-    if (!line.send(update)) setGeneration((count) => count + 1);
+    if (!line.send(update)) {
+      // It starts again on an empty frame, which an export must wait for.
+      settle("pending");
+      setGeneration((count) => count + 1);
+      return;
+    }
     // It draws the new answer in place, and may fit to it.
-    else if (settling.current !== undefined) settleFitted();
-  }, [update, settleFitted]);
+    if (settling.current !== undefined) settleFitted();
+  }, [update, settle, settleFitted]);
   const drawnChoices = useMemo(
     () => ({ choose, fit: fixed ? undefined : setFitted }),
     [choose, fixed],
@@ -244,6 +251,8 @@ export function CustomFrame({
     const now = latest.current;
     const line = new DrawingStream(now);
     stream.current = line;
+    // Whatever started it again, the frame is empty until it reports.
+    settle("pending");
     mounted.current = mountReport(
       body,
       definition,
@@ -280,8 +289,12 @@ export function CustomFrame({
           ],
         }),
         onFailure() {
-          // A fault after the block has drawn leaves the drawing standing.
-          if (!drawn) setError(new Error("Custom block script failed"));
+          // What failed is not trusted with the next answer: it starts again.
+          line.listening = false;
+          // A fault after the block has drawn leaves the drawing standing,
+          // unless what stands is an older answer under a newer choice.
+          if (!drawn || line.stale)
+            setError(new Error("Custom block script failed"));
         },
         onSettled(state) {
           // The window to fit opens when it first draws, as the export waits.

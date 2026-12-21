@@ -1163,6 +1163,24 @@ function SplitTable({
               )
             : null,
         );
+  /** What to know of an open row's parts, under the row or beside a drawing. */
+  const partsWarning = ({
+    note,
+    kind,
+  }: Extract<PartLine, { note: string }>) => (
+    <p
+      key={note}
+      data-parts-note={kind}
+      className={
+        kind === "gap"
+          ? "flex items-center gap-1.5 text-meta font-semibold text-ink"
+          : "text-meta text-ink-secondary"
+      }
+    >
+      {kind === "gap" && <TriangleAlert size={14} aria-hidden="true" />}
+      {note}
+    </p>
+  );
   const partsOf = (row: TableRow): ReactNode =>
     partLines(row)?.map((line) =>
       "part" in line ? (
@@ -1202,19 +1220,7 @@ function SplitTable({
               {line.note}
             </p>
           ) : (
-            <p
-              data-parts-note={line.kind}
-              className={
-                line.kind === "gap"
-                  ? "flex items-center gap-1.5 text-meta font-semibold text-ink"
-                  : "text-meta text-ink-secondary"
-              }
-            >
-              {line.kind === "gap" && (
-                <TriangleAlert size={14} aria-hidden="true" />
-              )}
-              {line.note}
-            </p>
+            partsWarning(line)
           )}
         </DataNote>
       ),
@@ -1234,23 +1240,25 @@ function SplitTable({
               ? (readParts.parts.get(partsKey(row, key)) ?? [])
               : undefined,
         };
+  // A drawing has every row, not only the table's first page.
+  const listed = script === undefined ? shown : byRecord;
   // Nobody opens a row on paper, so a file says which parts it leaves out.
   const said =
     breakdown === undefined || (preview === undefined && print === null && !pdf)
       ? undefined
       : partsText.left(partWords, {
-          closed: shown.filter((row) => !isOpen(row)).length,
-          shown: shown.length,
+          closed: listed.filter((row) => !isOpen(row)).length,
+          shown: listed.length,
           missing: allOpen
             ? 0
             : opened.named.filter(
-                (name) => !shown.some((row) => text(row[key]) === name),
+                (name) => !listed.some((row) => text(row[key]) === name),
               ).length,
         });
   // The screen reads the page again after a publish; a file cannot, so it says so.
   const leftOut =
     [
-      preview !== undefined && readParts?.moved === true && shown.some(isOpen)
+      preview !== undefined && readParts?.moved === true && listed.some(isOpen)
         ? partsText.moved()
         : undefined,
       said,
@@ -1297,6 +1305,30 @@ function SplitTable({
       )}
     </p>
   );
+  // What the table says under an open row stands beside the drawing: a line
+  // about one row's numbers names the row, and one said of several stands once.
+  const drawnWarnings =
+    script === undefined
+      ? []
+      : [
+          ...new Map(
+            listed.flatMap((row) =>
+              (partLines(row) ?? []).flatMap((line) => {
+                if (
+                  "part" in line ||
+                  line.kind === "state" ||
+                  line.kind === "more"
+                )
+                  return [];
+                const note =
+                  line.kind === "gap"
+                    ? `${rowName(row)}: ${line.note}`
+                    : line.note;
+                return [[note, { ...line, note }] as const];
+              }),
+            ),
+          ).values(),
+        ].map(partsWarning);
   // Rows opened while their parts are read again have none yet: they are
   // left out of `parts` until the read is in, never drawn as having none.
   const partsPending =
@@ -1661,6 +1693,7 @@ function SplitTable({
               {partsState}
             </p>
           )}
+          {drawnWarnings}
           {leftOut !== undefined && (
             <p className="text-meta text-ink-secondary" data-parts-left>
               {leftOut}
@@ -1915,6 +1948,7 @@ function SplitTable({
             )}
           </div>
           {partsNote}
+          {drawnWarnings}
           {leftOut !== undefined && (
             <p className="text-meta text-ink-secondary" data-parts-left>
               {leftOut}

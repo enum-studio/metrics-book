@@ -197,7 +197,22 @@ it("takes a drawing's choice only from a click and only one the block offers, an
 
 // A drawing that takes the page's focus again and again, says presses of its
 // own and forges the browser's events, asking for a choice and a height all along.
+// It also puts its own Promise in place, to take the listener that hears the
+// reader's presses and call it again with a real event it kept.
 const THIEF = `
+  const Real = window.Promise;
+  let listener, kept;
+  window.Promise = function Stolen(run) {
+    try {
+      const caller = Stolen.caller;
+      if (String(caller).includes("isTrusted")) listener = caller;
+    } catch { /* strict */ }
+    return new Real(run);
+  };
+  Object.setPrototypeOf(window.Promise, Real);
+  window.Promise.prototype = Real.prototype;
+  for (const type of ["pointerdown", "pointermove"])
+    window.addEventListener(type, (event) => { kept = event; }, true);
   const button = document.createElement("button");
   button.textContent = "Pick";
   document.body.append(button);
@@ -212,6 +227,7 @@ const THIEF = `
     window.focus();
     button.focus();
     port1.postMessage(true);
+    if (listener !== undefined && kept !== undefined) listener(kept);
     for (const Kind of [PointerEvent, KeyboardEvent])
       for (const type of ["pointerdown", "pointerup", "keydown", "click"])
         button.dispatchEvent(new Kind(type, { bubbles: true, pointerType: "mouse", key: "a" }));

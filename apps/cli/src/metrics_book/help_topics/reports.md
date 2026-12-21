@@ -182,7 +182,9 @@ control, a Total or a CSV button.
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.
 - With `breakdown`, `parts` holds the parts of each open row by its key, and
-  `partsBy` the field they are split by.
+  `partsBy` the field they are split by. Where the parts of an open row
+  overlap, do not add up or cannot be checked, the table says so beside the
+  drawing.
 - `Anfra.block.chosen` holds the reader's choices: `split`, `segment`, `sort`,
   `direction`, `open`, `openAll` (`"true"` or `"false"`) and `search`, where
   the table offers them. `Anfra.block.choices` lists the values each takes.
@@ -201,7 +203,9 @@ control, a Total or a CSV button.
   `filters` and `inputs`, in the same
   document, so nothing reloads and the page does not move. Draw once at load,
   then pass the same function: `draw(Anfra.block); mb.onData(draw)`. A script
-  that does not listen is started again for each answer, as before.
+  that does not listen is started again for each answer, as before. Where
+  `draw` throws, or the promise it returns rejects, an error stands in place
+  of the drawing, an export fails, and the next answer starts the script again.
 - `Anfra.block.pending` is true while a newer answer is read; `data` is still
   the last one, whole, with the `filters` and `inputs` it was read under, while
   `chosen` is already what the reader chose. It is also true while the table's
