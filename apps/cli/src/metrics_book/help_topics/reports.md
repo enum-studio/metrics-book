@@ -213,8 +213,11 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   drawing, as the table's own button would: `mb.choose("split",
   "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
   `mb.choose("sort", "net_sales")`. Each click, tap or key in the drawing makes at most one
-  choice, within a few seconds. Once the reader presses anything else on the
-  page, the drawing makes none until they press in it again. The table
+  choice, within a few seconds. A key counts once the reader has clicked in the
+  drawing or moved into it with Tab, never where the script took the focus itself:
+  Tab stops beside the drawing first, and the next Tab goes in. Once the reader
+  presses or moves to anything else on the page, the drawing makes none until
+  they press in it or Tab into it again. The table
   writes the address and draws again with the new answer. A name or value the table does not offer is
   refused with the ones it does.
 - `mb.onData(draw)` draws each later answer, choice or filter in place: the

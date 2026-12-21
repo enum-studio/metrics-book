@@ -1339,6 +1339,13 @@ file and grants no read or write operation.
   access decision. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
+  `block.choose` and, once a drawing has settled, `block.fit` need more than the
+  activation: the reader's latest press must be in that drawing. The plugin's own
+  code in the frame, which runs before the script, tells the host each trusted
+  press on a port the script never holds. A key counts only after a pointer press
+  in the drawing or a Tab the host heard on its own stop beside the frame, so a
+  script that takes the focus gets nothing from what the reader types on the page
+  (`pages/blocks/custom/choose_security_test.ts`).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

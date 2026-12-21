@@ -498,11 +498,22 @@ notes each press on the page itself, and the plugin's own code in the frame,
 which runs before the script, counts the browser's trusted presses there and
 tells them on a message port only it holds. The latest press on the page decides:
 one on the page or in another drawing ends this drawing's turn. A finger that
-scrolls and a Tab that passes through count for nothing. A drawing that reloads
+scrolls and a Tab that passes through count for nothing.
+A key counts only in a drawing the reader entered, by a pointer press in it or by
+moving into it with Tab or Shift+Tab. Decided 21 December 2026: before, a drawing
+that kept taking the focus heard a key typed in the page's search and got a
+choice from it. A press on the page, the focus landing on the page or a pointer
+press in another drawing ends it. No browser event tells the page that Tab moved
+into a frame rather than that a script took the focus. So a drawing that offers
+choices has a stop of the page's own on each side: a reader who Tabs reaches the
+stop, sees its ring around the drawing, and the next Tab goes in. The host hears
+that Tab on the stop itself, where no drawing can put the focus. It costs a
+keyboard reader two more stops for each such drawing. A drawing that offers no
+choice has no stops, so a key in it lets it fit only after a pointer press. A drawing that reloads
 its own document loses its port, and with it its choices. A click made by
 assistive technology without a pointer or key makes no choice in the drawing; the table's own
 controls around it do. This stops being right when browsers tell a page which
-frame a gesture was in.
+frame a gesture was in, or how the focus came into one.
 
 The first window opens when the frame says it
 has drawn, which a script can say itself: within a minute of the start it can

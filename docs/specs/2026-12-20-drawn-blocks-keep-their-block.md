@@ -93,7 +93,8 @@ Three things follow:
   the metric). The host checks the value against what the block offers, writes
   the address and reads again; the script is drawn again with the new answer.
   It needs a press in the drawing, the reader's latest on the page, and one
-  press makes one choice.
+  press makes one choice. A key is a press only once the reader clicked in the
+  drawing or moved into it with Tab.
 - `mb.fit()`: the frame takes the height of the drawing's document, between
   160 and 2000 px. See Sizing.
 - `data.withheld`: the columns or series withheld from this reader, so a

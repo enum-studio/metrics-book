@@ -70,6 +70,12 @@ export function scriptInputs(inputs: BlockProps["inputs"]) {
  * the page, as each press takes the turn from every other drawing.
  */
 let latest: { drawing: object; used: boolean } | undefined;
+/**
+ * The drawing the reader is in: they pressed the pointer in it, or moved into it
+ * with Tab. A script can take the focus, and with it the keys meant for the page,
+ * so only here is a key in a drawing a press. One for the page, as `latest` is.
+ */
+let entered: object | undefined;
 const PRESSES = "block:presses";
 
 /**
@@ -78,8 +84,14 @@ const PRESSES = "block:presses";
  * the frame's own channel, so the plugin's code in the frame, which runs before
  * the script, counts the browser's own events and tells them on a port the
  * script never holds. Only the first port counts, as that code is the first to run.
+ *
+ * No event tells the page that Tab moved into a frame rather than that a script
+ * took the focus, so `stops` puts a stop of the page's own on each side of the
+ * drawing: from the one before it Tab can only go in, and from the one after it
+ * Shift+Tab can. The key is heard on the stop, where no drawing can put the focus.
  */
 function hearPresses(drawing: object, frame: HTMLIFrameElement) {
+  const edges: { stop: HTMLElement; back: boolean }[] = [];
   const view = frame.ownerDocument.defaultView ?? window;
   let port: MessagePort | undefined;
   const take = (event: MessageEvent<{ type?: unknown } | null>) => {
@@ -92,26 +104,71 @@ function hearPresses(drawing: object, frame: HTMLIFrameElement) {
     )
       return;
     port = given;
-    port.onmessage = () => {
-      latest = { drawing, used: false };
+    port.onmessage = ({ data: pointer }: MessageEvent<boolean>) => {
+      if (pointer) entered = drawing;
+      latest = entered === drawing ? { drawing, used: false } : undefined;
       given.postMessage(true);
     };
   };
-  const onPage = () => {
+  const onPage = (event: Event) => {
     latest = undefined;
+    // Moving in is no press yet: the next key in the drawing is.
+    entered =
+      event instanceof view.KeyboardEvent &&
+      event.isTrusted &&
+      event.key === "Tab" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      edges.some(
+        ({ stop, back }) => event.target === stop && event.shiftKey === back,
+      )
+        ? drawing
+        : undefined;
+  };
+  // The focus landing on the page ends it too, as when Tab leaves the drawing.
+  const onFocus = () => {
+    entered = undefined;
   };
   view.addEventListener("message", take);
   const pages = new Set([window, view]);
-  for (const page of pages)
+  for (const page of pages) {
     for (const press of ["pointerdown", "keydown"])
       page.addEventListener(press, onPage, true);
-  return () => {
+    page.addEventListener("focusin", onFocus, true);
+  }
+  /** Lets a reader Tab into the drawing; put there once it offers a choice. */
+  const stops = () => {
+    if (edges.length > 0) return;
+    for (const back of [false, true]) {
+      const stop = frame.ownerDocument.createElement("div");
+      stop.tabIndex = 0;
+      stop.setAttribute("role", "group");
+      stop.setAttribute(
+        "aria-label",
+        back
+          ? "End of the drawing. Press Shift and Tab to go back into it."
+          : "Drawing. Press Tab to use it with the keyboard.",
+      );
+      // Over the drawing, so its focus ring is drawn around it; it takes no
+      // room and no click.
+      stop.style.cssText =
+        "position:absolute;inset:0;pointer-events:none;outline-offset:-2px";
+      if (back) frame.after(stop);
+      else frame.before(stop);
+      edges.push({ stop, back });
+    }
+  };
+  const deaf = () => {
     port?.close();
     view.removeEventListener("message", take);
-    for (const page of pages)
+    for (const page of pages) {
       for (const press of ["pointerdown", "keydown"])
         page.removeEventListener(press, onPage, true);
+      page.removeEventListener("focusin", onFocus, true);
+    }
+    for (const { stop } of edges) stop.remove();
   };
+  return { stops, deaf };
 }
 
 export function blockPlugin(
@@ -187,9 +244,15 @@ export function blockPlugin(
         undrawn: (value: unknown) => (value === true ? true : undefined),
       },
       mount(context) {
-        const deaf = hearPresses(drawing, context.frame);
+        const { stops, deaf } = hearPresses(drawing, context.frame);
+        const offer = () => {
+          if (choose !== undefined && Object.keys(offeredNow()).length > 0)
+            stops();
+        };
+        offer();
         const detach = stream?.attach((update) => {
           context.emit("block.data", update);
+          offer();
         });
         // The SDK takes an event only from this drawing's own frame, and the
         // script there may say this itself: it puts its own block's controls
@@ -330,15 +393,17 @@ export function blockPlugin(
         const told = [];
         port1.onmessage = () => { told.shift()?.(); };
         // What the browser counts as a gesture: a mouse pressed, a finger or
-        // pen lifted without scrolling, or a key. Tab only passes through.
+        // pen lifted without scrolling, or a key. Tab only passes through, as
+        // does the Shift held with it. The host is told which of the two it was,
+        // as a key counts only from a reader who is in the drawing.
         const on = (type, counts) => context.window.addEventListener(type, event => {
           if (event.isTrusted !== true || !counts(event)) return;
           heard = new Promise(resolve => { told.push(resolve); });
-          tell(true);
+          tell(type !== "keydown");
         }, true);
         on("pointerdown", event => pointer(event) === "mouse");
         on("pointerup", event => pointer(event) !== "mouse");
-        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab");
+        on("keydown", event => !repeat(event) && key(event) !== "Escape" && key(event) !== "Tab" && key(event) !== "Shift");
         context.window.parent.postMessage({type: "${PRESSES}"}, "*", [port2]);
       }
       const choose = async (name, value) => { await heard; return context.call("block.choose", {name, value}); };

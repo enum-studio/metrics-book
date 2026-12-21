@@ -352,3 +352,257 @@ it("gives a drawing that keeps taking the focus nothing for a press elsewhere on
     await vite.close();
   }
 }, 90_000);
+
+// Says what came of each choice and height it asks for, from its button and
+// from any other key it hears. The test takes the focus for it, as its script
+// could: Playwright's calls carry a user gesture, so the browser never refuses.
+const ASKING = `
+  const answers = [];
+  const ask = async () => {
+    const got = [];
+    for (const call of [() => mb.choose("split", "orders.campaign"), () => mb.fit(300)])
+      try { await call(); got.push("taken"); } catch { got.push("refused"); }
+    answers.push(got.join(" "));
+    document.body.dataset.answers = JSON.stringify(answers);
+  };
+  document.body.dataset.answers = "[]";
+  const button = document.createElement("button");
+  button.textContent = "Pick";
+  button.onclick = () => { void ask(); };
+  document.body.append(button);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "a" || event.key === "ArrowDown") void ask();
+  });
+  window.addEventListener("message", (event) => { if (event.data === "ask") void ask(); });
+  // Told to cling, it takes the focus back when the reader leaves it.
+  window.addEventListener("blur", () => {
+    if (document.body.dataset.clings !== "yes") return;
+    document.body.dataset.clings = "done";
+    window.focus();
+    button.focus();
+  });
+`;
+
+it("counts a key only in a drawing the reader pressed in or moved into with Tab, never where a script took the focus", async () => {
+  const vite = await startTestVite({
+    name: "enter-test",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const url = request.url ?? "";
+        if (url === "/drawing") {
+          response.setHeader("content-type", "text/html");
+          response.end("<!doctype html><title>Report</title>");
+        } else if (url.startsWith("/pages/")) {
+          response.setHeader("content-type", "text/html");
+          const html = `<!doctype html><body><input id="search"><div id="root"></div><script type="module">
+        import {createElement as h} from "react";
+        import {createRoot} from "react-dom/client";
+        import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
+        import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
+        import {PreviewFrame} from "/src/pages/preview-context.ts";
+        window.picked = [];
+        const fixed = {
+          script: ${JSON.stringify(ASKING)}, data: [], datasets: {}, actions: [],
+          brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
+          filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
+          choices: {split: {options: [{value: "orders.campaign", label: "Campaign"}]}},
+        };
+        const drawing = (id) => h("div", {id}, h(CustomFrame, {...fixed, choose: () => { window.picked.push(id); return undefined; }}));
+        const root = createRootRoute();
+        const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h("div", null, drawing("first"), drawing("second"),
+          h("button", {id: "after"}, "After"),
+          h("div", {id: "plain"}, h(CustomFrame, {...fixed, choices: {}})))});
+        createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+      </script>`;
+          void server.transformIndexHtml(url, html).then((html) => {
+            response.end(html);
+          }, next);
+        } else next();
+      });
+    },
+  });
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(`${vite.origin}/pages/sales/overview`);
+    type Id = "first" | "second";
+    const body = (id: Id) =>
+      page.frameLocator(`#${id} iframe`).frameLocator("iframe").locator("body");
+    const seen: Record<Id, string[]> = { first: [], second: [] };
+    /** The next answer to a drawing's choice and height, in turn. */
+    const next = async (id: Id, answer: "taken" | "refused") => {
+      seen[id].push(`${answer} ${answer}`);
+      await expect
+        .poll(async (): Promise<unknown> =>
+          JSON.parse((await body(id).getAttribute("data-answers")) ?? "[]"),
+        )
+        .toEqual(seen[id]);
+    };
+    const picked = () =>
+      page.evaluate((): unknown => Reflect.get(window, "picked"));
+    const keys = async (...pressed: string[]) => {
+      for (const key of pressed) await page.keyboard.press(key);
+    };
+    /** Where the focus is: a drawing's button, a stop beside it, or the page. */
+    const focus = async () => {
+      for (const id of ["first", "second"] as const)
+        if (
+          await body(id).evaluate(
+            () =>
+              document.hasFocus() &&
+              document.activeElement?.tagName === "BUTTON",
+          )
+        )
+          return id;
+      return page.evaluate(() => {
+        const at = document.activeElement;
+        return at instanceof HTMLIFrameElement
+          ? (at.contentDocument?.activeElement?.getAttribute("aria-label") ??
+              "")
+          : (at?.id ?? "");
+      });
+    };
+    /** The drawing's script takes the focus. */
+    const steal = async (id: Id) => {
+      await body(id).evaluate(() => {
+        window.focus();
+        document.querySelector("button")?.focus();
+      });
+      await expect.poll(focus).toBe(id);
+    };
+    const IN = "Drawing. Press Tab to use it with the keyboard.";
+    const BACK = "End of the drawing. Press Shift and Tab to go back into it.";
+    for (const id of ["first", "second"] as const)
+      await expect
+        .poll(() =>
+          page.locator(`#${id} iframe`).getAttribute("data-custom-settled"),
+        )
+        .toBe("passed");
+    // Once the window to fit has closed, so only a press lets it fit.
+    await page.waitForTimeout(1700);
+
+    // A drawing that offers no choice adds nothing to Tab through.
+    expect(
+      await page.frameLocator("#plain iframe").locator("[tabindex]").count(),
+    ).toBe(0);
+
+    // Keys meant for the search, which the drawing hears instead.
+    await page.locator("#search").click();
+    for (const key of ["a", "Enter", "Space", "ArrowDown"]) {
+      await page.locator("#search").focus();
+      await steal("first");
+      await keys(key);
+      await next("first", "refused");
+    }
+    // The reader's Tab goes to a stop beside a drawing, and a drawing takes the
+    // focus from there: the one beside it, then another.
+    await page.locator("#after").focus();
+    await keys("Shift+Tab");
+    await expect.poll(focus).toBe(BACK);
+    await steal("second");
+    await keys("Enter");
+    await next("second", "refused");
+    await page.locator("#search").focus();
+    await keys("Tab");
+    await expect.poll(focus).toBe(IN);
+    await steal("second");
+    await keys("a");
+    await next("second", "refused");
+    expect(await picked()).toEqual([]);
+
+    // The reader moves into the first drawing: moving is no press, each key is one.
+    await page.locator("#search").focus();
+    await keys("Tab", "Tab");
+    await expect.poll(focus).toBe("first");
+    await body("first").evaluate(() => {
+      window.postMessage("ask", "*");
+    });
+    await next("first", "refused");
+    for (const key of ["Enter", "Space", "ArrowDown"]) {
+      await keys(key);
+      await next("first", "taken");
+    }
+    expect(await picked()).toEqual(["first", "first", "first"]);
+
+    // On to the second one, where a key the first takes is not its own.
+    await keys("Tab");
+    await expect.poll(focus).toBe(BACK);
+    await keys("Tab");
+    await expect.poll(focus).toBe(IN);
+    await keys("Tab");
+    await expect.poll(focus).toBe("second");
+    await keys("Enter");
+    await next("second", "taken");
+    await steal("first");
+    await keys("Enter");
+    await next("first", "refused");
+    // Back into the first one with Shift and Tab.
+    await page.locator("#after").focus();
+    await keys("Shift+Tab", "Shift+Tab");
+    await expect.poll(focus).toBe("second");
+    await keys("Shift+Tab");
+    await expect.poll(focus).toBe(IN);
+    await keys("Shift+Tab");
+    await expect.poll(focus).toBe(BACK);
+    await keys("Shift+Tab");
+    await expect.poll(focus).toBe("first");
+    await keys("Enter");
+    await next("first", "taken");
+
+    // A drawing that takes the focus back as the reader's Tab leaves it.
+    await body("first").evaluate((element) => {
+      element.dataset.clings = "yes";
+    });
+    await keys("Tab");
+    await expect
+      .poll(() => body("first").getAttribute("data-clings"))
+      .toBe("done");
+    await expect.poll(focus).toBe("first");
+    await keys("Enter");
+    await next("first", "refused");
+
+    // A press of the pointer in a drawing enters it too, until one elsewhere.
+    await body("second").getByRole("button", { name: "Pick" }).click();
+    await next("second", "taken");
+    await keys("Enter");
+    await next("second", "taken");
+    await page.locator("#search").click();
+    await steal("second");
+    await keys("Enter");
+    await next("second", "refused");
+
+    // A drawing may hand the focus to the frame around it, but not to the stop
+    // the reader was on before.
+    await page.locator("#search").focus();
+    await keys("Tab");
+    await expect.poll(focus).toBe(IN);
+    await page.locator("#search").click();
+    await body("first").evaluate(() => {
+      window.parent.focus();
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.activeElement?.closest("#first") instanceof Element,
+        ),
+      )
+      .toBe(true);
+    await keys("Tab");
+    await steal("first");
+    await keys("Enter");
+    await next("first", "refused");
+    expect(await picked()).toEqual([
+      "first",
+      "first",
+      "first",
+      "second",
+      "first",
+      "second",
+      "second",
+    ]);
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 90_000);
