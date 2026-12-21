@@ -33,6 +33,7 @@ import {
   heatStrength,
   HOT_LAYER,
   imagesInUse,
+  keepsLand,
   MOST_PILLS,
   nameBox,
   PILL_LAYER,
@@ -568,9 +569,17 @@ export default function CityMap({
   useEffect(() => {
     map?.getCanvas().setAttribute("aria-label", label);
   }, [map, label]);
-  // A list that opens or folds covers or frees land; the streets stay put.
+  // A list that opens or folds covers or frees land; the streets stay put,
+  // but under a list that rises on a phone the land in view does.
+  const room = useRef(padding);
   useEffect(() => {
     if (map === null) return;
+    const was = room.current;
+    room.current = padding;
+    if (was !== padding && keepsLand(was, padding)) {
+      map.fitBounds(boxOf(shownBounds(map, was)), { padding, duration: 0 });
+      return;
+    }
     const { clientWidth: width, clientHeight: height } = map.getContainer();
     const { top, right, bottom, left } = padding;
     map.jumpTo({

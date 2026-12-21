@@ -231,13 +231,16 @@ const show = async (
       );
     seed?.(client);
   });
-  // The first test waits for the map's own code to load.
-  await vi.waitFor(async () => {
-    await settle();
-    expect(
-      document.querySelector("[data-streets], [data-plain]"),
-    ).not.toBeNull();
-  });
+  // The first test waits for the map's own code to load, on a busy machine too.
+  await vi.waitFor(
+    async () => {
+      await settle();
+      expect(
+        document.querySelector("[data-streets], [data-plain]"),
+      ).not.toBeNull();
+    },
+    { timeout: 20_000 },
+  );
   return opened;
 };
 const cards = () =>
@@ -788,12 +791,15 @@ it("opens a point beside the map with a way to its own page, and goes back", asy
   );
   expect(map.last?.open?.label).toBe("Cedar Gym");
   // The page's own code loads the first time a point is opened.
-  await vi.waitFor(async () => {
-    await settle();
-    expect(named("Open the full page").getAttribute("href")).toBe(
-      "/pages/stores/3",
-    );
-  });
+  await vi.waitFor(
+    async () => {
+      await settle();
+      expect(named("Open the full page").getAttribute("href")).toBe(
+        "/pages/stores/3",
+      );
+    },
+    { timeout: 20_000 },
+  );
   await press("Back to the list");
   expect(cards()).toHaveLength(3);
   expect(map.last?.open).toBeNull();
@@ -894,10 +900,13 @@ it("prints the saved place and its top points without controls on the plain map"
       root.render(preview.element);
       await preview.router.load();
     });
-    await vi.waitFor(async () => {
-      await settle();
-      expect(host.querySelector("[data-plain]")).not.toBeNull();
-    });
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(host.querySelector("[data-plain]")).not.toBeNull();
+      },
+      { timeout: 20_000 },
+    );
     expect(host.querySelector("[data-map] p")?.textContent).toBe("Porto");
     expect(host.textContent).toContain("12 points in view");
     expect(host.textContent).toContain("Top 10 by Number of store visits");

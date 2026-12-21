@@ -7,6 +7,7 @@ import {
   HEAT_POINTS,
   heatSource,
   heatStrength,
+  keepsLand,
   pointSource,
   MOST_PILLS,
   pilledPoints,
@@ -210,4 +211,12 @@ it("fills the disc with the pictogram of a point's type", () => {
   const [disc] = discs([{ ...point(1, 1, 5), category: "gym" }], true);
   expect(disc?.[0]).not.toBe("");
   expect(disc?.[1]).toBe(10);
+});
+
+it("keeps the land in view under a list that rises, and the streets beside one that folds", () => {
+  const room = { top: 60, right: 64, bottom: 110, left: 20 };
+  expect(keepsLand(room, { ...room, bottom: 430 })).toBe(true);
+  expect(keepsLand({ ...room, bottom: 430 }, room)).toBe(true);
+  expect(keepsLand(room, { ...room, left: 424 })).toBe(false);
+  expect(keepsLand(room, { ...room, top: 110 })).toBe(false);
 });

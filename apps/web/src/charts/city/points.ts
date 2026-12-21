@@ -13,6 +13,18 @@ import {
   valueRange,
 } from "../map-layout";
 import { textFont } from "./basemap";
+
+/** The room a map leaves free for land, in px from each side. */
+type Room = { top: number; right: number; bottom: number; left: number };
+
+/**
+ * Whether a change of room keeps the land in view, smaller, rather than the
+ * streets where they are: a list that rises from below on a phone covers most
+ * of the map, and the list holds what is in view. A list that folds beside the
+ * map, or a row of choices that wraps, leaves the streets as they are.
+ */
+export const keepsLand = (before: Room, after: Room) =>
+  before.bottom !== after.bottom;
 import {
   BLACK,
   faded,
