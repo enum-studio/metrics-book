@@ -54,9 +54,10 @@ describe("the CSV a block writes", () => {
 });
 
 describe("the CSV of a drawing", () => {
-  it("is the file a drawn table already holds", () => {
+  it("is the file a drawn map already holds, and none where the block has its own", () => {
     const csv = "/api/v1/query-results/1.csv";
-    expect(drawnCsv("table", { csv })).toEqual({ href: csv });
+    // A drawn table keeps its own controls, its download among them.
+    expect(drawnCsv("table", { csv })).toBeNull();
     expect(drawnCsv("map", [{ csv }, { csv: "other" }])).toEqual({
       href: csv,
     });

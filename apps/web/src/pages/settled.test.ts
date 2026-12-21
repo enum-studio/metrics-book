@@ -48,6 +48,23 @@ it("waits for custom frame drawing and carries its failure", () => {
   }
 });
 
+it("waits for a block whose code still loads, which has no query and no frame", () => {
+  const client = new QueryClient();
+  client.setQueryData(["pages", "page", "overview"], { sections: [] });
+  const loading = document.createElement("p");
+  loading.setAttribute("data-loading", "");
+  document.body.append(loading);
+  try {
+    expect(pageSettled(client)).toBe("pending");
+    // One that is not rendered would not print.
+    loading.checkVisibility = () => false;
+    expect(pageSettled(client)).toBe("passed");
+  } finally {
+    loading.remove();
+    client.clear();
+  }
+});
+
 it("waits for the page read's last line, a stop line included", () => {
   const client = new QueryClient();
   client.setQueryData(["pages", "page", "overview"], { sections: [] });

@@ -52,6 +52,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
+- An export waits for a drawing whose code is still loading. A page with little else on it could fail with `preview_block_not_drawn`.
 
 ## 0.5.29 (2026-12-21)
 

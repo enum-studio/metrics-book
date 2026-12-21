@@ -808,6 +808,7 @@ it.each([false, true])(
     });
     expect(surroundings()).toEqual({
       ...ALONE,
+      text: "How to read it",
       controls: ["Download", "About this table", "View large"],
     });
     // It is given its answer as it was read, whatever the address holds of
