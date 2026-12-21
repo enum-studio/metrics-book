@@ -76,9 +76,12 @@ async function drawn(page: Page, count = 6) {
       .poll(async () => (await rowsDrawn(page)).length, { timeout: 90_000 })
       .toBe(count);
   } catch (error) {
+    const text = await page.locator("body").innerText();
     console.log(
       "page shows:",
-      (await page.locator("body").innerText()).slice(0, 800),
+      text.replaceAll("\n", " | ").slice(-700),
+      String(await page.locator("iframe").count()),
+      "frames",
     );
     throw error;
   }

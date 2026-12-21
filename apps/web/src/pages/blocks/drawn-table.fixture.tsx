@@ -244,6 +244,8 @@ const client = new QueryClient({
   },
 });
 seed(client);
+// A drawing's own fonts are read once; the sample shop names none.
+client.setQueryDefaults(["own-fonts"], { enabled: true });
 const router = createRouter({
   routeTree,
   context: { queryClient: client },
