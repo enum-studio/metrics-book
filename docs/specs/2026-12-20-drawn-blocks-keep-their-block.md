@@ -383,24 +383,38 @@ and dark, the guide's section for that block, and the contract tests.
 Contract 1.2 gives a drawn table everything around its marks. Tiles, trends and
 the rest get their data with less around it, and a `custom` block gets raw query
 answers and works out meaning, trust and states itself. The end state is one
-contract for all of them, for data a block reads itself too: **a block declares
-what it reads, what it takes as input and what it answers; the core does
-everything else; the script draws.** Each part below was tested on paper against
-ten blocks from different lines of work. A part only one of them needs stays
-out; the contract only grows, and a script that ignores a part works as before.
+contract for all of them: **a block names what it reads, what it takes as input
+and what it answers; the core does everything else; the script draws.** Each part
+below was tested on paper against ten blocks from different lines of work. A part
+only one of them needs stays out; the contract only grows, and a script that
+ignores a part works as before.
 
-### The eight parts
+**The rule: the contract never declares again what the semantic layer knows.** A
+block names metrics and dimensions. What is known about them follows, under the
+reader's own access, with no line in the page file. A key that repeats a
+definition does not go in; if the definition is missing, it is added to the
+definitions, once, and every block reads it.
 
-| Part | A drawing has today | Missing |
-|---|---|---|
-| 1 Data in a stated shape | table: columns and rows; others: block-specific `data`; `custom`: raw rows from its own queries | one declared `reads` per dataset: what a row is, its key, column roles, whether all rows came or how many were left out, source totals |
-| 2 Meaning | table columns: heading, name, unit, adds-up, direction, `mb.format`, `mb.meaning` | the same for every number of every read; value names, order, colours as data |
-| 3 What to compare with | table `change` on the comparison period | named companions of a number: last period, last year, plan, target, limit, a group's average or a chosen row |
-| 4 Trust | `withheld` (table); the page's `through` day | one `trust` object: through which day, unfinished period, few data points, estimated against actual, known gap, notes on dates |
-| 5 Choices | table: split, sort, open, search; trend: step | a selection that reaches other blocks |
-| 6 Inputs and answers | nothing | declared inputs, one pure calculation, named answers |
-| 7 Acting | `mb.action`, `mb.actions`, `mb.rows`, `mb.open` | who may do it known per row, before the button is drawn |
-| 8 Every place | light and dark, table Markdown | a text version of any drawing, and loading, empty, too little data, no access and failed drawn by the core |
+### The eight parts, in three columns
+
+| Part | a. Already defined: hand it over | b. Missing in the definitions | c. New in the contract |
+|---|---|---|---|
+| 1 Data in a stated shape | the rows behind a number (`mb metric rows`); a table's columns | | `reads`: shapes beyond rows, completeness, source totals |
+| 2 Meaning | description, short name, format, unit, rollup and direction tags (`numberKind`), value names, order and colours, breakdowns offered (`metric_values.yml`) | | |
+| 3 What to compare with | last period and last year; targets (budgets, goals, plan metrics); trees (`metric_tree.yml`) | | |
+| 4 Trust | how fresh and when a number is complete (`freshness_date`, `matures_after_days`, the page's `through`); withheld (policy tags) | when a number rests on too few data points; estimate against actual | |
+| 5 Choices | a table's split, sort, open, search; a trend's step | | one selection that reaches other blocks |
+| 6 Inputs and answers | | | declared inputs, one pure calculation, named answers |
+| 7 Acting | `mb.action`, `mb.actions`, `mb.rows`, `mb.open`; who may run which action | | "may I", per row, before the button is drawn |
+| 8 Every place | light and dark, table Markdown | | a text version of any drawing; loading, empty, too little data, no access and failed, drawn by the core |
+
+Column a is most of the eight parts. It is handing over what exists, so it is
+built first and costs the contract only the names it hands over (step 1 below,
+`mb.metric`). Column b is one setting per metric, in the definitions next to
+`grain` and `matures_after_days`, read by every block; its keys are named in
+their own change, not here. Only column c is new surface, and it is three things:
+shapes beyond rows, one selection reaching other blocks, and inputs with their
+calculation and answers.
 
 ### Ten blocks on paper
 
@@ -422,17 +436,18 @@ Dots mark the parts a block needs. "Still missing" is what no part gives it.
 
 Inside the parts, the counts decide:
 
-- **Shapes.** Every read is **rows with column roles**: a key, a `date` with its
-  step (a series, 4 blocks), a `span` from and to (2), a `cell` of row by column
-  (2). A tree, flows between things and places on a map are one block each, so
-  they are plain rows for the script (the map keeps its own block). `mb check`
+- **Shapes (c).** Every read is **rows with column roles**: a key, a `date` with
+  its step (a series, 4 blocks), a `span` from and to (2), a `cell` of row by
+  column (2). A tree, flows between things and places on a map are one block each,
+  so they are plain rows for the script (the map keeps its own block). `mb check`
   proves a role: unique keys, a regular step, a span that ends after it starts.
-- **Companions:** last period 8, limit 4, last year 4, plan or target 3, group
-  average or a chosen row 4. All stay. **Trust:** through-day 8, unfinished period
-  5, few points 4, estimated against actual 3, notes on dates 3, known gap 2. All
-  stay. **Acting:** open the rows 10, open a page 4, note 4, assign 2. A row's
-  "may I" stays (2). Undo (1) and a date answer (1) stay out.
-- **Inputs:** number, money and percent are one type with a `unit` (percent is
+- **Companions (a):** last period 8, limit 4, last year 4, plan or target 3, group
+  average or a chosen row 4. All stay, and every one but a chosen row is already
+  defined. **Trust:** through-day 8, unfinished period 5 (both defined: a), few
+  points 4 and estimated against actual 3 (b), notes on dates 3, known gap 2. All
+  stay. **Acting (a, and c for the row):** open the rows 10, open a page 4, note
+  4, assign 2. A row's "may I" stays (2). Undo (1) and a date answer (1) stay out.
+- **Inputs (c):** number, money and percent are one type with a `unit` (percent is
   stored as a fraction); `choice` (a switch is a choice of two); keyed inputs (one
   per market, channel, shift: 4); a start from a governed number (4); keys that
   must add to a total (3); the best over one input (3); the tipping point (4);
@@ -440,20 +455,28 @@ Inside the parts, the counts decide:
   asked for it, 0 of the ten: it keeps its list in the script until a second block
   needs one), the best over several inputs (1), a drag in the chart (1).
 
-### Order, by how many of the ten each step completes
+### Order: hand over what exists first, then the rest
 
-| Step | Adds | Blocks complete after it |
-|---|---|---|
-| 1 (1.3) | Declared `reads` with roles, completeness, source totals; meaning for every number; the core's states; a text version of the rows | none alone, all stand on it |
-| 2 (1.4) | Companions; the `trust` object | 4: ranking, work list, profile, why a number moved |
-| 3 (1.5) | A selection that reaches other blocks; "may I" per row | 5: and the journey |
-| 4 (1.6) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | 10 |
-| 5 (1.7) | Saved scenarios and what moved since; agents run the calculation | deepens the 5 that use inputs |
+| Step | Adds | Column | Blocks complete after it |
+|---|---|---|---|
+| 1 (1.3) | `mb.metric(name)`: meaning, format, unit, rollup, direction and adds-up for every drawn block, a `custom` block's own datasets by name under the reader's access; `mb.format`, `mb.meaning` and `mb.tone` then work everywhere | a | none alone: every script that formats a number itself can stop |
+| 2 (1.4) | Companions, targets and trees handed over by name; `through` and withheld for every block; rows behind a number | a | 4 if their rows come from the block's own queries: ranking, work list, profile, why a number moved |
+| 3 (1.5) | Few data points and estimate against actual: one setting per metric, then handed over | b | the same 4, now with their warnings |
+| 4 (1.6) | Declared `reads` with roles, completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and a text version | c | 5: and the journey |
+| 5 (1.7) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | c | 10 |
+| 6 (1.8) | Saved scenarios and what moved since; agents run the calculation | c | deepens the 5 that use inputs |
 
-**The smallest first step is step 1 without the text version:** `reads` on a
-`custom` block, answered as `Anfra.block.reads.<name>` in the shape of the
-table's `columns[]` (heading, `format`, `unit`, `adds_up`, `direction`, tags)
-plus `rows`, `complete`, `left_out` and `totals`. A block with no `reads` keeps its own queries, as today.
+**Step 1 is built** (the pull request that accompanies this section): no new line
+in a page file, a name the reader may not see answers `undefined`, a drawing may
+look up at most 100 names, and the formula, the AQL, owners and policy tags are
+never given. It needs a security review because it hands definitions into the
+frame.
+
+**The smallest first step of column c is `reads` on a `custom` block**, answered as
+`Anfra.block.reads.<name>` in the shape of the table's `columns[]` (heading,
+`format`, `unit`, `adds_up`, `direction`, tags) plus `rows`, `complete`,
+`left_out` and `totals`. Its columns carry their meaning from step 1, so `reads`
+repeats none of it. A block with no `reads` keeps its own queries, as today.
 
 ```yaml
 - custom:
@@ -469,7 +492,7 @@ plus `rows`, `complete`, `left_out` and `totals`. A block with no `reads` keeps 
 A drawn block never runs a query of its own, so the page's one planned read
 carries it, as the reader, with row rules, masks and the audit.
 
-### Part 6: inputs, one calculation, answers
+### Part 6 (column c): inputs, one calculation, answers
 
 A block declares its inputs, one pure calculation and its named answers; the core
 draws the fields and keeps what was typed, finds the best, the tipping point and
