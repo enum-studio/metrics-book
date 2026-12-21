@@ -6,10 +6,14 @@ import { gridValue, shortColumn } from "../../charts/compact-value";
 import { useDialogs } from "../../shell/dialog-test";
 import { pageQuery } from "../data";
 import { pageFilters } from "../filters";
-import { PreviewIdentity } from "../preview-context";
+import { HintsDrawn } from "../hint";
+import { RowsNumber } from "../../rows/number";
+import { RowsContext, type RowsTarget } from "../../rows/open";
+import { Presenting, PreviewIdentity } from "../preview-context";
 import { PdfLayout, PrintMode } from "../print-mode";
 import { close, openAt, PAGE, SHELL, TODAY } from "../test-open";
 import { Figure } from "./figure";
+import { pivotPartQuery } from "./pivot/data";
 import { tableQuery } from "./table/data";
 
 useDialogs();
@@ -37,6 +41,17 @@ it.each([
   expect(plain(gridValue(value, AED, BRAND))).toBe(expected);
 });
 
+// German has no short form below a million and Japanese none below ten thousand:
+// Intl then only rounds, and 678.000 reads as exact.
+it.each([
+  ["de-DE", 678_190, null],
+  ["de-DE", 9_034_000, "9,03 Mio. AED"],
+  ["ja-JP", 1_234, null],
+  ["ja-JP", 678_190, "AED 67.8\u4e07"],
+])("writes in %s %d as %s", (locale, value, expected) => {
+  expect(plain(gridValue(value, AED, { ...BRAND, locale }))).toBe(expected);
+});
+
 it.each([
   ["an amount", ["unit:money", "rollup:sum"], true],
   ["a distinct count", ["unit:count", "rollup:distinct"], true],
@@ -62,13 +77,33 @@ it("shortens a change without its sign, which its arrow says", () => {
   ).toBe("17K");
 });
 
-it("draws the short number on the page and the full one in every file", () => {
+it("says the full number and what a click does in one title", () => {
+  const target: RowsTarget = {
+    dataset: "shop",
+    metric: "sales",
+    label: "Sales",
+    filters: [],
+  };
+  const page = renderToStaticMarkup(
+    <HintsDrawn.Provider value={true}>
+      <RowsContext.Provider value={() => undefined}>
+        <RowsNumber target={target}>
+          <Figure full="9,025,535" short="9.03M" />
+        </RowsNumber>
+      </RowsContext.Provider>
+    </HintsDrawn.Provider>,
+  );
+  expect(page).toContain('<span title="9,025,535. See the rows">');
+});
+
+it("draws the short number on the page and the full one in every file and in Present", () => {
   const figure = <Figure full="9,025,535" short="9.03M" />;
   const page = renderToStaticMarkup(figure);
   expect(page).toContain('title="9,025,535"');
   expect(page).toContain('<span aria-hidden="true">9.03M</span>');
   const files: ReactNode[] = [
     <PreviewIdentity value="person">{figure}</PreviewIdentity>,
+    <Presenting value={true}>{figure}</Presenting>,
     <PdfLayout value={true}>{figure}</PdfLayout>,
     <PrintMode value={{ empty: new Set(), report: () => undefined }}>
       {figure}
@@ -169,4 +204,81 @@ it("shortens a table's cells, change and total, orders by the whole number and s
   const large = document.querySelector("dialog[data-side-sheet]");
   if (large === null) throw new Error("no large view");
   expect(rows(large, ".sr-only")).toEqual(whole);
+});
+
+it("shortens a pivot's money, its totals with it", async () => {
+  const pivot: { [key: string]: Json } = {
+    rows: "shop.region",
+    columns: "shop.channel",
+    metrics: [{ metric: "sales", dataset: "shop" }],
+    totals: true,
+  };
+  const filters = pageFilters(
+    SHELL.filters,
+    {},
+    { today: TODAY, weekStarts: "monday" },
+  );
+  const answers = {
+    cells: [
+      { r: "North", c: "Web", v: 1_234_567 },
+      { r: "North", c: "Store", v: "9870.5" },
+      { r: "South", c: "Web", v: 141 },
+    ],
+    rows: [
+      { r: "North", c: "", v: 1_244_437.5 },
+      { r: "South", c: "", v: 141 },
+    ],
+    columns: [
+      { r: "", c: "Web", v: 1_234_708 },
+      { r: "", c: "Store", v: "9870.5" },
+    ],
+    grand: [{ r: "", c: "", v: 1_244_578.5 }],
+  };
+  await openAt("/pages/sales/overview", (client) => {
+    client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      ...PAGE,
+      sections: [{ blocks: [{ pivot }] }],
+    });
+    for (const [part, cells] of Object.entries(answers))
+      client.setQueryData(
+        pivotPartQuery(
+          pivot,
+          0,
+          part as keyof typeof answers,
+          filters,
+          null,
+          "person:viewer",
+        ).queryKey,
+        {
+          cells,
+          partial: false,
+          capped: false,
+          truncated: false,
+          // The cells decide, and the totals follow them.
+          short: part === "cells",
+          limit: 5000,
+          date: null,
+          format: "#,##0",
+          csv: "/api/v1/query-results/result.csv",
+        },
+      );
+  });
+  const seen = (hidden: string) =>
+    [...document.querySelectorAll("[data-block=pivot] tbody tr")].map((row) => {
+      const copy = row.cloneNode(true) as Element;
+      for (const each of copy.querySelectorAll(hidden)) each.remove();
+      return [...copy.querySelectorAll("td")].map((cell) =>
+        cell.textContent.toLowerCase(),
+      );
+    });
+  expect(seen(".sr-only")).toEqual([
+    ["9.87k", "1.23m", "1.24m"],
+    [expect.any(String), "141", "141"],
+    ["9.87k", "1.23m", "1.24m"],
+  ]);
+  expect(seen("[aria-hidden=true]")[2]).toEqual([
+    "9,871",
+    "1,234,708",
+    "1,244,579",
+  ]);
 });

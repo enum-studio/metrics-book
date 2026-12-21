@@ -470,7 +470,7 @@ it("reads a picked metric on its own with the builder's query under the page fil
           "product_category",
           "total_net_sales_excl_vat",
         ],
-        records: [["DK", "Retail", "12"]],
+        records: [["DK", "Retail", "12500.5"]],
       },
     });
   });
@@ -488,12 +488,14 @@ it("reads a picked metric on its own with the builder's query under the page fil
       pivotPartQuery(inputs, 1, "cells", filters, null, "person:p-1", {
         "ecommerce_sales.total_net_sales_excl_vat": {
           format: "#,##0",
-          tags: [],
+          tags: ["unit:money", "rollup:sum"],
           values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
         },
       } as never),
     );
-    expect(answer.cells).toEqual([{ r: "DK", c: "Retail", v: "12" }]);
+    expect(answer.cells).toEqual([{ r: "DK", c: "Retail", v: "12500.5" }]);
+    // Money over 10,000 stands short.
+    expect(answer.short).toBe(true);
     expect(answer.format).toBe("#,##0");
     expect(answer.csv).toBe("/api/v1/query-results/r1.csv");
     const built = pivotQuery(

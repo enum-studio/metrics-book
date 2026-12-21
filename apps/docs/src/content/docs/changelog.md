@@ -15,8 +15,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A table or pivot column of amounts or counts that reaches 10,000 is short, `AED 9.03M`
   where it was `AED 9,025,535`, so its rows are easier to compare. Rates, durations and
-  averages stand in full. The full number shows on hover and in View large, and the CSV,
-  PDF, PowerPoint and Markdown keep it. A table drawn by a script keeps full numbers, in
+  averages stand in full. The full number shows on hover, in View large and in Present,
+  and the CSV, PDF, PowerPoint and Markdown keep it. A table drawn by a script keeps full numbers, in
   the drawing and in the Total row beside it.
 
 **Fixed**

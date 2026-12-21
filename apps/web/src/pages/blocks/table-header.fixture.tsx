@@ -21,8 +21,8 @@ import "../../styles.css";
 import { STANDARD_LAYOUT } from "../test-layouts";
 
 /*
- * A page with a table whose metrics show their change and a cohort pivot over
- * months, drawn by the app's own router from answers already in the cache.
+ * A page with a table whose metrics show their change and whose rows open a
+ * page of their own, and a cohort pivot over months, drawn by the app's own router from answers already in the cache.
  * Only table-header-browser.test.ts serves it.
  */
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -73,6 +73,7 @@ const TABLE: Inputs = {
   ],
   totals: true,
   width: "full",
+  link: "sales/[channel]",
 };
 const PIVOT: Inputs = {
   rows: "dates.cohort_month",
@@ -156,6 +157,7 @@ function seed(client: QueryClient) {
       types: {},
       data: { columns: [], rows: [] },
       formats: FORMATS,
+      short: ["sales"],
       csv: "/api/v1/query-results/result.csv",
       capped: false,
       totals: {

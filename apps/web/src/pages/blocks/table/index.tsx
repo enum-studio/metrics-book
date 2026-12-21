@@ -83,7 +83,7 @@ import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { linkedPage } from "../../entity";
 import { BlockToolsHint } from "../../hint";
 import { gridValue } from "../../../charts/compact-value";
-import { Figure } from "../figure";
+import { Figure, RowPage } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
@@ -2174,9 +2174,15 @@ function SplitTable({
                   }
                 }
                 cells={declared.map((column, index) =>
-                  index === 0 && page !== null
-                    ? rowLink(page, cell(row, column, index), true)
-                    : cell(row, column, index),
+                  index === 0 && page !== null ? (
+                    rowLink(page, cell(row, column, index), true)
+                  ) : page === null ? (
+                    cell(row, column, index)
+                  ) : (
+                    <RowPage key={column.name} value={page}>
+                      {cell(row, column, index)}
+                    </RowPage>
+                  ),
                 )}
                 actions={
                   actions.length ? (
