@@ -28,8 +28,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- A street map without a `category` shades its points by the metric, darker for more. A point that is
-  a whole city opens as far out as a city reads, and no point closer than the streets the map holds.
+- A street map without a `category` shades its points by the metric, darker for more, and shows two to
+  four choices of metric as buttons on the map. A point that is a whole city opens as far out as a
+  city reads, and no point opens closer than the streets the map holds.
 - The plain map, drawn without stored streets, has smaller points with the highest named, hairline
   borders and land in its right proportions. A rate's points are all one size, coloured by the rate.
 - The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.

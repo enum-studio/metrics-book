@@ -106,13 +106,13 @@ function useListPhotos(
   return { photos, onListed };
 }
 
+/** The most choices that stand as buttons on a map without types; more stay under Sort by. */
+const SWITCHED = 4;
+
 /**
  * The map block over streets: the page's points under its filters, each with
  * its change on the comparison period, and the page a point opens beside them.
  */
-/** The most choices that stand as buttons on a map without types; more stay under Sort by. */
-const SWITCHED = 4;
-
 export default function CityBlock({
   inputs,
   filters,

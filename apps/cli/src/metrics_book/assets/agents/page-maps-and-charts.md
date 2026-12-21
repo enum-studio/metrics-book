@@ -31,7 +31,7 @@ adds a choice beside the metrics: the first metric split by that dimension of th
 the colour and icon of the value whose share there is furthest above its share of all points together, and an open
 point shows every value's difference in points, so a small city and a large one compare alike. A shop sees which
 city buys more shoes than the others, whatever its size. The first metric adds up (`rollup:sum`), or `mb check`
-refuses with `pages.map_mix`. It is one more query, read after the map has opened, up to 10,000 rows, 2,000 in the
+refuses with `pages.map_mix`. Without a `category`, two to four choices are buttons on the map. It is one more query, read after the map has opened, up to 10,000 rows, 2,000 in the
 public demo. The map without stored streets, Markdown, `get_page` and exports leave it out.
 
 A `map` may lay a heat of other places under its points: customers as heat and
