@@ -11,6 +11,22 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. Download CSV and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number as the table does and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
 
+**Changed**
+
+- A page with a `statement` block shows only the sections that have something. The others take
+  no room, the numbers have no gap, and one line at the end names them: "Nothing in this
+  period: Day passes, Lane hire". A section that failed, that the reader may not see, or that
+  is empty while a filter other than the dates is set stays with its message, and so does a
+  table that reads all dates. Other pages keep every section.
+- The PDF of such a page leaves out every section with nothing to print, now also one whose
+  `trend`, `pivot`, `map` or `profit_and_loss` has no data. It prints an empty table that has a
+  column withheld from the reader.
+- A map without points says when its heat layer has places and is not shown.
+- A table on such a page shows 0 where a count is missing beside another count in its row.
+  Amounts, rates, balances and rows with no count still say "No value". The CSV, Markdown and
+  `get_page` keep what the query returned. A script that does not listen gets its rows and
+  totals unchanged, and now always gets the metrics' tags in `data.tags`.
+
 **Fixed**
 
 - An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
