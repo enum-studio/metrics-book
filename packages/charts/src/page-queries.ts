@@ -700,6 +700,30 @@ export const countsUp = (tags: readonly string[]) =>
   ["sum", "last", "first", "distinct"].includes(tagOf(tags, "rollup"));
 
 /**
+ * What a metric's number is, from its tags alone, so a drawing never works it
+ * out from a name: its `unit`, its `rollup` and its direction (`higher_is_better`,
+ * `lower_is_better`, or neither), and `adds_up`: whether the figures of
+ * separate groups add up to the figure of the whole (a count, quantity or
+ * amount that rolls up as a sum or a balance). A rate, share, average, median
+ * or amount per something does not: compare it across groups of any size, and
+ * never add it. A distinct count's groups overlap, so it does not add up
+ * either. This is the one place that decides it.
+ */
+export function numberKind(tags: readonly string[]) {
+  const unit = tagOf(tags, "unit");
+  const rollup = tagOf(tags, "rollup");
+  const direction = tagOf(tags, "direction");
+  return {
+    unit: unit || null,
+    rollup: rollup || null,
+    direction: direction || null,
+    adds_up:
+      ["count", "quantity", "money"].includes(unit) &&
+      ["sum", "last", "first"].includes(rollup),
+  };
+}
+
+/**
  * The form a metric's tags ask for (docs/standards/naming.md, `unit:` and
  * `rollup:`): a rate is a meter, unless no part reaches 20%, where the bars
  * would all read as empty, and a count, quantity or amount that rolls up

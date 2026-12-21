@@ -3,8 +3,24 @@
 mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
 Read it before you write a `draw` script or a `custom` block, add a page `header`, or link to an entity page.
 
-Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
-`blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`
+Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw its shared data with
+`blocks/step_chart.js`. A drawn `table` keeps Download CSV and the large view. Where its
+script listens with `mb.onData(draw)`, the table also keeps its switches, sort control,
+search, notes, Total row, row count and (?) around the drawing, and the script draws only
+the rows: it reads the reader's choices in `Anfra.block.chosen`, makes one from a click with
+`mb.choose(name, value)`, and draws each new answer in place (`mb help reports`). Its rows
+arrive in the order the table shows them. A script that never calls `mb.onData` stands alone, as
+before: it sorts, counts and totals its own rows, gets them in no set order, and
+`mb.choose` refuses it. Write new scripts to listen, and give a table with several `rows`,
+`segments`, `search` or a `breakdown` one that does, or nobody can use them.
+`mb.fit()` gives the drawing the height of what it drew; without it (or `height`, on a
+`custom` block) the frame is 320 px and a short drawing leaves empty space below it. Each column says what it is:
+`heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
+`direction` and `adds_up` (true for a count or amount whose groups add up,
+false for a rate, share or average, so a script never guesses from a name).
+`mb.format(value, name)` writes a number as the table does and
+`mb.meaning(name)` gives a name's governed sentence; `mb blocks list --json`
+states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
@@ -23,10 +39,12 @@ with `textContent`.
 Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
 External scripts need SRI. External module imports are refused; use pinned
 script elements instead. Run `mb blocks list --json` for the exact inputs.
-A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
-report that prints on one A4 page, draw it as one `custom` block with
-`height: 1008` and set `exports: [pdf]` on the page: one format shows as a
-`Download PDF` button instead of the Export menu.
+A `custom` block is 320 px high unless it sets `height` (160 to 2000). On a
+screen 1024 px wide or more, a drawing beside a taller block in the same row
+grows to the row's height, with `height` as its least; a PDF and a print keep
+`height`. For a report that prints on one A4 page, draw it as one `custom`
+block with `height: 1008` and set `exports: [pdf]` on the page: one format
+shows as a `Download PDF` button instead of the Export menu.
 For an app with a list, a search and profiles of its own, set `layout: fill` on
 the page: its one `custom` block fills the window beside the menu, under one slim
 bar with the title, tabs, filters and buttons. The page does not scroll, so the

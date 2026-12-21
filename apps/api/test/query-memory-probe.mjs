@@ -154,7 +154,7 @@ try {
     const model = "fct_ecommerce_high_level__variant_days";
     const input = {
       dataset: "ecommerce_inventory",
-      aql: `dimension ${model}.payload = '${"x".repeat(1000)}'; explore { dimensions { ${model}.variant_day_sk, ${model}.payload } filters { ${model}.calendar_date >= @2026-10-01 } }`,
+      aql: `dimension ${model}.payload = '${"x".repeat(1000)}'; explore { dimensions { ${model}.variant_day_sk, ${model}.payload } filters { ${model}.calendar_date >= @2026-09-01 } }`,
       limit: 50000,
     };
     for (const mode of ["rest", "mcp"]) {

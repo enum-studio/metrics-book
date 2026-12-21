@@ -40,6 +40,8 @@ CAPTURE_PAGE = """([titleAt, sectionsAt, blocksAt, anyBlock]) => {
     return [rect.x, rect.y, rect.width, rect.height];
   };
   const cells = block => {
+    // A table's drawing is a picture, its Total with it: that alone is no table.
+    if (block.querySelector('iframe[data-custom-settled]')) return [];
     const action = block.querySelector('table tbody .data-actions')?.cellIndex;
     return Array.from(block.querySelectorAll('table tr'))
       .map(row => Array.from(row.querySelectorAll(':scope > th, :scope > td'))

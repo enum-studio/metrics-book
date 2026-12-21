@@ -335,8 +335,9 @@
         "title": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 60,
-          "description": "A small heading above these tiles, which then start a row of their own.",
+          "maxLength": 32,
+          "description": "A small heading above these tiles, which then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
+          "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in the block's hint.",
           "examples": ["Scale and usage"]
         },
         "breakdown": {
@@ -817,7 +818,7 @@
         },
         "period": {
           "const": false,
-          "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script draws it. Not with a column's change, which compares two periods."
+          "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script that does not listen with mb.onData draws it. Not with a column's change, which compares two periods."
         },
         "totals": {
           "enum": [false, true, "rows"],
@@ -2091,7 +2092,7 @@
           "minimum": 160,
           "maximum": 2000,
           "default": 320,
-          "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
+          "description": "The drawing's height in pixels. On a screen 1024 px wide or more it is the least height: beside a taller block in the same row the drawing grows to the row's height. A narrower screen, a PDF and a print keep it as it is; on a page with layout: fill it counts only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
         "period": {
