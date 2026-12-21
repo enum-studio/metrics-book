@@ -446,7 +446,10 @@ export type FormatSpec = {
     percent: boolean;
     currency: string | null;
     before: string;
+    sign: "+" | "-" | null;
     between: string;
+    /** The signs the pattern writes after its number, as in `0-`. */
+    trailing: string;
     after: string;
     parentheses: boolean;
   }[];
@@ -469,11 +472,15 @@ export const formatSpec = (
           percent: false,
           currency: null,
           before: "",
+          sign: null,
           between: "",
+          trailing: "",
           after: "",
           parentheses: false,
         };
-      const { pattern, before, between, suffix } = bodyParts(section.body);
+      const { pattern, before, sign, between, suffix } = bodyParts(
+        section.body,
+      );
       const { currency, literal } = currencyOf(pattern, brand.currency);
       return {
         condition: section.condition,
@@ -485,7 +492,9 @@ export const formatSpec = (
         percent: pattern.includes("%"),
         currency: currency ?? null,
         before,
+        sign,
         between,
+        trailing: trailingSigns(pattern),
         after: [literal, suffix].filter(Boolean).join(" "),
         parentheses: parenthesised(pattern),
       };
@@ -544,8 +553,7 @@ function formatter(
       section = spec.sections[2];
     if (section === undefined) return plain(number);
     if (section.text !== null) return section.text;
-    const shown = unsigned ? Math.abs(number) : number;
-    const body = new Intl.NumberFormat(locale, {
+    const options = {
       style:
         section.currency !== null
           ? "currency"
@@ -559,15 +567,50 @@ function formatter(
       maximumFractionDigits:
         short === true ? (section.decimals === 0 ? 0 : 1) : section.decimals,
       ...(short === true && { notation: "compact" }),
-      signDisplay: unsigned || section.parentheses ? "never" : "auto",
-    } as Intl.NumberFormatOptions).format(
-      section.parentheses ? Math.abs(shown) : shown,
+      signDisplay: unsigned
+        ? section.sign !== null || section.parentheses
+          ? "auto"
+          : "never"
+        : section.sign === "+"
+          ? "exceptZero"
+          : "auto",
+    } as Intl.NumberFormatOptions;
+    // The sign Intl writes, apart from the number, with the direction marks
+    // beside it, so the format decides where it stands.
+    const parts = new Intl.NumberFormat(locale, options).formatToParts(number);
+    const at = parts.findIndex(
+      (part) => part.type === "minusSign" || part.type === "plusSign",
     );
-    const text = [`${section.before}${section.between}${body}`, section.after]
+    const text = (some: Intl.NumberFormatPart[]) =>
+      some.map((part) => part.value).join("");
+    const all = text(parts);
+    let rest = all;
+    let mark: string | null = null;
+    if (at >= 0) {
+      const bidi = (part: Intl.NumberFormatPart | undefined) =>
+        part?.type === "literal" && /^[\u200e\u200f\u061c]+$/u.test(part.value);
+      let first = at;
+      let last = at + 1;
+      while (bidi(parts[first - 1])) first--;
+      while (bidi(parts[last])) last++;
+      mark = text(parts.slice(first, last));
+      rest = text([...parts.slice(0, first), ...parts.slice(last)]);
+    }
+    const sign = section.parentheses ? "" : (mark ?? "");
+    const written =
+      section.sign !== null
+        ? `${section.before}${sign}${section.between}${rest}`
+        : section.between.trim() === "" && !section.parentheses
+          ? `${section.between}${all}`
+          : `${sign}${section.between}${rest}`;
+    const shown = [
+      short === true ? written : `${written}${section.trailing}`,
+      section.after,
+    ]
       .filter(Boolean)
       .join(" ")
       .trim();
-    return section.parentheses && number < 0 ? `(${text})` : text;
+    return section.parentheses && mark !== null ? `(${shown})` : shown;
   };
 }
 

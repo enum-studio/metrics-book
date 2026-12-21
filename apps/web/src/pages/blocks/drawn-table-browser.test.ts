@@ -47,9 +47,13 @@ async function open(width: number, search = "", dark = false) {
   const page = await browser.newPage({
     viewport: { width, height: width < 640 ? 812 : 1000 },
   });
+  let said = 0;
   page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type()))
-      console.log("page said:", message.text().slice(0, 400));
+    said += 1;
+    if (said <= 12) console.log("page said:", message.text().slice(0, 300));
+  });
+  page.on("requestfailed", (request) => {
+    console.log("request failed:", request.url());
   });
   page.on("pageerror", (error) => {
     console.log("page failed:", error.message.slice(0, 400));
