@@ -112,8 +112,8 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
     await desk.page
       .frameLocator("iframe")
       .frameLocator("iframe")
-      .locator("body")
-      .click({ position: { x: 600, y: 5 } });
+      .locator("#b")
+      .click();
     await expect.poll(() => box.count()).toBe(0);
 
     // A phone: a tap opens it as a sheet at the foot of the screen.

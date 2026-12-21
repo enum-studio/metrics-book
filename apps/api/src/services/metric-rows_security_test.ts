@@ -896,7 +896,7 @@ describe("a masked value is never told", () => {
         outcome !== null &&
         "refused" in outcome
       )
-        expect(outcome.refused, field).toMatchObject({ code: "query_invalid" });
+        expect(outcome.refused, field).toMatchObject({ code: "invalid_query" });
       else
         expect(outcome, field).toMatchObject({
           status: "none",
