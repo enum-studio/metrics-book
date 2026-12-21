@@ -162,6 +162,7 @@ def test_upgrade_between_installed_wheels(
     managed = [
         fresh / "compose.yml",
         *(fresh / ".metrics_book/standards").rglob("*"),
+        *(fresh / ".metrics_book/agents").rglob("*"),
         *(fresh / ".metrics_book/stack").rglob("*"),
     ]
     for path in managed:

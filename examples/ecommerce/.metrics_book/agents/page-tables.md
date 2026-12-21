@@ -1,0 +1,170 @@
+# Page tiles and tables
+
+mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
+Read it before you add or change a `kpi_tiles` block, a table, a row split, an opened row or a figure limited with `where`.
+
+A `kpi_tiles` block with `breakdown: country` unfolds every tile into its
+number per country, behind one Show breakdowns button for the section. Nothing
+is read until it is pressed, so it costs the page no query: prefer it to a page
+of breakdown tables. The name is a breakdown each metric offers in
+`semantic/metric_values.yml`, where its field is named once; `mb check` refuses
+one the metric does not offer (`pages.breakdown_not_offered`). A metric entry
+may name its own: `{metric: number_of_orders, breakdown: category}`, or `none`
+to stay as it is. Set the
+order and colours of a field's values once, for every page, in the same file:
+`value_order: {dim_products.category: [shoes, bags]}`, never over a field with a
+policy tag (`policy_tags.value_order_tagged`). It orders a tile's breakdown, a
+pivot's rows and columns, and a table sorted by that field in its first column. A stored code reads as a name
+everywhere a person sees it, `gift_card` as Gift Card and true or false as Yes
+or No; a query, a filter, an
+address and a CSV keep the stored value. Name a value yourself in the same file:
+`value_names: {dim_products.category: {gift_card: Gifts & Cards, tv: TV}}`, one
+name per value of a text or true/false field without a policy tag. `get_page` shows names and
+ends with "Stored values", the codes to filter by.
+A value's meaning is written once, where the value is made: on the dbt column,
+`meta: {value_descriptions: {shipped: "Every line has left the warehouse."}}`,
+one or two sentences of at most 300 characters per stored value (the stored
+value, not its name). A semantic dimension that passes the column through, as a
+rename or under `lower`, `upper`, `trim`, `cast` or `coalesce`, reads the same
+text. One that is worked out declares its own under `value_descriptions` in
+`semantic/metric_values.yml`, as `model.field: {value: text}`; `mb check` refuses
+both for one field (`value_descriptions.two_sources`), keys that read the same under `lower`, `upper` or
+`trim` (`value_descriptions.key_collision`), a hidden or non-text
+dimension (`value_descriptions.hidden`, `value_descriptions.not_text`), a key YAML reads
+as a boolean such as `yes` (`value_descriptions.unquoted_key`: quote it), text that is empty, too
+long or not text (`value_descriptions.text`, `value_descriptions.shape`), and any
+over a field with a policy tag (`policy_tags.value_descriptions_tagged`). A reader
+sees it beside the value's name on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice, in pivot headings, table rows,
+tile breakdowns and filter lists; `get_page` lists it under "What values mean" and
+`get_dataset` gives it for a field named in `fields`. `title` puts a small
+heading above the block's tiles. The tile picks the form: shares of one bar for
+counts and amounts that add up, a meter for rates, dots for the rest.
+`get_page` gives each breakdown as a table.
+To show one value of a field, limit the figure, never add a metric for it:
+`{metric: number_of_orders, where: {channel: web}, label: Web orders}` as a
+`kpi_tiles` metric, a `trend` metric or a `table` column. `where` takes one to
+three breakdowns the metric offers in `semantic/metric_values.yml` (all must
+hold), each with one value or a list of up to 20 (any of them): true or false,
+text or a number, as the field is, never a date. `label` is required with it,
+1 to 60 characters, and may rename a tile or trend line without it. To shorten
+a metric's name everywhere, do not repeat `label` on each page: add one
+`**Short name:** Visits` line to the metric's description, above `**Also
+called:**`. Tiles, chart labels, table headings and exports then show it, with the
+full name on hover; a page's own `label` still wins. The filter
+covers the figure's comparison, sparkline, breakdown, Total row, CSV and
+exports, shows in words on the page and in `get_page`, and costs no query beside
+the whole metric, except for an unfolded breakdown. A table's `sort` names such a column by its label. `mb check`
+refuses a name the metric does not offer (`pages.breakdown_not_offered`), a
+value that does not fit the field (`pages.where_value`), a tile broken down by
+the field it is limited by (`pages.where_is_breakdown`), a missing label or one
+that reads as another figure (`pages.figure_label`) and a table column written
+twice (`pages.figure_repeated`). A reader who sees the field masked, or whose
+dataset has a row rule, gets the page without the figure. A browser tab opened
+before the upgrade does not know `where` and can show the whole metric's number
+in a limited table column: upgrade first, and add `where` in a later deploy,
+once open tabs were reloaded.
+A `table` reads its rows from one main dataset. Set `dataset: sales` when
+several datasets hold them. `label: orders.order_number` shows a display dimension
+of the rows' model in the first column while the stable key still links the
+row. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+table opens in; leave `direction` out and a metric sorts highest first, a
+dimension A to Z. A text or date metric, such as a status or latest order date,
+shows as text. Each table keeps its own search, sort and page in the address,
+so two tables with the same rows never share them. Metric columns may come
+from several datasets: the main one (`dataset`, else the first in column order
+that answers a metric and holds the rows, label, dimension columns and segments)
+decides the rows, and each other dataset is one more query joined on the row
+key, with an empty cell where nothing matches. `totals: true` adds a Total row:
+each metric over every row the page's filters select, by its own query, one
+per dataset, never a sum of the rows. `totals: rows` adds a Total of the rows
+the table shows instead, headed `Total of N rows`: each dataset's query is
+narrowed to those rows' keys, so a rate over the rows stays right. It covers at
+most 1,000 rows; past that, or when the row key is masked, empty or a date, the
+table says why it has no total. A `percent_of_total` metric reads 100% there. Search changes neither. `mb check` refuses a dataset that lacks
+the rows, a filter the page shows or the entity parameter
+(`pages.table_dataset`, naming the metric, dataset and field), `totals` with
+`segments` (`pages.table_totals`), a label outside the rows' model
+(`pages.unknown_dimension`) and a sort naming no column (`pages.table_sort`).
+A reader who may not open one of the other datasets gets the table without its
+columns and without a word about them, so one table serves both.
+
+Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
+a dimension name or `{dimension: orders.country, button: Country, label:
+orders.country_name, link: "countries/[country]"}`. The table opens on the first
+and the reader switches with buttons; only the chosen one is read. Its columns
+are metrics only, with no `segments` or `actions` (`pages.table_splits`). Pass a
+choice as `--filter table.orders.country.by=orders.campaign`, which names the
+table by its first split, also on `mb pages plan` and in `get_page`'s `filters`.
+Another table opening on the same split is `table.orders.country.2.by`. A split
+the table does not offer gets `pages.split_not_offered` with the ones that work.
+`change: percent` or `change: number` on a metric column, also with one `rows`,
+adds its change on the comparison period, and `sort: net_sales.change` opens on
+the biggest one: the largest group always leads on size alone. `change_min: 1000`
+with `percent` shows no percent for a group whose comparison is below it. A rate
+moves in points. A group with nothing left this period keeps its row.
+
+`breakdown: orders.city` lets a reader open a row and see its values of a finer
+dimension under it, with the same columns. In a list of `rows` it goes in the
+entry it belongs to. The row keeps its own number, and each part is the metric
+narrowed to the row and that value. The parts are read when a reader opens
+the first row, outside the page's limit of 40. An open row shows 50 parts and how
+many more there are. An export and `get_page` show the rows the reader has open
+and say how many are closed. Open one by its key with
+`--filter table.0.1.open=Footwear`, where 0.1 is the second block of the first
+section, or every row with `table.0.1.openall=1`; `table.0.1.closed` then closes
+one again. A place with no such table gets `pages.open_not_offered`. A PDF or
+PowerPoint with too many filters or open rows gets `pages.filters_too_long`.
+`mb check` works out whether each row has one value of it, so the parts of a
+`rollup:sum` metric add up, or several through one many-to-one join, so parts
+overlap. The table says where parts overlap, where they do not add up, and which
+metric it cannot check because it has no `rollup:` tag. `mb check` groups each
+metric by the row and the part at once, with the column's own `where`. It refuses
+one whose parts it cannot prove (`pages.table_breakdown_dataset`), more than one
+such join (`pages.table_breakdown_fan_out`), the rows' own dimension
+(`pages.table_breakdown_same`), a column limited by the part's own field
+(`pages.where_is_breakdown`), and `segments`, `actions`, a dimension column,
+a metric of another dataset than the table's, or no metric column
+(`pages.table_breakdown_unsupported`).
+
+A table with several `rows`, or with a `change`, shows each group the number its
+metric has when the answer is narrowed to that group. `mb check` proves that
+from the definitions and refuses what it cannot prove with
+`pages.table_dataset`: the `value` is the function, token or join that stopped
+the proof and the `suggestion` a form that passes. It reads these forms:
+- a metric whose facts reach the row field through active joins of one column
+  equal to one column, many-to-one or one-to-one, with `coalesce`, `round`,
+  `abs`, `safe_divide`, `case`, arithmetic and `| where(<row filter>)` around
+  its measures;
+- a value under `| with_relationships(...)` that stands alone between brackets
+  or commas: `coalesce(<measure> | with_relationships(...), 0)` or
+  `(<measure> | with_relationships(...))`. A pipe applies to everything before
+  it, so `a + b | with_relationships(...)` is refused. Each pin names one join
+  of the dataset, and the facts must reach the row field on the joins the pins
+  leave. Switch on a role join, never off the join towards the row field. A
+  metric whose expression reads one fact on two sets of joins, such as a pinned
+  value beside a plain one, is split by another model's field, never by a field
+  of that fact's own model;
+- a balance on one day of a calendar: `| where(dates.calendar_date ==
+  (max(dates | filter(dates.is_past == true), dates.calendar_date) |
+  keep_grains(dates)))`. The filter names the calendar's own columns and
+  `keep_grains` its model, so every group reads the same day. Split it by a
+  field outside the calendar. Its `change` compares the same day of the
+  comparison period, so the metric's date in `semantic/metric_values.yml` is a
+  date of that calendar (`pages.table_change`);
+- a row field that is a column, or `@sql` of its own `{{ #SOURCE.<column> }}`
+  columns, literals, comparisons, arithmetic, `coalesce` and
+  `case when then else end`. Work anything else out in the dbt model.
+
+The rows follow the page's period through the first metric of the main dataset.
+Without one that has a date in `semantic/metric_values.yml`, the table lists rows
+of every date and `mb check` warns with `pages.table_period`, naming a metric to
+add. Write `period: false` on a table meant to list every date, such as a list of
+how things stand now. The whole table is then read without a period, also where
+its metrics have a date: rows, columns of other datasets, totals and opened rows,
+on the screen, in `get_page` and in every export. Without it, a page that lists no
+period still narrows a table with dated metrics to the shell's default period.
+`change` compares two periods, so `mb check` refuses it there
+(`pages.table_change`). Such a table says `All dates`, also where a script draws it. One
+whose rows ignore the period a page lists says so too, or `Rows from all dates`
+when a column of another dataset still follows it. A page where nothing follows
+the period offers no period or comparison filter.
