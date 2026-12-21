@@ -264,7 +264,9 @@ it("shortens a pivot's money, its totals with it", async () => {
       );
   });
   const seen = (hidden: string) =>
-    [...document.querySelectorAll("[data-block=pivot] tbody tr")].map((row) => {
+    [
+      ...document.querySelectorAll("[data-block=pivot] :is(tbody, tfoot) tr"),
+    ].map((row) => {
       const copy = row.cloneNode(true) as Element;
       for (const each of copy.querySelectorAll(hidden)) each.remove();
       return [...copy.querySelectorAll("td")].map((cell) =>
