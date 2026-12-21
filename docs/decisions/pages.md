@@ -500,7 +500,11 @@ tells them on a message port only it holds. That port is sent nothing, not even
 an answer: the first version answered on it, and a script that replaced
 `Array.prototype.shift` read the port from the answer's event and told presses of
 its own. The answers come on a second port, and what a script says on that one is
-not heard. The latest press on the page decides:
+not heard. Each press is told with the time it happened, as a script can hold its
+frame up until the reader is elsewhere: one older than the latest press or move
+of the focus on the page counts for nothing. That time is the wall clock less the event's age,
+not `performance.timeOrigin`, which differs between two frames by as long as the
+computer slept between their starts. The latest press on the page decides:
 one on the page or in another drawing ends this drawing's turn. A finger that
 scrolls and a Tab that passes through count for nothing.
 A key counts only in a drawing the reader entered, by a pointer press in it or by
@@ -513,7 +517,9 @@ and offers choices has a stop of the page's own on each side, on the screen and
 never in an export: a reader who Tabs reaches the stop, sees its ring around the drawing, and the next Tab goes in. The host hears
 that Tab on the stop itself. A drawing cannot put the focus there: it may focus
 the document around it, where a browser may keep the last stop active, so the host
-lets go of a stop once the reader presses or focuses anything else. This is
+lets go of a stop once the reader presses or focuses anything else. A Tab from that
+document reaches a stop too, so a stop reached from there lets nobody in until the
+reader comes from the page again. This is
 tested in Chromium alone. It costs a keyboard reader two more stops for each such drawing. A drawing that offers no
 choice has no stops, so a key in it lets it fit only after a pointer press. A drawing that reloads
 its own document loses its port, and with it its choices. A click made by

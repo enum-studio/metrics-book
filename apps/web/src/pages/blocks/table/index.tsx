@@ -1580,6 +1580,13 @@ function SplitTable({
                 );
           const data = {
             ...answer.data,
+            // A withheld column's format, type and tags stay behind as its
+            // values do; its name and heading stand in `withheld`.
+            formats: kept(answer.data.formats),
+            types: kept(answer.data.types),
+            ...(answer.data.tags !== undefined && {
+              tags: kept(answer.data.tags),
+            }),
             rows: byRecord.map((row) => ({
               ...kept(row),
               ...Object.fromEntries(
