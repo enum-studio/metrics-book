@@ -479,8 +479,9 @@ it("counts a key only in a drawing the reader pressed in or moved into with Tab,
           page.locator(`#${id} iframe`).getAttribute("data-custom-settled"),
         )
         .toBe("passed");
-    // Once the window to fit has closed, so only a press lets it fit.
-    await page.waitForTimeout(1700);
+    // Once the window to fit has closed, and the five seconds in which a gesture
+    // from before the drawing counts for nothing, so only a press decides.
+    await page.waitForTimeout(5200);
 
     // A drawing that offers no choice adds nothing to Tab through.
     expect(
