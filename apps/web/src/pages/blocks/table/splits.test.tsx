@@ -238,7 +238,10 @@ it("opens on the first split with each column's change beside it", async () => {
   ).toEqual([
     [null, null],
     [null, null],
-    ["Net sales vs prior period", "Net sales vs prior period"],
+    [
+      "Net sales vs prior period",
+      "Net sales vs prior period. A percentage shows where the comparison period has at least 100.",
+    ],
     [null, null],
     ["Return rate vs prior period", "Return rate vs prior period"],
   ]);
@@ -338,7 +341,7 @@ it("sorts by a change with the rows that show none last, both ways", async () =>
   await open("", { ...TABLE, sort: "net_sales.change" });
   const names = () => rows().map(([name]) => name);
   expect(names()).toEqual(["Denmark", "Sweden", "Norway", "Malta", "Total"]);
-  await press("Net sales vs prior period");
+  await press("vs prior period");
   expect(names()).toEqual(["Norway", "Sweden", "Denmark", "Malta", "Total"]);
 });
 

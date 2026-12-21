@@ -527,8 +527,9 @@ it("writes a month's first day as the trend's axis does, and keeps the stored va
     key: "shop.cohort_month",
     formats: { sales: "#,##0" },
   }));
-  expect(cells(0)).toEqual(["Jan 2026", "10"]);
-  expect(cells(1)).toEqual(["Feb 2026", "20"]);
+  // The table opens on its metric, highest first.
+  expect(cells(0)).toEqual(["Feb 2026", "20"]);
+  expect(cells(1)).toEqual(["Jan 2026", "10"]);
 });
 
 it("starts the bars and their amounts on one line, the total's amount included", async () => {
