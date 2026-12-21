@@ -23,6 +23,6 @@ The identified customers whose first order fell in the same calendar month, foll
 
 **Finished cohorts only:** a cohort counts toward a 90 or 365 day figure once the window is over, so the newest months read blank. Blank is not zero.
 
-**Example:** the September 2025 cohort has 70 customers. 44.3% of them ordered again within 90 days (`repeat_purchase_rate_within_90_days`). Each earned 292.92 EUR of gross profit in their first 365 days, 3.72 times the cost of winning them.
+**Example:** the September 2025 cohort has 77 customers. 29.9% of them ordered again within 90 days (`repeat_purchase_rate_within_90_days`). Each earned 174.03 EUR of gross profit in their first 365 days, 2.53 times the cost of winning them.
 
 **Not the same as** a segment such as `lifecycle_stage`, which sorts customers by what they did most recently, not by when they started.

@@ -1,8 +1,11 @@
 """The calendar every resource shares, and the demand curve orders follow.
 
-Days are indexed 0 to 1094: the store opened on day 0, and day 1094 is
-`end_date`. Patterns are placed by their offset from `end_date` (day 0 in
-docs/design/sample_data.md), so they stay in the history whatever the run date.
+Every day is a calendar date. A day's rows come from generators seeded with
+the seed, the area and that date, and every pattern sits at a calendar date
+counted from ANCHOR, so a day reads the same whatever the run's `end_date`.
+The window is the 1,095 days up to `end_date`; state that crosses days, such
+as customers coming back and stock, looks back a bounded number of days
+before the window and never depends on where the window starts.
 """
 
 import math
@@ -11,19 +14,38 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
+# A Monday before any window the sample shows: weeks, cycles and the slow
+# patterns count from it.
+ANCHOR = date(2023, 1, 2)
 HISTORY_DAYS = 1095
-# Over the history on the full curve; the launch ramp takes about 3,200 off.
-ORDERS_AT_SCALE_ONE = 90_000
-# The store opened on day 0: its demand climbs from 35% of the curve to all of it.
-LAUNCH_LEVEL = 0.35
-LAUNCH_DAYS = 120
+# Over 1,095 days on the curve.
+ORDERS_AT_SCALE_ONE = 85_300
+# An order number is the day and its ordinal, with room for 9,999 orders a day.
+# The busiest day holds about 370 orders at scale 1, so 10 keeps well clear.
+MAX_SCALE = 10.0
+# A customer's last order comes at most this long after their first.
+CUSTOMER_LIFETIME_DAYS = 730
+# Stock is counted every two years (104 weeks) and a variant's chain starts at
+# its count at least two weeks before the window's first Monday, so at most 105
+# weeks before the window: its first week's sales are the earliest it reads.
+STOCK_LOOKBACK_DAYS = 105 * 7
+# Restocks are planned from the sales of the weeks ahead, so orders are made
+# for these days after end_date too; none of them is emitted.
+LOOKAHEAD_DAYS = 56
+# Every later event of an order (shipping, delivery, complaint, return, refund)
+# falls within this many days of it.
+SETTLE_DAYS = 120
 
-PRICE_RISE_OFFSET = -425
-SPEND_OFFSET = -180
+# Structural changes happen once.
+PRICE_RISE = date(2025, 3, 1)
+TRACKING_CHANGE = date(2025, 11, 1)
+TRACKING_CHANGE_RAMP_DAYS = 60
+# Seasonal ones repeat every year: (month, day) of their start.
+SPEND_SHIFT = (6, 1)
 SPEND_RAMP_DAYS = 90
-RETURNS_SPIKE_OFFSET = -120
+RETURNS_SPIKE = (7, 1)
 RETURNS_SPIKE_DAYS = 60
-STOCK_OUT_OFFSET = -75
+STOCK_OUT = (9, 10)
 STOCK_OUT_DAYS = 21
 
 COUNTRIES = ("DK", "SE", "DE", "NL")
@@ -75,50 +97,107 @@ def season(day: date) -> float:
     return MONTH_LEVEL[day.month - 1]
 
 
+def yearly(day: date, start: tuple[int, int], days: int) -> bool:
+    """Whether the day falls in this year's run of a seasonal pattern."""
+    first = date(day.year, *start)
+    return first <= day < first + timedelta(days=days)
+
+
+def stock_out(year: int) -> range:
+    """The best seller's stock-out of a year, as ordinal days."""
+    first = date(year, *STOCK_OUT).toordinal()
+    return range(first, first + STOCK_OUT_DAYS)
+
+
+def _mean(weekday: Sequence[float]) -> float:
+    """The curve's average over three fixed years, so a day's level never
+    depends on the window around it."""
+    days = [ANCHOR + timedelta(days=n) for n in range(HISTORY_DAYS)]
+    return sum(season(d) * weekday[d.weekday()] for d in days) / len(days)
+
+
+ONLINE_MEAN = _mean(ONLINE_WEEKDAY)
+STORE_MEAN = _mean(STORE_WEEKDAY)
+
+
+# Millionths of an average day: the unit of the demand clock.
+CLOCK_UNITS = 1_000_000
+
+
+def clock_weight(day: date) -> int:
+    """A day's share of an average day on the demand clock, in CLOCK_UNITS: a
+    function of the date alone, whatever the scale or the window."""
+    online = (1 - STORE_SHARE) * ONLINE_WEEKDAY[day.weekday()] / ONLINE_MEAN
+    store = STORE_SHARE * STORE_WEEKDAY[day.weekday()] / STORE_MEAN
+    return round(season(day) * (online + store) * CLOCK_UNITS)
+
+
 class History:
+    """The window and the days around it the generator makes.
+
+    `first` to `last` are the days orders are made for: the stock look-back
+    before the window and the look-ahead after it. Customers are planned from
+    a lifetime before `first`."""
+
     def __init__(self, end: date, scale: float) -> None:
         self.end = end
         self.scale = scale
         self.start = end - timedelta(days=HISTORY_DAYS - 1)
-        self.midnight = datetime.combine(self.start, time(), UTC)
         self.end_at = datetime.combine(end, time(23, 59, 59), UTC)
+        self.first = self.start - timedelta(days=STOCK_LOOKBACK_DAYS)
+        self.last = end + timedelta(days=LOOKAHEAD_DAYS)
+        self.planned = self.first - timedelta(days=CUSTOMER_LIFETIME_DAYS)
         self.dates = [self.start + timedelta(days=i) for i in range(HISTORY_DAYS)]
-        self.season = [season(d) for d in self.dates]
-        self.black_friday = [is_black_friday(d) for d in self.dates]
-        levels = list(zip(self.season, self.dates, strict=True))
-        online = [s * ONLINE_WEEKDAY[d.weekday()] for s, d in levels]
-        store = [s * STORE_WEEKDAY[d.weekday()] for s, d in levels]
-        orders = ORDERS_AT_SCALE_ONE * scale
-        self.launch = [
-            min(1.0, LAUNCH_LEVEL + (1 - LAUNCH_LEVEL) * day / LAUNCH_DAYS)
-            for day in range(HISTORY_DAYS)
-        ]
-        self.online_expected = launched(
-            scaled(online, orders * (1 - STORE_SHARE)), self.launch
-        )
-        self.store_expected = launched(scaled(store, orders * STORE_SHARE), self.launch)
+        per_day = ORDERS_AT_SCALE_ONE * scale / HISTORY_DAYS
+        self.online_per_day = per_day * (1 - STORE_SHARE) / ONLINE_MEAN
+        self.store_per_day = per_day * STORE_SHARE / STORE_MEAN
+        # The demand clock: a day's share of an average day in millionths,
+        # summed from `planned`. Customers come back a number of average days
+        # later. The shares are whole numbers, so the clock between two days
+        # is the same whatever `planned` is.
+        span = (self.last - self.planned).days + CUSTOMER_LIFETIME_DAYS + 1
+        self.clock: list[int] = []
+        total = 0
+        for n in range(span):
+            total += clock_weight(self.planned + timedelta(days=n))
+            self.clock.append(total)
 
-    def day_of_offset(self, offset: int) -> int:
-        return offset + HISTORY_DAYS - 1
+    def online_expected(self, day: date) -> float:
+        return self.online_per_day * season(day) * ONLINE_WEEKDAY[day.weekday()]
 
-    def offset(self, day: int) -> int:
-        return day - (HISTORY_DAYS - 1)
+    def store_expected(self, day: date) -> float:
+        return self.store_per_day * season(day) * STORE_WEEKDAY[day.weekday()]
 
-    def at(self, day: int, seconds: float) -> datetime:
-        """Day index (negative before the history) plus seconds after midnight UTC."""
-        return self.midnight + timedelta(days=day, seconds=round(seconds))
+    def expected(self, day: date) -> float:
+        return self.online_expected(day) + self.store_expected(day)
 
-    def day_index(self, moment: datetime) -> int:
-        return (moment.date() - self.start).days
+    def in_window(self, day: date) -> bool:
+        return self.start <= day <= self.end
+
+    def in_window_months(self, day: date) -> bool:
+        """Whether the day falls in a calendar month the window touches. The
+        look-back and the look-ahead hold every order of those months."""
+        last = date(self.end.year + self.end.month // 12, self.end.month % 12 + 1, 1)
+        return self.start.replace(day=1) <= day < last
+
+    def days(self, first: date, last: date) -> list[date]:
+        return [first + timedelta(days=n) for n in range((last - first).days + 1)]
 
 
-def scaled(values: Sequence[float], total: float) -> list[float]:
-    factor = total / sum(values)
-    return [v * factor for v in values]
+def stream(seed: int, area: str, key: object) -> random.Random:
+    """The generator of one area on one day (or one other calendar key): it
+    draws nothing for any other day, so no day shifts another."""
+    return random.Random(f"{seed}:{area}:{key}")
 
 
-def launched(values: Sequence[float], launch: Sequence[float]) -> list[float]:
-    return [v * share for v, share in zip(values, launch, strict=True)]
+def stable_hash(text: str) -> int:
+    """A hash that is the same in every process, unlike hash()."""
+    return int.from_bytes(random.Random(text).randbytes(4), "big")
+
+
+def at(day: date, seconds: float) -> datetime:
+    """Seconds after midnight UTC of a day."""
+    return datetime.combine(day, time(), UTC) + timedelta(seconds=round(seconds))
 
 
 def poisson(rng: random.Random, mean: float) -> int:

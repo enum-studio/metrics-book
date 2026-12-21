@@ -907,9 +907,9 @@ describe("on real anfra, the sample build", () => {
   }, 180_000);
 
   it.each([
-    ["90d", "90386.7695", "84520.3827"],
-    ["28d", "30603.7261", "27770.1946"],
-    ["7d", "7501.2400", "9068.5395"],
+    ["90d", "73314.0123", "79583.4935"],
+    ["28d", "25976.4852", "29115.7334"],
+    ["7d", "6812.2184", "6509.8699"],
   ])(
     "clips %s and its comparison to the same last loaded day",
     async (period, value, comparison) => {
@@ -926,7 +926,7 @@ describe("on real anfra, the sample build", () => {
         3,
       );
       expect(answer.headline.verdict).toBe(
-        period === "7d" ? "worse" : "better",
+        period === "7d" ? "better" : "worse",
       );
       if (period === "7d") {
         expect(answer.aql).toContain(`${D} >= @2026-10-18`);
@@ -941,45 +941,45 @@ describe("on real anfra, the sample build", () => {
       "total_net_sales_excl_vat",
       "12m",
       undefined,
-      378291.99,
-      364217.46,
-      0.0386,
+      321404.88,
+      352004.77,
+      -0.0869,
     ],
     [
       "ecommerce_sales",
       "average_order_value_excl_vat",
       "90d",
       undefined,
-      151.23,
-      139.99,
-      0.0803,
+      135.33,
+      141.17,
+      -0.0413,
     ],
     [
       "ecommerce_inventory",
       "latest_total_dead_stock_value_at_cost_excl_vat",
       "28d",
       undefined,
-      12145.58,
-      7378.6,
-      0.6461,
+      9816.7,
+      7180.94,
+      0.36705,
     ],
     [
       "ecommerce_inventory",
       "latest_total_dead_stock_value_at_cost_excl_vat",
       "12m",
       undefined,
-      12145.58,
-      7378.6,
-      0.6461,
+      9816.7,
+      7180.94,
+      0.36705,
     ],
     [
       "ecommerce_sales",
       "total_net_sales_excl_vat",
       "90d",
       "email",
-      12033.26,
-      10253.34,
-      0.1736,
+      10101,
+      8442.08,
+      0.1965,
     ],
   ] as const)(
     "matches the Parquet totals for %s.%s at %s (%s)",
@@ -1073,7 +1073,7 @@ describe("on real anfra, the sample build", () => {
       "2026-11-01T12:00:00Z",
       "ecommerce_inventory",
     );
-    expect(Number(answer.headline.value)).toBeCloseTo(12145.58, 2);
+    expect(Number(answer.headline.value)).toBeCloseTo(9816.7, 2);
     expect(
       answer.series[0]?.points.find(
         (point) => point.start === "2026-10-24T00:00:00Z",
@@ -1091,7 +1091,7 @@ describe("on real anfra, the sample build", () => {
         "2026-11-01T12:00:00Z",
         "ecommerce_inventory",
       );
-      expect(Number(snapshot.headline.value), grain).toBeCloseTo(12145.58, 2);
+      expect(Number(snapshot.headline.value), grain).toBeCloseTo(9816.7, 2);
     }
   });
   it("keeps twelve calendar months when the last loaded month precedes today", async () => {

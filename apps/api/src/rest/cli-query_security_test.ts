@@ -431,7 +431,7 @@ it("delivers an unapplied filter warning through the real CLI", async () => {
       })
       .parse(reply.document?.data);
     if (answer.warnings.some((w) => w.code === "warnings_incomplete")) continue;
-    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(21320.8563, 5);
+    expect(Number(answer.result.records[0]?.[0])).toBeCloseTo(13810.7864, 5);
     expect(answer.warnings).toContainEqual({
       code: "filter_not_applied",
       field,
