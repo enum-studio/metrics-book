@@ -3,6 +3,7 @@
 The script runs on a test VM's host; here it runs from a copy placed under a
 temporary checkouts folder, with every external command it calls recorded."""
 
+import base64
 import fcntl
 import json
 import os
@@ -2080,3 +2081,188 @@ def test_install_changes_nothing_when_docker_reports_an_unknown_state(
     assert "said 'paused'" in result.stderr
     assert not [call for call in calls if call.startswith("docker build")]
     assert not replaced(calls)
+
+
+def test_a_proof_naming_test_files_is_declared_and_gets_a_receipt(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        "--minutes",
+        "12",
+        SHA,
+        "--",
+        "uv",
+        "run",
+        "--frozen",
+        "pytest",
+        "-q",
+        "apps/cli/tests/a/test_one.py::test_x",
+        "apps/cli/tests/b/test_two.py",
+    )
+
+    assert result.returncode == 0, result.stderr
+    document = summary(checkouts, "proof")
+    assert document["command_kind"] == "declared"
+    assert document["test_files"] == 2
+    assert document["why"] == ""
+    [results] = (checkouts / "results" / SHA).glob("proof-*")
+    text = (results / "summary.txt").read_text()
+    assert "receipt: declared command, 2 test files named, 0." in text
+    assert "of 12 minutes" in text
+    assert "runs a script" not in result.stderr
+    assert "names no test file" not in result.stderr
+
+
+def test_a_proof_that_names_no_test_file_is_said_to_run_a_whole_folder(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "uv", "run", "pytest", "apps/cli/tests"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "names no test file" in result.stderr
+    assert summary(checkouts, "proof")["test_files"] == 0
+
+
+def test_a_script_proof_is_opaque_and_records_why_it_is_one(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script = ["bash", "-c", "echo hidden"]
+    for name in "ab":
+        (tmp_path / name).mkdir()
+    plain, checkouts, _ = run_vm(repo_root, tmp_path / "a", "proof", SHA, "--", *script)
+    assert plain.returncode == 0, plain.stderr
+    assert "runs a script" in plain.stderr
+    assert summary(checkouts, "proof")["command_kind"] == "opaque"
+
+    explained, checkouts, _ = run_vm(
+        repo_root,
+        tmp_path / "b",
+        "proof",
+        "--why",
+        "needs the sample stack up first",
+        SHA,
+        "--",
+        *script,
+    )
+    assert explained.returncode == 0, explained.stderr
+    assert "runs a script" not in explained.stderr
+    document = summary(checkouts, "proof")
+    assert document["command_kind"] == "opaque"
+    assert document["why"] == "needs the sample stack up first"
+
+
+def test_a_full_run_is_a_suite_and_why_belongs_to_proofs(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, _ = run_vm(repo_root, tmp_path, "full", SHA)
+    assert result.returncode == 0, result.stderr
+    assert summary(checkouts, "full")["command_kind"] == "suite"
+
+    (tmp_path / "x").mkdir()
+    refused, _, _ = run_vm(repo_root, tmp_path / "x", "full", "--why", "x", SHA)
+    assert refused.returncode != 0
+    assert "--why explains a proof's command" in refused.stderr
+
+
+def test_plan_hands_over_to_the_planner_without_a_queue(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    script, environment, checkouts, log = stand_in_vm(repo_root, tmp_path)
+    planner = checkouts / "main/apps/cli/scripts/proof_plan.py"
+    planner.parent.mkdir(parents=True)
+    shutil.copy(repo_root / "apps/cli/scripts/proof_plan.py", planner)
+    # uv run --frozen python FILE ... runs FILE with this interpreter.
+    uv = tmp_path / "bin/uv"
+    uv.write_text(f'#!/bin/sh\nshift 3\nexec {sys.executable} "$@"\n')
+    uv.chmod(0o755)
+    bash = shutil.which("bash")
+    assert bash
+
+    result = subprocess.run(
+        [bash, str(script), "plan", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--base" in result.stdout
+    assert not log.exists() or "flock" not in log.read_text()
+
+
+def test_proof_tests_runs_the_named_files_through_the_grouping_script(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, checkouts, calls = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        "--minutes",
+        "30",
+        "--tests",
+        SHA,
+        "--areas",
+        "apps/cli,stack/e2e",
+        "apps/cli/tests/a/test_one.py",
+        "apps/api/src/b/bar.test.ts",
+    )
+
+    assert result.returncode == 0, result.stderr
+    document = summary(checkouts, "proof")
+    assert document["command_kind"] == "declared"
+    # The script's own name is not a test file the proof names.
+    assert document["test_files"] == 2
+    assert document["command"] == (
+        "uv run --frozen python apps/cli/scripts/proof_tests.py --areas "
+        "apps/cli,stack/e2e apps/cli/tests/a/test_one.py apps/api/src/b/bar.test.ts"
+    )
+    assert any("apps/cli/scripts/proof_tests.py" in call for call in calls)
+
+
+def test_proof_tests_needs_a_commit_and_something_to_run(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    result, _, _ = run_vm(repo_root, tmp_path, "proof", "--tests", SHA)
+    assert result.returncode == 2
+
+    (tmp_path / "f").mkdir()
+    refused, _, _ = run_vm(repo_root, tmp_path / "f", "full", "--tests", SHA)
+    assert refused.returncode != 0
+    assert "--tests names the files of a proof" in refused.stderr
+
+
+def test_an_encoded_script_is_kept_as_text_and_shown_in_the_receipt(
+    repo_root: Path, tmp_path: Path
+) -> None:
+    text = "set -e\necho this is a script that an agent encoded to run\n"
+    blob = base64.b64encode(text.encode()).decode()
+    assert len(blob) >= 40
+
+    result, checkouts, _ = run_vm(
+        repo_root,
+        tmp_path,
+        "proof",
+        SHA,
+        "--",
+        "bash",
+        "-c",
+        f"echo {blob} | base64 -d | bash",
+    )
+
+    assert result.returncode == 0, result.stderr
+    document = summary(checkouts, "proof")
+    assert document["command_kind"] == "opaque"
+    assert document["command_form"] == "encoded"
+    assert "holds an encoded script" in result.stderr
+    [results] = (checkouts / "results" / SHA).glob("proof-*")
+    assert (results / "script.txt").read_text() == text + "\n"
+    assert (
+        "(an encoded script, decoded in script.txt)"
+        in (results / "summary.txt").read_text()
+    )

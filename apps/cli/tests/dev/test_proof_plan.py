@@ -1,0 +1,241 @@
+"""proof_plan.py: the test files a diff needs, from git alone."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/proof_plan.py"
+SPEC = importlib.util.spec_from_file_location("proof_plan", SCRIPT)
+assert SPEC and SPEC.loader
+proof_plan = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(proof_plan)
+
+BASE = {
+    "apps/cli/src/metrics_book/__init__.py": "",
+    "apps/cli/src/metrics_book/pkg/__init__.py": "",
+    "apps/cli/src/metrics_book/pkg/mod.py": "A = 1\n",
+    "apps/cli/src/metrics_book/pkg/other.py": "B = 1\n",
+    "apps/cli/src/metrics_book/lone/thing.py": "C = 1\n",
+    "apps/cli/tests/pkg/test_mod.py": "from metrics_book.pkg.mod import A\n",
+    "apps/cli/tests/pkg/test_other.py": "from metrics_book.pkg import other\n",
+    "apps/cli/tests/pkg/guard_security_test.py": "def test_guard(): ...\n",
+    "apps/cli/tests/elsewhere/test_unrelated.py": "import os\n",
+    "apps/cli/tests/elsewhere/test_docker_thing.py": (
+        "import pytest\n"
+        "pytestmark = pytest.mark.docker\n"
+        "from metrics_book.pkg.other import B\n"
+    ),
+    "apps/api/src/a/foo.ts": "export const foo = 1\n",
+    "apps/api/src/a/foo.test.ts": "import { foo } from './foo.js'\n",
+    "apps/api/src/b/bar_security_test.ts": "import { foo } from '../a/foo.js'\n",
+    "apps/api/src/c/baz.test.ts": "import { foo } from '../x/foo.js'\n",
+    "apps/api/src/c/qux.ts": "export const qux = 1\n",
+    "docs/guide.md": "one\n",
+    "stack/e2e/e2e_security_test.py": "def test_e2e(): ...\n",
+    "apps/web/src/w_security_test.ts": "export {}\n",
+    "apps/cli/pyproject.toml": "[project]\n",
+    "templates/runner-tool.sh": "echo one\n",
+    "apps/cli/tests/dev/test_runner_tool.py": "SCRIPT = 'templates/runner-tool.sh'\n",
+}
+CHANGED = {
+    "apps/cli/src/metrics_book/pkg/mod.py": "A = 2\n",
+    "apps/api/src/a/foo.ts": "export const foo = 2\n",
+    "apps/api/src/c/qux.ts": "export const qux = 2\n",
+    "apps/cli/src/metrics_book/lone/thing.py": "C = 2\n",
+    "docs/guide.md": "two\n",
+    "apps/cli/pyproject.toml": "[project]\nname = 'x'\n",
+    "templates/runner-tool.sh": "echo two\n",
+}
+
+
+def git(root: Path, *arguments: str) -> str:
+    done = subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *arguments,
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.strip()
+
+
+def write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+@pytest.fixture
+def repository(tmp_path: Path) -> tuple[Path, str]:
+    git(tmp_path, "init", "-q", "-b", "main")
+    write(tmp_path, BASE)
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "branch")
+    write(tmp_path, CHANGED)
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "change")
+    return tmp_path, git(tmp_path, "rev-parse", "HEAD")
+
+
+def test_a_diff_maps_to_the_tests_that_import_its_code(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+
+    result = proof_plan.plan(root, "main", sha)
+
+    assert set(result["files"]) == {
+        "apps/cli/tests/pkg/guard_security_test.py",
+        "apps/cli/tests/pkg/test_mod.py",
+        "apps/cli/tests/dev/test_runner_tool.py",
+        "apps/api/src/a/foo.test.ts",
+        "apps/api/src/b/bar_security_test.ts",
+    }
+    assert result["files"]["apps/cli/tests/dev/test_runner_tool.py"] == (
+        "names runner-tool.sh"
+    )
+
+
+def test_the_areas_and_security_floor_come_from_the_release_rule(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+    release = proof_plan.load_release()
+
+    result = proof_plan.plan(root, "main", sha)
+
+    paths = proof_plan.changed_files(root, "main", sha)
+    assert result["areas"] == sorted(release.areas_of_paths(paths))
+    assert result["areas"] == ["apps/api", "apps/cli", "stack/e2e", "stack/tests"]
+    # Every security test of those areas is planned; the web app's is not.
+    assert result["security_floor"] == ["stack/e2e/e2e_security_test.py"]
+    assert result["command"].startswith(
+        f"stack/dev/test-vm.sh proof --minutes 60 --tests {sha} "
+        "--areas apps/api,apps/cli,stack/e2e,stack/tests "
+    )
+
+
+def test_a_file_the_release_rule_cannot_place_plans_every_area(
+    repository: tuple[Path, str],
+) -> None:
+    root, _ = repository
+    write(root, {"unknown/place.txt": "x\n"})
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "unplaced")
+
+    result = proof_plan.plan(root, "main", git(root, "rev-parse", "HEAD"))
+
+    assert result["areas"] == "all"
+    assert result["security_floor"] == [
+        "apps/web/src/w_security_test.ts",
+        "stack/e2e/e2e_security_test.py",
+    ]
+    assert " --areas all " in result["command"]
+    assert "every area" in proof_plan.render(result)
+
+
+def test_the_plan_needs_no_tags_in_the_clone(repository: tuple[Path, str]) -> None:
+    root, sha = repository
+
+    assert git(root, "tag", "--list") == ""
+    assert proof_plan.plan(root, "main", sha)["command"]
+
+
+def test_a_test_that_imports_a_different_folders_file_is_left_out(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+
+    result = proof_plan.plan(root, "main", sha)
+
+    assert "apps/api/src/c/baz.test.ts" not in result["files"]
+    assert "apps/cli/tests/pkg/test_other.py" not in result["files"]
+
+
+def test_files_with_no_test_and_docs_are_named_not_widened(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+
+    result = proof_plan.plan(root, "main", sha)
+
+    assert result["unmapped"] == [
+        "apps/api/src/c/qux.ts",
+        "apps/cli/pyproject.toml",
+        "apps/cli/src/metrics_book/lone/thing.py",
+    ]
+    assert result["docs_only"] == 1
+
+
+def test_minutes_follow_docker_and_the_whole_stack(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+    assert proof_plan.plan(root, "main", sha)["minutes"] == 60
+    git(root, "checkout", "-q", "main")
+    git(root, "checkout", "-q", "-b", "small")
+    write(root, {"apps/cli/src/metrics_book/pkg/other.py": "B = 2\n"})
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "other")
+
+    small = proof_plan.plan(root, "main", git(root, "rev-parse", "HEAD"))
+
+    assert "apps/cli/tests/elsewhere/test_docker_thing.py" in small["files"]
+    assert small["needs_docker"] == ["apps/cli/tests/elsewhere/test_docker_thing.py"]
+    assert small["areas"] == ["apps/cli", "stack/e2e", "stack/tests"]
+
+
+def test_the_text_form_and_the_json_form_carry_the_same_plan(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+
+    text = proof_plan.render(proof_plan.plan(root, "main", sha))
+
+    assert "plus 1 more security test files of the changed areas" in text
+    assert "no test found for these changed files" in text
+    assert f"--tests {sha} --areas apps/api" in text
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--base", "main", "--json"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(SCRIPT.parents[1] / "src")},
+    )
+    assert json.loads(result.stdout)["sha"] == sha
+
+
+def test_a_diff_of_docs_alone_needs_no_server_run(
+    tmp_path: Path,
+) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    write(tmp_path, {"docs/a.md": "one\n"})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "branch")
+    write(tmp_path, {"docs/a.md": "two\n"})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "docs")
+
+    text = proof_plan.render(
+        proof_plan.plan(tmp_path, "main", git(tmp_path, "rev-parse", "HEAD"))
+    )
+
+    assert "nothing to run on a server for this diff" in text
