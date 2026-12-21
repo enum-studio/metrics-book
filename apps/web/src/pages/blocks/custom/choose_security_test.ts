@@ -374,13 +374,6 @@ const ASKING = `
     if (event.key === "a" || event.key === "ArrowDown") void ask();
   });
   window.addEventListener("message", (event) => { if (event.data === "ask") void ask(); });
-  // Told to cling, it takes the focus back when the reader leaves it.
-  window.addEventListener("blur", () => {
-    if (document.body.dataset.clings !== "yes") return;
-    document.body.dataset.clings = "done";
-    window.focus();
-    button.focus();
-  });
 `;
 
 it("counts a key only in a drawing the reader pressed in or moved into with Tab, never where a script took the focus", async () => {
@@ -551,15 +544,10 @@ it("counts a key only in a drawing the reader pressed in or moved into with Tab,
     await keys("Enter");
     await next("first", "taken");
 
-    // A drawing that takes the focus back as the reader's Tab leaves it.
-    await body("first").evaluate((element) => {
-      element.dataset.clings = "yes";
-    });
+    // The reader's Tab leaves the drawing, and it takes the focus back.
     await keys("Tab");
-    await expect
-      .poll(() => body("first").getAttribute("data-clings"))
-      .toBe("done");
-    await expect.poll(focus).toBe("first");
+    await expect.poll(focus).toBe(BACK);
+    await steal("first");
     await keys("Enter");
     await next("first", "refused");
 
