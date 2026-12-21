@@ -1,12 +1,34 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { act } from "react";
-import { afterEach, expect, it } from "vitest";
+import { act, useEffect } from "react";
+import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { tableQuery } from "./blocks/table/data";
 import { inputsOf } from "./blocks/types";
 import { pageQuery, type Page } from "./data";
 import { pageFilters, type FilterSearch } from "./filters";
 import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "./test-open";
+
+/** The rows a drawn table hands its script, each time it draws. */
+const drawn = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock("./blocks/drawn-marks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./blocks/drawn-marks")>()),
+  // Says what the frame says of its script.
+  DrawnMarks({
+    script,
+    data,
+    onListening,
+  }: {
+    script: string;
+    data: { rows: unknown[] };
+    onListening: (listens: boolean) => void;
+  }) {
+    drawn.rows = data.rows;
+    useEffect(() => {
+      onListening(script.includes("mb.onData"));
+    }, [script, onListening]);
+    return <div data-drawn />;
+  },
+}));
 
 type Section = Page["sections"][number];
 type Answer = Awaited<
@@ -72,13 +94,15 @@ function tableKey(
 ) {
   const block = of.sections[at]?.blocks[0]?.["table"];
   if (block === undefined) throw new Error("No table there");
+  const inputs = inputsOf(block);
   const filters = pageFilters(SHELL.filters, search, {
     today: TODAY,
     weekStarts: "monday",
   });
   const part = readOf(client, search);
   return tableQuery(
-    inputsOf(block),
+    // A drawn block's inputs say which block it is (PageBlock).
+    inputs.draw === undefined ? inputs : { ...inputs, block: "table" },
     filters,
     null,
     undefined,
@@ -431,4 +455,32 @@ it.each([
 it("leaves a missing count without a value on a page without a statement", async () => {
   await openAt("/pages/sales/overview", gaps(page(section("Visits")), 0));
   expect(cells()[0]).toEqual(["4", "No value", "No value"]);
+});
+
+it("leaves a table's gaps and its empty answer to a script that does not listen, and not to one that does", async () => {
+  const drawnBy = (text: string): Section => ({
+    title: "Visits",
+    blocks: [{ table: { ...table("visits"), draw: "bars", code: { text } } }],
+  });
+  const deaf = page(STATEMENT, drawnBy("draw(Anfra.block);"));
+  const listens = page(STATEMENT, drawnBy("mb.onData(draw);"));
+  await openAt("/pages/sales/overview", gaps(deaf, 1));
+  expect(drawn.rows[0]).toMatchObject({ orders: 4, returns: null });
+  close();
+  await openAt("/pages/sales/overview", gaps(listens, 1));
+  expect(drawn.rows[0]).toMatchObject({
+    orders: 4,
+    returns: 0,
+    net_sales: null,
+  });
+  close();
+  const none = { 1: NONE("visits") };
+  await openAt("/pages/sales/overview", answers(deaf, none));
+  // It has its own words for no rows.
+  expect(seen()).toEqual(["Visits"]);
+  expect(document.querySelector("[data-drawn]")).not.toBeNull();
+  close();
+  await openAt("/pages/sales/overview", answers(listens, none));
+  expect(seen()).toEqual([]);
+  expect(closing()).toBe("Nothing in this period: Visits");
 });

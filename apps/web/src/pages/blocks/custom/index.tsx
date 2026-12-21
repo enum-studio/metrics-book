@@ -1,6 +1,17 @@
-import type { NumberBrand } from "@metrics-book/charts";
+import {
+  formatSpec,
+  formatterSource,
+  type NumberBrand,
+} from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ownFontsQuery,
   withOwnFonts,
@@ -18,7 +29,15 @@ import {
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
-import { blockPlugin, scriptInputs } from "./bridge";
+import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
+import {
+  DrawingStream,
+  type DrawnFigures,
+  FIRST_DRAW_MS,
+  FIT_SETTLES_MS,
+  LISTENS_WITHIN_MS,
+  scriptText,
+} from "../drawn-marks";
 import { PageDefinition } from "../../definition-context";
 import { useBlockRead } from "../../page-read";
 import { usePageValueNames } from "../../value-names";
@@ -43,6 +62,9 @@ const frameHeight = (height: unknown) =>
 
 const NO_FONTS: OwnFonts = {};
 const NO_ACTIONS: never[] = [];
+const NO_CHOSEN: Readonly<Record<string, unknown>> = {};
+const NO_CHOICES: DrawnChoices["choices"] & object = {};
+const NO_DATASETS: Datasets = {};
 const NO_RECORDS: string[] = [];
 
 /** The record types a custom block's page file declares. */
@@ -71,20 +93,33 @@ export function CustomFrame({
   fonts = NO_FONTS,
   dateConditions,
   records = NO_RECORDS,
+  chosen = NO_CHOSEN,
+  choices = NO_CHOICES,
+  choose,
+  pending = false,
+  figures,
+  onListening,
   ...props
-}: BlockProps & {
-  script: string;
-  data: unknown;
-  datasets: Datasets;
-  actions: readonly string[];
-  /** The record types the script may read, for a signed-in person. */
-  records?: readonly string[];
-  brand: NumberBrand;
-  look?: FrameLook;
-  /** The look's own font files, read for the frame. */
-  fonts?: OwnFonts;
-  dateConditions?: Readonly<Record<string, { expr: string }[]>>;
-}) {
+}: BlockProps &
+  DrawnChoices & {
+    script: string;
+    data: unknown;
+    /** The formats and meanings of the names the data uses. */
+    figures?: DrawnFigures;
+    /** A newer answer is being read; `data` is the last one. */
+    pending?: boolean;
+    /** Told that the script listens, or that it first drew or failed without. */
+    onListening?: (listens: boolean) => void;
+    datasets: Datasets;
+    actions: readonly string[];
+    /** The record types the script may read, for a signed-in person. */
+    records?: readonly string[];
+    brand: NumberBrand;
+    look?: FrameLook;
+    /** The look's own font files, read for the frame. */
+    fonts?: OwnFonts;
+    dateConditions?: Readonly<Record<string, { expr: string }[]>>;
+  }) {
   const framePath = useContext(PreviewFrame);
   const page = useContext(PageDefinition)?.title ?? "Drawing";
   const { title } = props.inputs;
@@ -93,16 +128,25 @@ export function CustomFrame({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
+  // A script with datasets of its own queries under the page's filters, so a
+  // filter or input change starts it again; one that only draws what it is
+  // given gets them in place, as it gets a new answer.
+  const queries = Object.keys(datasets).length > 0;
+  const given = useMemo(() => scriptInputs(props.inputs), [props.inputs]);
+  // Only a script that queries starts again for them.
+  const queried = useMemo(
+    () => (queries ? { filters: props.filters, inputs: given } : undefined),
+    [queries, props.filters, given],
+  );
   const shared = useMemo(
     () => ({
-      filters: props.filters,
       parameter: props.parameter,
       width: props.width,
-      inputs: scriptInputs(props.inputs),
       // A saved image, PDF or slide has no one to operate an inner scroller.
       snapshot: framePath === "/report-preview-frame",
+      ...(queried !== undefined && queried),
     }),
-    [props.filters, props.parameter, props.width, props.inputs, framePath],
+    [props.parameter, props.width, framePath, queried],
   );
   const names = usePageValueNames();
   const open = useOpenPage();
@@ -115,10 +159,88 @@ export function CustomFrame({
   );
   const scheme = useRef(props.theme);
   scheme.current = props.theme;
+  // A drawing asks for its own height with mb.fit(); a block whose page file
+  // sets one keeps it. Each new answer draws again and asks again.
+  const [fitted, setFitted] = useState<number>();
+  const fixed = typeof props.inputs.height === "number";
+  // A new answer or choice reaches a drawing that listens in place; the
+  // frame starts again only for one that does not.
+  // What `mb.format` and `mb.meaning` read, made once for the names given.
+  const written = useMemo(
+    () => ({
+      formats: Object.fromEntries(
+        Object.entries(figures?.formats ?? {}).map(([name, format]) => [
+          name,
+          formatSpec(format, brand),
+        ]),
+      ),
+      meanings: figures?.meanings ?? {},
+    }),
+    [figures, brand],
+  );
+  const update = useMemo(
+    () => ({
+      data,
+      chosen,
+      choices,
+      pending,
+      figures: written,
+      filters: props.filters,
+      inputs: given,
+    }),
+    [data, chosen, choices, pending, written, props.filters, given],
+  );
+  const latest = useRef(update);
+  latest.current = update;
+  const stream = useRef<DrawingStream>(undefined);
+  const listened = useRef(onListening);
+  listened.current = onListening;
+  // An export waits for a drawing until it may no longer fit its height: the
+  // page has not settled while one of its frames is pending (pages/settled.ts).
+  const fits = framePath === "/report-preview-frame" && !fixed;
+  const settling = useRef<number>(undefined);
+  const settle = useCallback((state: "passed" | "failed" | "pending") => {
+    frame.current?.setAttribute("data-custom-settled", state);
+    frame.current?.toggleAttribute("data-loading", state === "pending");
+  }, []);
+  const settleFitted = useCallback(() => {
+    window.clearTimeout(settling.current);
+    if (!fits) {
+      settle("passed");
+      return;
+    }
+    settle("pending");
+    // A frame later, so a fit asked at the window's end has landed.
+    const turn = window.setTimeout(() => {
+      requestAnimationFrame(() => {
+        // Unless it failed or started again in that frame.
+        if (settling.current === turn) settle("passed");
+      });
+    }, FIT_SETTLES_MS + 100);
+    settling.current = turn;
+  }, [fits, settle]);
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    const line = stream.current;
+    if (line === undefined || line.current === update) return;
+    if (!line.send(update)) {
+      // It starts again on an empty frame, which an export must wait for.
+      settle("pending");
+      setGeneration((count) => count + 1);
+      return;
+    }
+    // It draws the new answer in place, and may fit to it.
+    if (settling.current !== undefined) settleFitted();
+  }, [update, settle, settleFitted]);
+  const drawnChoices = useMemo(
+    () => ({ choose, fit: fixed ? undefined : setFitted }),
+    [choose, fixed],
+  );
   useEffect(() => {
     if (!loaded) return;
     setError(undefined);
     let drawn = false;
+    let silent: number | undefined;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
       setError(new Error("Custom block frame unavailable"));
@@ -133,6 +255,11 @@ export function CustomFrame({
       setError(refused instanceof Error ? refused : new Error(String(refused)));
       return;
     }
+    const now = latest.current;
+    const line = new DrawingStream(now);
+    stream.current = line;
+    // Whatever started it again, the frame is empty until it reports.
+    settle("pending");
     mounted.current = mountReport(
       body,
       definition,
@@ -144,31 +271,66 @@ export function CustomFrame({
       {
         plugins: [
           blockPlugin(
-            shared,
-            data,
+            { ...shared, filters: now.filters, inputs: now.inputs },
+            now.data,
             actions,
             Object.keys(datasets),
             open,
             confirm,
             { records, offered },
+            {
+              ...drawnChoices,
+              chosen: now.chosen,
+              choices: now.choices,
+              pending: now.pending,
+              stream: line,
+              listens: () => listened.current?.(true),
+              figures: { ...now.figures, writer: formatterSource(brand) },
+            },
           ),
         ],
         queryInput: (dataset) => ({
-          ...scopedInput(shared.filters.input, shared.parameter),
+          ...scopedInput(now.filters.input, shared.parameter),
           conditions: [
-            ...shared.filters.input.conditions,
+            ...now.filters.input.conditions,
             ...(dateConditions?.[dataset] ?? []),
           ],
         }),
         onFailure() {
-          // A fault after the block has drawn leaves the drawing standing.
-          if (!drawn) setError(new Error("Custom block script failed"));
+          // What failed is not trusted with the next answer: it starts again.
+          line.listening = false;
+          // A fault after the block has drawn leaves the drawing standing,
+          // unless what stands is an older answer under a newer choice.
+          if (!drawn || line.stale)
+            setError(new Error("Custom block script failed"));
         },
         onSettled(state) {
+          // The window to fit opens when it first draws, as the export waits.
+          // Only the first: the frame sends this signal itself, so a later one
+          // could reopen the window at will.
+          if (
+            state === "passed" &&
+            !drawn &&
+            performance.now() - line.started < FIRST_DRAW_MS
+          )
+            line.settling = performance.now();
+          if (state !== "pending" && !line.listening && silent === undefined)
+            // One that loads something first may say so a moment later. A file
+            // has no reader to keep the room for, and waits for nothing more.
+            silent = window.setTimeout(
+              () => {
+                if (!line.listening) listened.current?.(false);
+              },
+              framePath === "/report-preview-frame" ? 0 : LISTENS_WITHIN_MS,
+            );
           if (state === "passed") drawn = true;
-          frame.current?.setAttribute("data-custom-settled", state);
-          // Loading until it has drawn, which an export checks (pages/settled.ts).
-          frame.current?.toggleAttribute("data-loading", state === "pending");
+          if (state === "passed") {
+            settleFitted();
+            return;
+          }
+          window.clearTimeout(settling.current);
+          settling.current = undefined;
+          settle(state);
         },
       },
       undefined,
@@ -180,18 +342,22 @@ export function CustomFrame({
     drawing.setAttribute("aria-label", name);
     drawing.removeAttribute("title");
     return () => {
+      window.clearTimeout(silent);
+      window.clearTimeout(settling.current);
+      settling.current = undefined;
       mounted.current?.unmount();
       mounted.current = undefined;
+      stream.current = undefined;
     };
   }, [
     loaded,
+    generation,
     name,
     script,
     look,
     fonts,
     datasets,
     shared,
-    data,
     actions,
     brand,
     dateConditions,
@@ -200,6 +366,10 @@ export function CustomFrame({
     names,
     records,
     offered,
+    drawnChoices,
+    settle,
+    settleFitted,
+    framePath,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -216,7 +386,7 @@ export function CustomFrame({
         data-custom-settled={error ? "failed" : "pending"}
         data-loading={error ? undefined : ""}
         className="block w-full border-0"
-        style={{ height: frameHeight(props.inputs.height) }}
+        style={{ height: fitted ?? frameHeight(props.inputs.height) }}
         onLoad={() => {
           setLoaded(true);
         }}
@@ -225,8 +395,8 @@ export function CustomFrame({
   );
 }
 
-export default function CustomBlock(props: BlockProps) {
-  const previewIdentity = useContext(PreviewIdentity);
+/** The brand, the kit's look and its fonts a frame draws with. */
+function useFrameLook() {
   const { data: brand, error: brandError } = useQuery(brandQuery);
   // A kit or a kit block that breaks the rule fails this block alone, not
   // the whole SPA: both are checked here, before the frame draws.
@@ -244,6 +414,62 @@ export default function CustomBlock(props: BlockProps) {
   const fonts = useQuery(
     ownFontsQuery(look instanceof Error ? "" : frameHead(look)),
   );
+  return { brand, brandError, look, fonts: fonts.data };
+}
+
+/**
+ * A built-in block's marks, drawn by its page's script. The block keeps its
+ * own frame around them (title, (?), switches, notices, CSV, large view) and
+ * hands the script the answer it read and the reader's choices, which the
+ * script may change with mb.choose. It reads nothing of its own.
+ */
+export function DrawnMarks({
+  script,
+  data,
+  ...props
+}: BlockProps &
+  DrawnChoices & {
+    script: string;
+    data: unknown;
+    pending?: boolean;
+    figures?: DrawnFigures;
+    onListening?: (listens: boolean) => void;
+  }) {
+  const { brand, brandError, look, fonts } = useFrameLook();
+  const viewer = usePageViewer(true);
+  const signedIn = viewer != null && viewer !== "anonymous";
+  const declaredRecords = useMemo(
+    () => recordTypesOf(props.inputs),
+    [props.inputs],
+  );
+  const error = brandError ?? (look instanceof Error ? look : null);
+  if (error !== null) return <BlockFailure error={error} />;
+  if (
+    look instanceof Error ||
+    brand === undefined ||
+    fonts === undefined ||
+    viewer === undefined
+  )
+    return <Loading what="the drawing" />;
+  return (
+    <CustomFrame
+      key={viewer ?? "shared"}
+      {...props}
+      script={script}
+      data={data}
+      datasets={NO_DATASETS}
+      brand={brand}
+      look={look}
+      fonts={fonts}
+      actions={signedIn ? (props.actions ?? NO_ACTIONS) : NO_ACTIONS}
+      records={recordsFor(viewer, declaredRecords)}
+    />
+  );
+}
+
+export default function CustomBlock(props: BlockProps) {
+  const previewIdentity = useContext(PreviewIdentity);
+  const { brand, brandError, look, fonts } = useFrameLook();
   const block = props.inputs.block;
   const declaredRecords = useMemo(
     () => recordTypesOf(props.inputs),
@@ -264,7 +490,6 @@ export default function CustomBlock(props: BlockProps) {
     alerts ||
       records ||
       metrics ||
-      block === "table" ||
       declaredRecords.length > 0 ||
       (props.actions?.length ?? 0) > 0,
   );
@@ -275,10 +500,7 @@ export default function CustomBlock(props: BlockProps) {
   // A built-in block drawn by a script reads its data from the page read as
   // the block itself would; a custom block reads its own datasets.
   const blockRead = useBlockRead();
-  const read =
-    metrics || block === "statement" || block === "table"
-      ? blockRead
-      : undefined;
+  const read = metrics || block === "statement" ? blockRead : undefined;
   const query = customDataQuery(
     props,
     previewIdentity,
@@ -293,32 +515,23 @@ export default function CustomBlock(props: BlockProps) {
   );
   if (hideMemberBlock) return null;
   if (unresolved) return <Loading what="the custom block" />;
-  const code = props.inputs.code;
-  if (
-    typeof code !== "object" ||
-    code === null ||
-    !("text" in code) ||
-    typeof code.text !== "string"
-  )
+  const script = scriptText(props.inputs);
+  if (script === undefined)
     return <BlockFailure error={new Error("Custom block script missing")} />;
   const error = content.error ?? brandError;
   if (error !== null) return <BlockFailure error={error} />;
   if (look instanceof Error) return <BlockFailure error={look} />;
-  if (
-    content.data === undefined ||
-    brand === undefined ||
-    fonts.data === undefined
-  )
+  if (content.data === undefined || brand === undefined || fonts === undefined)
     return <Loading what="the custom block" />;
   return (
     <CustomFrame
       key={viewer ?? "shared"}
       {...props}
-      script={code.text}
+      script={script}
       {...content.data}
       brand={brand}
       look={look}
-      fonts={fonts.data}
+      fonts={fonts}
       actions={signedIn ? (props.actions ?? NO_ACTIONS) : NO_ACTIONS}
       records={recordsFor(viewer, declaredRecords)}
     />

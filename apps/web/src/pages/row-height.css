@@ -10,7 +10,9 @@
    its own height as its least and grows beside it. A statement stays the
    grid it is, and its frame takes the rows' last. A row of tiles with a
    heading keeps the heading's own height: the heading stands above the
-   tiles, outside their row, so the free room goes to the tiles. Where blocks
+   tiles, outside their row, so the free room goes to the tiles. The Total
+   under a drawn table (mb-drawn-total) keeps its own height, and the drawing
+   above it takes the room. Where blocks
    stack (under 64rem), in a guide, and in a PDF or a print, nothing here
    applies. */
 @media screen and (min-width: 64rem) {
@@ -61,6 +63,8 @@
       iframe[data-custom-settled]
     ):not(
       dialog *,
+      .mb-drawn-total,
+      .mb-drawn-total *,
       :is(.mb-card, .mb-table, .mb-kpi-row, .mb-pivot-frame, .mb-pl-frame) *
     ) {
     flex: 1 0 auto;
@@ -81,6 +85,8 @@
       ):not(dialog *)
     ):not(
       dialog *,
+      .mb-drawn-total,
+      .mb-drawn-total *,
       .mb-card,
       .mb-table,
       .mb-kpi-row,

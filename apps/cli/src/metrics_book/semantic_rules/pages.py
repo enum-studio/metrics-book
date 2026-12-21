@@ -1172,7 +1172,9 @@ def check_pages(
                 "Name a finer dimension, or remove breakdown",
             )
             return
-        for key in ("segments", "actions", "draw"):
+        # A drawing keeps the table's open rows: they reach its script
+        # (pages/blocks/table/index.tsx).
+        for key in ("segments", "actions"):
             if key in table:
                 refuse_at(
                     document,
@@ -1332,7 +1334,6 @@ def check_pages(
             ("breakdown", "Move breakdown into the entry of rows it opens"),
             ("segments", "Remove segments, or make each a page filter"),
             ("actions", "Remove actions, or give the table one dimension in rows"),
-            ("draw", "Remove draw, or give the table one dimension in rows"),
         ):
             if key in inputs:
                 refuse_at(
@@ -1383,15 +1384,6 @@ def check_pages(
                 )
             if "change" not in column:
                 continue
-            if "draw" in inputs:
-                refuse_at(
-                    document,
-                    (*where, "columns", k, "change"),
-                    codes.PAGES_TABLE_CHANGE,
-                    column["change"],
-                    "A block script draws its table's own columns, without changes",
-                    "Remove change, or remove draw",
-                )
             if inputs.get("period") is False:
                 refuse_at(
                     document,
