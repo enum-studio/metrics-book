@@ -401,7 +401,10 @@ it("says the view ended at its deadline and still returns", async () => {
   expect(expired.rowCount).toBe(1);
   // The next request is refused as read only, and the banner says why.
   await page.getByRole("link", { name: "Data sources", exact: true }).click();
-  await check(page.getByText("Impersonation has ended.")).toBeVisible();
+  // The page under it says in its own words that the request was refused.
+  await check(
+    page.getByText("Impersonation has ended.", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Exit impersonation" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await verifyReturnedAdmin(page);
