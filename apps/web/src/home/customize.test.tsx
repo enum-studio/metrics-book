@@ -29,20 +29,22 @@ const METRICS: Choice[] = [
   { target: "shop.stock", label: "Stock value", area: "Warehouse" },
 ];
 const STANDARD = ["shop.sales", "shop.orders"];
-const pin = (target: string, position: number, gone = false): Pin => ({
+const pin = (target: string, position: number, hidden = false): Pin => ({
   kind: "metric",
   target,
   position,
   label: METRICS.find((each) => each.target === target)?.label ?? target,
-  href: gone ? null : `/catalog/metrics/${target.replace(".", "/")}`,
+  href: `/catalog/metrics/${target.replace(".", "/")}`,
   link_target: null,
-  state: gone ? "moved_or_removed" : "ok",
+  state: hidden ? "hidden" : "ok",
 });
 
 /** The pins as the api keeps them, and each write it was sent. */
 let pins: Pin[];
 let writes: unknown[];
 let refuse: string | null;
+/** Pins the api keeps that the person may not open: they count to the limit. */
+let unseen: number;
 /** Holds every write until it settles. */
 let held: Promise<void> | undefined;
 let found: string[];
@@ -53,6 +55,7 @@ beforeEach(() => {
   pins = [];
   writes = [];
   refuse = null;
+  unseen = 0;
   held = undefined;
   found = [];
   closed.mockReset();
@@ -87,6 +90,18 @@ beforeEach(() => {
     if (refuse === request.method)
       return Response.json(
         { code: "saved.pin_limit", message: "You can pin 50 things." },
+        { status: 409 },
+      );
+    if (request.method === "POST" && pins.length + unseen >= 50)
+      return Response.json(
+        {
+          error: "pins.limit",
+          message: "You can keep up to 50 pins.",
+          field: null,
+          value: 50,
+          rule: null,
+          suggestion: null,
+        },
         { status: 409 },
       );
     writes.push([request.method, body]);
@@ -268,10 +283,10 @@ it("changes nothing on Cancel", () => {
 });
 
 it("keeps the choice open with the reason when the api refuses it", async () => {
-  open([pin("shop.sales", 0), pin("shop.gone", 1, true)]);
+  open([pin("shop.sales", 0), pin("shop.hidden", 1, true)]);
   expect(
-    document.querySelector("[data-chosen='shop.gone']")?.textContent,
-  ).toContain("No longer available");
+    document.querySelector("[data-chosen='shop.hidden']")?.textContent,
+  ).toContain("Hidden for you");
   type("stock");
   key("Enter");
   refuse = "POST";
@@ -282,7 +297,7 @@ it("keeps the choice open with the reason when the api refuses it", async () => 
     );
   });
   expect(closed).not.toHaveBeenCalled();
-  expect(chosen()).toEqual(["shop.sales", "shop.gone", "shop.stock"]);
+  expect(chosen()).toEqual(["shop.sales", "shop.hidden", "shop.stock"]);
 });
 
 it("stops at the 8 numbers the home draws, until one is removed", () => {
@@ -334,6 +349,21 @@ const pages = (count: number): Pin[] =>
 
 it("swaps a metric at the pin limit by removing first", async () => {
   open([pin("shop.sales", 0), ...pages(49)]);
+  click("Remove Net sales");
+  type("stock");
+  key("Enter");
+  click("Save");
+  await saved();
+  expect(writes).toEqual([
+    ["DELETE", { kind: "metric", target: "shop.sales" }],
+    ["POST", { kind: "metric", target: "shop.stock" }],
+  ]);
+});
+
+it("makes room first when pins the person cannot see fill the limit", async () => {
+  // 46 shown and 4 the person may no longer open: the api holds 50.
+  open([pin("shop.sales", 0), ...pages(45)]);
+  unseen = 4;
   click("Remove Net sales");
   type("stock");
   key("Enter");

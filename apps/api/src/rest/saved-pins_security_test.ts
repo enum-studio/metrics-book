@@ -160,6 +160,7 @@ const readSaved = async (who: Sign) =>
           kind: z.string(),
           target: z.string(),
           folder_id: z.uuid().nullable(),
+          position: z.number(),
           label: z.string(),
           href: z.string().nullable(),
           state: z.string(),
@@ -286,7 +287,7 @@ it("pins, orders and unpins, resolving labels and links", async () => {
   );
 });
 
-it("answers a hidden target exactly like a missing one, and a hidden pin like a deleted one", async () => {
+it("answers a hidden target exactly like a missing one, and leaves out a hidden pin like a deleted one", async () => {
   const me = await person();
   const hiddenAnswer = await call(me, "POST", "pins", {
     kind: "metric",
@@ -311,8 +312,8 @@ it("answers a hidden target exactly like a missing one, and a hidden pin like a 
   expect(savedHidden.status).toBe(404);
   expect(await savedHidden.text()).toBe(await savedMissing.text());
 
-  // Access taken away after the fact: the rows stay, and a hidden one shows
-  // as the same "No longer available" card as a deleted one.
+  // Access taken away after the fact: the rows stay, and a hidden one is
+  // left out like a deleted one, from the list, the counts and the revision.
   const gone = `${visible}.removed`;
   const box = await folder(me, "Box", null);
   await ok(
@@ -322,42 +323,39 @@ it("answers a hidden target exactly like a missing one, and a hidden pin like a 
       folder_id: box,
     }),
   );
+  await ok(await call(me, "POST", "pins", { kind: "metric", target: metric }));
+  const alone = await readPins(me);
+  const aloneSaved = await readSaved(me);
+  // The hidden and the deleted one go before it, so its place must not count them.
+  await migrator.query("update pin set position=2 where user_id=$1", [me.id]);
+  await migrator.query("update saved_item set position=2 where user_id=$1", [
+    me.id,
+  ]);
   await migrator.query(
-    `insert into pin(user_id,kind,target,position) values($1,'metric',$2,0),($1,'metric',$3,1),($1,'metric',$4,2)`,
-    [me.id, secret, gone, metric],
+    `insert into pin(user_id,kind,target,position) values($1,'metric',$2,0),($1,'metric',$3,1)`,
+    [me.id, secret, gone],
   );
   await migrator.query(
-    `insert into saved_item(user_id,kind,target,folder_id) values($1,'metric',$2,$4),($1,'metric',$3,$4)`,
+    `insert into saved_item(user_id,kind,target,folder_id,position) values($1,'metric',$2,$4,0),($1,'metric',$3,$4,0)`,
     [me.id, secret, gone, box],
   );
   const listed = await readPins(me);
-  expect(listed.items.map(({ target, state }) => [target, state])).toEqual([
-    [secret, "moved_or_removed"],
-    [gone, "moved_or_removed"],
-    [metric, "ok"],
+  expect(listed).toEqual(alone);
+  expect(listed.items).toMatchObject([
+    { target: metric, position: 0, state: "ok" },
   ]);
-  // The two cards differ only in what the person stored and where.
-  const card = ({ target, label, ...rest }: (typeof listed.items)[number]) => {
-    expect(label).toBe(target);
-    return rest;
-  };
-  const [hiddenCard, goneCard] = listed.items;
-  if (!hiddenCard || !goneCard) throw new Error("Missing card");
-  expect(card(hiddenCard)).toEqual({ ...card(goneCard), position: 0 });
-  expect(JSON.stringify(listed)).not.toContain("Margin");
   const all = await readSaved(me);
-  expect(all.items.map(({ target }) => target).sort()).toEqual(
-    [secret, gone, metric].sort(),
-  );
-  expect(all.folders.find(({ id }) => id === box)?.count).toBe(3);
-  expect(all.pinned_count).toBe(3);
-  expect(JSON.stringify(all)).not.toContain("Margin");
-  // A reorder keeps a pin the person cannot see.
+  expect(all).toEqual(aloneSaved);
+  expect(all.items.map(({ target, position }) => [target, position])).toEqual([
+    [metric, 0],
+  ]);
+  expect(all.folders.find(({ id }) => id === box)?.count).toBe(1);
+  expect(all.pinned_count).toBe(1);
+  expect(JSON.stringify([listed, all])).not.toContain("Margin");
+  // A reorder keeps the pins the person cannot see, after the ones they can.
   await ok(
     await call(me, "PUT", "pins", {
-      order: [...listed.items]
-        .reverse()
-        .map(({ kind, target }) => ({ kind, target })),
+      order: [{ kind: "metric", target: metric }],
       revision: listed.revision,
     }),
   );
@@ -368,10 +366,19 @@ it("answers a hidden target exactly like a missing one, and a hidden pin like a 
         [me.id],
       )
     ).rows.map((row: { target: string }) => row.target),
-  ).toEqual([metric, gone, secret]);
+  ).toEqual([metric, secret, gone]);
+  // Naming one in a reorder is refused like naming a pin one never had.
+  await refused(
+    await call(me, "PUT", "pins", {
+      order: [{ kind: "metric", target: secret }],
+      revision: listed.revision,
+    }),
+    400,
+    "pins.order_invalid",
+  );
 });
 
-it("shows a saved page or view on a hidden page as the same card as one on a deleted page", async () => {
+it("leaves out a saved page or view on a hidden page like one on a deleted page", async () => {
   const me = await person();
   const box = await folder(me, "Pages", null);
   // sales/old is in the project but no reader may open it; sales/gone was
@@ -393,26 +400,23 @@ it("shows a saved page or view on a hidden page as the same card as one on a del
     `insert into saved_item(user_id,kind,target,folder_id) values($1,'page','sales/old',$2),($1,'page','sales/gone',$2),($1,'page','sales/overview',$2)`,
     [me.id, box],
   );
-  // Both are the same card under what the person stored, so whether a page
-  // one lost still exists cannot be watched from outside it.
+  // Both are left out alike, so whether a page one lost still exists cannot
+  // be watched from outside it.
   const listed = await readPins(me);
   expect(
-    listed.items.map(({ label, state, href }) => [label, state, href]),
-  ).toEqual([
-    ["sales/old", "moved_or_removed", null],
-    ["Old Nordics", "moved_or_removed", null],
-    ["sales/gone", "moved_or_removed", null],
-    ["Gone Nordics", "moved_or_removed", null],
-    ["Sales overview", "ok", "/pages/sales/overview"],
-  ]);
+    listed.items.map(({ label, state, href, position }) => [
+      label,
+      state,
+      href,
+      position,
+    ]),
+  ).toEqual([["Sales overview", "ok", "/pages/sales/overview", 0]]);
   const all = await readSaved(me);
-  expect(all.items.map(({ target, state }) => [target, state])).toEqual([
-    ["sales/gone", "moved_or_removed"],
-    ["sales/old", "moved_or_removed"],
-    ["sales/overview", "ok"],
-  ]);
-  expect(all.folders.find(({ id }) => id === box)?.count).toBe(3);
-  expect(all.pinned_count).toBe(5);
+  expect(
+    all.items.map(({ target, state, position }) => [target, state, position]),
+  ).toEqual([["sales/overview", "ok", 0]]);
+  expect(all.folders.find(({ id }) => id === box)?.count).toBe(1);
+  expect(all.pinned_count).toBe(1);
 });
 
 it("pins a saved view of one's own and refuses another person's", async () => {
@@ -621,6 +625,80 @@ it("deletes a folder into its parent and restores it, or refuses cleanly", async
   expect(
     (await readSaved(me)).folders.find(({ id }) => id === inside)?.parent_id,
   ).toBe(y);
+});
+
+it("moves an item among those the person may open, a hidden one keeping its slot, and leaves it out of a folder's undo", async () => {
+  const me = await person();
+  const box = await folder(me, "Box", null);
+  for (const [kind, target] of [
+    ["metric", metric],
+    ["page", "sales/overview"],
+    ["dataset", visible],
+  ])
+    await ok(
+      await call(me, "PUT", "saved/items", { kind, target, folder_id: box }),
+    );
+  // A hidden item between the first two, as access lost after saving leaves it.
+  await migrator.query(
+    "update saved_item set position = position * 2 where user_id=$1",
+    [me.id],
+  );
+  await migrator.query(
+    "insert into saved_item(user_id,kind,target,folder_id,position) values($1,'metric',$2,$3,1)",
+    [me.id, secret, box],
+  );
+  const stored = async () =>
+    (
+      await migrator.query<{ target: string; folder_id: string | null }>(
+        "select target, folder_id from saved_item where user_id=$1 order by folder_id nulls first, position, created_at",
+        [me.id],
+      )
+    ).rows;
+  const shown = async () =>
+    (await readSaved(me)).items.map(({ target, position }) => [
+      target,
+      position,
+    ]);
+  expect(await shown()).toEqual([
+    [metric, 0],
+    ["sales/overview", 1],
+    [visible, 2],
+  ]);
+  const moved = await ok(
+    await call(me, "PATCH", "saved/items", {
+      kind: "dataset",
+      target: visible,
+      index: 0,
+    }),
+  );
+  expect(moved).toMatchObject({ position: 0 });
+  expect(await shown()).toEqual([
+    [visible, 0],
+    [metric, 1],
+    ["sales/overview", 2],
+  ]);
+  // The hidden item kept the second slot of the folder.
+  expect((await stored()).map(({ target }) => target)).toEqual([
+    visible,
+    secret,
+    metric,
+    "sales/overview",
+  ]);
+
+  // The undo names only what the person may open; the hidden item moves up
+  // with the others and stays there on restore.
+  const removed = z
+    .object({ undo: z.object({ items: z.array(z.unknown()) }).loose() })
+    .parse(await ok(await call(me, "DELETE", `saved/folders/${box}`)));
+  expect(removed.undo.items).toHaveLength(3);
+  expect(JSON.stringify(removed)).not.toContain(secret);
+  const restored = await ok(
+    await call(me, "POST", "saved/folders/restore", { undo: removed.undo }),
+  );
+  expect(restored).toMatchObject({ folder: { name: "Box", count: 3 } });
+  const after = await stored();
+  expect(after.find(({ target }) => target === secret)?.folder_id).toBeNull();
+  expect(after.filter(({ folder_id }) => folder_id !== null)).toHaveLength(3);
 });
 
 it("keeps one person's folders and items out of reach of another", async () => {

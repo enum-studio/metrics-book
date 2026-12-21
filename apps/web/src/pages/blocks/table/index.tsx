@@ -21,6 +21,7 @@ import {
   formatStatus,
   formatValue,
   isDecimal,
+  valueDescription,
   valueMatches,
 } from "@metrics-book/charts";
 import {
@@ -88,7 +89,6 @@ import {
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
-import { revealFocusedSplit } from "./split-focus";
 import { ActionDrawer } from "../records/action-drawer";
 import {
   type Action,
@@ -107,6 +107,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
+import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -135,7 +136,7 @@ const withheldTitle = (error: PartRefusal | undefined) =>
     : maskedValueTitle([{ tag: String(error.value), mask: "deny" }]);
 /** A line under an open row: one of its parts, or what to know of them. */
 type PartLine =
-  | { part: TableRow; id: string; name: string }
+  | { part: TableRow; id: string; name: string; label?: ReactNode }
   | { note: string; kind: PartsNote["kind"] | "gap" | "more" | "state" };
 /**
  * The longest address the open rows may make, in characters as it is sent. The
@@ -219,6 +220,7 @@ function SplitTable({
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
   const nameOf = usePageNameOf();
+  const labelOf = usePageLabelOf();
   const valueNames = usePageValueNames();
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
@@ -347,12 +349,12 @@ function SplitTable({
   const [held, setHeld] = useState<number>();
   const buttons =
     splits.length > 1 && choose !== undefined ? (
-      <div className="edge-strip">
+      <div className="min-w-0 max-w-full">
         <div
           role="group"
           aria-label="Show by"
           data-table-splits
-          className="mb-segmented"
+          className="mb-segmented flex-wrap"
         >
           {splits.map(({ rows, button }) => {
             const name = button ?? label(rows);
@@ -361,7 +363,6 @@ function SplitTable({
                 key={rows}
                 type="button"
                 aria-pressed={rows === inputs.rows}
-                onFocus={revealFocusedSplit}
                 onClick={() => {
                   if (rows === inputs.rows) return;
                   setHeld(box.current?.offsetHeight);
@@ -712,9 +713,12 @@ function SplitTable({
     if (index === 0 && shownLabel !== undefined) {
       // The label reads in the first column; a row without one keeps its key.
       const name = text(row[shownLabel]);
+      // A row that opens a page has a link around it, which holds the keyboard
+      // and a held finger; any other row's name is a button of its own.
+      const alone = rowPage(row) === null;
       return name === ""
-        ? nameOf(text(row[column.name]), fieldOf(column.name))
-        : nameOf(name, fieldOf(shownLabel));
+        ? labelOf(text(row[column.name]), fieldOf(column.name), { alone })
+        : labelOf(name, fieldOf(shownLabel), { alone });
     }
     const refused = withheld(column);
     if (refused !== undefined) {
@@ -759,6 +763,18 @@ function SplitTable({
               },
             ),
           );
+    // A value the project described: its name, with its meaning on hover and tap.
+    if (
+      index === 0 &&
+      column.kind === "dimension" &&
+      !column.bar &&
+      (typeof value === "string" || typeof value === "boolean") &&
+      valueDescription(String(value), fieldOf(column.name), valueNames) !==
+        undefined
+    )
+      return labelOf(String(value), fieldOf(column.name), {
+        alone: rowPage(row) === null,
+      });
     if (column.bar && !asText) {
       const maximum = Math.max(
         0,
@@ -1006,6 +1022,12 @@ function SplitTable({
           part,
           id: JSON.stringify(value ?? null),
           name: name === "" ? "No value" : name,
+          // A value the project described: its meaning on hover and tap.
+          ...(name !== "" &&
+            (typeof value === "string" || typeof value === "boolean") &&
+            valueDescription(String(value), by, valueNames) !== undefined && {
+              label: labelOf(String(value), by, { alone: true }),
+            }),
         };
       }),
       ...(more > 0
@@ -1037,12 +1059,12 @@ function SplitTable({
   /** A part's number in one column; its name stands in the first. */
   const partCell = (
     row: TableRow,
-    { part, name }: Extract<PartLine, { part: TableRow }>,
+    { part, name, label }: Extract<PartLine, { part: TableRow }>,
     column: TableColumn,
     index: number,
   ) =>
     index === 0 || breakdown === undefined
-      ? name
+      ? (label ?? name)
       : cell(
           part,
           column,
@@ -1299,7 +1321,7 @@ function SplitTable({
         {splits.length > 0
           ? buttons
           : choices.length > 1 && (
-              <div className="edge-strip">
+              <div className="min-w-0 max-w-full">
                 <fieldset
                   className="mb-segmented flex-wrap"
                   aria-label="Segments"

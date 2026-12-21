@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { api, read } from "../api/client";
+import { api, ApiError, read } from "../api/client";
 import { ownHomeQuery } from "../api/curation";
 import { type Pin, PIN_LIMIT, pinLimitReached } from "../saved/queries";
 
@@ -118,7 +118,28 @@ export function useKeyNumberChoice() {
           ));
       };
       const crowded = pins.items.length + added.length > PIN_LIMIT;
-      for (const step of crowded ? [remove, add] : [add, remove]) await step();
+      if (crowded) {
+        await remove();
+        await add();
+      } else {
+        // The limit counts pins the person may no longer open, which they do
+        // not see: when it refuses, make room first. A repeated add of a pin
+        // that landed answers unchanged.
+        const room = await add().then(
+          () => false,
+          (error: unknown) => {
+            if (
+              error instanceof ApiError &&
+              error.kind === "pins.limit" &&
+              removed.length > 0
+            )
+              return true;
+            throw error;
+          },
+        );
+        await remove();
+        if (room) await add();
+      }
       const now = [...held, ...added].filter((each) => chosen.includes(each));
       if (chosen.every((target, index) => target === now[index])) return;
       await read(

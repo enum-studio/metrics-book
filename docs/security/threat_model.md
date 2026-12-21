@@ -327,8 +327,15 @@ Tests: `apps/api/src/auth/anonymous_security_test.ts` and
 Crossing: people's browsers, MCP clients, the CLI and service accounts.
 
 Catalog, tree, lineage, search, dataset-describe and report metadata text share
-one tokeniser and per-snapshot Set lookups. Report descriptions are redacted
-before their first sentence becomes `answers`, for both REST and MCP reads.
+one tokeniser and per-snapshot Set lookups. A report's `answers` is its
+description's first sentence, redacted as the description is, for both REST
+and MCP reads. Short text (`shortTextFor`: summaries, anchors, page hover
+sentences, lineage, sources, models, label resources and `answers`) redacts
+the stored text once, then cuts it, then names each `[[key]]` left with the
+label of a metric the same visibility shows and AML does not hide, in the
+text's own scope, else with the key in words. It never redacts text twice:
+redacting "another metric" again could tell whether a hidden metric with
+that name exists.
 Catalog keys never become regex source, and
 replacement text is not scanned again. Structured metric references (`[[...]]`,
 full `metric:` and template ids, and known-dataset-qualified keys) are removed
@@ -3132,8 +3139,10 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
   Metric keys are unique in the project. Every surface that
   returns a metric's text redacts a link to a metric the caller cannot see to
   "another metric"; the four relation lists read through `VISIBLE` on the
-  neighbour in both directions, with no count; search text and embeddings
-  name only same-dataset labels. Lineage walks, summaries, search provenance
+  neighbour in both directions, with no count; the runner's search text and
+  embeddings name only same-dataset labels. Short text the api serves names a
+  link left after redaction by a visible metric's label (above), and full
+  descriptions keep their keys. Lineage walks, summaries, search provenance
   and dataset propagation skip both kinds. Tests: `catalog_security_test.ts`
   and `metric_links_security_test.py`.
 - Metric descriptions are Markdown from the repository, which a template or
@@ -10062,34 +10071,50 @@ paths only; partial provider failures report written paths for a rerun.
 The operator controls this launch material, including the Compose override;
 it is outside the project's governed files. Provisioning does not create the
 env provider's restore age identity; a follow-up owns that gap. The
-operator supplies it privately as `docs/operations/public-demo.md` describes.
+operator supplies it privately.
 
 ### B11: an anonymous flood and the demo server
 
-The demo runbook in `docs/operations/public-demo.md` keeps a separate sample-only
-VM and fresh volumes, with no paid search or project source credentials.
-It requires Cloudflare public TLS and a Traefik origin certificate with
+The demo runs as `docs/operations/public-demo.md` describes: `stack/dev/demo.sh`
+starts each release's stack on fresh volumes from the released wheel, with
+only the shipped sample, no paid search and no project secret declarations,
+as the `anonymous_access` check requires. It layers the demo's settings over
+`mb dev up`'s overlay: `NODE_ENV=production`, the dev sign-in off, the public
+origin, and `TRUSTED_PROXIES` naming only the edge network's gateway, through
+which Caddy's connections reach the api's loopback port. It shares a test host
+today, behind Caddy with `tls internal` and Cloudflare's Full mode.
+For go-live, the runbook's Harden the edge asks for a VM of its own, Cloudflare public TLS and a Cloudflare origin certificate in Caddy with
 Full (strict). Static assets may be cached; API, sign-in, HTML and cookie
 responses must bypass the cache. Persistent Docker-aware firewall rules must
-admit only Cloudflare's IPv4 and IPv6 ranges. Traefik must trust only those
-forwarders; api must trust only its actual Traefik peer. These controls prevent
+admit only Cloudflare's IPv4 and IPv6 ranges. Caddy must trust only those
+forwarders; api must trust only the edge network's gateway and those ranges. These controls prevent
 direct-origin bypass and preserve distinct client addresses for allowances.
 The api keeps an idle database connection five minutes, so one anonymous burst
 holds the connections it opened, at most each pool's maximum, for five minutes
 after it ends rather than ten seconds; bursts less than five minutes apart keep
 them open without a continuous flood. The connection budget in
 `docs/decisions/postgres_connections.md` already covers every pool full.
-These are unproved until Martin completes "Put the demo behind Dokploy and
-Cloudflare": reboot and direct-origin refusal checks, plus two independent
-networks proving one address's 429 leaves the other working. The runbook's
-preview `mb sa keygen` enrollment path remains unproved. Go-live also requires
+Until Caddy trusts only Cloudflare's ranges and forwards the visitor's
+address, every visitor behind one Cloudflare location shares one address's
+allowance. These are unproved until Martin completes "Harden the edge":
+reboot and direct-origin refusal checks, plus two independent networks proving
+one address's 429 leaves the other working. Go-live also requires
 a passing 1,800-second local flood in
 `docs/decisions/evidence/public_demo_flood.md`; the latest run failed.
-No flood is run through Cloudflare. Agents hold no deployment write credential.
+No flood is run through Cloudflare. Running `stack/dev/demo.sh` takes
+membership of the docker group on the demo host, which is root on that host:
+that membership is the deployment credential, maintainers hold it, and agents
+deploy only when a maintainer asks. The demo holds no credential to anything
+outside its own stack. Any process on the host that reaches the api's loopback
+port arrives from the trusted gateway and can set the client address that
+allowances and `audit_event` record, so the host runs only maintainers' and
+this repository's code. The deploy pins the wheel's own version from PyPI, but
+its transitive dependencies resolve at deploy time; installing them from the
+release's lock with hashes is open work.
 
 The public sample demo protects server capacity, while Cerbos and the audit
 still decide and record data access. Anonymous requests allow 120 per minute
-per address, queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
+per address by default (the demo sets 360), queries 180, CSVs five; IPv6 shares a /64. The SPA's hashed build
 files take from their own allowance instead, `ANONYMOUS_LIMITS.assets`, 1,200
 per minute per address: a cold visit to a rich page loads 108 of them, which
 spent the whole request allowance and refused the page's own `/report-frame`
@@ -10243,7 +10268,10 @@ A restricted daily function
 prunes only anonymous audit and linked query evidence older than 24 hours,
 including after anonymous access is closed. The audit ownership link survives
 until its query evidence is also old enough. A 30-second filesystem sample refuses
-anonymous data work below the fixed 15% free space limit or after a failed sample.
+anonymous data work below the free space floor, 15% unless the operator sets
+`MB_DEMO_MIN_FREE_DISK_PERCENT` (5 to 50), or after a failed sample. A demo on a
+large disk shared with other work may lower it; the floor still stops anonymous
+work before the disk fills.
 Samples with nonpositive blocks or a ratio outside zero through one refuse.
 Only one sample runs at once. Failure invalidates the previous reading, results
 older than that failure are ignored, and readings older than two intervals refuse.
@@ -10272,7 +10300,7 @@ remeasures it.
 
 The disk guard does not return allocated PostgreSQL files to the filesystem.
 If it trips, anonymous queries remain refused until an operator expands the
-VM disk and filesystem to restore more than 15% free space. The next
+VM disk and filesystem, or frees space, to restore more than the floor. The next
 30-second sample then admits queries again. Retention alone is not recovery.
 
 Each address gets 120 anonymous requests and 120 failed credential attempts per minute.
@@ -12427,16 +12455,43 @@ the cross-site origin check; every answer is `no-store`.
   the catalog uses (`visibleDatasets`, report view decisions, the page list,
   `catalog_node` rows filtered by those datasets). A pin or saved item the
   person may no longer open, hidden from them or deleted from the project,
-  answers one and the same card: `state: "moved_or_removed"`, no link, and
-  a label built only from what the person stored (their own name for it,
-  else its stored target, a view's own name, or "A saved block"), at its
-  place and in every count and `pinned_count`. The personal readers never
-  pass on the resolver's answer for such an item, so the two cases are byte
-  for byte the same and a person cannot watch whether something they lost
-  still exists (`saved-unavailable_security_test.ts`, per kind). The row is
-  never deleted for them. A write that names a target the person cannot see
-  answers the same 404 as one that never existed. Cerbos is asked before a
-  database connection is taken.
+  is in no answer of theirs: not listed, not counted in a folder's `count`
+  or `pinned_count`, not in the pins' `revision` or `count`, not numbered in
+  any `position` (each is its place among the items the person may open),
+  not named in a folder's undo and ignored by a restore whose undo names it,
+  stored or not, `pinned: false, saved: false` from the state route, and
+  every write naming it (remove, move, rename, file, unpin) answers the same
+  404 as a target that never existed. So the two cases are
+  byte for byte the same, and deleting such a row for everyone changes
+  nothing the person reads (`saved-unavailable_security_test.ts`, per kind).
+  Cerbos is asked before a database connection is taken.
+- **Rows are deleted only when the target is gone for everyone.** The api's
+  cleanup (`services/saved-prune.ts`) deletes a pin or saved item whose
+  target is not in the definitions the api serves (datasets, reports, pages,
+  a view's page, a block's page) or has no `catalog_node` row of its kind at
+  all, hidden or template rows included. It runs only when the latest passed
+  `catalog_sync` is of the commit the api runs, in one repeatable-read
+  transaction, so a running, failed or other commit's sync, or a failed read,
+  deletes nothing. It never judges by one reader's access, so a row someone
+  lost access to stays and shows again if access returns. A block whose page
+  still exists stays: its key was taken from the page as its reader saw it.
+  Folders stay (`saved-prune_security_test.ts`).
+- **Residual risk: the limits count stored rows.** The limits (50 pins, 500
+  items) are enforced by the database on every stored row, the ones the
+  person may not open included. So the limit is the one answer that does
+  depend on them. A person can fill their own slots on purpose, with pins of
+  their own views or saved blocks, until `pins.limit` or
+  `saved.item_limit`, and so count the rows they cannot see. Counting again
+  after a deploy's catalog sync tells them how many of the targets they lost
+  were removed for everyone: those were deleted, the hidden ones stay. With
+  one lost target, they learn which case it is. They learn nothing of what a
+  target is, only that it left the project. The same person also cannot
+  free a slot a hidden row holds, since a write that names it answers like a
+  missing item; a block that left a page that still exists keeps its slot
+  for good. Accepted: making room by deleting the rows a person may not open
+  would delete because one reader lost access, which the cleanup must never
+  do. Counting only what the person may open would need the limit out of the
+  database, which is the authority on what is valid.
 - **Writes are audited before commit.** Each change runs under a
   per-person advisory lock and records one allow row (resource kind `pin` or
   `saved`) through the audit writer's own connection before it commits; if

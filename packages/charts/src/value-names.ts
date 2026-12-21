@@ -4,6 +4,7 @@
  */
 
 import { ACRONYM_WORDS } from "./acronyms.js";
+import { namedReferences } from "./references.js";
 
 /**
  * What the api sends about those dimensions, by `model.field`: the project's
@@ -17,6 +18,8 @@ export type ValueNames = Readonly<
       readonly key?: true;
       readonly names?: Readonly<Record<string, string>>;
       readonly order?: string[];
+      /** What each stored value means, in one or two sentences, by stored value. */
+      readonly descriptions?: Readonly<Record<string, string>>;
     }
   >
 >;
@@ -88,4 +91,22 @@ export function valueMatches(
   return [name, value].some((text) =>
     text.toLocaleLowerCase().includes(wanted),
   );
+}
+
+/**
+ * What a stored value means, as the project wrote it for the field, or
+ * undefined. A description belongs to the stored value, never to its name.
+ */
+export function valueDescription(
+  value: string,
+  field: string,
+  fields: ValueNames = {},
+): string | undefined {
+  const about = Object.hasOwn(fields, field) ? fields[field] : undefined;
+  const text =
+    about?.descriptions && Object.hasOwn(about.descriptions, value)
+      ? about.descriptions[value]
+      : undefined;
+  // A `[[metric]]` link in a description reads as a name, as on any one line.
+  return text === undefined ? undefined : namedReferences(text);
 }

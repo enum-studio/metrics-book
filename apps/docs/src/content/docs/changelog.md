@@ -9,6 +9,82 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 Nothing yet.
 
+## 0.5.27 (2026-12-20)
+
+Project format 4. To upgrade: `mb upgrade 0.5.27`.
+
+Value descriptions, a pivot that fits a phone, pins and saved items that clean up after
+themselves, and a sample shop and public demo that stay right from one day to the next.
+
+**Added**
+
+- Value descriptions: a dbt column states what each of its stored values means under
+  `meta.value_descriptions`, and a reader can read it beside the value on a page, on hover and keyboard focus, and on a tap where the value is not itself a link or a filter choice,
+  in pivot headings, table rows, tile breakdowns and filter lists. A dimension that
+  passes the column through reads it, and one that is worked out declares its own in
+  `semantic/metric_values.yml` (`value_descriptions`). `get_page` lists them under "What
+  values mean" and `get_dataset` gives them for a field. `mb check` refuses
+  `value_descriptions.shape`, `.text`, `.unknown_field`, `.not_text`, `.two_sources`, `.key_collision`, `.hidden`, `.unquoted_key` and
+  `policy_tags.value_descriptions_tagged`. The sample shop describes its fulfilment status.
+
+**Fixed**
+
+- The sample shop's data stays right when its chain runs on another day. Each run regenerates the whole history up to yesterday, and the sample now replaces its raw tables instead of merging into them, so no rows of an earlier day's history stay behind. The history is placed by its distance from yesterday, so a run on another day is another history: the sample's past days, closed periods included, change from one run day to the next. It is sample data, not a ledger.
+- A record type nobody has written to no longer reads as behind. Records replace their tables on every load, so the freshness of a page or metric now counts a load of an empty type as current. An empty `budget` in the sample shop no longer holds the freshness pill at "budget is behind".
+- A public demo on a large disk shared with other work can stay open while that work fills the disk. The api refuses anonymous data work below 15% free disk; `MB_DEMO_MIN_FREE_DISK_PERCENT` on the api sets another floor from 5 to 50. The default is unchanged.
+
+**After you upgrade**
+
+- If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/__init__.py` and its README among them, and their digests in `templates.lock.yml`. Where you edited either file, make the same change by hand. An open demo must hold both unedited: its `anonymous_access` check compares them byte for byte with the installed template.
+- The first chain after that replaces every raw sample table, which drops the rows earlier merges left behind. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, so it follows without `full_refresh`.
+- `raw_sample_ecommerce_staging`, which merges used, stays until `mb templates remove ecommerce --sample-only` drops it with the sample.
+
+**What changes without a choice**
+
+- A metric link in a description reads as the metric's name wherever the description is
+  shown as one line: the hover on a tile, chart or table name, search results, catalog
+  lists, lineage, report lists and the Markdown export. It used to show `[[metric_key]]`.
+  The MCP `search` and `get_dataset` summaries read the same way; `get_metric` still
+  gives the full description with its keys.
+- A pin or saved item whose target is removed from the project, or that the
+  person may no longer open, is no longer shown. Before, it showed a grey "No
+  longer available" card with Remove on the home, under Pinned and in the
+  space. Counts, the Pinned and Saved empty states and `mb saved --json`
+  follow. Both cases still look the same, and the item shows again if access
+  comes back.
+- Once the latest passed catalog sync is of the commit the api runs, the api
+  deletes the pins and saved items whose page, report, dataset, metric, model,
+  term or source is gone for everyone. A saved view's pin goes with its page,
+  and a saved block with its page. Folders stay, even when emptied. A failed,
+  running or older sync deletes nothing.
+- On a phone, a pivot lists each row's values under its name, each beside its column's
+  name and in its colour, instead of scrolling sideways. A pivot narrower than 480 px
+  does the same wherever it stands, such as in a map's panel. A wider one keeps its grid.
+- On a phone, a set of choices drawn as one control, such as a pivot's metrics or a
+  table's groupings and segments, wraps onto a second line instead of scrolling
+  sideways. A table's groupings wrap at every width.
+
+**For custom frontends**
+
+- `GET /api/v1/me/pins` and `GET /api/v1/me/saved` no longer answer
+  `state: "moved_or_removed"`: a pin's state is `ok` or `hidden`, a saved
+  item's is `ok`. `position` is now an item's place among those the person may
+  open, from 0. The pins' `count` and `revision`, a folder's `count`,
+  `pinned_count`, a folder's undo and the state route leave such items out,
+  and removing, moving or renaming one answers 404 like a missing item.
+
+- Keep the shell link test free of a period warning ([#883](https://github.com/enum-studio/metrics-book/pull/883))
+- Describe what a categorical value means, on the column and on the page ([#881](https://github.com/enum-studio/metrics-book/pull/881))
+- Give the gzip bytes in the load file ids a fixed mtime ([#880](https://github.com/enum-studio/metrics-book/pull/880))
+- Let a public demo on a shared disk set its own free disk floor ([#879](https://github.com/enum-studio/metrics-book/pull/879))
+- List a pivot's values per row on a phone, and wrap choices instead of scrolling ([#878](https://github.com/enum-studio/metrics-book/pull/878))
+- Read metric links as names wherever a description is one line ([#877](https://github.com/enum-studio/metrics-book/pull/877))
+- Count a load of an empty record type as current in freshness ([#876](https://github.com/enum-studio/metrics-book/pull/876))
+- Leave out pins and saved items nobody can open, and delete them once gone for everyone ([#875](https://github.com/enum-studio/metrics-book/pull/875))
+- Deploy the public demo from each released wheel with one command ([#874](https://github.com/enum-studio/metrics-book/pull/874))
+- Replace the sample's tables on every load so a new day leaves no stale rows ([#872](https://github.com/enum-studio/metrics-book/pull/872))
+- List the 0.5.26 docs on the site ([#871](https://github.com/enum-studio/metrics-book/pull/871))
+
 ## 0.5.26 (2026-12-19)
 
 Project format 4. To upgrade: `mb upgrade 0.5.26`.

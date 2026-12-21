@@ -53,7 +53,7 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
     h("div", { className: "block-host", style: { "--sheet-pad-x": "var(--space-4)" } },
       h("button", { type: "button", className: "space-add", "aria-label": "Add table" }, "+"),
       h("div", { "data-table-toolbar": true, className: "flex flex-wrap items-center gap-3" },
-        h("div", { className: "edge-strip" },
+        h("div", { className: "min-w-0 max-w-full" },
           h("fieldset", { className: "mb-segmented flex-wrap", "aria-label": "Segments" },
             ["All orders", "Fulfilled orders", "Partially fulfilled orders", "Unfulfilled orders"].map(label =>
               h("button", { key: label, type: "button" }, label)))),
@@ -64,11 +64,14 @@ const html = `<!doctype html><html lang="en"><meta name="viewport" content="widt
       h("button", { type: "button", className: "space-add", "aria-label": "Add empty table" }, "+"),
       h("div", { className: "space-y-3" },
         h("div", { "data-table-toolbar": true },
-          h("div", { className: "edge-strip" },
-            h("div", { className: "mb-segmented", role: "group", "aria-label": "Show by", "data-table-splits": true },
+          h("div", { className: "min-w-0 max-w-full" },
+            h("div", { className: "mb-segmented flex-wrap", role: "group", "aria-label": "Show by", "data-table-splits": true },
               ["Shipping country", "Marketing campaign", "Order status"].map(label =>
                 h("button", { key: label, type: "button" }, label))))),
         h("p", null, "No rows in this period."))),
+    h("div", { className: "mb-segmented", role: "group", "aria-label": "Plain choices", style: { marginTop: "48px" } },
+      ["Net sales", "Orders", "Average order value", "New customers", "Returns"].map(label =>
+        h("button", { key: label, type: "button" }, label))),
     h("div", { className: "guide-reading" }, h("div", { className: "prose" },
       h("section", null, h("h2", null, "First")),
       h("section", { "data-guide": true }, h("div", { className: "hinted section-hinted" },
@@ -287,9 +290,15 @@ it.each([
   60_000,
 );
 
-it("keeps scrollable table segments clear of Add to Your space on a phone", async () => {
+/** Whether an element scrolls sideways: what it holds is wider than it. */
+const sideways = (element: Element) =>
+  element.scrollWidth > element.clientWidth;
+
+it("wraps table segments clear of Add to Your space on a phone", async () => {
   const page = await open(375, true);
-  const strip = page.locator("[data-table-toolbar] > .edge-strip").first();
+  const strip = page
+    .locator("[data-table-toolbar] > div:has(> fieldset)")
+    .first();
   await strip.scrollIntoViewIfNeeded();
   const segments = await strip.boundingBox();
   const add = await page
@@ -306,16 +315,28 @@ it("keeps scrollable table segments clear of Add to Your space on a phone", asyn
   expect(segments.x + segments.width).toBeLessThanOrEqual(add.x);
   // Wrapping View large onto another line uses the same reserved space once.
   expect(large.x + large.width).toBeCloseTo(segments.x + segments.width, 0);
-  await page.getByRole("button", { name: "Unfulfilled orders" }).tap();
-  expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
-    0,
-  );
+  // Four segments do not fit one line at 375: they wrap, and nothing scrolls.
+  const fieldset = strip.locator("fieldset");
+  expect(await strip.evaluate(sideways)).toBe(false);
+  expect(await fieldset.evaluate(sideways)).toBe(false);
+  const last = await page
+    .getByRole("button", { name: "Unfulfilled orders" })
+    .boundingBox();
+  const first = await page
+    .getByRole("button", { name: "All orders" })
+    .boundingBox();
+  if (!last || !first) throw new Error("Missing segments");
+  expect(last.y).toBeGreaterThan(first.y);
+  expect(last.x + last.width).toBeLessThanOrEqual(add.x);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
   await page.context().close();
 }, 60_000);
 
 it("keeps the grouping choices clear of Add when a table has no rows", async () => {
   const page = await open(375, true);
-  const strip = page.locator(".edge-strip:has([data-table-splits])");
+  const strip = page.locator("div:has(> [data-table-splits])");
   await strip.scrollIntoViewIfNeeded();
   const groups = await strip.boundingBox();
   const add = await page
@@ -329,10 +350,34 @@ it("keeps the grouping choices clear of Add when a table has no rows", async () 
   expect(add.y).toBeCloseTo(host.y, 0);
   expect(add.x + add.width).toBeCloseTo(host.x + host.width, 0);
   expect(groups.x + groups.width).toBeLessThan(add.x);
-  await page.getByRole("button", { name: "Order status" }).tap();
-  expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(
-    0,
+  const status = await page
+    .getByRole("button", { name: "Order status" })
+    .boundingBox();
+  if (!status) throw new Error("Missing split");
+  expect(status.x + status.width).toBeLessThan(add.x);
+  expect(await strip.evaluate(sideways)).toBe(false);
+  expect(await strip.locator("[data-table-splits]").evaluate(sideways)).toBe(
+    false,
   );
+  await page.context().close();
+}, 60_000);
+
+it("wraps a plain segmented control onto a second line on a phone", async () => {
+  const page = await open(375, true);
+  const plain = page.getByRole("group", { name: "Plain choices" });
+  await plain.scrollIntoViewIfNeeded();
+  const first = await plain
+    .getByRole("button", { name: "Net sales" })
+    .boundingBox();
+  const last = await plain
+    .getByRole("button", { name: "Returns" })
+    .boundingBox();
+  if (!first || !last) throw new Error("Missing plain choices");
+  expect(last.y).toBeGreaterThan(first.y);
+  expect(await plain.evaluate(sideways)).toBe(false);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
   await page.context().close();
 }, 60_000);
 

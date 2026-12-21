@@ -576,9 +576,9 @@ function StandardTiles({ leads }: { leads: readonly Located[] }) {
 /**
  * The person's key numbers: the metrics they pinned, in their order, under
  * "Key numbers". With none open, the picked team's, else the project's, and
- * the heading names the team. Customize sits beside either. A
- * metric they may no longer open is a "No longer available" tile with Remove,
- * and one whose number they may not see says "Hidden for you".
+ * the heading names the team. Customize sits beside either. A metric whose
+ * number they may not see says "Hidden for you". One they may no longer open
+ * is not shown: the api leaves it out.
  * The first tiles draw a number and the rest are plain, so a long list reads
  * no more than the project's own does.
  */
@@ -640,7 +640,7 @@ function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
                 menu
               />
             ) : (
-              <GoneTile pin={pin} onUnpinned={onUnpinned} />
+              <HiddenTile pin={pin} onUnpinned={onUnpinned} />
             )}
             <PinMenu
               pin={pin}
@@ -666,9 +666,10 @@ function OwnKeyNumbers({ onUnpinned }: { onUnpinned: OnUnpinned }) {
 }
 
 /**
- * Pinned (H1a): every pin but a metric, as a card like Recent's, and one the
- * person may no longer open as a "No longer available" tile with Remove. Each
- * has its pin menu. Pinned metrics are the person's key numbers.
+ * Pinned (H1a): every pin but a metric, as a card like Recent's, each with
+ * its pin menu. A pin the person may no longer open, hidden from them or
+ * removed from the project, is not in the answer, so it is not shown or
+ * counted. Pinned metrics are the person's key numbers.
  */
 function Pinned({ onUnpinned }: { onUnpinned: OnUnpinned }) {
   const answer = useQuery(pinsQuery);
@@ -683,53 +684,29 @@ function Pinned({ onUnpinned }: { onUnpinned: OnUnpinned }) {
     .toSorted((a, b) => a.position - b.position);
   if (ordered.length === 0) return null;
   const revision = answer.data?.revision ?? "";
-  const tiles = ordered.filter((pin) => pin.state !== "ok");
-  const links = ordered.filter((pin) => pin.state === "ok");
-  const menu = (pin: Pin) => (
-    <PinMenu
-      pin={pin}
-      pins={ordered}
-      revision={revision}
-      onUnpinned={onUnpinned}
-    />
-  );
   return (
     <HomeSection id="pins" title="Pinned" count={ordered.length}>
-      {tiles.length > 0 && (
-        <ul className={TILE_GRID}>
-          {tiles.map((pin) => (
-            <li
-              key={`${pin.kind}:${pin.target}`}
-              className="relative flex min-w-0"
-              data-pin={pin.kind}
-            >
-              <GoneTile pin={pin} onUnpinned={onUnpinned} />
-              {menu(pin)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {links.length > 0 && (
-        <ul
-          className={`${OPENED_GRID} ${tiles.length > 0 ? "mt-3" : ""}`}
-          data-also-pinned
-        >
-          {links.map((pin) => (
-            <li
-              key={`${pin.kind}:${pin.target}`}
-              className="relative flex min-w-0"
-            >
-              <OpenedCard
-                kind={pin.kind}
-                label={pin.label}
-                href={pin.href}
-                menu
-              />
-              {menu(pin)}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className={OPENED_GRID} data-also-pinned>
+        {ordered.map((pin) => (
+          <li
+            key={`${pin.kind}:${pin.target}`}
+            className="relative flex min-w-0"
+          >
+            <OpenedCard
+              kind={pin.kind}
+              label={pin.label}
+              href={pin.href}
+              menu
+            />
+            <PinMenu
+              pin={pin}
+              pins={ordered}
+              revision={revision}
+              onUnpinned={onUnpinned}
+            />
+          </li>
+        ))}
+      </ul>
     </HomeSection>
   );
 }
@@ -791,25 +768,20 @@ function MetricTile({
 }
 
 /**
- * A pin the person may no longer open, hidden from them or deleted alike:
- * the name they pinned it under, and Remove. It cannot be pinned back, so
- * there is no Undo.
+ * A pinned metric the person may open and not see the number of: the name
+ * they pinned it under, and Remove. There is no Undo.
  */
-function GoneTile({ pin, onUnpinned }: { pin: Pin; onUnpinned: OnUnpinned }) {
+function HiddenTile({ pin, onUnpinned }: { pin: Pin; onUnpinned: OnUnpinned }) {
   const { unpin } = useSavedActions();
-  const hidden = pin.state === "hidden";
-  const Icon = hidden ? EyeOff : TriangleAlert;
   return (
     <div
       className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-card border border-border bg-surface px-3.5 py-3.5 pr-11"
-      data-pin-gone
+      data-pin-hidden
     >
       <span className="grid size-8 place-items-center rounded-nav-item bg-sunken text-ink-secondary">
-        <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+        <EyeOff size={17} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className="font-medium">
-        {hidden ? "Hidden for you" : "No longer available"}
-      </span>
+      <span className="font-medium">Hidden for you</span>
       <span className="text-meta [overflow-wrap:anywhere] text-ink-muted">
         {pin.label}
       </span>
@@ -879,7 +851,7 @@ function PinMenu({
     unpin.mutate(pin, {
       onSuccess: () => {
         setOpen(false);
-        // A pin the person may no longer open cannot be pinned back.
+        // A metric whose number is hidden for the person gets no Undo.
         if (pin.state === "ok")
           onUnpinned(`Unpinned ${pin.label}`, () => repin.mutateAsync(pin));
         else onUnpinned(`Removed ${pin.label}`);
@@ -900,7 +872,7 @@ function PinMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Pin options"
-        className={`${ICON_BUTTON} ${pin.kind === "metric" || pin.state !== "ok" ? "top-2" : "top-1/2 -translate-y-1/2"} absolute right-2`}
+        className={`${ICON_BUTTON} ${pin.kind === "metric" ? "top-2" : "top-1/2 -translate-y-1/2"} absolute right-2`}
         onClick={() => {
           setFailure(null);
           setOpen(!open);

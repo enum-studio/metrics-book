@@ -22,8 +22,8 @@ export type Choice = {
   target: string;
   label: string;
   area: string | null;
-  /** Pinned once, and no longer the person's to open: it draws no number. */
-  gone?: boolean;
+  /** Pinned, with its number hidden for the person: it draws no number. */
+  hidden?: boolean;
 };
 
 const SEARCH_WAIT_MS = 150;
@@ -127,13 +127,13 @@ export function CustomizeKeyNumbers({
   }, [shown, listId]);
 
   const named = new Map(metrics.map((each) => [each.target, each]));
-  const gone = new Map(
+  const hidden = new Map(
     held
       .filter((pin) => pin.state !== "ok")
       .map((pin): [string, Pin] => [pin.target, pin]),
   );
   const choiceOf = (target: string): Choice => {
-    const pin = gone.get(target);
+    const pin = hidden.get(target);
     const known = named.get(target);
     if (pin === undefined && known !== undefined) return known;
     return {
@@ -142,16 +142,11 @@ export function CustomizeKeyNumbers({
         known?.label ??
         held.find((each) => each.target === target)?.label ??
         target,
-      area:
-        pin === undefined
-          ? null
-          : pin.state === "hidden"
-            ? "Hidden for you"
-            : "No longer available",
-      gone: pin !== undefined,
+      area: pin === undefined ? null : "Hidden for you",
+      hidden: pin !== undefined,
     };
   };
-  const drawn = chosen.filter((target) => !gone.has(target)).length;
+  const drawn = chosen.filter((target) => !hidden.has(target)).length;
   const full = drawn >= VALUE_TILES;
   // While it saves, the choice stays as sent and the panel stays open, so
   // two saves never mix and a refusal has somewhere to show.
@@ -427,7 +422,7 @@ function Chosen({
     else controls[Math.min(at, controls.length - 1)]?.focus();
   });
   // The rows after the last one the home draws a number for.
-  const bare = choices.filter((each) => each.gone !== true)[VALUE_TILES];
+  const bare = choices.filter((each) => each.hidden !== true)[VALUE_TILES];
   useEffect(() => {
     if (drag === null) return;
     // The window hears the pointer: the row itself moves in the page under it.

@@ -1,8 +1,13 @@
 import pg from "pg";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
-import { type Fixture, seedCatalog } from "../../test/catalog-fixture.js";
+import { sentence } from "@metrics-book/charts";
+import {
+  type Fixture,
+  seedCatalog,
+  seedMetricLinks,
+} from "../../test/catalog-fixture.js";
 import { roleUrl } from "../../test/database.js";
-import { metricText } from "./metric-text.js";
+import { metricText, shortTextFor } from "./metric-text.js";
 
 const pool = new pg.Pool({ connectionString: roleUrl("migrator") });
 let fixture: Fixture;
@@ -120,3 +125,60 @@ it.each(["prose", "aql"] as const)(
     );
   },
 );
+
+it("reads each reference in short text as the name its reader may see", async () => {
+  await seedMetricLinks(fixture);
+  const key = (id: string) => id.slice(id.lastIndexOf(".") + 1);
+  const linked = `See [[${key(fixture.id.margin)}]]. More after it.`;
+  // A reader of sales alone: the finance metric stays withheld, its name too.
+  const sales = await shortTextFor(fixture.db, [[fixture.sales], []]);
+  expect(sales(linked, fixture.id.netSales)).toBe("See another metric.");
+  // A reader of both reads its name, and the whole text when asked for it.
+  const both = await shortTextFor(fixture.db, [
+    [fixture.sales, fixture.finance],
+    [],
+  ]);
+  expect(both(linked, fixture.id.netSales)).toBe(
+    "See Restricted finance metric.",
+  );
+  expect(both(linked, fixture.id.netSales, "whole")).toBe(
+    "See Restricted finance metric. More after it.",
+  );
+  // A key with its dataset names that dataset's metric, cut as an anchor too.
+  expect(
+    both(
+      `See [[${fixture.finance}.${key(fixture.id.margin)}]].`,
+      fixture.id.netSales,
+      "anchor",
+    ),
+  ).toBe("See Restricted finance metric.");
+  expect(
+    sales(
+      `See [[${fixture.finance}.${key(fixture.id.margin)}]].`,
+      fixture.id.netSales,
+    ),
+  ).toBe("See another metric.");
+  // A name longer than its key keeps a summary and an anchor within 240.
+  const near = `${"y ".repeat(108)}[[${key(fixture.id.margin)}]]`;
+  for (const cut of ["sentence", "anchor"] as const)
+    expect(both(near, fixture.id.netSales, cut)).toBe(
+      `${"y ".repeat(108)}Restricted finance…`,
+    );
+  // A metric AML hides reads as its key in words, not its label.
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || '{\"hidden\": true}'::jsonb where id = $1",
+    [fixture.id.margin],
+  );
+  const hidden = await shortTextFor(fixture.db, [
+    [fixture.sales, fixture.finance],
+    [],
+  ]);
+  expect(hidden(linked, fixture.id.netSales)).toBe(
+    `See ${sentence(key(fixture.id.margin))}.`,
+  );
+  // A link a 240-character cut left open reads as words, never brackets.
+  const long = `${"x".repeat(230)} [[${key(fixture.id.netSales)}]]`;
+  expect(both(long, fixture.id.margin)).toBe(
+    `${"x".repeat(230)} ${sentence(key(fixture.id.netSales).slice(0, 7))}`,
+  );
+});

@@ -521,6 +521,7 @@ policy_tags.target_untagged
 policy_tags.undeclared
 policy_tags.unplaced_dimension
 policy_tags.upstream_untagged
+policy_tags.value_descriptions_tagged
 policy_tags.value_names_tagged
 policy_tags.value_order_tagged
 project.assignments_retired
@@ -792,6 +793,14 @@ usage
 usage.conflict
 usage.root_option
 usage.unknown_help_topic
+value_descriptions.hidden
+value_descriptions.key_collision
+value_descriptions.not_text
+value_descriptions.shape
+value_descriptions.text
+value_descriptions.two_sources
+value_descriptions.unknown_field
+value_descriptions.unquoted_key
 verify.baseline_unreadable
 verify.budget
 verify.doctor

@@ -47,7 +47,9 @@ come from. Each empty state says how to fill it.
 - **Deleting a folder** moves its items and sub-folders to its parent. It
   can be undone.
 - **A saved item you can no longer see** is hidden, not deleted. A removed
-  target shows "Moved or removed", as pins do.
+  target shows "Moved or removed", as pins do. Superseded by your-space Y3
+  (20 December 2026): such an item is left out alike, and deleted once its
+  target is gone for everyone.
 - **The `/saved` page:**
   - the folder tree sits in the app sidebar while `/saved` is open, under
     Resources and headed Saved: All saved, Pinned, then the folders, and
