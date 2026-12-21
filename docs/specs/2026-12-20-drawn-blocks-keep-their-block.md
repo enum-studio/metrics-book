@@ -48,6 +48,11 @@ refused states, pager), and only the area where it would draw its marks is
 handed to the script's frame. The script gets the same answer the block drew
 from, the reader's choices, and a way to change them.
 
+This holds for a script that listens with `mb.onData`. One that does not was
+written for a frame with nothing around it and keeps exactly that, beside
+Download CSV and the large view (decided 21 December 2026,
+`docs/decisions/pages.md`, "A drawn block keeps its block").
+
 Three things follow:
 
 1. **Parity by construction.** No feature is copied into a drawn path, so none

@@ -139,12 +139,31 @@ are the same and keep working.
 
 ## A drawn table keeps its table
 
-A `table` with `draw:` is still the table. It shows its own split buttons or
-segments, search, date notes, Download CSV, (?) and large view, and hands the
-script only the space where it would list its rows. A "Sort by" control stands
-above the drawing and the table's Total row, where it has one, under it, on a
-phone too. Draw the marks; never draw a title, a switch, a search box, a sort
-control, a Total or a CSV button.
+A `table` with `draw:` keeps Download CSV and the large view. What else stands
+around the drawing depends on its script.
+
+**A script that listens**, by calling `mb.onData(draw)`, keeps the whole table:
+its split buttons or segments, search, Open all, notes and (?), a "Sort by"
+control above the drawing, and the table's Total row and row count under it, on
+a phone and in a file too. It draws the marks alone: never a title, a switch, a
+search box, a sort control, a Total or a CSV button. Write new scripts this way.
+The controls come when the frame says it listens. Call `mb.onData` as the
+script starts, or within three seconds of its first draw, as after a library has loaded:
+the table keeps their room so long where the script's text names `mb.onData`,
+and the drawing does not move. Later still works, and moves the drawing down.
+
+**A script that never calls it** stands alone, as every drawn table did before
+`mb.onData` was there: it sorts, counts and totals its own rows and says what
+it leaves out. Its rows come in the order they were read, which is no set order;
+`chosen` and `choices` are empty and `mb.choose` refuses, naming `mb.onData`; a
+table with a number withheld from the reader is refused whole; an empty answer
+reaches the script as no rows; and each new answer starts the script again. A
+table with several `rows`, `segments`, `search` or a `breakdown` needs a script that
+listens, or nobody can use them.
+
+A table's frame is 320 pixels high until its script calls `mb.fit()`: call it when you
+have drawn, listening or not, so a short drawing leaves no empty space below it
+and a long one is not cut off. A `custom` block may set `height` instead. The rest of this section is about a script that listens.
 
 - `Anfra.block.data.rows` is every row the table would list, searched and in
   its order, not one page of them. `csv` links the table's whole answer, as
@@ -184,7 +203,7 @@ control, a Total or a CSV button.
 - With `breakdown`, `parts` holds the parts of each open row by its key, and
   `partsBy` the field they are split by. Where the parts of an open row
   overlap, do not add up or cannot be checked, the table says so beside the
-  drawing.
+  drawing: one line for all the rows whose parts overlap.
 - `Anfra.block.chosen` holds the reader's choices: `split`, `segment`, `sort`,
   `direction`, `open`, `openAll` (`"true"` or `"false"`) and `search`, where
   the table offers them. `Anfra.block.choices` lists the values each takes.

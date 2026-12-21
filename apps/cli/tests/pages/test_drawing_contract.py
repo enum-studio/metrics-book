@@ -32,6 +32,7 @@ def test_a_table_lists_what_its_drawing_reads() -> None:
     drawing = blocks()["table"]["drawing"]
     assert drawing["contract"] == DRAWING_CONTRACT
     assert drawing["keeps_block"] is True
+    assert "mb.onData(draw)" in drawing["listens"]
     table = web("apps/web/src/pages/blocks/table/index.tsx")
     bridge = web("apps/web/src/pages/blocks/custom/bridge.ts")
 

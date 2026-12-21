@@ -911,7 +911,7 @@ tile's breakdown and a table the read leaves to the browser refuse as one
 query. A map over streets then drops that metric from its picker and filters and
 shows the next one the reader may see. A block a script draws still fails when one of its metrics is withheld:
 its script knows nothing of a missing number and would draw the rest as the
-whole. A drawn table is the exception: it keeps its frame (below), which
+whole. A table drawn by a script that listens is the exception: it keeps its frame (below), which
 names each withheld column beside the drawing, so a reader never takes the
 rest for the whole, and its script reads the column's name in `withheld`. The
 Markdown export (`get_page`) sends each block's own queries and leaves a refused
@@ -1365,7 +1365,25 @@ day. The script reads the rows the table would list and the reader's choices,
 and asks for a choice with `mb.choose`, which needs a press in the drawing and is decided
 by the table as its own button is; the choice lives in the address as before.
 The Total row and a sort control stand around the drawing, so a script that
-ignores them loses the reader nothing. While another filter or split is read the
+ignores them loses the reader nothing.
+
+All this stands only around a script that listens with `mb.onData`. Decided 21
+December 2026: the first version put it around every drawn table, and a check of
+34 tables drawn in real projects showed 13 with two totals, 33 whose own order
+made the sort control do nothing, and one that drew 4 lines over "8 rows". A script written
+before `mb.onData` draws for a frame with nothing around it, so it gets what it had:
+its answer as it was read, in the same order, refused whole when a number is
+withheld, started again for each answer, and nothing beside it on the screen,
+in print, in a slide or in a preview. Only Download CSV and the large view are
+added. No page setting says which a script is, as it would be one more thing to
+get wrong: the frame says it when the script calls `mb.onData`. The script's text is read only
+to guess what to start it with and to keep the room its controls will take. The
+message is believed from the drawing's own frame alone and only turns its own
+block's controls on, once; a script may send it itself, and gains no press, so
+`mb.choose` still needs one. `mb.choose` before that is refused, naming
+`mb.onData`. This stops being right when no project has a script that does not listen.
+
+While another filter or split is read the
 drawing keeps the last answer, whole and with the inputs it was read under; the
 table dims it and says it is loading, as a script may ignore `pending`. It is
 kept only for the same reader, page and entity.

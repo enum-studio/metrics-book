@@ -1,4 +1,3 @@
-import { ApiError } from "../../../api/client";
 import {
   partNames,
   pivotMetricPlanned,
@@ -12,6 +11,7 @@ import { alertsData } from "../alerts";
 import { tileData } from "../kpi-tiles";
 import { noticeData } from "../notice";
 import { trendData, trendNotesQuery } from "../trend";
+import { scriptWithheld } from "../drawn-marks";
 import type { PageCsv } from "../../page-csv";
 import type { PageViewer } from "../../viewer";
 import type { MetricRef, PageMetricDescriptors } from "../../data";
@@ -51,18 +51,6 @@ function scriptResult<T extends { csv: PageCsv | null }>(result: T): T {
     throw new Error("Refresh the page to load this drawing’s CSV result.");
   return result;
 }
-
-/**
- * A script reads every number its block names and knows nothing of one that is
- * withheld from the reader: it would draw or add up the rest as the whole. So
- * its block is refused, as its one query was.
- */
-const scriptWithheld = () =>
-  new ApiError(
-    403,
-    "masked_field_use",
-    "This drawing needs a number you may not see.",
-  );
 
 /**
  * A metric as a script in a frame is given it: the reader's page may show an

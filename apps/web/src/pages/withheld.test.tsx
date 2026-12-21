@@ -398,7 +398,8 @@ it("keeps a withheld column in its place in a joined table, null in its rows and
   expect(sent).toEqual([]);
 });
 
-// A drawn table keeps its own block, which leaves the column out and names it:
+// A drawn table keeps its own block, which refuses a script that does not
+// listen and names the column beside one that does:
 // blocks/table/table-breakdown_security_test.tsx.
 it.each([
   [

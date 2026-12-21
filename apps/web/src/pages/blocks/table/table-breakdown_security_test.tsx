@@ -1,3 +1,4 @@
+import { act, useEffect } from "react";
 import { expect, it, vi } from "vitest";
 import { meQuery } from "../../../shell/theme";
 import { close } from "../../test-open";
@@ -11,11 +12,23 @@ vi.mock("../../../api/client", async (importOriginal) =>
 );
 
 /** What a drawn table hands its script, each time it draws. */
-const drawn = vi.hoisted(() => ({ given: [] as Record<string, unknown>[] }));
+const drawn = vi.hoisted(() => ({
+  given: [] as Record<string, unknown>[],
+  quiet: false,
+}));
+type Drawing = Record<string, unknown> & {
+  script: string;
+  onListening: (listens: boolean) => void;
+};
 vi.mock("../drawn-marks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../drawn-marks")>()),
-  DrawnMarks(props: Record<string, unknown>) {
+  // Says what the frame says of its script, unless the test says it itself.
+  DrawnMarks(props: Drawing) {
     drawn.given.push(props);
+    const { script, onListening } = props;
+    useEffect(() => {
+      if (!drawn.quiet) onListening(script.includes("mb.onData"));
+    }, [script, onListening]);
     return <div data-drawn />;
   },
 }));
@@ -251,40 +264,43 @@ it("holds an anonymous reader's parts to the public demo's rows", async () => {
   expect(rows()[1]?.[0]).toMatch(/^There are too many parts/u);
 });
 
+/** The table's answer for a reader who may not see net sales. */
+const WITHHELD = {
+  ...answer(
+    ["category", "customers", "rating"],
+    [
+      ["Footwear", 12, 4.5],
+      ["Bags", 5, 4],
+    ],
+  ),
+  table_layout: {
+    dataset: "shop",
+    key: "products.category",
+    fields: [
+      { name: "products.category", alias: "category" },
+      { name: "customers", alias: "customers" },
+      { name: "rating", alias: "rating" },
+    ],
+    withheld: [
+      {
+        dataset: "shop",
+        name: "net_sales",
+        error: {
+          status: 403,
+          code: "masked_field_use",
+          message: "Withheld",
+          value: "supplier_terms",
+        },
+      },
+    ],
+  },
+};
+
 it("hands a drawing no value withheld from the reader: not in its rows, totals, parts, CSV or sort", async () => {
   drawn.given.length = 0;
   // Sent beside what was asked, as a careless server might.
   const SECRET = 987654;
-  served.table = {
-    ...answer(
-      ["category", "customers", "rating"],
-      [
-        ["Footwear", 12, 4.5],
-        ["Bags", 5, 4],
-      ],
-    ),
-    table_layout: {
-      dataset: "shop",
-      key: "products.category",
-      fields: [
-        { name: "products.category", alias: "category" },
-        { name: "customers", alias: "customers" },
-        { name: "rating", alias: "rating" },
-      ],
-      withheld: [
-        {
-          dataset: "shop",
-          name: "net_sales",
-          error: {
-            status: 403,
-            code: "masked_field_use",
-            message: "Withheld",
-            value: "supplier_terms",
-          },
-        },
-      ],
-    },
-  };
+  served.table = WITHHELD;
   served.total = answer(
     ["customers", "rating", "net_sales"],
     [[17, 4.3, SECRET]],
@@ -300,7 +316,7 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
     ...TABLE,
     totals: true,
     draw: "bars",
-    code: { text: "draw()" },
+    code: { text: "draw(Anfra.block); mb.onData(draw);" },
   });
   type Given = {
     data: {
@@ -348,4 +364,50 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
   expect(served.queries.every(({ aql }) => !aql.includes("net_sales"))).toBe(
     true,
   );
+});
+
+it("refuses a script that does not listen a table with a withheld number, as it knows nothing of one", async () => {
+  drawn.given.length = 0;
+  served.table = WITHHELD;
+  const table = (text: string) => ({
+    ...TABLE,
+    draw: "bars",
+    code: { text },
+  });
+  const refused = () =>
+    document.querySelector("[data-block=table] [data-refusal]");
+  await open("", table("draw(Anfra.block);"));
+  // Not run at all, and an export fails on it.
+  expect(drawn.given).toEqual([]);
+  expect(refused()?.textContent).toContain(
+    "This drawing needs a number you may not see.",
+  );
+  expect(refused()?.closest("[data-custom-settled=failed]")).not.toBeNull();
+  close();
+
+  // One that names mb.onData runs out of sight until its frame says so.
+  drawn.quiet = true;
+  try {
+    await open("", table("draw(Anfra.block); mb.onData(draw);"));
+    const drawing = () => document.querySelector("[data-drawn]");
+    const unseen = () => drawing()?.closest(".invisible");
+    expect(unseen()).not.toBeNull();
+    expect(refused()).toBeNull();
+    const { onListening } = drawn.given.at(-1) as Drawing;
+    act(() => {
+      onListening(false);
+    });
+    expect(refused()).not.toBeNull();
+    expect(unseen()).not.toBeNull();
+    act(() => {
+      onListening(true);
+    });
+    expect(refused()).toBeNull();
+    expect(unseen()).toBeNull();
+    expect(
+      document.querySelector("[data-drawn-withheld]")?.textContent,
+    ).toContain("Net sales");
+  } finally {
+    drawn.quiet = false;
+  }
 });

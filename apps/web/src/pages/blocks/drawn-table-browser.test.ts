@@ -165,26 +165,171 @@ it("draws a sort, a search and a filter's wait in the same document, at the same
   await page.close();
 }, 120_000);
 
+/** The block as a reader finds it: its words, its controls and its tables. */
+const block = (page: Page) => page.locator("[data-block=table]");
+async function surroundings(page: Page) {
+  const shown = block(page);
+  return {
+    text: (await shown.innerText()).trim(),
+    controls: await shown
+      .locator("button:visible, a:visible, select:visible, input:visible")
+      .evaluateAll((all) =>
+        all.map((each) => each.getAttribute("aria-label") ?? each.textContent),
+      ),
+    tables: await shown.locator("table:visible").count(),
+  };
+}
+const ALONE = {
+  text: "Download CSV",
+  controls: ["Download CSV", "View large"],
+  tables: 0,
+};
+const LISTENING = ["Sort rows", "Descending", "Search rows", "Download CSV"];
+const noted = (page: Page, name: string) =>
+  drawing(page).locator("body").getAttribute(`data-${name}`);
+
+it.each([
+  [1280, "#deaf"],
+  [1280, "#deaf+totals"],
+  [375, "#deaf+totals"],
+])(
+  "leaves a script that does not listen alone, at %i px (%s)",
+  async (width, script) => {
+    const page = await open(width, script);
+    // Four rows and a total of its own.
+    await drawn(page, 5);
+    await expect
+      .poll(() => noted(page, "refused"))
+      .toBe(
+        'This block offers no choice "sort". A table takes choices from a script that listens with mb.onData(draw).',
+      );
+    // Past the time a script that named mb.onData would have had.
+    await page.waitForTimeout(3500);
+    expect(await surroundings(page)).toEqual(ALONE);
+    // The answer in the order it came, not the table's.
+    expect((await noted(page, "given"))?.split(",")[0]).toBe("Fjord Supply");
+    await page.close();
+  },
+  120_000,
+);
+
+it("stands around a script that listens, with its Total and its count", async () => {
+  for (const width of [1280, 375]) {
+    const page = await open(width, "#listens+totals");
+    await drawn(page);
+    await block(page).getByRole("combobox", { name: "Sort rows" }).waitFor();
+    const found = await surroundings(page);
+    expect(found.controls).toEqual(expect.arrayContaining(LISTENING));
+    expect(found.tables).toBe(1);
+    expect(found.text).toContain("6 rows");
+    expect(found.text).toContain("€748,950");
+    await page.close();
+  }
+}, 120_000);
+
+it("takes a script that listens late: its room is kept where its text says so, and its rows come in place", async () => {
+  const page = await open(1280, "#late");
+  await drawn(page);
+  const top = async () =>
+    (await block(page).locator("iframe").boundingBox())?.y ?? 0;
+  const before = await top();
+  expect((await surroundings(page)).controls).toEqual(ALONE.controls);
+  const sort = () => block(page).getByRole("combobox", { name: "Sort rows" });
+  await sort().waitFor();
+  expect(await top()).toBe(before);
+  await page.close();
+
+  // Nothing in this one's text says so: the controls come in when it does.
+  const other = await open(1280, "#hidden");
+  await drawn(other);
+  expect((await rowsDrawn(other)).map(([name]) => name)[0]).toBe(
+    "Fjord Supply",
+  );
+  await block(other).getByRole("combobox", { name: "Sort rows" }).waitFor();
+  await expect
+    .poll(async () => (await rowsDrawn(other)).map(([name]) => name)[0])
+    .toBe("Amber Lane");
+  expect(
+    await drawing(other)
+      .locator("body")
+      .evaluate((): unknown => Reflect.get(window, "started")),
+  ).toBe(1);
+  await other.close();
+}, 120_000);
+
+it("hears that a script listens from its own frame alone, and takes no choice for it", async () => {
+  const page = await open(1280, "#deaf");
+  await drawn(page, 5);
+  // Another sandboxed frame, on the page and in the block's own outer frame,
+  // tells every window it can reach that this drawing listens.
+  const forged = await page.evaluate(async () => {
+    const frame = (parent: Document) => {
+      const other = parent.createElement("iframe");
+      other.sandbox.add("allow-scripts");
+      other.srcdoc = `<script>
+        const said = { type: "anfra:event", name: "block.listening", payload: true };
+        const tell = (each) => {
+          each.postMessage(said, "*");
+          for (let at = 0; at < each.length; at += 1) tell(each[at]);
+        };
+        tell(top);
+        parent.postMessage("told", "*");
+      </script>`;
+      const told = new Promise((resolve) => {
+        parent.defaultView?.addEventListener("message", (event) => {
+          if (event.data === "told") resolve(true);
+        });
+      });
+      parent.body.append(other);
+      return told;
+    };
+    const outer = document.querySelector<HTMLIFrameElement>(
+      "[data-block=table] iframe",
+    )?.contentDocument;
+    if (!outer) throw new Error("No outer frame");
+    return Promise.all([frame(document), frame(outer)]);
+  });
+  expect(forged).toEqual([true, true]);
+  await page.waitForTimeout(1000);
+  expect(await surroundings(page)).toEqual(ALONE);
+  await page.close();
+
+  // The same words from the drawing itself put its own controls there, and
+  // give it no press: a choice still needs the reader's.
+  const own = await open(1280, "#claims");
+  const sort = block(own).getByRole("combobox", { name: "Sort rows" });
+  await sort.waitFor({ timeout: 90_000 });
+  await expect
+    .poll(() => noted(own, "claimed"))
+    .toBe("A choice requires transient user activation on the page");
+  expect(await sort.inputValue()).toBe("sales");
+  await own.close();
+}, 120_000);
+
 it.skipIf(SHOTS === undefined)(
   "is shot at 1920 and 375, in light and dark",
   async () => {
     if (SHOTS === undefined) return;
     await mkdir(SHOTS, { recursive: true });
-    for (const width of [1920, 375])
-      for (const dark of [false, true]) {
-        const page = await open(width, "", dark);
-        await drawn(page);
-        // The frame takes the height of what it drew before the picture.
-        await page.waitForTimeout(2000);
-        await page.screenshot({
-          path: join(
-            SHOTS,
-            `drawn-table-${String(width)}-${dark ? "dark" : "light"}.png`,
-          ),
-          fullPage: true,
-        });
-        await page.close();
-      }
+    for (const [name, script, rows] of [
+      ["listening", "#listens+totals", 6],
+      ["not-listening", "#deaf+totals", 5],
+    ] as const)
+      for (const width of [1920, 375])
+        for (const dark of [false, true]) {
+          const page = await open(width, script, dark);
+          await drawn(page, rows);
+          // The frame takes the height of what it drew before the picture.
+          await page.waitForTimeout(2000);
+          await page.screenshot({
+            path: join(
+              SHOTS,
+              `drawn-table-${name}-${String(width)}-${dark ? "dark" : "light"}.png`,
+            ),
+            fullPage: true,
+          });
+          await page.close();
+        }
   },
   120_000,
 );

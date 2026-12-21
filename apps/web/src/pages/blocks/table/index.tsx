@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import {
   Fragment,
+  useCallback,
   useContext,
   useId,
   useMemo,
@@ -114,9 +115,12 @@ import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import {
   choiceRefusal,
+  CHOOSING_LISTENS,
   drawingScript,
+  namesListening,
   offersChoice,
   offeredValue,
+  scriptWithheld,
   type Offered,
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
@@ -148,7 +152,12 @@ const withheldTitle = (error: PartRefusal | undefined) =>
 /** A line under an open row: one of its parts, or what to know of them. */
 type PartLine =
   | { part: TableRow; id: string; name: string; label?: ReactNode }
-  | { note: string; kind: PartsNote["kind"] | "gap" | "more" | "state" };
+  | {
+      note: string;
+      kind: PartsNote["kind"] | "gap" | "more" | "state";
+      /** The columns the note names, where it names some. */
+      columns?: readonly string[] | null;
+    };
 /**
  * The longest address the open rows may make, in characters as it is sent. The
  * api refuses one over 2,048, its own origin included.
@@ -156,6 +165,10 @@ type PartLine =
 const OPEN_ADDRESS = 1800;
 /** The longest text a cell holds on one line where the block is narrow, in characters. */
 const SHORT_TEXT = 40;
+/** The choices a drawing holds that does not listen. */
+const NOTHING = {};
+/** A drawing that runs and is not shown: it may still say that it listens. */
+const UNSEEN = "invisible h-0 overflow-hidden";
 /**
  * A table at the split its reader chose. The page's own read holds the split
  * that stood when it started; one chosen later is read by the table alone.
@@ -183,8 +196,31 @@ function SplitTable({
   ...asked
 }: BlockProps & Pick<ReturnType<typeof useTableSplit>, "splits" | "choose">) {
   const { parameter, place } = asked;
-  // A table its page's script draws keeps everything around its rows.
+  // A script that listens (mb.onData) keeps the table's controls and notes
+  // around its drawing. One that does not gets what a drawing had before them:
+  // its answer as it was read, and nothing said around it but the download and
+  // the large view. Only its frame says which it is, and not back again.
   const script = drawingScript(asked.inputs);
+  const [heard, setHeard] = useState<{ script: string; listens: boolean }>();
+  const onListening = useCallback(
+    (listens: boolean) => {
+      if (script === undefined) return;
+      setHeard((before) =>
+        before?.script === script && (before.listens || !listens)
+          ? before
+          : { script, listens },
+      );
+    },
+    [script],
+  );
+  const silent = heard?.script === script && heard?.listens === false;
+  const listens = heard?.script === script && heard?.listens === true;
+  // What the script is started with is a guess from its text, put right in
+  // place where it turns out to listen after all.
+  const told = script !== undefined && (listens || namesListening(script));
+  const plain = script !== undefined && !told;
+  /** Whether the table's own controls and notes stand here. */
+  const around = script === undefined || listens;
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
@@ -218,7 +254,7 @@ function SplitTable({
       ? { ...askedQuery, enabled: false }
       : askedQuery,
   );
-  // While another filter or split is read, a drawing keeps the last answer whole,
+  // While another filter or split is read, one that listens keeps the last answer whole,
   // with the inputs and filters it was read under, marked as the old one: only
   // for the same reader, page and entity, and only one that has rows.
   const reader = JSON.stringify([viewer, page?.path, place, parameter]);
@@ -238,7 +274,8 @@ function SplitTable({
       data: live.data,
     };
   const stale =
-    script !== undefined &&
+    told &&
+    !silent &&
     live.data === undefined &&
     live.error === null &&
     lastRead.current?.reader === reader &&
@@ -443,10 +480,10 @@ function SplitTable({
       </div>
     ) : null;
   /** The table's place while it has no rows to show, its buttons in reach. */
-  const without = (state: ReactNode, height?: number) => (
+  const without = (state: ReactNode, height?: number, reach = around) => (
     <LargeBlock {...frame}>
       {(whole) =>
-        buttons === null ? (
+        buttons === null || !reach ? (
           state
         ) : (
           <div className="space-y-3" style={{ minHeight: height }}>
@@ -558,6 +595,7 @@ function SplitTable({
       ? undefined
       : `${String(place.section)}.${String(place.block)}`,
     print !== null &&
+      !plain &&
       answer.data !== undefined &&
       (rows.length === 0 || (declared.length > 1 && printed.length === 1)),
   );
@@ -601,9 +639,11 @@ function SplitTable({
   const pageRows = sorted.slice(offset, offset + size);
   // A drawing reads every row, so it reads every row's records.
   const keys = (
-    sort.startsWith("record:") || print !== null || script !== undefined
-      ? selected
-      : pageRows
+    plain
+      ? rows
+      : sort.startsWith("record:") || print !== null || script !== undefined
+        ? selected
+        : pageRows
   ).map((row) => text(row[key]));
   const recordColumns = declared.filter((column) => column.kind === "record");
   const reads = [
@@ -641,9 +681,13 @@ function SplitTable({
       );
     }
   }
-  const byRecord = sort.startsWith("record:")
-    ? ordered(selected, (row) => recordValues.get(`${sort}:${text(row[key])}`))
-    : sorted;
+  const byRecord = plain
+    ? rows
+    : sort.startsWith("record:")
+      ? ordered(selected, (row) =>
+          recordValues.get(`${sort}:${text(row[key])}`),
+        )
+      : sorted;
   const shown =
     print !== null
       ? byRecord
@@ -696,12 +740,32 @@ function SplitTable({
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";
-  if (!rows.length)
+  const loadingRecords = records.some((record) => record.isLoading);
+  // A script that does not listen has its own words for no rows, reads its
+  // records with its rows and may not see a number missing.
+  if (plain && loadingRecords) return without(<Loading what="row records" />);
+  const refusal =
+    script !== undefined &&
+    !listens &&
+    answer.data.withheld !== undefined &&
+    (plain || silent ? (
+      // An export fails on it, as on any drawing that failed.
+      <div data-custom-settled="failed">
+        <BlockFailure error={scriptWithheld()} />
+      </div>
+    ) : (
+      <Loading what="the drawing" />
+    ));
+  if (plain && refusal !== false) return without(refusal);
+  if (!rows.length && !plain)
     return print === null
       ? without(
           <BlockEmpty filtered>
             {undated ? "No rows across all dates." : "No rows in this period."}
           </BlockEmpty>,
+          undefined,
+          // Its script has no rows to say it listens with.
+          true,
         )
       : null;
   // A note or a long text wraps; everything else keeps one line.
@@ -1133,7 +1197,7 @@ function SplitTable({
         row,
         own,
         (name) => answer.data.tags?.[name] ?? [],
-      ).map((note) => ({ note: noteText(row, note), kind: note.kind })),
+      ).map((note) => ({ ...note, note: noteText(row, note) })),
       ...missed.map((gap) => ({
         note: gapText(row, gap),
         kind: "gap" as const,
@@ -1265,7 +1329,6 @@ function SplitTable({
     ]
       .filter((line) => line !== undefined)
       .join(" ") || undefined;
-  const loadingRecords = records.some((record) => record.isLoading);
   // A number withheld from this reader leaves its column out of a drawing,
   // which says so beside it, as the table blanks the column.
   const hidden =
@@ -1305,30 +1368,52 @@ function SplitTable({
       )}
     </p>
   );
-  // What the table says under an open row stands beside the drawing: a line
-  // about one row's numbers names the row, and one said of several stands once.
-  const drawnWarnings =
-    script === undefined
-      ? []
-      : [
-          ...new Map(
-            listed.flatMap((row) =>
-              (partLines(row) ?? []).flatMap((line) => {
-                if (
-                  "part" in line ||
-                  line.kind === "state" ||
-                  line.kind === "more"
-                )
-                  return [];
-                const note =
-                  line.kind === "gap"
-                    ? `${rowName(row)}: ${line.note}`
-                    : line.note;
-                return [[note, { ...line, note }] as const];
-              }),
-            ),
-          ).values(),
-        ].map(partsWarning);
+  // What the table says under an open row stands beside the drawing. A
+  // difference is a row's own and names it; that parts overlap or could not be
+  // checked is one line for all the rows it holds of.
+  const drawnWarnings = (() => {
+    if (!listens) return [];
+    const own: Extract<PartLine, { note: string }>[] = [];
+    const shared = new Map<
+      PartsNote["kind"],
+      { note: string; rows: number; columns: Set<string> }
+    >();
+    for (const row of listed)
+      for (const line of partLines(row) ?? []) {
+        if ("part" in line || line.kind === "state" || line.kind === "more")
+          continue;
+        if (line.kind === "gap") {
+          own.push({ ...line, note: `${rowName(row)}: ${line.note}` });
+          continue;
+        }
+        const { note } = line;
+        const held = shared.get(line.kind) ?? {
+          note,
+          rows: 0,
+          columns: new Set(),
+        };
+        held.rows += 1;
+        for (const name of line.columns ?? []) held.columns.add(name);
+        shared.set(line.kind, held);
+      }
+    return [
+      ...[...shared].map(([kind, { note, rows, columns }]) => ({
+        kind,
+        note:
+          rows === 1
+            ? note
+            : partsText.note(
+                kind,
+                partWords,
+                "their row",
+                columns.size === 0
+                  ? undefined
+                  : [...columns].map(headed).join(", "),
+              ),
+      })),
+      ...own,
+    ].map(partsWarning);
+  })();
   // Rows opened while their parts are read again have none yet: they are
   // left out of `parts` until the read is in, never drawn as having none.
   const partsPending =
@@ -1394,6 +1479,7 @@ function SplitTable({
           }
           if (inputs.search === true) chosen.search = term;
           const pick = (name: string, value: unknown): string | undefined => {
+            if (!listens) return CHOOSING_LISTENS;
             if (!offersChoice(offered, name))
               return choiceRefusal(offered, name);
             const given = offered[name];
@@ -1528,9 +1614,10 @@ function SplitTable({
               filters={filters}
               script={script}
               data={data}
-              chosen={chosen}
-              choices={offered}
+              chosen={plain ? NOTHING : chosen}
+              choices={plain ? NOTHING : offered}
               choose={pick}
+              onListening={onListening}
               figures={{
                 formats: Object.fromEntries(
                   declared.flatMap((column) =>
@@ -1678,13 +1765,17 @@ function SplitTable({
     if (drawing !== null)
       return (
         <>
-          {missingTotalNote}
-          {cappedNote}
-          {dates}
-          {hiddenNote}
-          {drawing}
-          {totals !== undefined && table}
-          {partsState !== null && (
+          {listens && missingTotalNote}
+          {listens && cappedNote}
+          {listens && dates}
+          {listens && hiddenNote}
+          {refusal}
+          {/* The same place whether it listens or not, or it starts again. */}
+          <div className={refusal === false ? undefined : UNSEEN}>
+            {drawing}
+          </div>
+          {listens && totals !== undefined && table}
+          {listens && partsState !== null && (
             <p
               className="text-meta text-ink-secondary"
               data-parts-state
@@ -1694,7 +1785,7 @@ function SplitTable({
             </p>
           )}
           {drawnWarnings}
-          {leftOut !== undefined && (
+          {listens && leftOut !== undefined && (
             <p className="text-meta text-ink-secondary" data-parts-left>
               {leftOut}
             </p>
@@ -1828,103 +1919,133 @@ function SplitTable({
       </button>
     </label>
   );
+  // Until the frame has said whether its script listens, one that names
+  // mb.onData keeps the room its controls will take, so the drawing stays put.
+  const awaited =
+    told && !listens && !silent && preview === undefined && refusal === false;
+  /** The table's own controls and notes, where they stand beside a drawing. */
+  const beside = (className: string, held: ReactNode) =>
+    drawing === null ? (
+      held
+    ) : listens || awaited ? (
+      <div className={listens ? className : `invisible ${className}`}>
+        {held}
+      </div>
+    ) : null;
+  // A picture has nothing to press, and a drawing alone never had controls in one.
+  const bare = drawing !== null && !listens && preview !== undefined;
   const view = (whole: boolean) => (
     <div className="space-y-3" ref={whole ? undefined : box}>
       {/* Slide notes read the CSV link even when the controls are hidden. */}
-      <div
-        data-table-toolbar={!whole || undefined}
-        className={
-          staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
-        }
-      >
-        {splits.length > 0
-          ? buttons
-          : choices.length > 1 && (
-              <div className="min-w-0 max-w-full">
-                <fieldset
-                  className="mb-segmented flex-wrap"
-                  aria-label="Segments"
+      {!bare && (
+        <div
+          data-table-toolbar={!whole || undefined}
+          className={
+            staticGrouped ? "hidden" : "flex flex-wrap items-center gap-3"
+          }
+        >
+          {beside(
+            "contents",
+            <>
+              {splits.length > 0
+                ? buttons
+                : choices.length > 1 && (
+                    <div className="min-w-0 max-w-full">
+                      <fieldset
+                        className="mb-segmented flex-wrap"
+                        aria-label="Segments"
+                      >
+                        {choices.map((entry) => (
+                          <button
+                            key={entry.value}
+                            aria-current={
+                              segment === entry.value ? "page" : undefined
+                            }
+                            onClick={() => {
+                              set({ segment: entry.value, page: undefined });
+                            }}
+                          >
+                            {entry.title} (
+                            {searched.filter(entry.matches).length})
+                          </button>
+                        ))}
+                      </fieldset>
+                    </div>
+                  )}
+              {!staticGrouped && dates}
+              {breakdown !== undefined && (
+                <p role="status" className="sr-only">
+                  {partsState}
+                </p>
+              )}
+              {breakdown !== undefined && (
+                <button
+                  type="button"
+                  className="mb-button"
+                  onClick={() => {
+                    setBlankToggled(false);
+                    set({
+                      open: undefined,
+                      closed: undefined,
+                      openall: allOpen ? undefined : "1",
+                    });
+                  }}
                 >
-                  {choices.map((entry) => (
-                    <button
-                      key={entry.value}
-                      aria-current={
-                        segment === entry.value ? "page" : undefined
-                      }
-                      onClick={() => {
-                        set({ segment: entry.value, page: undefined });
-                      }}
-                    >
-                      {entry.title} ({searched.filter(entry.matches).length})
-                    </button>
-                  ))}
-                </fieldset>
-              </div>
-            )}
-        {!staticGrouped && dates}
-        {breakdown !== undefined && (
-          <p role="status" className="sr-only">
-            {partsState}
-          </p>
+                  {allOpen ? "Close all" : "Open all"}
+                </button>
+              )}
+              {drawing !== null && !staticGrouped && sortBy}
+              {inputs.search === true && (
+                <input
+                  className="field min-w-0"
+                  type="search"
+                  aria-label="Search rows"
+                  placeholder="Search rows"
+                  value={term}
+                  onChange={(event) => {
+                    set({ search: event.target.value, page: undefined });
+                  }}
+                />
+              )}
+            </>,
+          )}
+          {csv &&
+            refusal === false &&
+            (answer.data.csv === null ||
+            openedCsv !== undefined ||
+            stale !== undefined ? (
+              <DownloadText
+                name={`${label(text(inputs.rows))}.csv`}
+                text={() => tableCsv(answer.data, openedCsv)}
+                waits={
+                  stale !== undefined ||
+                  (openedCsv !== undefined &&
+                    (folded.isPending || folded.isPlaceholderData))
+                }
+              />
+            ) : (
+              <DownloadCsv csv={answer.data.csv} />
+            ))}
+          {!whole && (
+            <div className="ml-auto flex items-center gap-2">
+              {beside("contents", <BlockToolsHint />)}
+              <LargeViewButton large={large} />
+            </div>
+          )}
+        </div>
+      )}
+      {staticGrouped && beside("", dates)}
+      {(missingTotalNote || cappedNote || hiddenNote) &&
+        beside(
+          "space-y-3",
+          <>
+            {missingTotalNote}
+            {cappedNote}
+            {hiddenNote}
+          </>,
         )}
-        {breakdown !== undefined && (
-          <button
-            type="button"
-            className="mb-button"
-            onClick={() => {
-              setBlankToggled(false);
-              set({
-                open: undefined,
-                closed: undefined,
-                openall: allOpen ? undefined : "1",
-              });
-            }}
-          >
-            {allOpen ? "Close all" : "Open all"}
-          </button>
-        )}
-        {drawing !== null && !staticGrouped && sortBy}
-        {inputs.search === true && (
-          <input
-            className="field min-w-0"
-            type="search"
-            aria-label="Search rows"
-            placeholder="Search rows"
-            value={term}
-            onChange={(event) => {
-              set({ search: event.target.value, page: undefined });
-            }}
-          />
-        )}
-        {csv &&
-          (answer.data.csv === null ||
-          openedCsv !== undefined ||
-          stale !== undefined ? (
-            <DownloadText
-              name={`${label(text(inputs.rows))}.csv`}
-              text={() => tableCsv(answer.data, openedCsv)}
-              waits={
-                stale !== undefined ||
-                (openedCsv !== undefined &&
-                  (folded.isPending || folded.isPlaceholderData))
-              }
-            />
-          ) : (
-            <DownloadCsv csv={answer.data.csv} />
-          ))}
-        {!whole && (
-          <div className="ml-auto flex items-center gap-2">
-            <BlockToolsHint />
-            <LargeViewButton large={large} />
-          </div>
-        )}
-      </div>
-      {staticGrouped && dates}
-      {missingTotalNote}
-      {cappedNote}
       {drawing !== null && (
         <>
-          {hiddenNote}
           {/* The last answer while another is read: a script may ignore
               `pending`, so the table itself says it is not the current one. */}
           <div
@@ -1934,31 +2055,43 @@ function SplitTable({
               stale === undefined ? "space-y-3" : "space-y-3 opacity-50"
             }
           >
-            {drawing}
-            {totals !== undefined && (
-              <DataTable
-                label="Total"
-                matrix
-                give={whole ? undefined : give}
-                keep={!large.offered}
-                head={head}
-              >
-                {totalRow}
-              </DataTable>
-            )}
+            {refusal}
+            <div className={refusal === false ? undefined : UNSEEN}>
+              {drawing}
+            </div>
+            {totals !== undefined &&
+              beside(
+                "",
+                <DataTable
+                  label="Total"
+                  matrix
+                  give={whole ? undefined : give}
+                  keep={!large.offered}
+                  head={head}
+                >
+                  {totalRow}
+                </DataTable>,
+              )}
           </div>
-          {partsNote}
-          {drawnWarnings}
-          {leftOut !== undefined && (
-            <p className="text-meta text-ink-secondary" data-parts-left>
-              {leftOut}
-            </p>
-          )}
-          {loadingRecords && <Loading what="row records" />}
-          {stale === undefined ? (
-            <p className="text-meta text-ink-muted tabular-nums">{rowCount}</p>
-          ) : (
-            <Loading what="the table" />
+          {beside(
+            "space-y-3",
+            <>
+              {partsNote}
+              {drawnWarnings}
+              {leftOut !== undefined && (
+                <p className="text-meta text-ink-secondary" data-parts-left>
+                  {leftOut}
+                </p>
+              )}
+              {loadingRecords && <Loading what="row records" />}
+              {stale === undefined ? (
+                <p className="text-meta text-ink-muted tabular-nums">
+                  {rowCount}
+                </p>
+              ) : (
+                <Loading what="the table" />
+              )}
+            </>,
           )}
         </>
       )}

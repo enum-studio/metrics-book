@@ -35,6 +35,7 @@ import {
   type DrawnFigures,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
+  LISTENS_WITHIN_MS,
   scriptText,
 } from "../drawn-marks";
 import { PageDefinition } from "../../definition-context";
@@ -97,6 +98,7 @@ export function CustomFrame({
   choose,
   pending = false,
   figures,
+  onListening,
   ...props
 }: BlockProps &
   DrawnChoices & {
@@ -106,6 +108,8 @@ export function CustomFrame({
     figures?: DrawnFigures;
     /** A newer answer is being read; `data` is the last one. */
     pending?: boolean;
+    /** Told that the script listens, or that it first drew or failed without. */
+    onListening?: (listens: boolean) => void;
     datasets: Datasets;
     actions: readonly string[];
     /** The record types the script may read, for a signed-in person. */
@@ -189,6 +193,8 @@ export function CustomFrame({
   const latest = useRef(update);
   latest.current = update;
   const stream = useRef<DrawingStream>(undefined);
+  const listened = useRef(onListening);
+  listened.current = onListening;
   // An export waits for a drawing until it may no longer fit its height: the
   // page has not settled while one of its frames is pending (pages/settled.ts).
   const fits = framePath === "/report-preview-frame" && !fixed;
@@ -234,6 +240,7 @@ export function CustomFrame({
     if (!loaded) return;
     setError(undefined);
     let drawn = false;
+    let silent: number | undefined;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
       setError(new Error("Custom block frame unavailable"));
@@ -277,6 +284,7 @@ export function CustomFrame({
               choices: now.choices,
               pending: now.pending,
               stream: line,
+              listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
             },
           ),
@@ -306,6 +314,15 @@ export function CustomFrame({
             performance.now() - line.started < FIRST_DRAW_MS
           )
             line.settling = performance.now();
+          if (state !== "pending" && !line.listening && silent === undefined)
+            // One that loads something first may say so a moment later. A file
+            // has no reader to keep the room for, and waits for nothing more.
+            silent = window.setTimeout(
+              () => {
+                if (!line.listening) listened.current?.(false);
+              },
+              framePath === "/report-preview-frame" ? 0 : LISTENS_WITHIN_MS,
+            );
           if (state === "passed") drawn = true;
           if (state === "passed") {
             settleFitted();
@@ -325,6 +342,7 @@ export function CustomFrame({
     drawing.setAttribute("aria-label", name);
     drawing.removeAttribute("title");
     return () => {
+      window.clearTimeout(silent);
       window.clearTimeout(settling.current);
       settling.current = undefined;
       mounted.current?.unmount();
@@ -351,6 +369,7 @@ export function CustomFrame({
     drawnChoices,
     settle,
     settleFitted,
+    framePath,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -414,6 +433,7 @@ export function DrawnMarks({
     data: unknown;
     pending?: boolean;
     figures?: DrawnFigures;
+    onListening?: (listens: boolean) => void;
   }) {
   const { brand, brandError, look, fonts } = useFrameLook();
   const viewer = usePageViewer(true);

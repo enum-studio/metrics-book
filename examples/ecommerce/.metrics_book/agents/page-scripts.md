@@ -4,12 +4,17 @@ mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
 Read it before you write a `draw` script or a `custom` block, add a page `header`, or link to an entity page.
 
 Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw its shared data with
-`blocks/step_chart.js`. A drawn `table` keeps its own switches, sort control, search,
-notes, Total row, CSV, (?) and large view, and its script draws only the rows: it reads the
-reader's choices in `Anfra.block.chosen`, makes one from a click with
-`mb.choose(name, value)`, fits its height with `mb.fit()` and draws
-each new answer in place with `mb.onData(draw)` (`mb help reports`). Its rows
-arrive in the order the table shows them, and each column says what it is:
+`blocks/step_chart.js`. A drawn `table` keeps Download CSV and the large view. Where its
+script listens with `mb.onData(draw)`, the table also keeps its switches, sort control,
+search, notes, Total row, row count and (?) around the drawing, and the script draws only
+the rows: it reads the reader's choices in `Anfra.block.chosen`, makes one from a click with
+`mb.choose(name, value)`, and draws each new answer in place (`mb help reports`). Its rows
+arrive in the order the table shows them. A script that never calls `mb.onData` stands alone, as
+before: it sorts, counts and totals its own rows, gets them in no set order, and
+`mb.choose` refuses it. Write new scripts to listen, and give a table with several `rows`,
+`segments`, `search` or a `breakdown` one that does, or nobody can use them.
+`mb.fit()` gives the drawing the height of what it drew; without it (or `height`, on a
+`custom` block) the frame is 320 px and a short drawing leaves empty space below it. Each column says what it is:
 `heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).

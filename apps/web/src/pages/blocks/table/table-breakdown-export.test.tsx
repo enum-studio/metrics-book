@@ -1,6 +1,6 @@
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { QueryClient } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { treeQuery } from "../../../api/catalog";
@@ -21,7 +21,7 @@ import {
   settle,
   TABLE,
 } from "./test-breakdown";
-import { METRICS, parts, served } from "./test-breakdown-client";
+import { answer, METRICS, PARTS, parts, served } from "./test-breakdown-client";
 
 vi.mock("../../../api/client", async (importOriginal) =>
   (await import("./test-breakdown-client")).breakdownClient(
@@ -31,7 +31,19 @@ vi.mock("../../../api/client", async (importOriginal) =>
 // The drawing's own frame needs a browser; what stands beside it does not.
 vi.mock("../drawn-marks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../drawn-marks")>()),
-  DrawnMarks: () => <div data-drawn />,
+  // Says what the frame says of its script.
+  DrawnMarks({
+    script,
+    onListening,
+  }: {
+    script: string;
+    onListening: (listens: boolean) => void;
+  }) {
+    useEffect(() => {
+      onListening(script.includes("mb.onData"));
+    }, [script, onListening]);
+    return <div data-drawn />;
+  },
 }));
 // jsdom draws no fonts, so only the marker is left out, not what decides it.
 vi.mock("../../settled", async (importOriginal) => ({
@@ -252,7 +264,12 @@ it("waits with the download until the parts are there, and leaves a row without 
   expect(button("Download CSV").disabled).toBe(false);
 });
 
-const DRAWN = { ...TABLE, draw: "bars", code: { text: "draw()" } };
+const DRAWN = {
+  ...TABLE,
+  draw: "bars",
+  code: { text: "draw(Anfra.block); mb.onData(draw);" },
+};
+const DEAF = { ...DRAWN, code: { text: "draw(Anfra.block);" } };
 
 it("says beside a drawing what the table says of an open row's parts", async () => {
   const metric = (label: string, rollup: string[]) => ({
@@ -282,6 +299,25 @@ it("says beside a drawing what the table says of an open row's parts", async () 
   expect(notes()).toEqual([]);
 });
 
+it("says once for the whole drawing that the parts of its open rows overlap", async () => {
+  served.answer = () => ({
+    status: 200,
+    body: answer(PARTS, [
+      ["Footwear", "Sneakers", 10, 6, 4.1],
+      ["Footwear", "Boots", 18, 9, 4.8],
+      ["Bags", "Totes", 7, 5, 4],
+      ["Bags", "Boots", 7, 5, 4],
+    ]),
+  });
+  await open("?table.0.0.openall=1", {
+    ...DRAWN,
+    breakdown: { by: "products.sub_category", kind: "several" },
+  });
+  expect(notes()).toEqual([
+    "Parts by sub category overlap: they can add up to more than their row.",
+  ]);
+});
+
 it.each(["pdf", "pptx"] as const)(
   "counts every row a drawing holds in a %s, not the table's first page",
   async (format) => {
@@ -297,5 +333,38 @@ it.each(["pdf", "pptx"] as const)(
     expect(notes()).toEqual([
       "Bags: Does not add up: the parts make 7 in Net sales, not 8.",
     ]);
+  },
+);
+
+it.each([
+  ["pdf", false],
+  ["pdf", true],
+  ["pptx", false],
+  ["pptx", true],
+] as const)(
+  "prints a script that does not listen alone in a %s (totals: %s)",
+  async (format, totals) => {
+    served.total = answer(
+      ["net_sales", "customers", "rating"],
+      [[38, 17, 4.3]],
+    );
+    const within = () => {
+      const block = document.querySelector("[data-block=table]");
+      return [
+        block?.textContent,
+        block?.querySelectorAll("button, a, select, input, table").length,
+      ];
+    };
+    const filters = { "table.0.0.open": ["Bags"] };
+    await draw(format, filters, { ...DEAF, totals });
+    expect(document.querySelector("[data-drawn]")).not.toBeNull();
+    expect(within()).toEqual(["", 0]);
+    act(() => root?.unmount());
+    // One that listens has its Total and its notes there.
+    await draw(format, filters, { ...DRAWN, totals });
+    expect(document.querySelectorAll("[data-block=table] table")).toHaveLength(
+      totals ? 1 : 0,
+    );
+    expect(document.querySelector("[data-parts-left]")).not.toBeNull();
   },
 );

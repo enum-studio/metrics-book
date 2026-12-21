@@ -1208,9 +1208,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 ## Changes
 
 - 2026-12-20: `pages.table_splits`, `pages.table_change` and
-  `pages.table_breakdown_unsupported` no longer refuse `draw` on a table: a drawn
-  table keeps its own switches, change columns and open rows, and its script
-  draws only the marks.
+  `pages.table_breakdown_unsupported` no longer refuse `draw` on a table: a
+  table drawn by a script that listens with `mb.onData` keeps its own switches,
+  change columns and open rows, and its script draws only the marks.
 - 2026-12-19: `page.many_queries` added, a warning from `mb check` for a page
   that needs 32 to 40 queries by its count. `page.too_many_queries` now also
   counts the comparisons that row rules keep apart, a pivot's queries and a

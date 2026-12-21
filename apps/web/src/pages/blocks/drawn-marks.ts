@@ -1,5 +1,6 @@
 import type { FormatSpec } from "@metrics-book/charts";
 import { lazy } from "react";
+import { ApiError } from "../../api/client";
 import type { BlockProps } from "./types";
 
 /**
@@ -26,6 +27,28 @@ export const drawingScript = (inputs: BlockProps["inputs"]) =>
   inputs.draw === undefined ? undefined : scriptText(inputs);
 
 /**
+ * Whether a script's text names `mb.onData`. Only a guess, for what a block
+ * starts it with and the room it keeps meanwhile: the frame says whether it
+ * listens, and that alone puts the block's controls around it.
+ */
+export const namesListening = (script: string) =>
+  /\bmb\s*(?:\?\.|\.|(?:\?\.)?\[\s*["'`])\s*onData\b|\bonData\b[^{};]*\}\s*=\s*(?:window\s*\.\s*)?mb\b/u.test(
+    script,
+  );
+
+/**
+ * A script that does not listen reads every number its block names and knows
+ * nothing of one that is withheld from the reader: it would draw or add up the
+ * rest as the whole. So its block is refused, as its one query was.
+ */
+export const scriptWithheld = () =>
+  new ApiError(
+    403,
+    "masked_field_use",
+    "This drawing needs a number you may not see.",
+  );
+
+/**
  * The version of what a drawing reads and may ask for. It only grows: a key is
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
@@ -47,6 +70,13 @@ export const FIT_SETTLES_MS = 1500;
  * first draw later than this fits only from a click or a new answer.
  */
 export const FIRST_DRAW_MS = 60_000;
+
+/**
+ * How long after it first drew a script may still say that it listens before
+ * its block gives up the room it kept for its controls. It may say so later
+ * too: the controls then come in and move the drawing.
+ */
+export const LISTENS_WITHIN_MS = 3000;
 
 /** A choice a block offers its drawing: the values it takes, where they are a list. */
 export type Offered = {
@@ -142,6 +172,10 @@ export class DrawingStream {
   }
 }
 
+/** Why a table refuses a choice from a script that has not said it listens. */
+export const CHOOSING_LISTENS =
+  "A table takes choices from a script that listens with mb.onData(draw).";
+
 /** Whether a value is one a block offers for a choice. */
 export function offeredValue(offered: Offered | undefined, value: unknown) {
   return (
@@ -164,5 +198,5 @@ export function choiceRefusal(
   name: unknown,
 ): string {
   const names = Object.keys(choices);
-  return `This block offers no choice ${JSON.stringify(name)}${names.length === 0 ? "" : `; it offers ${names.join(", ")}`}.`;
+  return `This block offers no choice ${JSON.stringify(name)}${names.length === 0 ? "" : `; it offers ${names.join(", ")}`}.${names.length === 0 ? ` ${CHOOSING_LISTENS}` : ""}`;
 }

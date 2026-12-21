@@ -165,7 +165,7 @@ its metrics have a date: rows, columns of other datasets, totals and opened rows
 on the screen, in `get_page` and in every export. Without it, a page that lists no
 period still narrows a table with dated metrics to the shell's default period.
 `change` compares two periods, so `mb check` refuses it there
-(`pages.table_change`). Such a table says `All dates`, also where a script draws it. One
+(`pages.table_change`). Such a table says `All dates`, unless a script that does not listen draws it. One
 whose rows ignore the period a page lists says so too, or `Rows from all dates`
 when a column of another dataset still follows it. A page where nothing follows
 the period offers no period or comparison filter.

@@ -17,13 +17,14 @@ function useSteady<T>(value: T): T {
 }
 
 /**
- * A table's marks drawn by its page's script. The table keeps its toolbar,
- * notices and row count around them, and the script reads the rows the table
- * would show, in its order, with the reader's choices.
+ * A table's marks drawn by its page's script. Where the script listens, the
+ * table keeps its controls, notices and row count around them, and the script
+ * reads the rows the table would show, in its order, with the reader's choices.
  */
 export function DrawnTable({
   script,
   choose,
+  onListening,
   pending,
   ...props
 }: BlockProps &
@@ -33,6 +34,7 @@ export function DrawnTable({
     data: unknown;
     /** A newer answer is being read; the drawing keeps the last one. */
     pending: boolean;
+    onListening: (listens: boolean) => void;
   }) {
   // Each on its own: a sort changes the rows and not what the frame starts from.
   const given = {
@@ -57,6 +59,7 @@ export function DrawnTable({
         {...given}
         script={script}
         choose={stable}
+        onListening={onListening}
         pending={pending}
       />
     </Suspense>

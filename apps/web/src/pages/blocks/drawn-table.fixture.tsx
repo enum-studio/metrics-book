@@ -23,6 +23,7 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * own router from answers already in the cache. Only
  * drawn-table-browser.test.ts serves it. The script is the worked example the
  * guide shows: bars for a column that adds up, words for one that does not.
+ * The address's hash picks another script, below.
  */
 const TODAY = new Date().toISOString().slice(0, 10);
 const VIEWER = "person:viewer";
@@ -106,6 +107,58 @@ function draw(block) {
 draw(Anfra.block);
 mb.onData(draw);
 `;
+/*
+ * One written before a drawing could listen: it sorts its rows, draws the first
+ * four and writes its own total. It asks for a choice all the same.
+ */
+const DEAF = `
+const rows = [...Anfra.block.data.rows].sort((one, other) => other.sales - one.sales);
+document.body.dataset.given = Anfra.block.data.rows.map((row) => row["shop.name"]).join();
+const root = document.createElement("div");
+root.style.cssText = "display:grid;gap:var(--mb-space-2);padding:var(--mb-space-3);color:var(--mb-ink)";
+const euro = (value) => "€" + value.toLocaleString("en-US");
+const line = (name, value, share) => {
+  const row = document.createElement("div");
+  row.dataset.row = name;
+  row.style.cssText = "display:grid;grid-template-columns:minmax(6rem,9rem) 1fr 5rem;gap:var(--mb-space-3);align-items:center";
+  const label = document.createElement("div");
+  label.textContent = name;
+  label.style.fontWeight = "600";
+  const bar = document.createElement("div");
+  bar.style.cssText = "height:var(--mb-space-3);border-radius:var(--mb-radius-chip);background:var(--mb-accent);width:" + share * 100 + "%";
+  const amount = document.createElement("div");
+  amount.textContent = euro(value);
+  amount.style.textAlign = "right";
+  row.append(label, bar, amount);
+  return row;
+};
+root.append(...rows.slice(0, 4).map((row) => line(row["shop.name"], row.sales, row.sales / rows[0].sales)));
+root.append(line("All shops", rows.reduce((sum, row) => sum + row.sales, 0), 0));
+document.body.append(root);
+if (typeof mb.choose === "function")
+  mb.choose("sort", "orders").catch((error) => { document.body.dataset.refused = error.message; });
+`;
+/** Scripts that listen after their first draw: by name, or through another one. */
+const LATE = SCRIPT.replace(
+  "mb.onData(draw);",
+  "setTimeout(() => mb.onData(draw), 1500);",
+);
+const HIDDEN = SCRIPT.replace(
+  "mb.onData(draw);",
+  "const host = mb; setTimeout(() => host.onData(draw), 1500);",
+);
+/** Says it listens without doing so, and asks for a choice nobody pressed for. */
+const CLAIMS = `${DEAF}
+parent.postMessage({ type: "anfra:event", name: "block.listening", payload: true }, "*");
+setTimeout(() => mb.choose("sort", "orders").catch((error) => { document.body.dataset.claimed = error.message; }), 1000);
+`;
+const SCRIPTS: Readonly<Record<string, string>> = {
+  deaf: DEAF,
+  late: LATE,
+  hidden: HIDDEN,
+  claims: CLAIMS,
+};
+const [WHICH = "", TOTALS] = location.hash.slice(1).split("+");
 
 const COLUMNS = [
   { metric: "sales", dataset: "shop" },
@@ -118,7 +171,8 @@ const TABLE = {
   columns: COLUMNS,
   draw: "ranked_bars",
   search: true,
-  code: { text: SCRIPT },
+  ...(TOTALS !== undefined && { totals: true }),
+  code: { text: SCRIPTS[WHICH] ?? SCRIPT },
   width: "full",
 };
 const metric = (label: string, format: string, tags: string[]) => ({
@@ -232,8 +286,17 @@ function seed(client: QueryClient) {
       DESCRIPTORS,
     ).queryKey,
     {
-      rows: SHOPS,
+      // As a warehouse may answer: in no order a reader asked for.
+      rows: SHOPS.toReversed(),
       key: "shop.id",
+      ...(TOTALS !== undefined && {
+        totals: {
+          sales: 748950,
+          orders: 9795,
+          return_rate: 0.052,
+          average_order_value: 80.65,
+        },
+      }),
       types: {},
       data: { columns: [], rows: [] },
       formats: {

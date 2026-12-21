@@ -133,6 +133,8 @@ export function blockPlugin(
   drawn: DrawnChoices & {
     /** Takes the height the drawing asks for; absent, the frame keeps its own. */
     fit?: (height: number) => void;
+    /** Told each time the script says it listens. */
+    listens?: () => void;
     /** Carries later answers and choices to a drawing that listens. */
     stream?: DrawingStream;
     pending?: boolean;
@@ -146,6 +148,7 @@ export function blockPlugin(
     choices = {},
     choose,
     fit,
+    listens,
     stream,
     pending = false,
     figures,
@@ -188,8 +191,12 @@ export function blockPlugin(
         const detach = stream?.attach((update) => {
           context.emit("block.data", update);
         });
+        // The SDK takes an event only from this drawing's own frame, and the
+        // script there may say this itself: it puts its own block's controls
+        // around it and gives no press, which a choice still needs.
         const stop = context.on("block.listening", () => {
           if (stream !== undefined) stream.listening = true;
+          listens?.();
         });
         const stopUndrawn = context.on("block.undrawn", () => {
           if (stream !== undefined) stream.undrawn = true;

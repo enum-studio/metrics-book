@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { viewsQuery } from "../../views";
 import { pageQuery, type Page } from "../../data";
@@ -50,17 +50,26 @@ vi.mock("../../../api/client", async (importOriginal) => {
 });
 
 /** What a drawn table hands its script, each time it draws. */
-const drawn = vi.hoisted(() => ({ given: [] as Record<string, unknown>[] }));
-vi.mock("../drawn-marks", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../drawn-marks")>();
-  return {
-    ...original,
-    DrawnMarks(props: Record<string, unknown>) {
-      drawn.given.push(props);
-      return <div data-drawn />;
-    },
-  };
-});
+const drawn = vi.hoisted(() => ({
+  given: [] as Record<string, unknown>[],
+  quiet: false,
+}));
+type Drawing = Record<string, unknown> & {
+  script: string;
+  onListening: (listens: boolean) => void;
+};
+vi.mock("../drawn-marks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../drawn-marks")>()),
+  // Says what the frame says of its script, unless the test says it itself.
+  DrawnMarks(props: Drawing) {
+    drawn.given.push(props);
+    const { script, onListening } = props;
+    useEffect(() => {
+      if (!drawn.quiet) onListening(script.includes("mb.onData"));
+    }, [script, onListening]);
+    return <div data-drawn />;
+  },
+}));
 
 const KEY = "table.orders.country.by";
 type Row = [string, number | null, number | null];
@@ -143,6 +152,7 @@ function answerTo({ filters }: Asked) {
 afterEach(() => {
   close();
   drawn.given.length = 0;
+  drawn.quiet = false;
   served.asked.length = 0;
   served.maskBefore = false;
   served.records = undefined;
@@ -416,9 +426,15 @@ type Drawn = {
   inputs: object;
 };
 const lastDrawn = () => drawn.given.at(-1) as Drawn;
+/** Drawn by a script that listens, and by one written before it could. */
+const DRAW = {
+  draw: "bars",
+  code: { text: "draw(Anfra.block); mb.onData(draw);" },
+};
+const DEAF = { draw: "bars", code: { text: "draw(Anfra.block);" } };
 
 it("draws a table's marks by its script inside the table, which keeps its switches, search and change", async () => {
-  await open("", { ...TABLE, draw: "bars", code: { text: "draw()" } });
+  await open("", { ...TABLE, ...DRAW });
   // The table's own controls and Total row stand around the drawing; its other
   // rows do not.
   expect(splits().map((each) => each.textContent)).toEqual([
@@ -492,7 +508,7 @@ const countries = () =>
 
 it("gives a drawn table's columns their names and what kind of number each is, though the page names none", async () => {
   // No `label:` on either column: the names come from the metrics.
-  await open("", { ...TABLE, draw: "bars", code: { text: "draw()" } });
+  await open("", { ...TABLE, ...DRAW });
   const [country, sales, salesChange, rate] = columnsDrawn();
   expect(country).toMatchObject({
     kind: "dimension",
@@ -536,9 +552,8 @@ it("gives a drawn table's columns their names and what kind of number each is, t
 });
 
 it("hands a drawing its rows in the order the table shows them: the default, the page's sort and the reader's", async () => {
-  const draw = { draw: "bars", code: { text: "draw()" } };
   // A metric opens high to low.
-  await open("", { ...TABLE, ...draw });
+  await open("", { ...TABLE, ...DRAW });
   expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
   expect(lastDrawn().chosen).toMatchObject({
     sort: "net_sales",
@@ -547,14 +562,14 @@ it("hands a drawing its rows in the order the table shows them: the default, the
   drawn.given.length = 0;
   close();
   // The page's own sort, ascending, as the table writes it: Norway has no figure now.
-  await open("", { ...TABLE, ...draw, sort: "net_sales", direction: "asc" });
+  await open("", { ...TABLE, ...DRAW, sort: "net_sales", direction: "asc" });
   expect(countries()).toEqual(["Norway", "Malta", "Sweden", "Denmark"]);
   drawn.given.length = 0;
   close();
   // The reader's chosen sort beats the page's.
   await open("?table.0.0.sort=return_rate&table.0.0.direction=desc", {
     ...TABLE,
-    ...draw,
+    ...DRAW,
     sort: "net_sales",
     direction: "asc",
   });
@@ -566,11 +581,10 @@ it("hands a drawing its rows in the order the table shows them: the default, the
   // A dimension opens A to Z.
   drawn.given.length = 0;
   close();
-  await open("", { ...TABLE, ...draw, sort: "orders.country" });
+  await open("", { ...TABLE, ...DRAW, sort: "orders.country" });
   expect(countries()).toEqual(["Denmark", "Malta", "Norway", "Sweden"]);
 });
 
-const DRAW = { draw: "bars", code: { text: "draw()" } };
 const stale = () => document.querySelector("[data-table-stale]");
 
 it("keeps the last drawing, marked as the old one, while another split is read", async () => {
@@ -710,4 +724,115 @@ it("keeps the page's own download state, its read's key and reader, out of a scr
   close();
   await open("", { ...NOTES, columns: NOTES.columns.slice(0, 1) });
   expect(lastDrawn().data.csv).toBe("/api/v1/query-results/stored.csv");
+});
+
+/** What stands in the block beside the drawing, as a reader finds it. */
+const surroundings = () => {
+  const block = document.querySelector("[data-block=table]");
+  return {
+    text: block?.textContent,
+    controls: [
+      ...(block?.querySelectorAll("button, a, select, input") ?? []),
+    ].map((each) => each.getAttribute("aria-label") ?? each.textContent),
+    tables: block?.querySelectorAll("table").length,
+  };
+};
+const ALONE = {
+  text: "Download CSV",
+  controls: ["Download CSV", "View large"],
+  tables: 0,
+};
+
+it.each([false, true, "rows"] as const)(
+  "puts nothing but the download and the large view around a script that does not listen (totals: %s)",
+  async (totals) => {
+    await open("?table.0.0.sort=return_rate&table.0.0.search=malta", {
+      ...TABLE,
+      ...DEAF,
+      totals,
+      hint: "How to read it",
+    });
+    expect(surroundings()).toEqual(ALONE);
+    // It is given its answer as it was read, whatever the address holds of
+    // controls it does not have.
+    expect(countries()).toEqual(["Denmark", "Sweden", "Malta", "Norway"]);
+    expect(lastDrawn().chosen).toEqual({});
+    expect(lastDrawn().choices).toEqual({});
+    expect(lastDrawn().choose("sort", "net_sales")).toBe(
+      "A table takes choices from a script that listens with mb.onData(draw).",
+    );
+  },
+);
+
+it("reads its script's text for a guess alone: the controls wait for the frame, and keep their room", async () => {
+  drawn.quiet = true;
+  await open("", { ...TABLE, ...DRAW });
+  const frame = document.querySelector("[data-drawn]");
+  const unseen = () =>
+    document.querySelector("input[type=search]")?.closest(".invisible");
+  expect(unseen()).not.toBeNull();
+  expect(
+    document.querySelector("[data-block=table] table")?.closest(".invisible"),
+  ).not.toBeNull();
+  expect(lastDrawn().choose("sort", "net_sales")).toBe(
+    "A table takes choices from a script that listens with mb.onData(draw).",
+  );
+  const { onListening } = lastDrawn() as unknown as Drawing;
+  // It drew and said nothing: the room goes.
+  act(() => {
+    onListening(false);
+  });
+  expect(surroundings()).toEqual(ALONE);
+  // It says so late, and once is enough.
+  act(() => {
+    onListening(true);
+  });
+  act(() => {
+    onListening(false);
+  });
+  expect(unseen()).toBeNull();
+  expect(surroundings().controls).toContain("Sort rows");
+  expect(surroundings().tables).toBe(1);
+  expect(document.querySelector("[data-drawn]")).toBe(frame);
+});
+
+it("gives a script that turns out to listen the table's rows and choices in place", async () => {
+  drawn.quiet = true;
+  await open("", { ...TABLE, ...DEAF, sort: "net_sales", direction: "asc" });
+  const frame = document.querySelector("[data-drawn]");
+  expect(surroundings()).toEqual(ALONE);
+  expect(countries()[0]).toBe("Denmark");
+  act(() => {
+    (lastDrawn() as unknown as Drawing).onListening(true);
+  });
+  expect(countries()).toEqual(["Norway", "Malta", "Sweden", "Denmark"]);
+  expect(lastDrawn().chosen).toMatchObject({ sort: "net_sales" });
+  expect(surroundings().controls).toContain("Sort rows");
+  expect(document.querySelector("[data-drawn]")).toBe(frame);
+});
+
+it("leaves an empty answer and its records to a script that does not listen", async () => {
+  const read = Promise.withResolvers<unknown>();
+  served.records = read.promise;
+  await open("", { ...NOTES, ...DEAF });
+  // It draws once, with its records, not first without.
+  expect(drawn.given).toEqual([]);
+  read.resolve({ records: [] });
+  await settle();
+  expect(lastDrawn().data.rows[0]).toMatchObject({ "record:note_count": 0 });
+  close();
+  const { now, before } = DATA["orders.country"] ?? { now: [], before: [] };
+  DATA["orders.country"] = { now: [], before: [] };
+  try {
+    drawn.given.length = 0;
+    await open("", { ...TABLE, ...DEAF });
+    expect(countries()).toEqual([]);
+    close();
+    drawn.given.length = 0;
+    await open("", { ...TABLE, ...DRAW });
+    expect(drawn.given).toEqual([]);
+    expect(document.body.textContent).toContain("No rows in this period.");
+  } finally {
+    DATA["orders.country"] = { now, before };
+  }
 });
