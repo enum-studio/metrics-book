@@ -233,10 +233,10 @@ def test_install_over_an_edited_block_suggests_how_to_go_on(project: Path) -> No
 
 def test_the_header_and_managed_block_say_how_to_take_a_tag_over() -> None:
     header = (find_template("ecommerce").root / TAGS).read_text()
-    block = (
-        Path(__file__).parents[2]
-        / "src/metrics_book/assets/project/agents_managed_block.md"
-    ).read_text()
+    assets = Path(__file__).parents[2] / "src/metrics_book/assets"
+    block = (assets / "project/agents_managed_block.md").read_text() + "".join(
+        topic.read_text() for topic in sorted((assets / "agents").glob("*.md"))
+    )
 
     assert "label lines" in header.split("tags:")[0]
     assert "label lines" in block

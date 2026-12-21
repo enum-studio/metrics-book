@@ -47,6 +47,8 @@ A change that touches several files writes all of them or none. `--dry-run` runs
 
 Each feature is described in two places an agent reads anyway: the managed block of the project's `AGENTS.md`, and `mb <command> --help`. `mb --help --json` lists every command, flag and refusal code in one document.
 
+The managed block is short: the rules that always apply, and a table that says which topic file in `.metrics_book/agents/` to open before which work. Agents load `AGENTS.md` at the start of every session, and long instruction files cost context and are followed less closely, so the detail for pages, models, access, operations and the rest sits in those files, which mb writes and rewrites on `mb upgrade`.
+
 ## The same rules for Claude Code, Codex and Cursor
 
 A project made by `mb init` carries the instructions and settings for Claude Code, Codex and Cursor. All three read the same `AGENTS.md`; there is no `CLAUDE.md`. The agent proposes changes as pull requests, and a person merges them.

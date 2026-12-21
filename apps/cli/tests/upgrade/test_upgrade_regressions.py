@@ -24,7 +24,7 @@ from metrics_book import project as project_module
 from metrics_book import upgrade
 from metrics_book.cli import app
 from metrics_book.commands import upgrade as command
-from metrics_book.init.agents import BEGIN, END, managed_block
+from metrics_book.init.agents import BEGIN, END, all_guidance, managed_block
 from metrics_book.init.managed_lock import LOCK_PATH
 from metrics_book.output.dry_run import files_under
 from metrics_book.output.refusal import RefusalError
@@ -474,7 +474,7 @@ def test_upgrade_help_states_kill_limit_and_top_level_keys() -> None:
     assert help_text is not None
     assert "SIGKILL" in help_text and "Git shows what changed" in help_text
     assert "top-level undo" in help_text
-    assert "`kept` is a top-level JSON key" in managed_block()
+    assert "`kept` is a top-level JSON key" in all_guidance()
 
 
 def test_pipeline_named_backups_is_still_in_preview(root: Path) -> None:

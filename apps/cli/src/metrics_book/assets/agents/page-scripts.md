@@ -1,0 +1,60 @@
+# Page scripts and custom blocks
+
+mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
+Read it before you write a `draw` script or a `custom` block, add a page `header`, or link to an entity page.
+
+Add `draw: step_chart` to `kpi_tiles`, `trend`, `notice` or `alerts` to draw its shared data with
+`blocks/step_chart.js`. Use `custom: {script: step_chart, datasets: [sales]}`
+for SDK queries on named datasets. Scripts run in the report frame without
+credentials. `Anfra.block` carries data, filters, the parameter and width;
+`Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
+crosses the host bridge for actions declared on that page, and `mb.actions`
+names the ones the person may run. `mb.records(type, keys)` reads the current
+records of a type on an entity that the block lists under `records:`, for up to
+200 keys, as the person looking. `mb.recordList(type, {where, metric, from, to,
+key, pageSize, cursor})` lists a listed type's records by filter, a page at a
+time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
+the name pages show for a stored value; query and filter by the stored one. For a `trend`,
+`Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
+day), to (the last, or null for one day), text and narrow, and not who wrote it.
+A record from `mb.records` or `mb.recordList` names its writer in `author_name`,
+which is null where there is no name to give and is never an address; draw it
+with `textContent`.
+Keep only used, regular JavaScript files under `blocks/`, each at most 256 KiB.
+External scripts need SRI. External module imports are refused; use pinned
+script elements instead. Run `mb blocks list --json` for the exact inputs.
+A `custom` block is 320 px high unless it sets `height` (160 to 2000). For a
+report that prints on one A4 page, draw it as one `custom` block with
+`height: 1008` and set `exports: [pdf]` on the page: one format shows as a
+`Download PDF` button instead of the Export menu.
+For an app with a list, a search and profiles of its own, set `layout: fill` on
+the page: its one `custom` block fills the window beside the menu, under one slim
+bar with the title, tabs, filters and buttons. The page does not scroll, so the
+script sets `html, body {height: 100%}` and scrolls inside, with no border around
+the whole. `height` then counts only in a PDF, a PowerPoint, a preview, Present
+and a person's space. `mb check` refuses anything beside that block
+(`pages.fill_layout`).
+Say who or what an entity page shows in `header:`, not in a table with one row:
+`header: {status: orders.status, facts: [orders.channel, {metric: net_sales,
+label: Net sales}]}`. The entity's name is the title; the status is a chip and the
+facts, at most six, stand on one line under it. Write it on the page, not on its
+tabs, which show it too. A dimension must be one the dataset can answer for that
+entity (`pages.header`).
+Give a `custom` block `link: stores/[store]` to let it open that entity page:
+from a click, `mb.open(key)` opens the page for the key at its own
+address with the page's filters. The block names only the key. To open
+more than one kind of page, list the others in `links:` and call
+`mb.open(key, "people/[member]")` with the page written exactly as
+declared; any other page is refused. `mb check` refuses a link or a link in
+`links` that is not an entity page of the project (`pages.unknown_page`).
+Every query of a `custom` block is narrowed to the page's period and comparison.
+When the script sets its own days, such as the next 30, write `period: false` on
+the block, or rows outside the period are missing without a word. The page's
+other filters still apply. Have the drawing say which days it covers.
+Draw many `custom` blocks with one script instead of a copy per page: give each
+block `settings: {rows: dim_stores.region, metric: number_of_orders, floor: 30}`
+and read them in the script as `Anfra.block.inputs.settings`. A value is text, a
+number, true, false or a short list of them. `mb check` refuses a name such as
+`dim_stores.regoin` that a model or dataset does not have
+(`blocks.unknown_field`); it cannot check a bare name. Write no secret there:
+everyone who may see the block can read them.

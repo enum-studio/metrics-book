@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -22,6 +23,7 @@ from metrics_book.init.agents import (
     END,
     ManagedBlockError,
     managed_block,
+    topic_files,
     with_managed_block,
 )
 from metrics_book.init.compose import project_compose
@@ -483,9 +485,42 @@ def test_agents_md_holds_the_managed_block_once_then_the_projects_part(
     assert text.startswith(f"# acme\n\n{BEGIN}\n")
     assert text.count(BEGIN) == text.count(END) == 1
     assert managed_block() in text
-    assert ".metrics_book/state/check/progress-<UTC time>-<pid>.jsonl" in text
-    assert "newest file is the latest run" in text
+    workflow = (acme / ".metrics_book/agents/workflow.md").read_text()
+    assert ".metrics_book/state/check/progress-<UTC time>-<pid>.jsonl" in workflow
+    assert "newest file is the latest run" in workflow
     assert text.index(END) < text.index("## This project")
+
+
+def test_the_block_stays_short_and_points_to_each_topic_file_once(acme: Path) -> None:
+    block = managed_block()
+    topics = sorted((acme / ".metrics_book/agents").glob("*.md"))
+
+    assert topics and {t.name for t in topics} == set(topic_files())
+    # Claude Code recommends under 200 lines a file; Codex reads 32 KiB of
+    # AGENTS.md files in all, and the project's own part comes after the block.
+    assert block.count("\n") <= 210
+    assert len(block.encode()) <= 16 * 1024
+    for topic in topics:
+        pointer = f"`.metrics_book/agents/{topic.name}`"
+        assert block.count(pointer) == 1, topic.name
+        assert topic.read_text().count("\n") <= 200, topic.name
+        assert "Read it before you " in topic.read_text(), topic.name
+    named = set(re.findall(r"`\.metrics_book/agents/([a-z-]+\.md)`", block))
+    assert named == {t.name for t in topics}
+
+
+def test_the_always_on_rules_stay_in_the_block_not_behind_a_pointer() -> None:
+    block = managed_block()
+    for rule in (
+        "Never read, print (`env`, `echo $NAME`), log or commit a secret value.",
+        "Never delete, skip or loosen a security test to make a change pass.",
+        "Agents do not run access-changing commands unless a person tells them to.",
+        "Agents do not run curation-changing commands unless a person tells them to.",
+        "never edit them\n  by hand.",
+        "1. A branch per task; never commit to `main`.",
+        "A policy tag such as `pii` marks columns whose values not everyone may see.",
+    ):
+        assert rule in block, rule
 
 
 def test_the_managed_block_names_only_standards_that_ship(acme: Path) -> None:
