@@ -257,17 +257,16 @@ it("draws a block's picture alone with its title and the words of the page's fil
   const header = block?.querySelector("[data-picture-header]");
   // The block has no title of its own, so its section's names it.
   expect(header?.textContent).toContain("Headline");
-  expect(header?.textContent).toContain("2026-11-01 to 2026-11-24");
-  expect(header?.textContent).toContain(
-    "Prior period: 2026-10-01 to 2026-10-24",
-  );
+  // The dates as the filter bar writes them, each kept whole on one line.
+  const words = header?.textContent ?? "";
+  expect(words).toContain("1\u202f–\u202f24\u00a0Nov\u00a02026");
+  expect(words).toContain("Prior period: 1\u202f–\u202f24\u00a0Oct\u00a02026");
   // No margin around it: its width is the window's.
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
-  // No download icon in the picture: a control is a screen-only part, and the
-  // picture's own rule hides every screen-only part inside it.
-  const picture = document.querySelector("[data-picture]");
-  expect(picture).not.toBeNull();
-  for (const control of block?.querySelectorAll("[data-download]") ?? [])
+  // The block's download control is drawn, and marked screen-only.
+  const controls = [...(block?.querySelectorAll("[data-download]") ?? [])];
+  expect(controls.length).toBeGreaterThan(0);
+  for (const control of controls)
     expect(control.hasAttribute("data-screen-only")).toBe(true);
 });
 

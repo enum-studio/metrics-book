@@ -18,8 +18,8 @@ import {
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { BlockToolsHint } from "../../hint";
-import { CsvLink } from "../../../shell/csv-button";
 import { DownloadText, useCsvOffered } from "../download-csv";
+import { DownloadMenu } from "../download-menu";
 import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
 import { blockPlugin, scriptInputs } from "./bridge";
@@ -232,9 +232,12 @@ export function CustomFrame({
         {error === undefined &&
           file !== null &&
           ("href" in file ? (
-            <CsvLink
-              href={file.href}
-              name={file.href.startsWith("data:") ? `${name}.csv` : ""}
+            <DownloadMenu
+              csv={{
+                kind: "link",
+                href: file.href,
+                name: file.href.startsWith("data:") ? `${name}.csv` : "",
+              }}
             />
           ) : (
             <DownloadText name={`${name}.csv`} text={() => file.text} />

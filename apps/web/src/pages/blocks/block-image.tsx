@@ -37,14 +37,32 @@ export const PictureSection = createContext<string | undefined>(undefined);
 export const PICTURE_WIDTHS = { least: 160, most: 2000 };
 
 /**
+ * The element whose width is the block's on screen: the block's own wrapper,
+ * or, for tiles that share a dashboard row, the row's download bar, which
+ * spans it.
+ */
+export function pictureBox(trigger: Element | null, place: string) {
+  return (
+    trigger?.closest(`[data-block-id="${place}"]`) ??
+    trigger?.closest("[data-block-csv]") ??
+    null
+  );
+}
+
+/**
  * The width to draw a block's picture at: the block's own on the reader's
- * screen, as a whole number of pixels within what the api takes.
+ * screen, as a whole number of pixels within what the api takes. A wrapper
+ * with no box of its own (`display: contents`, as a dashboard's tile row has)
+ * measures zero, so the nearest ancestor that has one is measured instead.
  */
 export function pictureWidth(element: Element | null) {
+  let box = element;
+  while (box !== null && box.getBoundingClientRect().width === 0)
+    box = box.parentElement;
   const measured =
-    element === null
+    box === null
       ? window.innerWidth
-      : Math.round(element.getBoundingClientRect().width);
+      : Math.round(box.getBoundingClientRect().width);
   return Math.min(
     PICTURE_WIDTHS.most,
     Math.max(PICTURE_WIDTHS.least, measured),
@@ -65,6 +83,9 @@ export function picturable(page: Page | undefined, inputs: unknown) {
     ? true
     : Array.isArray(own) && own.some((format) => format === "png");
 }
+
+/** How long a picture is waited for, as the CLI waits for a page export. */
+export const PICTURE_DEADLINE_MS = 300_000;
 
 type ExportRequest =
   operations["export_page"]["requestBody"]["content"]["application/json"];
@@ -112,7 +133,12 @@ export async function blockPicture(
     await read(Promise.resolve(answer)),
     answer.response.status,
   );
+  const deadline = Date.now() + PICTURE_DEADLINE_MS;
   while (result.kind === "pending") {
+    if (Date.now() > deadline)
+      throw new Error(
+        "The image took too long to prepare. Try again in a moment.",
+      );
     await wait(1000, signal);
     const { id } = result;
     const polled = await api.GET("/api/v1/page-exports/{id}", {

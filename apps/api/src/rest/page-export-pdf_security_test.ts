@@ -1,6 +1,14 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import type { DatasetCatalog } from "../services/query.js";
-import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -231,6 +239,14 @@ beforeAll(async () => {
   closeFixture = () => fixture.close();
   cookie = await signIn(fixture.built, ["viewer"]);
 }, 180_000);
+// One person queues three file exports at a time: a test's own stay behind it,
+// so the next test starts with none waiting.
+afterEach(async () => {
+  await migrator.query(
+    "update page_export set status='failed',reason='render_failed' where status in ('pending','running')",
+  );
+});
+
 afterAll(async () => {
   await closeFixture?.();
 });
@@ -747,6 +763,128 @@ it("answers an unfiltered export's own page read as its own results, pinned", as
     [export_id],
   );
   expect(results.rows.length).toBe(reads.length);
+});
+
+it("binds a picture's bearer to its one block, and a PDF's to none", async () => {
+  const render = createPageExportRender(fixture.built.auth);
+  const preview = async (
+    access_token: string,
+    format: string,
+    block: string | undefined,
+  ) => {
+    const probe = new Hono();
+    probe.get("/page-preview", async (c) =>
+      c.json(await render.authenticate(c, access_token)),
+    );
+    const search = new URLSearchParams({
+      path: "sales/overview",
+      theme: "dark",
+      export: format,
+      filters: JSON.stringify({ channel: ["web"] }),
+      ...(block === undefined ? {} : { block }),
+    });
+    return (await probe.request(`/page-preview?${search.toString()}`)).status;
+  };
+  const picture = await queue("png", application(), undefined, cookie, {
+    block: "0.0",
+    width: 343,
+    theme: "dark",
+  });
+  const { access_token: pictured } = await render.exchange(
+    await claim(picture.export_id),
+  );
+  expect(await preview(pictured, "png", "0.0")).toBe(200);
+  // Another block, or none: the bearer draws the one block it was made for.
+  expect(await preview(pictured, "png", "0.1")).toBe(401);
+  expect(await preview(pictured, "png", undefined)).toBe(401);
+  const document = await queue("pdf");
+  const { access_token: whole } = await render.exchange(
+    await claim(document.export_id),
+  );
+  expect(await preview(whole, "pdf", undefined)).toBe(200);
+  expect(await preview(whole, "pdf", "0.0")).toBe(401);
+});
+
+it("plans only the pictured block when the page is read under a picture's bearer", async () => {
+  await withBlocks(
+    [
+      { kpi_tiles: { metrics: [RULE.metric] } },
+      { kpi_tiles: { metrics: [RULE.metric], sparkline: false } },
+    ],
+    "year_to_date",
+    async () => {
+      const app = application(undefined, { now: NOW });
+      const { export_id } = await queue("png", app, undefined, cookie, {
+        block: "0.1",
+        width: 900,
+        theme: "light",
+      });
+      const render = createPageExportRender(fixture.built.auth);
+      const { access_token } = await render.exchange(await claim(export_id));
+      const response = await from(app, "/api/v1/pages/sales/overview/read", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${access_token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ filters: { channel: ["web"] } }),
+      });
+      expect(response.status).toBe(200);
+      const lines = (await response.text())
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line): unknown => JSON.parse(line));
+      const parts = lines.slice(0, -1);
+      expect(parts.length).toBeGreaterThan(0);
+      for (const part of parts) expect(part).toMatchObject({ block: "0.1" });
+    },
+  );
+});
+
+it("refuses a fourth queued file export for one person, and counts only theirs", async () => {
+  const app = application();
+  const mine = await signIn(fixture.built, ["viewer"]);
+  const first = await queue("pdf", app, undefined, mine);
+  await queue("png", app, undefined, mine, {
+    block: "0.0",
+    width: 343,
+    theme: "light",
+  });
+  await queue("pptx", app, undefined, mine);
+  const ask = (session: string) =>
+    from(app, "/api/v1/pages/sales/overview/export", {
+      method: "POST",
+      headers: {
+        cookie: session,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ format: "pdf", filters: { channel: ["web"] } }),
+    });
+  const refused = await ask(mine);
+  expect(refused.status).toBe(429);
+  expect(refused.headers.get("retry-after")).not.toBeNull();
+  expect(await refused.json()).toMatchObject({
+    error: "pages.export_too_many",
+    field: "format",
+  });
+  const queuedByMine = async () =>
+    (
+      await migrator.query(
+        "select 1 from page_export where requested_by=(select requested_by from page_export where id=$1)",
+        [first.export_id],
+      )
+    ).rows.length;
+  expect(await queuedByMine()).toBe(3);
+  // Another person's downloads are their own.
+  const other = await signIn(fixture.built, ["viewer"]);
+  expect((await ask(other)).status).toBe(202);
+  // A finished download frees a place.
+  await migrator.query(
+    "update page_export set status='failed',reason='render_failed' where id=$1",
+    [first.export_id],
+  );
+  expect((await ask(mine)).status).toBe(202);
 });
 
 it("refuses a page block whose dataset the export did not pin, and never queries it", async () => {

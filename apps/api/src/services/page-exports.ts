@@ -169,6 +169,9 @@ const blockPictured = (
   (Object.values(block)[0]?.exports ?? exports).includes("png") &&
   readDatasets(block).every((dataset) => allowed.has(dataset));
 
+/** How many file exports one person may have queued or running at once. */
+const MAX_QUEUED_EXPORTS = 3;
+
 const placesSuggestion = (places: readonly string[]) =>
   places.length > 0
     ? `Use one of ${places.join(", ")}.`
@@ -572,6 +575,25 @@ export function createPageExports(deps: {
           throw failure;
         });
       const page = resolved.page;
+      // The decision above allowed the export; a block it then refuses is a
+      // denial too, recorded with the refusal's code.
+      const denied = async (cause: unknown) => {
+        if (cause instanceof ServiceError) {
+          try {
+            await deps.audit.record({
+              principal,
+              requestId,
+              action: "export",
+              resource: { kind: "page", id: `page:${page.path}` },
+              decision: "deny",
+              status: cause.code,
+            });
+          } catch (recording) {
+            return unavailable(recording);
+          }
+        }
+        return cause;
+      };
       let failure: ServiceError | undefined;
       try {
         if (
@@ -690,12 +712,12 @@ export function createPageExports(deps: {
       // A picture keeps its one block: the export pins, renders and audits
       // only what that block reads.
       if (input.format === "png" && input.block !== undefined) {
-        const picked = picturedBlock(
-          sections,
-          input.block,
-          page.exports,
-          allowed,
-        );
+        let picked: ReturnType<typeof picturedBlock>;
+        try {
+          picked = picturedBlock(sections, input.block, page.exports, allowed);
+        } catch (cause) {
+          throw await denied(cause);
+        }
         const section = sections[picked.section];
         answer.sections =
           section === undefined ? [] : [{ ...section, blocks: [picked.block] }];
@@ -979,7 +1001,7 @@ export function createPageExports(deps: {
             ? renderedPlace(sections, input.block, inView)
             : undefined;
         if (input.block !== undefined && block === undefined)
-          throw leftOut(input.block, "Export the page as a PDF.");
+          throw await denied(leftOut(input.block, "Export the page as a PDF."));
         refuseLongAddress({
           path: concrete,
           theme: input.theme ?? "light",
@@ -989,6 +1011,29 @@ export function createPageExports(deps: {
         });
         const id = randomUUID();
         await drizzle(deps.pool).transaction(async (transaction) => {
+          // One person queues a few renders at a time: each holds a renderer
+          // and the reader's access for minutes. The lock makes two requests
+          // at the cap count one after the other.
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`page_export:${principal.id}`}, 0))`,
+          );
+          const queued = await transaction.execute<{ queued: number }>(sql`
+            select count(*)::int as queued from public.page_export
+            where requested_by=${principal.id} and status in ('pending','running')
+          `);
+          if ((queued.rows[0]?.queued ?? 0) >= MAX_QUEUED_EXPORTS)
+            throw new ServiceError(
+              429,
+              "pages.export_too_many",
+              `You already have ${String(MAX_QUEUED_EXPORTS)} downloads being prepared.`,
+              30,
+              {
+                field: "format",
+                value: input.format,
+                rule: `A person may have ${String(MAX_QUEUED_EXPORTS)} page downloads queued or running at once.`,
+                suggestion: "Wait for one of them to finish, then ask again.",
+              },
+            );
           // Named columns only: the API holds INSERT on the request columns
           // (migration 0092), and a Drizzle insert lists the rest as DEFAULT.
           await transaction.execute(sql`

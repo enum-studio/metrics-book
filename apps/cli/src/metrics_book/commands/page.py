@@ -574,11 +574,12 @@ def export_page(
         ),
     ] = None,
     width: Annotated[
-        int,
+        int | None,
         typer.Option(
-            help="The picture's width in pixels, 160 to 2000; with --png only."
+            help="The picture's width in pixels, 160 to 2000 (1280 by default); "
+            "with --png only."
         ),
-    ] = 1280,
+    ] = None,
     filters: Annotated[
         list[str] | None,
         typer.Option(
@@ -634,6 +635,14 @@ def export_page(
             else "Leave out --block, or export --png.",
             exit_code=2,
         )
+    if width is not None and not png:
+        raise refuse(
+            codes.USAGE,
+            "Only --png takes --width.",
+            field="--width",
+            suggestion="Leave out --width, or export --png.",
+            exit_code=2,
+        )
     selected: dict[str, list[str]] = {}
     for value in filters or []:
         name, separator, member = value.partition("=")
@@ -655,7 +664,7 @@ def export_page(
         body["parameter"] = parameter
     if block is not None:
         body["block"] = block
-        body["width"] = width
+        body["width"] = 1280 if width is None else width
     output = out or Path(f"{Path(path).stem}.{'md' if markdown else format}")
     with csv_destination(output, "--out", format) as target:
         client = remote_client(url)

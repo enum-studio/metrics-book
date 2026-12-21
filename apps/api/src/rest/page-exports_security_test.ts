@@ -7,7 +7,7 @@ import {
   createAnonymousLimits,
   type AnonymousLimits,
 } from "../http/anonymous-limits.js";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { alertFixture, NOW, RULE } from "../../test/alerts-fixture.js";
 import { startCerbosPolicy } from "../../test/cerbos-policy.js";
 import {
@@ -276,6 +276,14 @@ beforeAll(async () => {
   fixture = await alertFixture();
   cookie = await signIn(fixture.built, ["viewer"]);
 }, 180_000);
+// One person queues three file exports at a time: a test's own stay behind it,
+// so the next test starts with none waiting.
+afterEach(async () => {
+  await migrator.query(
+    "update page_export set status='failed',reason='render_failed' where status in ('pending','running')",
+  );
+});
+
 afterAll(async () => {
   await fixture.close();
 });
@@ -645,6 +653,21 @@ it.each([
       (await migrator.query("select count(*) from page_export")).rows,
     ).toEqual(before.rows);
     expect(runtime.reads).toEqual([]);
+    // A block the picture may not draw is a denial in the audit, with the
+    // refusal's code, as the other refusals of the export are.
+    if (
+      error === "pages.export_block_unknown" ||
+      error === "pages.export_block_left_out"
+    ) {
+      const { rows } = await migrator.query<{ decision: string }>(
+        "select decision from audit_event where action='export' and resource_id='page:sales/pictures' and status=$1",
+        [error],
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      expect(new Set(rows.map((row) => row.decision))).toEqual(
+        new Set(["deny"]),
+      );
+    }
   },
 );
 

@@ -11,6 +11,7 @@ import {
 import { BlockIdContext } from "../page-read";
 import { PicturedBlock } from "./block-image";
 import { csvText } from "./csv";
+import { DownloadMenu } from "./download-menu";
 import { DownloadText, useCsvOffered } from "./download-csv";
 
 /** The lines one figure puts into its block's file, as CSV text. */
@@ -28,6 +29,8 @@ type Placed = {
   /** The first figure to claim shows it; returns the release. */
   claim: (id: string) => () => void;
   first: string | undefined;
+  /** The file is switched off but the block has a picture: the menu offers that alone. */
+  imageOnly: boolean;
 };
 const Place = createContext<Placed | undefined>(undefined);
 
@@ -41,8 +44,10 @@ export function CsvInPlace() {
   const id = useId();
   const claim = placed?.claim;
   useEffect(() => claim?.(id), [claim, id]);
-  if (placed?.text === undefined || placed.first !== id) return null;
-  return <DownloadText name={`${placed.name}.csv`} text={placed.text} />;
+  if (placed?.first !== id) return null;
+  if (placed.text !== undefined)
+    return <DownloadText name={`${placed.name}.csv`} text={placed.text} />;
+  return placed.imageOnly ? <DownloadMenu /> : null;
 }
 
 /** A page drawn inside a block, such as a place opened on a map, keeps its own downloads. */
@@ -152,22 +157,27 @@ export function BlockCsv({
         : undefined,
     [offered, first, drawn],
   );
+  const imageOnly = !offered && picture !== undefined;
   const placed = useMemo(
-    () => ({ name, text, claim, first: claims[0] }),
-    [name, text, claim, claims],
+    () => ({ name, text, claim, first: claims[0], imageOnly }),
+    [name, text, claim, claims, imageOnly],
   );
   if (outer !== undefined) return children;
   return (
     <Report.Provider value={report}>
       <PicturedBlock.Provider value={picture}>
         <Place.Provider value={placed}>
-          {text !== undefined && claims.length === 0 && (
+          {(text !== undefined || imageOnly) && claims.length === 0 && (
             <div
               data-block-csv=""
               className={`flex justify-end ${className}`}
               data-screen-only=""
             >
-              <DownloadText name={`${name}.csv`} text={text} />
+              {text === undefined ? (
+                <DownloadMenu />
+              ) : (
+                <DownloadText name={`${name}.csv`} text={text} />
+              )}
             </div>
           )}
           {children}

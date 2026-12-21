@@ -178,6 +178,15 @@ def test_pdf_polls_and_downloads_a_completed_export(
     )
 
 
+def test_width_is_refused_without_png(export_server: list[object]) -> None:
+    result = CliRunner().invoke(
+        app, ["page", "export", "sales/queued", "--pdf", "--width", "900", "--json"]
+    )
+    assert result.exit_code == 2, result.output
+    assert "--width" in result.output
+    assert export_server == []
+
+
 def test_png_sends_its_block_and_saves_the_picture(
     export_server: list[object],
 ) -> None:

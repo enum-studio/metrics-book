@@ -6,26 +6,28 @@ export type BlockFile = { href: string } | { text: string };
 
 /** A drawn block's file, from the answer its script draws; null where it has none. */
 export function drawnCsv(block: unknown, data: unknown): BlockFile | null {
-  // Each case reads what `customDataQuery` gave the script for that block.
-  const answer = data as never;
+  // Each case reads what `customDataQuery` gave the script for that block,
+  // which is what the block's own file is written from.
   switch (block) {
     case "table":
-      return held(answer);
+      return held(data);
     case "map":
-      return held((answer as readonly unknown[])[0]);
+      return held((data as readonly unknown[])[0]);
     case "pivot": {
       // With several metrics only the script knows which one it shows.
-      const [only, ...others] = answer as readonly {
+      const [only, ...others] = data as readonly {
         parts: { cells?: unknown };
       }[];
       return others.length === 0 ? held(only?.parts.cells) : null;
     }
     case "trend":
-      return { text: trendCsv(answer) };
+      return { text: trendCsv(data as Parameters<typeof trendCsv>[0]) };
     case "kpi_tiles":
-      return { text: tileCsv(answer) };
+      return { text: tileCsv(data as Parameters<typeof tileCsv>[0]) };
     case "profit_and_loss":
-      return { text: statementCsv(answer) };
+      return {
+        text: statementCsv(data as Parameters<typeof statementCsv>[0]),
+      };
     default:
       return null;
   }

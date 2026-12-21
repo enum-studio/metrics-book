@@ -1140,6 +1140,7 @@ PAGES_EXPORT_WIDTH_NEEDED: Final = "pages.export_width_needed"
 PAGES_EXPORT_WIDTH_UNUSED: Final = "pages.export_width_unused"
 PAGES_EXPORT_WIDTH_INVALID: Final = "pages.export_width_invalid"
 PAGES_EXPORT_THEME_NEEDED: Final = "pages.export_theme_needed"
+PAGES_EXPORT_TOO_MANY: Final = "pages.export_too_many"
 PAGE_TOO_MANY_QUERIES: Final = "page.too_many_queries"
 PAGE_MANY_QUERIES: Final = "page.many_queries"
 

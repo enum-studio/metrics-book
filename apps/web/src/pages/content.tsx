@@ -53,6 +53,7 @@ import { PreviewIdentity } from "./preview-context";
 import {
   PrintMode,
   PdfLayout,
+  periodText,
   printsAsDocument,
   usePrintMode,
   usePrintState,
@@ -260,7 +261,12 @@ function PageBlock({
   // title and what the page's filters and period say.
   const words = useContext(PictureWords);
   const sectionTitle = useContext(PictureSection);
-  const heading = typeof title === "string" ? title : sectionTitle;
+  // Tiles that draw their own title show it once, not again above them.
+  const heading = ownHint
+    ? undefined
+    : typeof title === "string"
+      ? title
+      : sectionTitle;
   return (
     <div
       data-block={name}
@@ -625,12 +631,20 @@ function PageBody({
   );
   // The page's period and comparison, then its dimension filters and currency,
   // in the words of its filter chips. A block's picture says them above it.
+  // Dates as the filter bar writes them ("1 Jan – 20 Dec 2026"), each kept
+  // whole on one line.
+  const { data: brand } = useQuery(brandQuery);
+  const dateWords = (start: string, end: string) =>
+    periodText(start, end, brand?.locale ?? "en-GB", "short")
+      .replace(/ /gu, "\u00a0")
+      // The thin spaces round the dash of a range, which also break lines.
+      .replace(/\u2009/gu, "\u202f");
   const filterWords = [
     ...(dates ?? [
-      `${sentence(filters.period)}: ${filters.range.start} to ${filters.range.end}`,
+      `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
       filters.comparison === null
         ? "No comparison"
-        : `${sentence(filters.compare)}: ${filters.comparison.start} to ${filters.comparison.end}`,
+        : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
     ]),
     ...Object.entries(filters.dimensions)
       .filter(([, values]) => values.length > 0)

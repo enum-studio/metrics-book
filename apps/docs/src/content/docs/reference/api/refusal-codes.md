@@ -143,6 +143,7 @@ An ambiguous name lists only visible candidates.
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
 | `pages.export_theme_needed` | 400 | Send `theme` (`light` or `dark`) with `format: png`: the picture is drawn in the theme you read the page in. |
+| `pages.export_too_many` | 429 | Wait for one of your queued downloads to finish (`retry_after` says how long), then ask again: one person may have 3 queued or running. |
 | `pages.export_width_invalid` | 400 | Send `width` as a whole number of pixels from 160 to 2000. |
 | `pages.export_width_needed` | 400 | Send `width` with `format: png`: the block's width on your screen in pixels, from 160 to 2000. |
 | `pages.export_width_unused` | 400 | Only `format: png` takes `width`. Leave it out for a PDF, PowerPoint or Markdown. |

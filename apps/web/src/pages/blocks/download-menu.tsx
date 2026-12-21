@@ -11,6 +11,7 @@ import {
   blockPicture,
   PictureScope,
   PicturedBlock,
+  pictureBox,
   pictureWidth,
   saveFile,
 } from "./block-image";
@@ -34,7 +35,7 @@ export type CsvChoice =
  * as the page's PDF is, for a signed-in person on the page on screen. With
  * one way the menu still opens, so the icon always does the same.
  */
-export function DownloadMenu({ csv }: { csv: CsvChoice }) {
+export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
   const scope = useContext(PictureScope);
   const pictured = useContext(PicturedBlock);
   const [open, setOpen] = useState(false);
@@ -52,7 +53,7 @@ export function DownloadMenu({ csv }: { csv: CsvChoice }) {
     },
     [asked],
   );
-  const csvBusy = csv.kind === "run" && csv.busy === true;
+  const csvBusy = csv?.kind === "run" && csv.busy === true;
   const busy = preparing || csvBusy;
   const label = preparing
     ? "Preparing image…"
@@ -72,9 +73,7 @@ export function DownloadMenu({ csv }: { csv: CsvChoice }) {
     setError(null);
     try {
       // The width the reader sees the block at, so the picture lays it out so.
-      const width = pictureWidth(
-        trigger.current?.closest(`[data-block-id="${pictured.place}"]`) ?? null,
-      );
+      const width = pictureWidth(pictureBox(trigger.current, pictured.place));
       const file = await blockPicture(
         scope,
         pictured.place,
@@ -98,6 +97,9 @@ export function DownloadMenu({ csv }: { csv: CsvChoice }) {
       }
     }
   };
+  // Nothing to offer: no picture here and its file switched off.
+  if (csv === undefined && (scope === undefined || pictured === undefined))
+    return null;
   return (
     <>
       <button
@@ -155,7 +157,7 @@ export function DownloadMenu({ csv }: { csv: CsvChoice }) {
               {preparing ? "Preparing image…" : "Download image"}
             </button>
           )}
-          {csv.kind === "link" ? (
+          {csv === undefined ? null : csv.kind === "link" ? (
             <a
               className="opt-row"
               href={csv.href}

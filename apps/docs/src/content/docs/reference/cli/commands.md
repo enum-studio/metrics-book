@@ -3949,7 +3949,7 @@ mb page export [OPTIONS] PATH
 - `--pptx`: Export PowerPoint. Default: `false`.
 - `--png`: Export one block as a picture. Default: `false`.
 - `--block VALUE`: The picture's block by its place: <section>.<block>, from 0.
-- `--width VALUE`: The picture's width in pixels, 160 to 2000; with --png only. Default: `1280`.
+- `--width VALUE`: The picture's width in pixels, 160 to 2000 (1280 by default); with --png only.
 - `--filter VALUE`: Apply name=value; repeat for several values. A bare name= clears the default a dimension filter opens on.
 - `--parameter VALUE`: Entity parameter value.
 - `--theme VALUE`: Export theme. Default: `"light"`.

@@ -4339,6 +4339,7 @@ export interface components {
         | "pages.export_width_unused"
         | "pages.export_width_invalid"
         | "pages.export_theme_needed"
+        | "pages.export_too_many"
         | "pages.filter_needed"
         | "pages.filters_too_long"
         | "pages.grain_not_offered"

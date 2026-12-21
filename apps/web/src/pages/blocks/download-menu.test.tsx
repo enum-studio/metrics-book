@@ -47,9 +47,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function show(scope: PictureScope | undefined, exports: Page["exports"]) {
+function show(
+  scope: PictureScope | undefined,
+  exports: Page["exports"],
+  csv = true,
+) {
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  const page = { csv: true, exports } as Page;
+  const page = { csv, exports } as Page;
   // As the page's content offers it: only a block the page lets out as png.
   const picture = picturable(page, {})
     ? { place: "0.1", name: "Visits" }
@@ -114,6 +118,11 @@ it("still opens with the CSV alone where the page leaves out png or no one is si
   document.body.replaceChildren();
   show(undefined, ["pdf", "png"]);
   expect(open().map((item) => item.textContent)).toEqual(["Download CSV"]);
+});
+
+it("offers the picture alone where the page turns CSV off", () => {
+  show(SCOPE, ["pdf", "png"], false);
+  expect(open().map((item) => item.textContent)).toEqual(["Download image"]);
 });
 
 it("queues the block's picture with the page's filters and theme, then saves it", async () => {

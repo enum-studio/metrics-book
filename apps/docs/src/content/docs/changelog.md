@@ -21,7 +21,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
   `pages.export_block_unused`, `pages.export_block_unknown`,
   `pages.export_block_left_out`, `pages.export_width_needed`,
   `pages.export_width_unused`, `pages.export_width_invalid` or
-  `pages.export_theme_needed`.
+  `pages.export_theme_needed`. One person may have 3 downloads queued or running
+  at once; a fourth is refused with `pages.export_too_many` until one finishes.
+- The Download icon is on every block: tiles, trends, waterfalls, statements, alerts,
+  records and a guide's figures, as well as tables, pivots and maps. A drawn block
+  (`draw:` or `custom`) gets it too, from the numbers the host already holds.
+- `mb.csv(rows)` gives a drawn block that icon where the host holds no rows of its
+  own: an array of rows, the first the headings.
+
+**Changed**
+
+- A project that sets `exports` explicitly in `shell.yml` or on a page gets no
+  picture until it adds `png` to the list. The default list now holds `png`.
+- A block or page with `csv: false` keeps Download image; the menu then offers the
+  image alone.
 
 ## 0.5.26 (2026-12-19)
 

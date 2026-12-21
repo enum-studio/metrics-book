@@ -1595,7 +1595,9 @@ time, most recently updated first; read on with `next_cursor` until it is null. 
 the name pages show for a stored value; query and filter by the stored one. Every
 block with numbers or rows shows a Download icon, drawn or not, unless it or
 its page says `csv: false`. Its menu offers Download CSV, and Download image
-where `exports` holds `png`. In a `custom` block, and in a drawn pivot with several metrics,
+where `exports` holds `png`, and a page or project that sets `exports` itself
+lists `png` too. `csv: false` leaves the image alone in the menu. Tiles that
+several blocks share in one dashboard row have no picture. In a `custom` block, and in a drawn pivot with several metrics,
 `mb.csv(rows)` gives the block that icon: an array of rows, the first the headings. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow, and not who wrote it.
