@@ -14,20 +14,117 @@ works around its drawing, and that a core feature added later never breaks a
 drawing a project already has. A drawn block is as easy to use as the built-in
 one and has every feature it has, out of the box.
 
-## Where this ends: one way to draw
+## The design on one page
 
-Decided 20 December 2026: in the end every visual in the core follows this
-structure. A block's marks are always a drawing on the same contract; the
-core's own charts, tables and tiles become templates drawn on it, the same way
-a project's drawing is. A project picks a template or writes its own, and both
-get exactly the same frame, data, choices and guarantees. There is one way of
-doing things in the core, so a template proves the contract every day, and a
-gap in the contract is a gap in the core's own drawing, found at once. Client
-projects (the first is the one that asked for this) adopt the approach once
-the core has moved over.
+Decided 21 December 2026, from the maintainer: no standard visuals, only data
+contracts, and templates that draw them. Everything is built on the same
+principle, and a drawing is free as long as it keeps to the contract.
 
-So each stage below also moves the core's own drawing of that block onto the
-contract, once the contract carries everything the block's marks need.
+**The rule.** A block in a page file names a data contract and a template that
+draws it. With no template the core's default one draws it, so every page keeps
+working unchanged. A framework on top (ECharts, MapLibre) stays.
+
+| Side | What it holds |
+|---|---|
+| **Contract** | the data in its shape; meaning (name, format, unit, direction); comparisons and named windows; trust (through-day, few cases, withheld); choices; access and masks; the one planned read; speed limits; loading, empty and no-access states; exports; the text version |
+| **Template** | marks and layout, nothing else. It reads the contract and the kit and has no private way in: a core template that needs something the contract lacks gets it added to the contract |
+| **Kit** | theme tokens and a small set of shared classes (label, axis, value, legend, hover, few-data mark), used by core and project templates alike; `mb check` refuses a literal colour or a class outside it |
+
+**Which contracts.** One per shape of data; the block kind names the default.
+`table` (rows, columns, totals, choices: exists, 1.2 and 1.3), `series` (a
+trend), `figures` (tiles, notices), `places` (a map), `matrix` (a pivot),
+`steps` (a waterfall), `statement` (profit and loss), `rows` (plain rows with
+column roles, for a free block's own reads). Guide and list blocks follow.
+
+**Which templates.** Each core block's drawing becomes the default template of its
+contract (table, lines, tiles, map, heat matrix, waterfall, statement), and a
+variant is a setting or one more core template (bars in a table, a line that
+labels its last point). The sample shop shows what a project can do beyond them.
+
+```yaml
+- table:
+    rows: sales.market
+    columns: [{metric: net_sales, change: percent}]
+    template: bars            # a core template, or a project's blocks/<name>.js
+    settings: {label_last: true}
+```
+
+`draw: <script>` keeps working and means `template:` naming the project's own.
+
+**Where templates run.** Core templates are trusted code and run in the page, over
+the same contract object a project's script gets in its sandboxed frame. Same
+data, choices, `mb` calls and tests; only the sandbox differs.
+
+**The first pull request** moves the core's own table onto its contract and
+deletes the old drawing in the same pull request. It holds the table contract
+at parity with today (every feature the table's marks use), the `template:` and
+`settings:` keys with their `mb check` refusals, the default `table` template
+reading only the contract and the kit, an import boundary (a template may import
+nothing else, enforced by lint and a test), and the contract tests run over the
+core template and a project script alike. Pictures at 1920 and 375, light and
+dark, and the existing tests pass unchanged; no page file changes and no number
+moves. New table features (change writing, windows, measure choice, row count,
+`mb.rows`, range and picture marks) come after, each only in the contract and
+its template. 0.5.30 does not wait for it.
+
+**Settings first, a copy only when they cannot say it.** A template declares its
+settings (name, type, default, range) and `mb check` validates them, so a project
+tunes a template and keeps every later fix. A project copies one
+(`mb templates copy <contract>/<template>`) only for marks or layout no setting
+expresses. A copy records its source and digest and runs sandboxed; `mb check` notes
+when the original changed, as it does for a replaced guide. A copy carries marks
+alone, as data, formats, hover and colours come from the contract and the kit.
+
+**Risks.**
+- *Speed.* The contract object is built once and shared by the in-page template and
+  a frame (a frame gets a clone). Templates load by block kind when near the
+  viewport. Named windows, year lines and running totals must fold into the page's
+  one planned read (one query per fact, not per overlay) or they eat the page's 40
+  queries. The existing budgets (first marks 50 ms, redraw 16 ms, 1,000 rows) apply
+  to every template, and a core template is measured as a project's is.
+- *Libraries.* Measured: ECharts 6.1.0 as one file is 1.12 MB, 368 KB gzipped; the
+  app imports only parts of it, so the real chunk is smaller and is measured in the
+  first pull request. MapLibre 6.22.0 is not installed in this checkout, so it is
+  not measured here. An estimate to verify, not a measurement: a sandboxed frame that
+  loads a library of that size pays tens to over a hundred milliseconds and tens of
+  megabytes of memory per frame, even from cache, where an in-page template pays
+  once per page. So the core offers a library to a frame only when a template
+  declares it (`libs: [echarts]`), with the theme applied, starting near the
+  viewport and with a per-page limit; core templates share the page's copy.
+- *Access.* The contract carries only what this reader may see, with masks and
+  withheld applied before any template runs, a core one included, so no template
+  can widen access. A core template is trusted code, so its boundary is a lint and
+  a test: no fetch, no storage, no DOM outside its root, no import beyond the
+  contract and the kit. Settings are plain data, never markup. A copied template
+  runs sandboxed: copying never grants trust. A map's tiles are fetched by trusted
+  code today and a sandboxed frame has no connect rule, so a map stays an in-page
+  template until that is decided (open).
+
+**For Freja** (her decision): the `mb templates` commands, `template:` and
+`settings:` checks and `mb help templates`, with the docs; then the `figures`
+(tiles) contract and template once the table's pattern is in; then `places`, which
+her map work already knows. I keep the table and `series` contracts and templates,
+because every later template copies their pattern.
+
+## Where this ends: data contracts and templates
+
+Decided 20 December 2026 and widened on 21 December: no visual in the core is
+standard. Every block's data is a contract, and every drawing, the core's own and
+a project's, is a template on it. A project picks a template, tunes it with
+settings, copies it when settings cannot say it, or writes its own, and all get
+exactly the same frame, data, choices and guarantees. There is one way of doing
+things, so a template proves the contract every day, and a gap in the contract is a
+gap in the core's own drawing, found at once. Client projects adopt the approach
+once the core has moved over.
+
+This is the way the core is built from now on, not a last stage: no new feature
+goes into an old standard visual only. It goes into the contract, and the template
+shows it.
+
+Each step in Delivery therefore moves the core's own drawing of that block onto
+its contract, once the contract carries everything the block's marks need, and
+deletes the old drawing in the same pull request. Never two ways side by side in
+`main`.
 
 One contract, two places to run it. A project's script is untrusted and runs in
 the sandboxed frame. The core's own templates are trusted code that ships with
@@ -331,42 +428,44 @@ go: `pages.table_splits` for `draw`, `pages.table_change` for `draw`,
 `draw`, and the trend's single step when drawn. Their data already reaches the
 script.
 
-## Delivery
+## Delivery: one order
 
-Each stage is one pull request that leaves every drawn block working.
+Each step is one pull request that leaves every drawn block working. Per block:
+the contract complete, the template at parity (pictures and the existing tests),
+and the old drawing deleted in the same pull request. No page file changes and no
+number moves. After a block is moved, a new feature goes into its contract and
+shows in the template, never into an old visual only.
 
-1. **The shared piece and tables.** `DrawnMarks` inside a block; `mb.onData`
-   and `pending`; `mb help drawing`, contract fields in `mb blocks list`,
-   the `mb check` contract checks; the contract shape worked out once, in a
-   module the page read's answer can also carry; `chosen`,
-   `mb.choose`, `mb.fit`, `mb.format`, `mb.tone`, `mb.tip`, `mb.meaning`,
-   `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; a theme change reaching
-   listening and non-listening drawings, and `blocks.literal_colour`; the table drawn through
-   it with splits, change, totals, withheld columns, open rows, notices, the
-   (?), CSV, large view and its height; the guide with the table section; the
-   contract tests with the sample shop's table script.
-2. **Trends, tiles, notices.** Step and metric switches, chart or table view,
-   comparison name, covered days, Add note, Show breakdowns, to-date marks,
-   per-part refusal; a notice that hides at 0 hides its drawing.
-3. **Maps, pivots, profit and loss, statements.** Metric, category, view and
-   place pickers, heat, notes; pivot heat and per-metric refusal; signed lines
-   and shares; the statement's print lines.
-4. **Guide and list blocks.** Bridge and drivers data, figures for equation,
-   areas and metrics, links and meanings for the rest; alerts and records with
-   their empty states and the action form.
-5. **The sample shop shows what a drawing can be.** Once the stages above are
-   in, the demo holds, for each block kind, at least one drawing a person would
-   not expect from a BI tool, built only on the contract and the guide, so it
-   doubles as their worked example. Each answers its page's
-   question better than the built-in drawing would, uses the block's switches
-   and its marks' interactions (`mb.choose`, `mb.rows`), and passes the same
-   tests as the built-in. No pie charts.
+| Step | Contract (data) | Template (marks) | Column |
+|---|---|---|---|
+| 0 (1.2, 1.3) | **In 0.5.30:** the table drawn through a listening script (`mb.onData`, `chosen`, `mb.choose`, `mb.fit`, the press rule); `mb.metric`, `mb.format`, `mb.meaning`, `mb.tone` for every drawn block | | a |
+| 1 (1.4) | The `table` contract at parity with today's table (splits, change, totals, withheld, open rows, notices, the (?), CSV, large view, height); `template:` and `settings:` keys and their checks; an import boundary for templates; contract tests over core and project templates | the default `table` template | |
+| 1b (1.5) | `mb.change(name, value, base)` (a change as the metric decides: percent, points for a rate); named windows (the next N days, the latest complete week or month of the loaded data, the same ISO week last year, the average of N periods before: names, never free text); a measure choice (one metric column at a time), a row count that follows what is drawn, `mb.rows` on a mark; a range role and an image role; `change_min` with `below: difference`; `mb.tip`, the shared hover | `bars`, the range mark, a picture column | a |
+| 2 (1.6) | The `series` contract: step and its ranges, comparison name, covered days, which points are unfinished, one line per calendar year, a running total within the period against comparison and target, the plan as a series, notes; per-part refusal; the metric switch and chart or table view | the default `lines` template; a line that labels its last point | a |
+| 3 (1.7) | The `figures` contract: tiles with breakdowns, the to-date week, a notice that hides at 0 hides its drawing | the `tiles` template | a |
+| 4 (1.8) | The `places` contract: points, heat and clusters, category, view and place pickers, notes | the `map` template (in the page: tiles) | a |
+| 5 (1.9) | `matrix` (a pivot: heat steps, per-metric refusal), `steps` (a waterfall: each step's parts as rows, days cut as `completed_days`), `statement` (profit and loss: signed lines and shares, the print lines); then the guide and list blocks: bridge and drivers data, figures for equation, areas and metrics, alerts and records with their empty states and the action form | one default template each; a page that prints on one A4 sheet | a |
+| 6 (1.10) | One setting per metric for few cases and estimate against actual, read by every contract: groups under N marked, out of rankings and still in totals | the few-data mark in the kit | b |
+| 7 (1.11) | The `rows` contract for a free block: declared `reads` with roles (key, date and step, span, cell), completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and the text version | | c |
+| 8 (1.12) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | an inputs template | c |
+| 9 (1.13) | Saved scenarios and what moved since; agents run the calculation | | c |
 
-Every stage: page rule tests, a web test per feature on a drawn block, one
-drawn block of each kind in the sample shop, pictures at 1920 and 375 in light
-and dark, the guide's section for that block, and the contract tests.
+Each step also adds to the sample shop one template a person would not expect from
+a BI tool, built only on the contract and the kit, so it doubles as the worked
+example. It answers its page's question better than the default would, uses the
+block's switches and its marks' interactions (`mb.choose`, `mb.rows`), and passes
+the same tests. No pie charts.
+
+Every step: page rule tests, a web test per feature on a drawn block, pictures at
+1920 and 375 in light and dark, the guide's section for that block, and the
+contract tests drawn with scripts written against each released contract.
 
 ## Acceptance
+
+- No block of the core is drawn by a path that bypasses its contract: each core
+  drawing is a template on it, with an import boundary a test enforces, and the
+  old drawing is gone from `main`.
+- A project script and a core template pass the same contract tests.
 
 - Every feature the inventory lists for a block works on its drawing, or the
   spec names why not.
@@ -384,7 +483,7 @@ Contract 1.2 gives a drawn table everything around its marks. Tiles, trends and
 the rest get their data with less around it, and a `custom` block gets raw query
 answers and works out meaning, trust and states itself. The end state is one
 contract for all of them: **a block names what it reads, what it takes as input
-and what it answers; the core does everything else; the script draws.** Each part
+and what it answers; the core does everything else; a template draws.** Each part
 below was tested on paper against ten blocks from different lines of work. A part
 only one of them needs stays out; the contract only grows, and a script that
 ignores a part works as before.
@@ -409,8 +508,8 @@ definitions, once, and every block reads it.
 | 8 Every place | light and dark, table Markdown | | a text version of any drawing; loading, empty, too little data, no access and failed, drawn by the core |
 
 Column a is most of the eight parts. It is handing over what exists, so it is
-built first and costs the contract only the names it hands over (step 1 below,
-`mb.metric`). Column b is one setting per metric, in the definitions next to
+built first and costs the contract only the names it hands over (step 0 in
+Delivery, `mb.metric`). Column b is one setting per metric, in the definitions next to
 `grain` and `matures_after_days`, read by every block; its keys are named in
 their own change, not here. Only column c is new surface, and it is three things:
 shapes beyond rows, one selection reaching other blocks, and inputs with their
@@ -455,48 +554,37 @@ Inside the parts, the counts decide:
   asked for it, 0 of the ten: it keeps its list in the script until a second block
   needs one), the best over several inputs (1), a drag in the chart (1).
 
-### Order: hand over what exists first, then the rest
-
-| Step | Adds | Column | What it removes |
-|---|---|---|---|
-| 1 (1.3) | `mb.metric(name)`: meaning, format, unit, rollup, direction and adds-up for every drawn block, a `custom` block's own datasets by name under the reader's access; `mb.format`, `mb.meaning` and `mb.tone` then work everywhere. **Built** (PR 912). Then `mb.change(name, value, base)`: a change as the metric decides | a | every script's own number and change formatting |
-| 2 (1.4) | `mb.tip`, the shared hover; the trend in full, built in (year lines, running total, plan series, unfinished marks) and in its drawn answer | frame kit, built-in | the hover copy in most scripts; the drawings that imitate the trend |
-| 3 (1.5) | Named windows on a table or trend; companions, targets and trees by name; `through` and withheld for every block; rows behind a number | a, built-in | drawings that exist to change the period |
-| 4 (1.6) | A drawn table's measure choice, count and `mb.rows`; a waterfall's parts table, a range mark, a picture column, one-sheet print | built-in | the remaining table drawings |
-| 5 (1.7) | Few cases and estimate against actual: one setting per metric, read by every block, groups under N marked and out of rankings | b | a privacy or small-base rule coded in each script |
-| 6 (1.8) | Declared `reads` with roles, completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and a text version | c | |
-| 7 (1.9) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | c | |
-| 8 (1.10) | Saved scenarios and what moved since; agents run the calculation | c | |
-
 ### What moving real drawings found
 
 A project moved its drawn visuals onto the contract on paper and listed what
-still stopped each one. Most of the list is not contract. Each need goes where it
-is defined once and every block reads it:
+still stopped each one. Each need splits in two: the data goes into the contract's
+answer, where it is defined once and every template reads it, and the look goes
+into a template.
 
-| Need, in the order it pays | Where it belongs | Why |
+| Need, in the order it pays | In the contract (data) | In a template (look) |
 |---|---|---|
-| A change written as the metric decides (percent, points for a rate), and whether it is better or worse | **a**, step 1 plus: `mb.change(name, value, base)`, with the writing `changeText`, `pointsText` and `pointsRoundToZero` already do | the metric's unit and direction decide it; no script writes its own |
-| The shared hover, and better or worse colour | **frame kit**: `mb.tip` (core-owned, theme-aware); `mb.tone` is built | ten scripts carried one copy |
-| The trend in full: one line per calendar year; a running total within the period against its comparison and target, aligned by day of month; the plan as a series; which points are unfinished | **built-in trend**, not contract. A drawn trend then reads the same answer: step, comparison, plan series, unfinished marks | the trend is the shape most free blocks imitate, and the plan metric and `to date` marks already exist |
-| Named windows a column or block takes instead of the page's period: the next N days from today, the latest complete week or month of the loaded data, the same ISO week last year, the average of the N periods before | **built-in table and trend**, from the definitions: "complete" is `freshness_date` and `matures_after_days`. Names, never free text; `mb check` lists the names it knows | no `custom` block is needed for any of them |
-| A change under a small base reads as a difference | **built-in table**: `change_min` already hides a percent; it gains `below: difference` | same |
-| A drawn table's own measure choice (one metric column at a time, not Sort by), a row count that follows what is drawn, `mb.rows` on a mark | **table drawing contract** (`choices.measure`, `count`, `mb.rows`) | the table's own choices, as `split` and `sort` are |
-| Groups under N marked, out of rankings and still in totals | **b**, the same one setting as "few data points": a number resting on few cases, in the metric's definition, read by every block | one rule, never one per block; a privacy floor is the same setting |
-| Links between two groups (from, to, value) | **out**: plain rows for the script, or a pivot with heat | one drawing needs it and a pivot answers its question |
-| A waterfall step's parts as rows of its table; a range mark (low, high, own) in a table column; a picture column and header photo (an image dimension); a page that prints on one A4 sheet | **built-in blocks and the page**, not contract | each is the block's own feature |
-| Inputs with saved scenarios; selections shared between blocks | **c**, as above | |
+| A change written as the metric decides, and whether it is better or worse | `mb.change(name, value, base)`, with the writing `changeText`, `pointsText` and `pointsRoundToZero` already do; direction from the metric | the arrow, the colour, from the kit |
+| The shared hover and better or worse colour | `mb.tone` (built); the hover's content | `mb.tip`, the kit's hover, so ten scripts stop carrying one copy |
+| The trend in full | one line per calendar year; a running total within the period against comparison and target, aligned by day of month; the plan as a series; which points are unfinished; the step's ranges | the lines, the dotted plan, the unfinished mark, a label on the last point (quiet charts) |
+| Named windows instead of the page's period | the next N days from today, the latest complete week or month of the loaded data, the same ISO week last year, the average of N periods before: "complete" is `freshness_date` and `matures_after_days`; names, never free text, which `mb check` lists | none |
+| A change under a small base reads as a difference | `change_min` gains `below: difference` | the text it shows |
+| A table's own measure choice, a row count that follows what is drawn, `mb.rows` on a mark | `choices.measure`, `count`, `mb.rows` (the table's own choices, as `split` and `sort` are) | the bars, the buttons |
+| Groups under N marked, out of rankings, still in totals | column b: the one setting for numbers resting on few cases, in the metric's definition; a privacy floor is the same setting | the few-data mark in the kit |
+| Links between two groups (from, to, value) | plain `rows` with from, to and value; one drawing needs it | a project's own template, or a pivot with heat |
+| A waterfall step's parts as rows | the `steps` contract carries each step's parts and the days cut | the table of parts |
+| A range mark, a picture column and header photo, a page that prints on one A4 sheet | a `range` role (low, high, own) and an `image` role (an image dimension) on a column | the range mark, the thumbnail, the one-sheet layout |
+| Inputs with saved scenarios; selections shared between blocks | column c, as below | |
 
-The paper test uses five of those drawings, each as the page file it would need
-once the built-in blocks and the definitions have the above. None needs a script
-of its own for data, meaning or states.
+The paper test uses five of those drawings, each as the page file it needs once
+the contracts have the above. None has a script of its own for data, meaning or
+states; the first two keep a short template for their marks.
 
 ```yaml
 # 1 A ranking by market, one measure at a time, bars scaled by what adds up
-- table: {rows: sales.market, columns: [{metric: net_sales, bar: true, change: percent}, {metric: orders, bar: true, change: percent}], measure_choice: true, totals: true, draw: ranked_bars}
+- table: {rows: sales.market, columns: [{metric: net_sales, change: percent}, {metric: orders, change: percent}], choose_measure: true, totals: true, template: bars}
 
 # 2 Is a group's use normal for its type: low, high and its own value
-- table: {rows: usage.group, columns: [{metric: visits_per_member, range: {low: visits_low, high: visits_high}}]}
+- table: {rows: usage.group, columns: [{metric: visits_per_member, range: {low: visits_low, high: visits_high}}], template: range_band}
 
 # 3 Ahead or behind this month: running total, last year's, the target
 - trend: {metrics: [net_sales], running: month, compare: same_month_last_year, target: true}
@@ -513,20 +601,20 @@ of its own for data, meaning or states.
 - waterfall: {count: closing_stock, steps: [units_received, {metric: units_sold, sign: -1}], parts_table: true}
 ```
 
-Result: 1 and 2 keep a short drawing (the bars, the band) over the table's frame;
-3, 4 and 5 are built-in blocks with no script, which is the better end state. The
-keys above are proposals for the built-in blocks, named in their own changes.
+The keys are proposals, named in their own pull requests. Each of the five uses a
+template from the core (`table`, `lines`, `waterfall`) or one short project
+template (1 and 2) that draws marks only.
 
-**Step 1 is built** (the pull request that accompanies this section), and it works in a free `custom` block from the first version, where most hand-written number formatting lives: no new line
-in a page file, a name the reader may not see answers `undefined`, a drawing may
+**Built so far** (PR 912, step 0): `mb.metric(name)` gives every drawn block, a free
+`custom` block's own datasets included, the meaning of its metrics with no new line
+in a page file; a name the reader may not see answers `undefined`, a drawing may
 look up at most 100 names, and the formula, the AQL, owners and policy tags are
-never given. It needs a security review because it hands definitions into the
-frame.
+never given. It needs a security review because it hands definitions into the frame.
 
-**The smallest first step of column c is `reads` on a `custom` block**, answered as
-`Anfra.block.reads.<name>` in the shape of the table's `columns[]` (heading,
-`format`, `unit`, `adds_up`, `direction`, tags) plus `rows`, `complete`,
-`left_out` and `totals`. Its columns carry their meaning from step 1, so `reads`
+**The smallest first step of column c is `reads` on a `custom` block** (step 7),
+answered as `Anfra.block.reads.<name>` in the shape of the table's `columns[]`
+(heading, `format`, `unit`, `adds_up`, `direction`, tags) plus `rows`, `complete`,
+`left_out` and `totals`. Its columns carry their meaning from step 0, so `reads`
 repeats none of it. A block with no `reads` keeps its own queries, as today.
 
 ```yaml
