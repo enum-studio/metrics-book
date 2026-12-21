@@ -51,6 +51,21 @@ def test_a_dry_run_names_binary_files_and_writes_nothing(project: Path) -> None:
     assert f"+binary, {picture.stat().st_size} bytes, sha256 " in str(document["diff"])
 
 
+def test_a_look_taken_before_plain_tile_labels_is_told_the_one_key_to_set(
+    project: Path,
+) -> None:
+    assert look(project)[0] == 0
+    stack = project / "stack.yml"
+    document = yaml.safe_load(stack.read_text())
+    document["brand"]["components"]["kpi_tiles"]["label"] = "dotted"
+    stack.write_text(yaml.safe_dump(document))
+
+    code, refused = look(project)
+
+    assert code == 1, refused
+    assert "label: plain under components.kpi_tiles" in json.dumps(refused)
+
+
 @pytest.mark.parametrize("own", ["name", "palette", "logo", "file"])
 def test_a_brand_of_the_projects_own_is_never_replaced(project: Path, own: str) -> None:
     stack = project / "stack.yml"

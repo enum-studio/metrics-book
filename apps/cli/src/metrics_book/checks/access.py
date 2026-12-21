@@ -407,8 +407,14 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "nondefault",
                 "Anonymous projects require the default brand "
                 "or the installed sample template's exact look",
-                "Run mb brand reset, then mb templates look ecommerce for the "
-                "sample's look, or remove access/anonymous.yml.",
+                (
+                    "Set label: plain under components.kpi_tiles in the brand "
+                    "of stack.yml, or run mb brand reset, then "
+                    "mb templates look ecommerce."
+                    if any(look.differs_only_in_tile_label(stack) for look in looks)
+                    else "Run mb brand reset, then mb templates look ecommerce "
+                    "for the sample's look, or remove access/anonymous.yml."
+                ),
             )
         if worn is None and stack.get("palette", DEFAULT_PALETTE) != DEFAULT_PALETTE:
             refuse(

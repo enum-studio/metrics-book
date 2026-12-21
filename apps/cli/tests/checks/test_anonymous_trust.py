@@ -308,6 +308,23 @@ def test_a_changed_setting_loses_the_whole_look(
     )
 
 
+def test_a_look_taken_before_plain_tile_labels_is_told_the_one_key_to_set(
+    sample_project: Path,
+) -> None:
+    put_on(sample_project, find_template("ecommerce"))
+    path = sample_project / "stack.yml"
+    stack = parse_yaml(path.name, path.read_text())
+    stack["brand"]["components"]["kpi_tiles"]["label"] = "dotted"
+    path.write_text(yaml.safe_dump(stack))
+    brand = next(f for f in check_root(sample_project) if f["field"] == "brand")
+    assert brand["code"] == "anonymous_not_sample_project"
+    assert "label: plain under components.kpi_tiles" in brand["suggestion"]
+    stack["brand"]["name"] = "Another product"
+    path.write_text(yaml.safe_dump(stack))
+    brand = next(f for f in check_root(sample_project) if f["field"] == "brand")
+    assert "label: plain" not in brand["suggestion"]
+
+
 def test_look_files_without_the_look_are_refused(sample_project: Path) -> None:
     put_on(sample_project, find_template("ecommerce"))
     path = sample_project / "stack.yml"

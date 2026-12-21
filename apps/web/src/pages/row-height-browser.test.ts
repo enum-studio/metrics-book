@@ -513,11 +513,15 @@ for (const layout of ["joined", "separate"] as const)
           expect(now.clipped).toBe(false);
           expect(now.textOverflow).toBe("clip");
           expect(now.whiteSpace).toBe("normal");
-          // A heading is a few words: one line at full width; in a third of
-          // a narrow screen it may wrap, and is still whole.
-          expect(now.height).toBeLessThan(
-            now.lineHeight * (width === 1920 ? 1.5 : 2.5),
-          );
+          // A heading of the longest length, 32 characters with its (?): one
+          // line at full width; in a third of a narrow screen it wraps to two
+          // lines and is still whole.
+          if (width === 1920) {
+            expect(now.height).toBeLessThan(now.lineHeight * 1.5);
+          } else {
+            expect(now.height).toBeGreaterThan(now.lineHeight * 1.5);
+            expect(now.height).toBeLessThan(now.lineHeight * 2.5);
+          }
           expect(Math.abs(now.height - (was?.height ?? NaN))).toBeLessThan(1);
           // The tiles reach the foot of their cell.
           expect(Math.abs(now.foot)).toBeLessThan(1);
@@ -665,6 +669,39 @@ for (const layout of ["joined", "separate"] as const)
     }
   }, 90_000);
 
+it("starts a full-width joined row's heading where its first tile's label does", async () => {
+  const page = await openPage(1920, "?case=dashboard&layout=joined");
+  try {
+    const found = await page.evaluate(() => {
+      const heading = document.querySelector(
+        ".dashboard-metrics [data-kpi-title]",
+      );
+      const label = document.querySelector(".dashboard-metrics .mb-kpi-label");
+      if (!heading || !label) throw new Error("No dashboard tiles");
+      const padded = (element: Element, side: "Left" | "Top") =>
+        parseFloat(getComputedStyle(element)[`padding${side}`]);
+      return {
+        // The heading's text and the label's text, from the viewport's left.
+        headingText:
+          heading.getBoundingClientRect().left + padded(heading, "Left"),
+        labelText: label.getBoundingClientRect().left,
+        // Every wrapper between the row and the heading, padded once.
+        wrapped: [heading.parentElement, heading.parentElement?.parentElement]
+          .filter((each) => each?.matches(".kpi-hinted, .kpi-titled"))
+          .map((each) => (each ? padded(each, "Left") : NaN)),
+        lines:
+          heading.getBoundingClientRect().height < padded(heading, "Top") + 40,
+      };
+    });
+    expect(Math.abs(found.headingText - found.labelText)).toBeLessThan(1);
+    // One rule pads it: the wrappers hold none of their own.
+    expect(found.wrapped.every((left) => left === 0)).toBe(true);
+    expect(found.lines).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 90_000);
+
 it("keeps the line of a tile with no breakdown level with its unfolded neighbour", async () => {
   const page = await openPage(1920, "?case=mixed");
   try {
@@ -694,6 +731,34 @@ it("keeps the line of a tile with no breakdown level with its unfolded neighbour
   }
 }, 90_000);
 
+/**
+ * The page wears the scheme and every chart on it is drawn in that scheme's
+ * gridline colour: the theme's attribute is set, and each line chart has a
+ * stroke equal to --mb-chart-grid as that scheme gives it.
+ */
+const CHARTS_DRAWN = (scheme: string) => {
+  const root = document.documentElement;
+  if (root.getAttribute("data-theme") !== scheme) return false;
+  if (root.classList.contains("dark") !== (scheme === "dark")) return false;
+  const colour = (value: string) => {
+    const probe = document.createElement("i");
+    probe.style.color = value;
+    document.body.append(probe);
+    const resolved = getComputedStyle(probe).color;
+    probe.remove();
+    return resolved;
+  };
+  const grid = colour(
+    getComputedStyle(root).getPropertyValue("--mb-chart-grid").trim(),
+  );
+  const charts = [...document.querySelectorAll("[data-line-chart] svg")];
+  return charts.every((chart) =>
+    [...chart.querySelectorAll("path, line")].some(
+      (each) => getComputedStyle(each).stroke === grid,
+    ),
+  );
+};
+
 // Pictures of the real blocks, taken when ROW_HEIGHT_PICTURES names a folder.
 const pictures = process.env.ROW_HEIGHT_PICTURES;
 it.skipIf(pictures === undefined)(
@@ -708,6 +773,11 @@ it.skipIf(pictures === undefined)(
         name: path.slice(12),
         ready: READY[path],
       })),
+      {
+        path: "/row-height-page?case=dashboard&layout=joined",
+        name: "dashboard-joined",
+        ready: ["[data-kpi-tile] svg"],
+      },
       ...(["separate", "joined"] as const).map((layout) => ({
         path: `/row-height-page?case=headings&layout=${layout}`,
         name: layout,
@@ -731,7 +801,9 @@ it.skipIf(pictures === undefined)(
             await page.evaluate(
               `import("/src/shell/theme.ts").then((shell) => { shell.chooseTheme(${JSON.stringify(scheme)}); return document.fonts.ready; }).then(() => undefined)`,
             );
-            await page.waitForTimeout(600);
+            await page.waitForFunction(CHARTS_DRAWN, scheme, {
+              timeout: 30_000,
+            });
             await page.screenshot({
               path: `${pictures}/${subject.name}-${String(width)}-${scheme}.png`,
               fullPage: true,

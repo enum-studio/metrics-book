@@ -337,6 +337,7 @@
           "minLength": 1,
           "maxLength": 32,
           "description": "A small heading above these tiles, which then start a row of their own: a few words, at most 32 characters, on one line. What the tiles mean goes in hint.",
+          "suggestion": "Shorten the title to a few words, at most 32 characters; put the rest in the block's hint.",
           "examples": ["Scale and usage"]
         },
         "breakdown": {

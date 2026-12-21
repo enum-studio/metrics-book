@@ -1479,5 +1479,9 @@ def test_a_tile_heading_is_a_few_words(page_project: Path) -> None:
     write_page(page_project, tiles("x" * 32))
     load_pages(page_project)
     write_page(page_project, tiles("x" * 33))
-    with pytest.raises(ProjectError, match=r"overview\.yml: .*title"):
+    with pytest.raises(ProjectError, match=r"overview\.yml: .*title") as refused:
         load_pages(page_project)
+    assert refused.value.suggestion == (
+        "Shorten the title to a few words, at most 32 characters; "
+        "put the rest in the block's hint."
+    )
