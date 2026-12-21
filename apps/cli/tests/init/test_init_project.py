@@ -97,6 +97,7 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
         f".metrics_book/standards/{path.name}"
         for path in (ASSETS / "standards").glob("*.md")
     }
+    topics = {f".metrics_book/agents/{name}" for name in topic_files()}
     stack = {
         f".metrics_book/stack/{path.relative_to(ASSETS / 'stack').as_posix()}"
         for path in (ASSETS / "stack").rglob("*")
@@ -166,6 +167,7 @@ def test_init_writes_the_project_layout(acme: Path) -> None:
         "semantic/apps/.gitkeep",
         *access,
         *standards,
+        *topics,
         *stack,
     }
     assert stack == {
