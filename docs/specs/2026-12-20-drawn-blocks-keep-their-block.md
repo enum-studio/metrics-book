@@ -378,6 +378,146 @@ and dark, the guide's section for that block, and the contract tests.
 - The contract tests draw every kind with scripts written against the previous
   contract, and pass.
 
+## Contract 2: one data contract for every block, 21 December 2026
+
+Contract 1.2 gives a drawn table everything around its marks. Tiles, trends and
+the rest get their data with less around it, and a `custom` block gets raw query
+answers and works out meaning, trust and states itself. The end state is one
+contract for all of them, for data a block reads itself too: **a block declares
+what it reads, what it takes as input and what it answers; the core does
+everything else; the script draws.** Each part below was tested on paper against
+ten blocks from different lines of work. A part only one of them needs stays
+out; the contract only grows, and a script that ignores a part works as before.
+
+### The eight parts
+
+| Part | A drawing has today | Missing |
+|---|---|---|
+| 1 Data in a stated shape | table: columns and rows; others: block-specific `data`; `custom`: raw rows from its own queries | one declared `reads` per dataset: what a row is, its key, column roles, whether all rows came or how many were left out, source totals |
+| 2 Meaning | table columns: heading, name, unit, adds-up, direction, `mb.format`, `mb.meaning` | the same for every number of every read; value names, order, colours as data |
+| 3 What to compare with | table `change` on the comparison period | named companions of a number: last period, last year, plan, target, limit, a group's average or a chosen row |
+| 4 Trust | `withheld` (table); the page's `through` day | one `trust` object: through which day, unfinished period, few data points, estimated against actual, known gap, notes on dates |
+| 5 Choices | table: split, sort, open, search; trend: step | a selection that reaches other blocks |
+| 6 Inputs and answers | nothing | declared inputs, one pure calculation, named answers |
+| 7 Acting | `mb.action`, `mb.actions`, `mb.rows`, `mb.open` | who may do it known per row, before the button is drawn |
+| 8 Every place | light and dark, table Markdown | a text version of any drawing, and loading, empty, too little data, no access and failed drawn by the core |
+
+### Ten blocks on paper
+
+Dots mark the parts a block needs. "Still missing" is what no part gives it.
+
+| Block | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | Still missing |
+|---|---|---|---|---|---|---|---|---|---|
+| Why a number moved (parts of a sum) | ● | ● | ● | ● | ● | | ● | ● | parts with a sign that add to a source total |
+| Ranking | ● | ● | ● | ● | ● | | ● | ● | |
+| Budget what-if | ● | ● | ● | ● | ● | ● | ● | ● | |
+| Sharing a fixed budget over channels | ● | ● | ● | | | ● | ● | ● | inputs that must add to a total; best over several inputs |
+| Staff or room planning over time | ● | ● | ● | ● | ● | ● | ● | ● | |
+| Stock running out | ● | ● | ● | ● | ● | ● | ● | ● | an answer that is a date |
+| Customer journey | ● | ● | ● | ● | ● | | ● | ● | flows from step to step |
+| Work list to clear | ● | ● | ● | ● | ● | | ● | ● | undo |
+| One customer's profile | ● | ● | ● | ● | | | ● | ● | |
+| Experiment result | ● | ● | ● | ● | ● | ● | ● | ● | |
+| **Need it** | 10 | 10 | 10 | 9 | 8 | 5 | 10 | 10 | |
+
+Inside the parts, the counts decide:
+
+- **Shapes.** Every read is **rows with column roles**: a key, a `date` with its
+  step (a series, 4 blocks), a `span` from and to (2), a `cell` of row by column
+  (2). A tree, flows between things and places on a map are one block each, so
+  they are plain rows for the script (the map keeps its own block). `mb check`
+  proves a role: unique keys, a regular step, a span that ends after it starts.
+- **Companions:** last period 8, limit 4, last year 4, plan or target 3, group
+  average or a chosen row 4. All stay. **Trust:** through-day 8, unfinished period
+  5, few points 4, estimated against actual 3, notes on dates 3, known gap 2. All
+  stay. **Acting:** open the rows 10, open a page 4, note 4, assign 2. A row's
+  "may I" stays (2). Undo (1) and a date answer (1) stay out.
+- **Inputs:** number, money and percent are one type with a `unit` (percent is
+  stored as a fraction); `choice` (a switch is a choice of two); keyed inputs (one
+  per market, channel, shift: 4); a start from a governed number (4); keys that
+  must add to a total (3); the best over one input (3); the tipping point (4);
+  saved scenarios (4). Out: a date input (1), a list of prices (the calculator that
+  asked for it, 0 of the ten: it keeps its list in the script until a second block
+  needs one), the best over several inputs (1), a drag in the chart (1).
+
+### Order, by how many of the ten each step completes
+
+| Step | Adds | Blocks complete after it |
+|---|---|---|
+| 1 (1.3) | Declared `reads` with roles, completeness, source totals; meaning for every number; the core's states; a text version of the rows | none alone, all stand on it |
+| 2 (1.4) | Companions; the `trust` object | 4: ranking, work list, profile, why a number moved |
+| 3 (1.5) | A selection that reaches other blocks; "may I" per row | 5: and the journey |
+| 4 (1.6) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | 10 |
+| 5 (1.7) | Saved scenarios and what moved since; agents run the calculation | deepens the 5 that use inputs |
+
+**The smallest first step is step 1 without the text version:** `reads` on a
+`custom` block, answered as `Anfra.block.reads.<name>` in the shape of the
+table's `columns[]` (heading, `format`, `unit`, `adds_up`, `direction`, tags)
+plus `rows`, `complete`, `left_out` and `totals`. A block with no `reads` keeps its own queries, as today.
+
+```yaml
+- custom:
+    script: stock_runway
+    reads:
+      stock:
+        explore: "explore { dimensions { item: stock.item, day: stock.day } measures { on_hand: units_on_hand } }"
+        key: item
+        date: {field: day, step: day}
+        window: {ends_on: stock.last_loaded_day, days: 90}   # the one dependent range
+```
+
+A drawn block never runs a query of its own, so the page's one planned read
+carries it, as the reader, with row rules, masks and the audit.
+
+### Part 6: inputs, one calculation, answers
+
+A block declares its inputs, one pure calculation and its named answers; the core
+draws the fields and keeps what was typed, finds the best, the tipping point and
+the differences, and writes the formats, hover, CSV, Markdown and agent text.
+
+**The calculation** is `blocks/<name>.calc.js`, its own file, a plain function
+of `(inputs, reads)` that returns named answers: no page, no clock, no network.
+It also exports `describe(reads)`, which says which keys exist (one per market,
+shift or limit), their labels, limits and start and today values, and `examples`,
+cases with the answers expected. The same file runs in two places: in the
+frame's sandbox on the screen and for an export, and in an isolated WASM
+JavaScript engine with no globals and a memory and time cap, for `mb check`, for
+searches and for agents. It never runs in the CLI's or the API's own interpreter.
+Engines differ in the last bits of a `Math.exp`, so answers are rounded to their
+declared decimals and an example must pass on both.
+
+**Inputs** in YAML (`number`, `choice`, `per:` a key name, `sum:` keys add to a
+total, `reset_by:`, `start:` a value or `{metric: name}`); a start the reader may
+not see is empty and says so, never a placeholder holding the number.
+**Answers** have a label, a `unit` and `better: lower|higher|neither`, like a
+metric, so format, "less than today", hover and the CSV come from the core.
+`best: {over: held, minimize: cost}` is searched by the core on the input's grid
+(a tie goes to the smaller value; a grid over 5,000 points is refused).
+`breakeven: {input: price, answer: cost, against: today}` is the value of the
+input where "yours" costs the same as today, written as a sentence by the core.
+
+**States.** Every answer is shown for `today`, `best` and `yours`. An answer may be
+`{none: "too_little_use", fix: [price]}`: a reason declared in YAML with
+`{param}` text, drawn by the core, never a zero, empty in the CSV with its reason,
+and the fields it names are marked for the reader to fill.
+
+**Memory.** Working values stay in the browser tab and never in the address. A
+shared link names a saved scenario: `scenario=<id>`. Saving goes through a
+declared action and record (`edit: own`), holding inputs, answers and the date of
+the data, in one new record field type, `data` (JSON the core writes, at most
+20,000 characters, checked against the declaration). Whoever opens the link is
+checked by the record's policy; the core calculates again and says what moved
+since it was saved. No value is saved to the server before the reader saves.
+
+**Agents and exports** take values as they take filters:
+`input.<script>.<name>[.<key>]`, in a body and never an address. The calculation is
+pure, so `get_page` can state the answers for the values given.
+
+`mb check` refuses: an unknown type or name, a start that is out of range or a
+metric the reader cannot see, a grid too wide, a calculation that reads a global,
+returns a non-number or is not the same twice, an example that fails, and a script
+that reads an input the block does not declare.
+
 ## Inventory
 
 `2026-12-20-drawn-blocks-inventory.md` lists, per block, what the built-in
