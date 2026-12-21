@@ -151,7 +151,7 @@ export function usePicturedViews<Kind extends ViewedBlock>(
   return Object.fromEntries(
     Object.entries(pictured).flatMap(([key, value]) =>
       key.startsWith(prefix)
-        ? // The CLI sends every filter as a list.
+        ? // The api passes on a single value sent as a list.
           [
             [
               key.slice(prefix.length),

@@ -64,13 +64,14 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
   const [error, setError] = useState<Error | null>(null);
   // A picture asked for a page, filters or block no longer shown is not saved.
   const asked = JSON.stringify([scope, pictured?.place]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    setPreparing(false);
+    setError(null);
+    return () => {
       request.current?.abort();
       request.current = null;
-    },
-    [asked],
-  );
+    };
+  }, [asked]);
   const csvBusy = csv?.kind === "run" && csv.busy === true;
   const busy = preparing || csvBusy;
   const label = preparing
@@ -156,6 +157,12 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
           <Download size={15} aria-hidden="true" />
         )}
       </button>
+      {/* The icon turns for the eye; this says it. */}
+      {preparing && (
+        <p role="status" className="sr-only">
+          Preparing image…
+        </p>
+      )}
       {!open && <Refused error={error} />}
       <Popover
         anchor={trigger}

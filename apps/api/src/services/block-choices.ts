@@ -267,13 +267,7 @@ function refuseTrendGrains(
   }
 }
 
-/**
- * The filters an export's renderer sends, with each trend's step and each
- * table's split under the name the renderer finds that block by. It sees only
- * the export's own datasets, so where two trends share a first metric and the
- * first is left out, the second loses its number. Open rows are named by their
- * table's place, which moves up where a block or a section before it is gone.
- */
+/** Whether the renderer draws a block, or the block as it draws it. */
 type Shown = (
   block: PageAnswer["sections"][number]["blocks"][number],
   key: string | undefined,
@@ -309,6 +303,13 @@ export function renderedPlace(
   return renderedPlaces(drawnSections(sections, shown).drawn).get(place);
 }
 
+/**
+ * The filters an export's renderer sends, with each trend's step and each
+ * table's split under the name the renderer finds that block by. It sees only
+ * the export's own datasets, so where two trends share a first metric and the
+ * first is left out, the second loses its number. Open rows are named by their
+ * table's place, which moves up where a block or a section before it is gone.
+ */
 export function renderedBlockChoices(
   sections: PageAnswer["sections"],
   search: FilterSearch,

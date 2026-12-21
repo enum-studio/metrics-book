@@ -52,12 +52,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Draws the block, or draws it again where it already stands. */
 function show(
   scope: PictureScope | undefined,
   exports: Page["exports"],
   csv = true,
 ) {
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+  root ??= createRoot(document.body.appendChild(document.createElement("div")));
   const page = { csv, exports } as Page;
   // As the page's content offers it: only a block the page lets out as png.
   const picture = picturable(page, {})
@@ -120,6 +121,7 @@ it("still opens with the CSV alone where the page leaves out png or no one is si
   show(SCOPE, ["pdf"]);
   expect(open().map((item) => item.textContent)).toEqual(["Download CSV"]);
   act(() => root?.unmount());
+  root = undefined;
   document.body.replaceChildren();
   show(undefined, ["pdf", "png"]);
   expect(open().map((item) => item.textContent)).toEqual(["Download CSV"]);
@@ -280,6 +282,39 @@ it("queues the block's picture with the page's filters and theme, then saves it"
   );
   expect(saved[0]?.name).toBe("Visits.png");
   expect(await saved[0]?.file?.text()).toBe("png");
+});
+
+it("drops a picture asked for a theme no longer shown, and can make the next one", async () => {
+  const signals: AbortSignal[] = [];
+  vi.stubGlobal("fetch", (request: Request) => {
+    signals.push(request.signal);
+    return new Promise<Response>(() => undefined);
+  });
+  const status = () => document.querySelector('[role="status"]')?.textContent;
+  const image = () => document.querySelector<HTMLButtonElement>("[data-image]");
+  show(SCOPE, ["png"]);
+  open();
+  act(() => {
+    image()?.click();
+  });
+  await vi.waitFor(() => {
+    expect(signals).toHaveLength(1);
+  });
+  expect(status()).toBe("Preparing image…");
+  show({ ...SCOPE, theme: "light" }, ["png"]);
+  expect(signals[0]?.aborted).toBe(true);
+  expect(status()).toBeUndefined();
+  expect(image()?.disabled).toBe(false);
+  expect(document.querySelector("[data-download]")?.getAttribute("title")).toBe(
+    "Download",
+  );
+  act(() => {
+    image()?.click();
+  });
+  await vi.waitFor(() => {
+    expect(signals).toHaveLength(2);
+  });
+  expect(saved).toEqual([]);
 });
 
 it("says why a picture could not be made, in the api's words", async () => {
