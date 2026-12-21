@@ -239,3 +239,71 @@ def test_a_diff_of_docs_alone_needs_no_server_run(
     )
 
     assert "nothing to run on a server for this diff" in text
+
+
+def test_a_change_to_test_vm_alone_is_its_own_area_not_every_area(
+    tmp_path: Path,
+) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    write(
+        tmp_path,
+        {
+            "stack/dev/test-vm.sh": "echo one\n",
+            "apps/cli/tests/dev/test_test_vm.py": "SCRIPT = 'stack/dev/test-vm.sh'\n",
+            "stack/e2e/e2e_security_test.py": "def test_e2e(): ...\n",
+        },
+    )
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "branch")
+    write(tmp_path, {"stack/dev/test-vm.sh": "echo two\n"})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "change")
+    sha = git(tmp_path, "rev-parse", "HEAD")
+
+    result = proof_plan.plan(tmp_path, "main", sha)
+    text = proof_plan.render(result)
+
+    assert result["areas"] == []
+    assert result["own_areas"] == ["stack/dev/test-vm.sh"]
+    assert result["security_floor"] == []
+    assert list(result["files"]) == ["apps/cli/tests/dev/test_test_vm.py"]
+    assert result["minutes"] == 10
+    assert "--areas" not in result["command"]
+    assert "area of its own" in text
+    assert "not the full security floor" in text
+
+
+def test_test_vm_beside_an_unplaced_file_still_plans_every_area(
+    tmp_path: Path,
+) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    write(tmp_path, {"stack/dev/test-vm.sh": "a\n", "unknown/place.txt": "a\n"})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "branch")
+    write(tmp_path, {"stack/dev/test-vm.sh": "b\n", "unknown/place.txt": "b\n"})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "change")
+
+    result = proof_plan.plan(tmp_path, "main", git(tmp_path, "rev-parse", "HEAD"))
+
+    assert result["areas"] == "all"
+
+
+def test_no_security_test_exercises_test_vm_so_it_hides_none() -> None:
+    """The reason test-vm.sh may be an area of its own: if a security test ever
+    names it, this fails and the exception must go."""
+    root = Path(__file__).resolve().parents[4]
+    named = [
+        path
+        for path in subprocess.run(
+            ["git", "ls-files", "*_security_test*"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
+        if "test-vm" in (root / path).read_text(errors="replace")
+    ]
+    assert named == []

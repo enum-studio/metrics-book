@@ -130,6 +130,10 @@ def main(argv: list[str]) -> int:
         print(f"proof_tests: {text}", flush=True)
 
     say(f"{len(options.files)} named test files, {len(extra)} security test files")
+    say(
+        "a branch proof is not the full security floor: only the release runs "
+        "every required file"
+    )
     outcome = 0
     report: list[str] = []
     for (kind, where), files in groups(wanted).items():

@@ -10,7 +10,9 @@ file, the tests that name a changed script) and says which areas the diff
 changes by release.py's own rule (`areas_of_paths`), because every security
 test of those areas belongs in the run. A file it cannot place makes the plan
 every area, never fewer. proof_tests.py adds those security tests when the
-proof starts. The merge gate and the release run are unchanged.
+proof starts. A branch proof is not the full security floor: only the release
+runs every required file, and `release.py security-runs` demands each one. The
+merge gate and the release run are unchanged.
 
 The minutes are a rule of thumb, not a measurement: the ledgers hold checks,
 not files. stack/dev/test-vm.sh plan runs this script.
@@ -46,6 +48,15 @@ DEFAULT_MINUTES = 10
 DOCKER_MINUTES = 30
 WHOLE_STACK_MINUTES = 60
 WIDE = 40
+# Files a branch plan treats as an area of their own, not as "every area". No
+# security test exercises them (test_proof_plan checks that); the release rule
+# in release.py is unchanged and still reads them as every area.
+OWN_BRANCH_AREAS = ("stack/dev/test-vm.sh",)
+NOT_THE_FLOOR = (
+    "a branch proof runs these files and the security tests of the changed "
+    "areas, not the full security floor: only the release runs every required "
+    "file, and release.py security-runs demands each one"
+)
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -224,7 +235,8 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
             chosen.setdefault(candidate, why)
     # The areas by the release's rule, from the paths alone: a proof clone has
     # no tags. A file the rule cannot place makes every area.
-    areas = release.areas_of_paths(changed)
+    own = [path for path in changed if path in OWN_BRANCH_AREAS]
+    areas = release.areas_of_paths([path for path in changed if path not in own])
     floor = sorted(release.security_files_of(security_files(tree, release), areas))
     floor = [path for path in floor if path not in chosen]
     docker = [
@@ -242,6 +254,7 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         changed=len(changed),
         files={path: chosen[path] for path in sorted(chosen)},
         areas="all" if areas is None else sorted(areas),
+        own_areas=own,
         security_floor=floor,
         unmapped=unmapped,
         docs_only=len(skipped),
@@ -278,6 +291,13 @@ def render(result: dict[str, object]) -> str:
     ]
     for path, why in files.items():
         lines.append(f"  {path}  ({why})")
+    own = result["own_areas"]
+    assert isinstance(own, list)
+    if own:
+        lines.append(
+            f"{', '.join(own)} is an area of its own here: its tests are named above, "
+            "and it does not widen the plan to every area"
+        )
     if floor:
         scope = "every area" if areas == "all" else ", ".join(areas)
         lines.append(
@@ -295,6 +315,7 @@ def render(result: dict[str, object]) -> str:
         )
     command = result["command"]
     if command:
+        lines.append(NOT_THE_FLOOR)
         lines.append(
             f"minutes: {result['minutes']}, a rule of thumb, not a measurement"
             + (" (a chosen file needs Docker)" if result["needs_docker"] else "")

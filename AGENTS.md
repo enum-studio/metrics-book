@@ -360,7 +360,9 @@ tests that import each changed module or file, and the tests that name a
 changed script. It also names the areas the diff changes by the release's own
 rule (`areas_of_paths` in `apps/cli/scripts/release.py`), and every security
 test file of those areas belongs in the run. A file the rule cannot place makes
-it every area. A changed file under "no test found" needs a decision from you,
+it every area, except `stack/dev/test-vm.sh`, which is an area of its own here
+(no security test exercises it). A branch proof is not the full security floor:
+only the release runs every required file. A changed file under "no test found" needs a decision from you,
 not a wider run. Paste the proof command it prints.
 
 A pull request gets one server run, `test-vm.sh proof --tests SHA --areas A
