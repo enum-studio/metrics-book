@@ -307,6 +307,54 @@ def test_release_stops_at_the_first_failed_step(tmp_path, failure):
     assert len(calls) == failure
 
 
+class ChecksRunner:
+    """Answers `git rev-parse` and `gh run list` the way release-checks would."""
+
+    def __init__(self, runs):
+        self.runs, self.calls = runs, []
+
+    def __call__(self, argv, cwd, *, env=None, stream=False):
+        self.calls.append(argv)
+        return "abc123\n" if argv[0] == "git" else json.dumps(self.runs)
+
+
+GREEN = dict(status="completed", conclusion="success", url="https://x/runs/1")
+
+
+@pytest.mark.parametrize(
+    "runs,green",
+    [
+        ([GREEN], True),
+        ([dict(GREEN, conclusion="failure"), GREEN], True),
+        ([], False),
+        ([dict(GREEN, conclusion="failure")], False),
+        ([dict(GREEN, status="in_progress", conclusion="")], False),
+        ([dict(GREEN, conclusion="cancelled")], False),
+    ],
+)
+def test_checks_run_needs_a_finished_green_run_of_this_commit(tmp_path, runs, green):
+    root, runner = checkout(tmp_path), ChecksRunner(runs)
+    if green:
+        result = release.checks_run(root, "1.2.3", run=runner)
+        assert (result["commit"], result["url"]) == ("abc123", GREEN["url"])
+    else:
+        with pytest.raises(release.RefusedError) as error:
+            release.checks_run(root, "1.2.3", run=runner)
+        assert error.value.result["code"] == release.CHECKS_NOT_GREEN
+        assert error.value.result["value"] == dict(commit="abc123", runs=runs)
+    gh = next(call for call in runner.calls if call[0] == "gh")
+    assert gh[gh.index("--commit") + 1] == "abc123"
+    assert gh[gh.index("--workflow") + 1] == "release-checks.yml"
+
+
+def test_checks_run_is_a_command_and_refuses_a_bad_version(tmp_path, capsys):
+    root, runner = checkout(tmp_path), ChecksRunner([GREEN])
+    assert release.main(["checks-run", "1.2.3"], root=root, run=runner) == 0
+    assert json.loads(capsys.readouterr().out)["command"] == "checks-run"
+    assert release.main(["checks-run", "v1.2.3"], root=root, run=runner) == 1
+    assert json.loads(capsys.readouterr().out)["code"] == release.VERSION_INVALID
+
+
 @pytest.mark.parametrize("command", ["check-tag", "notes"])
 def test_missing_changelog_entry(tmp_path, command):
     root = checkout(tmp_path, "2.0.0")

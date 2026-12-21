@@ -5,6 +5,10 @@ verify checks the version sources; --heavy adds the full suites, on request.
 security-runs reads the result folders of those proofs and refuses while a
 security test file the release needs has not run whole and green.
 
+checks-run asks GitHub whether the release check set (release-checks.yml: lint,
+types and the fast suite) passed on this commit, so a lint or type error costs
+a minute before the tag and not a lost version after it.
+
 Add docs-entry in a later pull request after the release exists.
 """
 
@@ -38,6 +42,7 @@ DOCS_BUILD_MISSING = "release.docs_build_missing"
 DUPLICATE_DOCS_ENTRY = "release.duplicate_docs_entry"
 SECURITY_RUNS_MISSING = "release.security_runs_missing"
 NO_PREVIOUS_TAG = "release.no_previous_tag"
+CHECKS_NOT_GREEN = "release.checks_not_green"
 # Run before every release, whatever changed (docs/decisions/release.md).
 ALWAYS_RUN = "stack/runner/tests/jobs/incremental_chain_security_test.py"
 # These prove the whole stack, so a change to any part of it needs them.
@@ -142,6 +147,13 @@ RULES = {
         "commit, and pass each result folder as --results.",
     ),
     NO_PREVIOUS_TAG: ("A release has a previous tag.", "Fetch the tags."),
+    CHECKS_NOT_GREEN: (
+        "The release check set passes on the commit to be tagged before the tag "
+        "is pushed.",
+        "Run release-checks on this commit (Actions, release-checks, Run workflow, "
+        "on main when HEAD is its tip, or gh workflow run release-checks.yml), wait "
+        "for green, then rerun checks-run. A run of another commit does not count.",
+    ),
 }
 
 
@@ -332,6 +344,40 @@ def check_tag(root: Path, tag: str, *, run: Runner) -> dict[str, object]:
             ):
                 raise RefusedError(FORMAT_NEEDS_MIGRATION, MIGRATIONS, old)
     return success("check-tag", version, [])
+
+
+def checks_run(root: Path, version: str, *, run: Runner) -> dict[str, object]:
+    """Refuse unless release-checks.yml has a finished green run on HEAD.
+
+    The workflow runs after a tag too, as the first job of release.yml, where it
+    can no longer save the tag: a published tag is never moved or deleted, so a
+    lint or type error found then costs the version. A run counts only for the
+    commit it ran on (`headSha`); runs of release.yml's own call do not show
+    under this workflow, so only a run started by hand counts here."""
+    valid(version)
+    head = run(["git", "rev-parse", "HEAD"], root).strip()
+    runs: list[dict[str, str]] = json.loads(
+        run(
+            [
+                "gh",
+                "run",
+                "list",
+                "--workflow",
+                "release-checks.yml",
+                "--commit",
+                head,
+                "--limit",
+                "20",
+                "--json",
+                "status,conclusion,url",
+            ],
+            root,
+        )
+    )
+    for found in runs:
+        if found["status"] == "completed" and found["conclusion"] == "success":
+            return success("checks-run", version, [], commit=head, url=found["url"])
+    raise RefusedError(CHECKS_NOT_GREEN, "commit", dict(commit=head, runs=runs))
 
 
 def area_of(path: str) -> set[str] | None:
@@ -659,6 +705,7 @@ def main(
         "prepare",
         "verify",
         "check-tag",
+        "checks-run",
         "security-runs",
         "notes",
         "docs-archive",
@@ -715,6 +762,8 @@ def main(
             result = verify(root, args.version, run=run, heavy=args.heavy)
         elif args.command == "check-tag":
             result = check_tag(root, args.version, run=run)
+        elif args.command == "checks-run":
+            result = checks_run(root, args.version, run=run)
         elif args.command == "security-runs":
             result = security_runs(root, args.version, args.results, run=run)
         elif args.command == "notes":
