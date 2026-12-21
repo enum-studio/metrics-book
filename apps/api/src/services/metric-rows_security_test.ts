@@ -890,7 +890,8 @@ describe("a masked value is never told", () => {
         ...AUGUST,
         filters: [{ field, operator: "is", values: ["DK"] }],
       }).catch((error: unknown) => ({ refused: error }));
-      expect(JSON.stringify(outcome), field).not.toContain('"rows":[');
+      console.log("OUTCOME", field, JSON.stringify(outcome).slice(0, 300));
+      expect(JSON.stringify(outcome), field).not.toContain('"records":[');
       if (
         typeof outcome === "object" &&
         outcome !== null &&

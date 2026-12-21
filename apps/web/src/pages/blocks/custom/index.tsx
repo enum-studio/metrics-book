@@ -32,9 +32,20 @@ import {
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
-import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
+import { HintsDrawn } from "../../hint";
+import {
+  blockPlugin,
+  scriptInputs,
+  type DrawnChoices,
+  type RowsDays,
+} from "./bridge";
 import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
-import { changeOf, figuresOfBlock, resolveMetricKey } from "./metric-figures";
+import {
+  changeOf,
+  figuresOfBlock,
+  resolveMetricKey,
+  rowsScopeOf,
+} from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
@@ -160,13 +171,62 @@ export function CustomFrame({
   // rows opened on the reader's click, by the one card and panel the page has.
   const [named, setNamed] = useState<NameShown | null>(null);
   const rowsOpener = useRowsOpener();
-  const rowsFrom = useRef({ rowsOpener, props, figures });
-  rowsFrom.current = { rowsOpener, props, figures };
+  // A card and a panel are for a screen with a reader: not an export, a
+  // printed page, a slide or a preview (as the rows' own opener).
+  const hintsDrawn = useContext(HintsDrawn);
+  const previewed = useContext(PreviewIdentity) !== undefined;
+  const withCards = hintsDrawn && !previewed;
+  const rowsFrom = useRef({ rowsOpener, props, figures, withCards });
+  rowsFrom.current = { rowsOpener, props, figures, withCards };
+  // The frame is told when the card closes, and whether the focus goes back.
+  const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
+  const closeName = useCallback(
+    (back = false) => {
+      setNamed(null);
+      nameBus.closed?.(back);
+      if (back) mounted.current?.frame.focus({ preventScroll: true });
+    },
+    [nameBus],
+  );
   const showName = useCallback((shown: NameShown | null) => {
+    if (shown === null) {
+      setNamed(null);
+      return true;
+    }
+    // Nothing opens over the page's own dialog (a save to confirm), which is
+    // the reader's to answer first, nor in a view that has no reader.
+    if (
+      !rowsFrom.current.withCards ||
+      document.querySelector("dialog[open]") !== null
+    ) {
+      setNamed(null);
+      return false;
+    }
     setNamed(shown);
+    return true;
   }, []);
+  // A dialog that opens while a card stands closes it.
+  useEffect(() => {
+    if (named === null) return;
+    const watch = new MutationObserver(() => {
+      if (document.querySelector("dialog[open]") !== null) closeName();
+    });
+    watch.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["open"],
+      childList: true,
+    });
+    return () => {
+      watch.disconnect();
+    };
+  }, [named, closeName]);
   const showRows = useCallback(
-    (key: string, groups: { field: string; value: unknown }[]) => {
+    (
+      key: string,
+      groups: { field: string; value: unknown }[],
+      days?: RowsDays,
+    ) => {
       const {
         rowsOpener: opener,
         props: now,
@@ -176,9 +236,14 @@ export function CustomFrame({
       const filters = groups.map(({ field, value }) =>
         groupFilter(field, value),
       );
+      // Only a number the host can name exactly: the page's own period, or the
+      // days the script gives. Any other opens nothing.
+      const scope = rowsScopeOf(now.inputs, key);
       if (
         opener === undefined ||
         figure === undefined ||
+        scope === undefined ||
+        (!scope.period && days === undefined) ||
         filters.some((one) => one === null)
       )
         return false;
@@ -192,6 +257,7 @@ export function CustomFrame({
             label: figure.short_name ?? figure.name,
             filters: now.filters,
             parameter: now.parameter,
+            range: days ?? now.filters.range,
             groups: filters.filter((one) => one !== null),
           },
         ),
@@ -367,6 +433,7 @@ export function CustomFrame({
               change: askChange,
               showName,
               showRows,
+              nameBus,
             },
           ),
         ],
@@ -426,6 +493,8 @@ export function CustomFrame({
       window.clearTimeout(silent);
       window.clearTimeout(settling.current);
       settling.current = undefined;
+      // A card belongs to the drawing that opened it.
+      setNamed(null);
       mounted.current?.unmount();
       mounted.current = undefined;
       stream.current = undefined;
@@ -453,6 +522,7 @@ export function CustomFrame({
     framePath,
     showName,
     showRows,
+    nameBus,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -467,9 +537,7 @@ export function CustomFrame({
           box={named.box}
           state={named.state}
           where={() => drawingRect(frame.current, mounted.current?.frame)}
-          close={() => {
-            setNamed(null);
-          }}
+          close={closeName}
         />
       )}
       <iframe

@@ -216,14 +216,19 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
   `better`, `worse` or `neither` from the metric's direction; colour a change with it,
   never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. Each metric a `custom` block names must belong to a dataset it lists in `datasets`. `mb.metricName(element, name)` makes an element the
-  metric's name: pointing at it, a tap, Enter or the keyboard's focus open the metric's
-  governed name and first sentence in the page's own box (at the foot of the screen on a
-  phone), the box every name in the app has. It is true for a metric of the block and
-  false otherwise; call it for every name a drawing shows, so the reader can always say
-  what each one is. `await mb.rows(name, groups)` opens the rows behind a number on the
-  reader's own click, as a table's number does: `groups` is up to three `{field, value}`
-  for a number of one group, and the answer is false where a page cannot open rows (an
-  export, a preview).
+  metric's name: pointing at it, or the keyboard's focus, shows its governed name and first
+  sentence in the page's own box (at the foot of the screen on a phone). A press, a tap or
+  Enter opens the page's card with "Open the metric page", where the project serves it, and
+  the focus in it; Escape or a press outside closes it. The card opens only on the reader's
+  own press in that drawing, and a script's own events open nothing. It is true for a metric
+  of the block and false otherwise; call it once for every name a drawing shows, so the
+  reader can always say what each one is. `await mb.rows(name, groups, days)` opens the rows
+  behind a number on the reader's press, as a table's number does: `groups` is up to three
+  `{field, value}` for a number of one group, and `days` is `{from, to}` for a number that
+  is not the page's period (one point of a series, a comparison, or a drawing with
+  `period: false`). The answer is false where the page cannot name exactly that number: a
+  figure the block limits with its own `where`, a `period: false` drawing that gives no
+  `days`, an export, a preview.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.

@@ -1935,6 +1935,13 @@ function SplitTable({
       const name = sortName(column, index);
       const meaning =
         withheld(column) === undefined ? meaningOf(column, index) : undefined;
+      const sortOn = () => {
+        set({
+          sort: name,
+          direction: sort === name && !descending ? "desc" : "asc",
+          page: undefined,
+        });
+      };
       return {
         label: heading(column, index),
         card: meaning && (
@@ -1958,8 +1965,9 @@ function SplitTable({
             <span title={withheldTitle(withheld(column))}>
               {heading(column, index)}
             </span>
-          ) : (
+          ) : meaning === undefined ? (
             <button
+              className="data-sort-plain"
               // A change column stands beside its own metric: it reads
               // only the comparison, and says the whole name to a screen
               // reader and on hover.
@@ -1971,24 +1979,30 @@ function SplitTable({
                   ? [heading(column, index), about(column)]
                       .filter((line) => line !== undefined)
                       .join(". ")
-                  : meaning === undefined
-                    ? about(column)
-                    : undefined
+                  : about(column)
               }
-              onClick={() => {
-                set({
-                  sort: name,
-                  direction: sort === name && !descending ? "desc" : "asc",
-                  page: undefined,
-                });
-              }}
+              onClick={sortOn}
             >
-              <Explained meaning={meaning} note={limit(column)}>
+              {column.change === undefined
+                ? heading(column, index)
+                : against(filters.compare)}
+            </button>
+          ) : (
+            // The name and the sort are two controls side by side: a press
+            // on the name opens what it means (a card with the metric's page),
+            // a press on the arrow or the room beside the name sorts.
+            <span className="data-head">
+              <Explained alone meaning={meaning} note={limit(column)}>
                 {column.change === undefined
                   ? heading(column, index)
                   : against(filters.compare)}
               </Explained>
-            </button>
+              <button
+                className="data-sort"
+                aria-label={`Sort by ${heading(column, index)}`}
+                onClick={sortOn}
+              />
+            </span>
           ),
       };
     }),

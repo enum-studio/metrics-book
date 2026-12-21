@@ -1401,14 +1401,33 @@ file and grants no read or write operation.
   `textContent`, and they may leave through the frame's known channels like any
   other text it holds. `mb.change` is computed by the host from the same
   descriptors with the table's one judgement (`judgeChange`), and needs no press.
-  `mb.metricName` shows a box the host
-  draws: its words are the metric's descriptor (never script text), only for a
-  metric the block was told of, and its place is clamped to the drawing's own frame,
-  so a script can put a box nowhere but on its own block, and a press elsewhere
-  closes it. `mb.rows` opens the rows panel, a page's own surface, on the reader's
-  press as `mb.open` does (one per press); the api decides what the reader may see
-  of the rows, so naming a group gives nothing a click on the table's number would
-  not.
+  `mb.metricName` shows words and a card the host draws: the words are the
+  metric's descriptor (never script text), only for a metric the block was told of, and
+  the place is clamped to the drawing's own frame. Two states never mix. Pointing, or
+  the keyboard's focus, shows the words alone, with no link and no click: that state
+  needs no press and holds nothing a script could use. The card, with its link and the
+  focus moved into it, opens only after a real press in that drawing: the frame's
+  plugin code counts the browser's own trusted events (a script's `click()` or
+  dispatched events are untrusted and ignored there), the host waits for the press to be
+  heard, and then asks for the same transient user activation, in the same drawing, that
+  a choice needs; one press opens one thing, so a handler that also opens rows or makes
+  a choice gets the first. The host refuses and closes the card while any dialog of the
+  page is open (a save to confirm is the reader's to answer first), when the drawing is
+  scrolled out of view, on a redraw or restart of the drawing, and in an export, a printed
+  page, a slide or a preview. A name made again binds nothing twice. The card stands in
+  the page's body, outside any control the name is near, so its link cannot sort a
+  heading; Escape, Tab from it or a press outside closes it. A script can still make
+  the words appear by pointing or focus (nothing is lost: the words are the metric's
+  own, shown where the reader's own pointer or focus is), and it cannot take the card to
+  a place its frame does not hold.
+  `mb.rows` opens the rows panel, a page's own surface, on the reader's press as a
+  choice does (`block.choose`), not as `mb.open` does; one per press. The host opens it
+  only for a number it can name exactly: the page's own filters and period, or the
+  days the script gives, and never for a figure the block limits with its own `where`
+  or a drawing that sets its own days without naming them. A field is held to 256
+  and a value to 300 characters, and a number must be finite, because the panel prints
+  them. The api decides what the reader may see of the rows, so naming a group gives
+  nothing a click on the table's number would not.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not

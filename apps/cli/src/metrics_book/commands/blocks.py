@@ -36,14 +36,19 @@ METRIC_FIGURES = {
     '"number"` gives the difference), and says better, worse or neither from '
     "the metric's direction tag; a change that rounds to zero is flat. "
     "mb.metricName(element, name) makes an element the metric's name as every "
-    "name in the app is: pointing, a tap, Enter or the keyboard's focus opens "
-    "the metric's governed name and first sentence in the page's own box (at "
-    "the foot of the screen on a phone), so a reader can always see what a "
-    "name in a drawing is; it answers true for a metric of the block and "
-    "false otherwise. await mb.rows(name, groups) opens the rows behind a "
-    "number on the reader's own click, for the page's filters and, for a "
-    "number of one group, `groups` as up to three `{field, value}`; it "
-    "answers false where a page cannot open rows",
+    "name in the app is: pointing or the keyboard's focus shows the metric's "
+    "governed name and first sentence in the page's own box (at the foot of "
+    "the screen on a phone); a press, a tap or Enter opens the page's card "
+    "with the way to the metric's page and the focus in it, only on the "
+    "reader's own press in that drawing, so a script's own events open "
+    "nothing. It answers true for a metric of the block and false otherwise. "
+    "await mb.rows(name, groups, days) opens the rows behind a "
+    "number on the reader's own press, for the page's filters and, for a "
+    "number of one group, `groups` as up to three `{field, value}`, and "
+    "`days` as `{from, to}` for a number that is not the page's period; "
+    "it answers false where the page cannot name exactly that number "
+    "(a figure the block limits with its own `where`, a `period: false` "
+    "drawing with no `days`) or cannot open rows (an export, a preview)",
     "fields": {
         "name": "the governed name, in full, as a table column words it",
         "short_name": "its short name, or null; use `short_name ?? name` where "
@@ -129,7 +134,7 @@ TABLE_DRAWING = {
         "mb.metric(name)",
         "mb.change(name, value, base)",
         "mb.metricName(element, name)",
-        "mb.rows(name, groups)",
+        "mb.rows(name, groups, days)",
         "mb.valueName(value, field)",
         "mb.action(name, body)",
         "mb.open(key, page)",

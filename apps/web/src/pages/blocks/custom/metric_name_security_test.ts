@@ -1,20 +1,95 @@
-import { chromium, type Browser } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
 import { expect, it } from "vitest";
 import { startTestVite } from "../../../test-vite-server";
 
 // A drawing makes a metric's name open what it means, in the page's own box:
-// the words are the metric's, the box stands under the name inside the
-// drawing's own frame, a press elsewhere closes it, and on a phone it is a
-// sheet at the foot of the screen. A name that is no metric of the block is
-// not made one.
-const SCRIPT = `
+// pointing shows the words under the name and nothing else; a press, a tap or
+// Enter opens the page's card, with the way to the metric's page, the focus in
+// it, and only on the reader's own press. A name that is no metric of the
+// block is not made one, and a script's own events open nothing.
+const NAMES = `
   document.body.innerHTML = '<p style="margin:0;padding:24px"><span id="a" style="display:inline-block">Sales</span> <span id="b">Nothing</span></p>';
   const made = [mb.metricName(document.getElementById("a"), "net_sales"), mb.metricName(document.getElementById("b"), "ops.nothing")];
   console.log("drawn made: " + JSON.stringify(made));
 `;
+const SCRIPTS: Record<string, string> = {
+  names: NAMES,
+  // The same name made three times: one set of listeners, one press, one card.
+  twice: NAMES.replace(
+    "const made =",
+    'mb.metricName(document.getElementById("a"), "net_sales"); mb.metricName(document.getElementById("a"), "net_sales"); const made =',
+  ),
+  // A script's own events: untrusted, and no press.
+  scripted: `${NAMES}
+    setTimeout(() => {
+      const a = document.getElementById("a");
+      a.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+      a.click();
+      a.focus();
+      console.log("scripted done");
+    }, 300);
+  `,
+  // The rows behind a number, on a press: two calls in one press open one.
+  rows: `
+    document.body.innerHTML = '<button id="r">Rows</button> <button id="days">Days</button> <button id="own">Own</button>';
+    const log = (value) => console.log("rows " + JSON.stringify(value));
+    document.getElementById("r").addEventListener("click", async () => {
+      const first = mb.rows("net_sales", [{ field: "sales.country", value: "DK" }]);
+      const second = mb.rows("net_sales", []).then(() => "opened", () => "refused");
+      log(["one", await first, await second]);
+    });
+    document.getElementById("days").addEventListener("click", async () => {
+      log(["days", await mb.rows("net_sales", [], { from: "2026-01-02", to: "2026-01-03" })]);
+    });
+    document.getElementById("own").addEventListener("click", async () => {
+      log(["own", await mb.rows("net_sales", [])]);
+    });
+    console.log("rows ready");
+  `,
+};
+const LATER = `document.body.innerHTML = '<p id="later">Another drawing</p>'; console.log("drawn made: later");`;
 
-it("opens a metric's words under a drawn name, and as a sheet on a phone", async () => {
+type Variant = {
+  script: keyof typeof SCRIPTS;
+  /** What the block's page file said of itself. */
+  inputs?: Record<string, unknown>;
+  /** Whether the page can open rows. */
+  rows?: boolean;
+};
+
+const route = (
+  variant: Variant,
+) => `<!doctype html><body><div id="root"></div><script type="module">
+        import {createElement as h, useState} from "react";
+        import {createRoot} from "react-dom/client";
+        import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
+        import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
+        import {PreviewFrame} from "/src/pages/preview-context.ts";
+        import {RowsContext} from "/src/rows/open.ts";
+        import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
+        import {figuresOfDrawn} from "/src/pages/blocks/custom/metric-figures.ts";
+        const drawn = {"sales.net_sales": {label: "Net sales", text: "Sales after returns.", tags: ["unit:money"], format: "#,##0", short_name: "Sales"}};
+        const made = figuresOfDrawn(drawn, [{dataset: "sales", metric: "net_sales"}]);
+        window.__rows = [];
+        const scripts = ${JSON.stringify(SCRIPTS)};
+        function Host() {
+          const [script, setScript] = useState(scripts[${JSON.stringify(variant.script)}]);
+          window.__setScript = setScript;
+          return h(CustomFrame, {
+            script, data: [], datasets: {}, actions: [],
+            brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: ${JSON.stringify(variant.inputs ?? {})},
+            filters: {input: {conditions: []}, range: {start: "2026-12-01", end: "2026-12-31"}}, parameter: null, width: "full", theme: "light",
+            figures: made,
+          });
+        }
+        const root = createRootRoute();
+        const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(RowsContext.Provider, {value: ${variant.rows === true ? "(target) => { window.__rows.push(target); }" : "undefined"}}, h(Host))});
+        createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
+      </script>`;
+
+it("opens a metric's words under a drawn name, a card on a press, and as a sheet on a phone", async () => {
+  let variant: Variant = { script: "names" };
   const vite = await startTestVite({
     name: "metric-name-test",
     configureServer(server) {
@@ -25,27 +100,7 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
           response.end("<!doctype html><title>Report</title>");
         } else if (url.startsWith("/pages/")) {
           response.setHeader("content-type", "text/html");
-          const html = `<!doctype html><body><div id="root"></div><script type="module">
-        import {createElement as h} from "react";
-        import {createRoot} from "react-dom/client";
-        import {createRootRoute, createRoute, createRouter, RouterProvider} from "@tanstack/react-router";
-        import {CustomFrame} from "/src/pages/blocks/custom/index.tsx";
-        import {PreviewFrame} from "/src/pages/preview-context.ts";
-        import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
-        import {figuresOfDrawn} from "/src/pages/blocks/custom/metric-figures.ts";
-        const drawn = {"sales.net_sales": {label: "Net sales", text: "Sales after returns.", tags: ["unit:money"], format: "#,##0", short_name: "Sales"}};
-        const made = figuresOfDrawn(drawn, [{dataset: "sales", metric: "net_sales"}]);
-        const fixed = {
-          script: ${JSON.stringify(SCRIPT)}, data: [], datasets: {}, actions: [],
-          brand: ${JSON.stringify(DEFAULT_NUMBER_BRAND)}, inputs: {},
-          filters: {input: {conditions: []}}, parameter: null, width: "full", theme: "light",
-          figures: made,
-        };
-        const root = createRootRoute();
-        const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: () => h(CustomFrame, fixed)});
-        createRoot(document.getElementById("root")).render(h(QueryClientProvider, {client: new QueryClient()}, h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})}))));
-      </script>`;
-          void server.transformIndexHtml(url, html).then((html) => {
+          void server.transformIndexHtml(url, route(variant)).then((html) => {
             response.end(html);
           }, next);
         } else next();
@@ -55,9 +110,13 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch();
-    const open = async (phone: boolean) => {
+    const open = async (
+      next: Variant,
+      options: { phone?: boolean; ready?: string } = {},
+    ) => {
+      variant = next;
       const context = await browser?.newContext(
-        phone
+        options.phone === true
           ? {
               viewport: { width: 375, height: 700 },
               hasTouch: true,
@@ -72,60 +131,222 @@ it("opens a metric's words under a drawn name, and as a sheet on a phone", async
         said.push(message.text());
       });
       await page.goto(`${vite.origin}/pages/sales/overview`);
-      const name = page
-        .frameLocator("iframe")
-        .frameLocator("iframe")
-        .locator("#a");
-      await name.waitFor({ timeout: 30_000 });
+      const inner = page.frameLocator("iframe").frameLocator("iframe");
       await expect
-        .poll(() => said.find((line) => line.startsWith("drawn made")))
-        .toBe("drawn made: [true,false]");
-      return { page, name };
+        .poll(
+          () =>
+            said.find((line) => line.startsWith(options.ready ?? "drawn made")),
+          { timeout: 30_000 },
+        )
+        .toBeDefined();
+      return { page, said, inner, name: inner.locator("#a") };
     };
+    const card = (page: Page) => page.locator(".hint-panel");
+    const focused = (page: Page) =>
+      page.evaluate(() =>
+        document.activeElement?.getAttribute("data-explained"),
+      );
 
-    // A pointer: resting on the name opens the metric's governed name and first sentence.
-    const desk = await open(false);
+    // A pointer: resting on the name shows the metric's governed name and first sentence.
+    const desk = await open({ script: "names" });
+    await expect
+      .poll(() => desk.said.find((line) => line.startsWith("drawn made")))
+      .toBe("drawn made: [true,false]");
     await desk.name.hover();
-    const box = desk.page.locator(".hint-panel");
+    const box = card(desk.page);
     await expect.poll(() => box.textContent()).toContain("Net sales");
     expect(await box.textContent()).toContain("Sales after returns.");
     await expect.poll(() => box.getAttribute("data-explained")).toBe("pointed");
-    // Opened by pointing it lets the pointer through, so it offers no link.
+    // Opened by pointing it lets the pointer through, so it offers no link
+    // and takes no focus.
     expect(await box.locator("a").count()).toBe(0);
+    expect(await focused(desk.page)).toBeNull();
     // It stands under the name and inside the drawing.
     const at = await box.boundingBox();
     const where = await desk.name.boundingBox();
     expect(at?.y ?? 0).toBeGreaterThanOrEqual(
       (where?.y ?? 0) + (where?.height ?? 0),
     );
-    // A click keeps it; a press elsewhere in the drawing closes it.
+    // A press opens the card: a dialog the page owns, with the focus in it and
+    // the way to the metric's page.
     await desk.name.click();
     await desk.page.mouse.move(900, 600);
     await expect.poll(() => box.getAttribute("data-explained")).toBe("kept");
-    // A kept one takes the reader to the metric's own page.
-    await expect
-      .poll(() => box.locator("a").textContent())
-      .toBe("Open the metric page");
-    expect(await box.locator("a").getAttribute("href")).toBe(
+    expect(await box.getAttribute("role")).toBe("dialog");
+    await expect.poll(() => focused(desk.page)).toBe("kept");
+    const link = box.locator("a");
+    await expect.poll(() => link.textContent()).toBe("Open the metric page");
+    expect(await link.getAttribute("href")).toBe(
       "/catalog/metrics/sales/net_sales",
     );
-    await desk.page
-      .frameLocator("iframe")
-      .frameLocator("iframe")
-      .locator("#b")
-      .click();
-    await expect.poll(() => box.count()).toBe(0);
+    // Pressing the link: down, a pause, up. The card stays until it is taken.
+    await link.hover();
+    await desk.page.mouse.down();
+    await desk.page.waitForTimeout(400);
+    expect(await box.count()).toBe(1);
+    await desk.page.mouse.up();
+    await expect
+      .poll(() => new URL(desk.page.url()).pathname)
+      .toBe("/catalog/metrics/sales/net_sales");
 
-    // A phone: a tap opens it as a sheet at the foot of the screen.
-    const phone = await open(true);
+    // A press elsewhere in the drawing closes it.
+    const again = await open({ script: "names" });
+    await again.name.click();
+    await expect
+      .poll(() => card(again.page).getAttribute("data-explained"))
+      .toBe("kept");
+    await again.inner.locator("#b").click();
+    await expect.poll(() => card(again.page).count()).toBe(0);
+
+    // The keyboard: Tab into the drawing shows the words, Enter opens the card
+    // with the focus in it, Tab reaches the link, Escape goes back to the name.
+    const keys = await open({ script: "names" });
+    for (let tab = 0; tab < 8; tab++) {
+      await keys.page.keyboard.press("Tab");
+      if (
+        await keys.name.evaluate((el) => el.ownerDocument.activeElement === el)
+      )
+        break;
+    }
+    await expect
+      .poll(() => card(keys.page).getAttribute("data-explained"))
+      .toBe("pointed");
+    await keys.page.keyboard.press("Enter");
+    await expect
+      .poll(() => card(keys.page).getAttribute("data-explained"))
+      .toBe("kept");
+    await expect.poll(() => focused(keys.page)).toBe("kept");
+    await keys.page.keyboard.press("Tab");
+    await expect
+      .poll(() => keys.page.evaluate(() => document.activeElement?.className))
+      .toBe("explained-open");
+    await keys.page.keyboard.press("Escape");
+    await expect.poll(() => card(keys.page).count()).toBe(0);
+    await expect
+      .poll(() =>
+        keys.name.evaluate((el) => el.ownerDocument.activeElement === el),
+      )
+      .toBe(true);
+
+    // The same name made again and again is one name: one press, one card.
+    const twice = await open({ script: "twice" });
+    await twice.name.click();
+    await expect
+      .poll(() => card(twice.page).getAttribute("data-explained"))
+      .toBe("kept");
+    await twice.page.waitForTimeout(400);
+    expect(await card(twice.page).count()).toBe(1);
+
+    // The drawing starting again takes its card with it.
+    await twice.page.evaluate((script) => {
+      (window as unknown as { __setScript: (s: string) => void }).__setScript(
+        script,
+      );
+    }, LATER);
+    await expect.poll(() => card(twice.page).count()).toBe(0);
+
+    // A dialog of the page's own (a save to confirm) closes a card that is
+    // open, and a script's own events open nothing at all.
+    const dialog = await open({ script: "names" });
+    await dialog.name.click();
+    await expect
+      .poll(() => card(dialog.page).getAttribute("data-explained"))
+      .toBe("kept");
+    await dialog.page.evaluate(() => {
+      const modal = document.createElement("dialog");
+      document.body.append(modal);
+      modal.showModal();
+    });
+    await expect.poll(() => card(dialog.page).count()).toBe(0);
+    const scripted = await open(
+      { script: "scripted" },
+      { ready: "scripted done" },
+    );
+    await scripted.page.waitForTimeout(500);
+    expect(await card(scripted.page).count()).toBe(0);
+
+    // A phone: a tap opens the card as a sheet at the foot of the screen.
+    const phone = await open({ script: "names" }, { phone: true });
     await phone.name.tap();
-    const sheet = phone.page.locator(".hint-panel");
+    const sheet = card(phone.page);
     await expect.poll(() => sheet.getAttribute("data-sheet")).toBe("");
+    await expect.poll(() => sheet.getAttribute("data-explained")).toBe("kept");
     const foot = await sheet.boundingBox();
     expect((foot?.y ?? 0) + (foot?.height ?? 0)).toBeGreaterThan(690);
     expect(foot?.width ?? 0).toBeGreaterThan(360);
+
+    // The rows behind a number open on a press, once for one press, for a
+    // number the page can name exactly, and never otherwise.
+    const rows = (page: Page) =>
+      page.evaluate(
+        () => (window as unknown as { __rows: unknown[] }).__rows.length,
+      );
+    const opened = await open(
+      { script: "rows", rows: true },
+      { ready: "rows ready" },
+    );
+    await opened.inner.locator("#r").click();
+    await expect
+      .poll(() => opened.said.find((line) => line.startsWith('rows ["one"')))
+      .toBe('rows ["one",true,"refused"]');
+    expect(await rows(opened.page)).toBe(1);
+    const target = await opened.page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __rows: { range?: unknown; filters: unknown }[];
+          }
+        ).__rows[0],
+    );
+    expect(target).toMatchObject({
+      dataset: "sales",
+      metric: "net_sales",
+      range: { start: "2026-12-01", end: "2026-12-31" },
+    });
+    // Rows of a drawing that sets its own days open only for days it names.
+    const own = await open(
+      {
+        script: "rows",
+        rows: true,
+        inputs: { block: "custom", period: false },
+      },
+      { ready: "rows ready" },
+    );
+    await own.inner.locator("#own").click();
+    await expect
+      .poll(() => own.said.find((line) => line.startsWith('rows ["own"')))
+      .toBe('rows ["own",false]');
+    expect(await rows(own.page)).toBe(0);
+    await own.inner.locator("#days").click();
+    await expect
+      .poll(() => own.said.find((line) => line.startsWith('rows ["days"')))
+      .toBe('rows ["days",true]');
+    expect(await rows(own.page)).toBe(1);
+    // A figure its page file limits is another number than the page's.
+    const limited = await open(
+      {
+        script: "rows",
+        rows: true,
+        inputs: {
+          block: "kpi_tiles",
+          metrics: [
+            {
+              dataset: "sales",
+              metric: "net_sales",
+              where: { channel: ["web"] },
+            },
+          ],
+        },
+      },
+      { ready: "rows ready" },
+    );
+    await limited.inner.locator("#own").click();
+    await expect
+      .poll(() => limited.said.find((line) => line.startsWith('rows ["own"')))
+      .toBe('rows ["own",false]');
+    expect(await rows(limited.page)).toBe(0);
   } finally {
     await browser?.close();
     await vite.close();
   }
-}, 120_000);
+}, 240_000);

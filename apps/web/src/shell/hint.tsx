@@ -24,7 +24,7 @@ let closeShown: (() => void) | null = null;
  */
 export function useTopLayer(
   open: boolean,
-  close: () => void,
+  close: (back?: boolean) => void,
   {
     wrapper,
     anchor,
@@ -48,10 +48,13 @@ export function useTopLayer(
     const resized =
       "ResizeObserver" in window ? new ResizeObserver(follow) : undefined;
     resized?.observe(element);
+    // The text may stand outside its wrapper (a card in the body, away from a
+    // heading's button): a press in it is no press elsewhere.
     const outside = (event: PointerEvent) => {
       if (
         event.target instanceof Node &&
-        wrapper.current?.contains(event.target) !== true
+        wrapper.current?.contains(event.target) !== true &&
+        !element.contains(event.target)
       )
         close();
     };
@@ -61,7 +64,7 @@ export function useTopLayer(
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      close();
+      close(true);
     };
     // A press inside a frame tells this document nothing but that it lost focus.
     const toFrame = () => {

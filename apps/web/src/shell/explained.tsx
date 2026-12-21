@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   type ReactNode,
   type RefObject,
@@ -84,13 +85,19 @@ function Name({
   const name = useRef<HTMLElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** A tap, a key or a held finger keeps it open when the pointer leaves. */
+  /** A press, a tap or a held finger keeps the card open when the pointer leaves. */
   const kept = useRef(false);
+  /** The keyboard is on the control: its words show, and the pointer leaving does not close them. */
+  const looking = useRef(false);
+  /** What a name's press target is for the keyboard and the finger. */
+  const control = useRef<HTMLElement | null>(null);
 
-  const close = useCallback(() => {
+  const close = useCallback((back = false) => {
     clearTimeout(timer.current);
     kept.current = false;
     setOpen(false);
+    // Escape or Tab out of the card: the reader is back on the name they pressed.
+    if (back) control.current?.focus({ preventScroll: true });
   }, []);
   const keep = useCallback(() => {
     clearTimeout(timer.current);
@@ -109,29 +116,40 @@ function Name({
   useEffect(() => {
     // A row that is a label around a checkbox or radio has that input for its
     // control: the tap stays the input's.
-    const control = alone
+    const around = alone
       ? name.current
       : (wrapper.current?.closest<HTMLElement>("a[href], button") ??
         wrapper.current?.closest("label")?.control);
-    if (control == null) return;
+    if (around == null) return;
+    control.current = around;
     // A card's label repeats its column's heading, out of a screen reader's way:
     // a finger reaches it, the keyboard passes it by.
-    if (alone && control.closest('[aria-hidden="true"]') !== null)
-      control.tabIndex = -1;
-    if (focus) control.setAttribute("aria-description", said);
+    if (alone && around.closest('[aria-hidden="true"]') !== null)
+      around.tabIndex = -1;
+    if (focus) around.setAttribute("aria-description", said);
     let held = false;
     let from: { x: number; y: number } | null = null;
     let holding: ReturnType<typeof setTimeout> | undefined;
     let letGo: ReturnType<typeof setTimeout> | undefined;
+    // The keyboard arriving shows the words, as pointing does: a press opens
+    // the card, which is a thing to read and press in.
     const focused = () => {
-      if (focus && control.matches(":focus-visible")) keep();
+      if (!focus || !around.matches(":focus-visible")) return;
+      clearTimeout(timer.current);
+      looking.current = true;
+      setOpen((now) => (now === "kept" ? now : "pointed"));
+    };
+    // The focus going into the card it opened is no leaving.
+    const left = () => {
+      looking.current = false;
+      if (!kept.current) close();
     };
     const down = (event: PointerEvent) => {
       clearTimeout(letGo);
       held = false;
       // A tap opens a name that stands alone, and a link's long press is the
       // browser's own menu.
-      if (event.pointerType === "mouse" || alone || control.tagName === "A")
+      if (event.pointerType === "mouse" || alone || around.tagName === "A")
         return;
       from = { x: event.clientX, y: event.clientY };
       holding = setTimeout(() => {
@@ -164,26 +182,26 @@ function Name({
     const menu = (event: Event) => {
       if (from !== null) event.preventDefault();
     };
-    control.addEventListener("focus", focused);
-    control.addEventListener("blur", close);
-    control.addEventListener("pointerdown", down);
-    control.addEventListener("pointermove", move);
-    control.addEventListener("pointerup", up);
-    control.addEventListener("pointercancel", up);
-    control.addEventListener("click", click, true);
-    control.addEventListener("contextmenu", menu);
+    around.addEventListener("focus", focused);
+    around.addEventListener("blur", left);
+    around.addEventListener("pointerdown", down);
+    around.addEventListener("pointermove", move);
+    around.addEventListener("pointerup", up);
+    around.addEventListener("pointercancel", up);
+    around.addEventListener("click", click, true);
+    around.addEventListener("contextmenu", menu);
     return () => {
       clearTimeout(holding);
       clearTimeout(letGo);
-      if (focus) control.removeAttribute("aria-description");
-      control.removeEventListener("focus", focused);
-      control.removeEventListener("blur", close);
-      control.removeEventListener("pointerdown", down);
-      control.removeEventListener("pointermove", move);
-      control.removeEventListener("pointerup", up);
-      control.removeEventListener("pointercancel", up);
-      control.removeEventListener("click", click, true);
-      control.removeEventListener("contextmenu", menu);
+      if (focus) around.removeAttribute("aria-description");
+      around.removeEventListener("focus", focused);
+      around.removeEventListener("blur", left);
+      around.removeEventListener("pointerdown", down);
+      around.removeEventListener("pointermove", move);
+      around.removeEventListener("pointerup", up);
+      around.removeEventListener("pointercancel", up);
+      around.removeEventListener("click", click, true);
+      around.removeEventListener("contextmenu", menu);
     };
   }, [alone, focus, said, keep, close]);
 
@@ -199,7 +217,8 @@ function Name({
         }, REST_MS);
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === "mouse" && !kept.current) close();
+        if (event.pointerType === "mouse" && !kept.current && !looking.current)
+          close();
       }}
     >
       {alone ? (
@@ -232,30 +251,45 @@ function Name({
           state={open}
           meaning={meaning}
           note={note}
+          close={close}
         />
       )}
     </span>
   );
 }
 
-/** The box itself, one for every name that says what it means (and for a drawing's). */
+/**
+ * The box itself, one for every name that says what it means, and for a
+ * drawing's. Two states, never mixed. Pointing (or the keyboard arriving) shows
+ * the words: no link, no clicks, gone when the pointer leaves. A press opens a
+ * card the page owns: the words and the way to the metric's page, with the focus
+ * moved into it; Escape or a press outside closes it and gives the focus back.
+ * It stands in the body, outside any button the name sits in, so its link never
+ * sorts a heading and needs no focus on the name.
+ */
 function ExplainedBox({
   panel,
   state,
   meaning,
   note,
+  close,
   sheet = false,
 }: {
   panel: RefObject<HTMLSpanElement | null>;
   state: "pointed" | "kept";
   meaning: Meaning;
   note?: string;
+  /** Closes the card; true gives the focus back to what opened it. */
+  close: (back?: boolean) => void;
   /** On a phone, at the foot of the screen, where a finger does not cover it. */
   sheet?: boolean;
 }) {
-  // Only a text that stays (a tap, a key, a hold) can be pressed: one opened
-  // by pointing lets the pointer through, and would show a link it cannot take.
-  const opens = state === "kept" ? meaning.opens : undefined;
+  const card = state === "kept";
+  // The focus goes in once the card is in the top layer (useTopLayer shows it
+  // in a layout effect, before this one).
+  useEffect(() => {
+    if (card) panel.current?.focus({ preventScroll: true });
+  }, [card, panel]);
   const words = (
     <>
       <span className="explained-title">{meaning.name}</span>
@@ -263,35 +297,62 @@ function ExplainedBox({
       {note !== undefined && <span className="explained-note">{note}</span>}
     </>
   );
-  return (
+  return createPortal(
     <span
       ref={panel}
       popover="manual"
-      // The control's description says it: here it would join its name. A
-      // link beside the words is no thing to hide from a screen reader, so
-      // there the words are hidden alone.
-      aria-hidden={opens === undefined ? "true" : undefined}
+      // Pointed, the control's description says it: here it would join its
+      // name. A card is read on its own.
+      aria-hidden={card ? undefined : "true"}
+      role={card ? "dialog" : undefined}
+      aria-label={card ? meaning.name : undefined}
+      tabIndex={card ? -1 : undefined}
       data-explained={state}
       data-sheet={sheet ? "" : undefined}
       className="mb-tooltip hint-panel"
-      // Reading or copying the text is not a click on the control; the link's
-      // click is its own.
+      // The card is in the body but in the React tree of the heading it
+      // explains: a press in it is no press on that heading. The link's own
+      // click goes to the link.
       onClick={(event) => {
+        event.stopPropagation();
         if (event.target instanceof Element && event.target.closest("a"))
           return;
         event.preventDefault();
-        event.stopPropagation();
+      }}
+      onKeyDown={(event) => {
+        if (!card || event.key !== "Tab") return;
+        const link = panel.current?.querySelector("a");
+        // Tab leaves the card from its last stop, back to the name.
+        if (
+          event.shiftKey
+            ? event.target === panel.current
+            : event.target === (link ?? panel.current)
+        ) {
+          event.preventDefault();
+          close(true);
+        }
+      }}
+      onBlur={(event) => {
+        if (
+          card &&
+          !(
+            event.relatedTarget instanceof Node &&
+            panel.current?.contains(event.relatedTarget)
+          )
+        )
+          close();
       }}
     >
-      {opens !== undefined ? (
+      {card ? (
         <>
-          <span aria-hidden="true">{words}</span>
-          <OpenMetric {...opens} />
+          {words}
+          {meaning.opens !== undefined && <OpenMetric {...meaning.opens} />}
         </>
       ) : (
         words
       )}
-    </span>
+    </span>,
+    document.body,
   );
 }
 
@@ -347,7 +408,7 @@ export function ExplainedAt({
   /** Where the drawing stands on the page now; null once it is gone. */
   where: () => DOMRect | null;
   state: "pointed" | "kept";
-  close: () => void;
+  close: (back?: boolean) => void;
 }) {
   const wrapper = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLSpanElement>(null);
@@ -366,6 +427,16 @@ export function ExplainedAt({
       element.style.top = `${String(at.top + top)}px`;
       element.style.width = `${String(Math.min(box.width, at.width - left))}px`;
       element.style.height = `${String(Math.min(box.height, at.height - top))}px`;
+      // The drawing scrolled away: nothing is left to explain, and a card
+      // over other parts of the page is none the reader asked for.
+      const seen = element.getBoundingClientRect();
+      if (
+        seen.bottom <= 0 ||
+        seen.top >= window.innerHeight ||
+        seen.right <= 0 ||
+        seen.left >= window.innerWidth
+      )
+        close();
     };
     follow();
     window.addEventListener("scroll", follow, true);
@@ -374,7 +445,7 @@ export function ExplainedAt({
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
     };
-  }, [box, where]);
+  }, [box, where, close]);
   useTopLayer(true, close, { wrapper, anchor: name, panel });
   return (
     <span ref={wrapper} className="explained explained-at">
@@ -383,6 +454,7 @@ export function ExplainedAt({
         panel={panel}
         state={state}
         meaning={meaning}
+        close={close}
         sheet={phone}
       />
     </span>

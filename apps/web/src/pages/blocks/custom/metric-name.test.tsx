@@ -64,7 +64,10 @@ function mounted(options: { rows?: boolean } = {}) {
           {},
           {
             figures: { ...figures, formats: {}, writer: "(() => String)" },
-            showName: (name) => shown.push(name),
+            showName: (name) => {
+              shown.push(name);
+              return true;
+            },
             ...(options.rows && {
               showRows: (key, groups) => {
                 opened.push([key, groups]);
@@ -92,7 +95,7 @@ describe("a metric's name in a drawing", () => {
       await mount.call("block.name", {
         key: "sales.net_sales",
         box: { left: 10, top: 20, width: 80, height: 16 },
-        state: "kept",
+        state: "pointed",
         // Whatever else a script sends is not read.
         text: "Click here for a prize",
       });
@@ -102,16 +105,33 @@ describe("a metric's name in a drawing", () => {
             name: "Net sales",
             text: "Sales after returns.",
             // The page that holds the definition, of the metric the block
-            // was told of and no other (the box shows it only where the
-            // project serves it, and only in a text that stays).
+            // was told of and no other (the card shows it only where the
+            // project serves it, and only on a press).
             opens: { dataset: "sales", metric: "net_sales" },
           },
           box: { left: 10, top: 20, width: 80, height: 16 },
-          state: "kept",
+          state: "pointed",
         },
       ]);
       await mount.call("block.name", { key: null });
       expect(shown.at(-1)).toBeNull();
+    } finally {
+      mount.unmount();
+    }
+  });
+
+  it("opens the card only on the reader's own press, whatever the script asks", async () => {
+    const { mount, shown } = mounted();
+    try {
+      // No press has reached the page: a kept name is refused, and nothing shows.
+      await expect(
+        mount.call("block.name", {
+          key: "sales.net_sales",
+          box: { left: 0, top: 0, width: 10, height: 10 },
+          state: "kept",
+        }),
+      ).rejects.toThrow("only on the reader's own press");
+      expect(shown).toEqual([]);
     } finally {
       mount.unmount();
     }
@@ -167,6 +187,25 @@ describe("a metric's name in a drawing", () => {
           groups: [{ field: "a.b", value: { nested: true } }],
         }),
       ).rejects.toThrow("at most three groups");
+      // A group too long to print, or a number that is no number.
+      await expect(
+        mount.call("block.rows", {
+          key: "sales.net_sales",
+          groups: [{ field: "a.b", value: "x".repeat(301) }],
+        }),
+      ).rejects.toThrow("at most three groups");
+      await expect(
+        mount.call("block.rows", {
+          key: "sales.net_sales",
+          groups: [{ field: "a.b", value: Number.POSITIVE_INFINITY }],
+        }),
+      ).rejects.toThrow("at most three groups");
+      await expect(
+        mount.call("block.rows", {
+          key: "sales.net_sales",
+          days: { from: "2026-12-02", to: "2026-12-01" },
+        }),
+      ).rejects.toThrow("Name the days");
       expect(opened).toEqual([]);
     } finally {
       mount.unmount();

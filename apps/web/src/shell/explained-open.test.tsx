@@ -33,6 +33,7 @@ const SALES: Meaning = {
 async function show(
   meaning: Meaning,
   ui?: { off?: string[]; links?: Record<string, string> },
+  sorted?: () => void,
 ) {
   const client = new QueryClient();
   if (ui !== undefined)
@@ -55,6 +56,11 @@ async function show(
           <button id="head">
             <Explained meaning={meaning}>Sales</Explained>
           </button>
+          <div id="row" onClick={sorted}>
+            <Explained alone meaning={meaning}>
+              Row
+            </Explained>
+          </div>
         </QueryClientProvider>
       ),
     }),
@@ -93,14 +99,52 @@ it("offers the metric's page in a text that was pressed, as a link a screen read
   press("#card button");
   expect(link()?.textContent).toBe("Open the metric page");
   expect(link()?.getAttribute("href")).toBe("/catalog/metrics/shop/net_sales");
-  // The words stay out of a screen reader's way (the control says them); the link does not.
-  const panel = document.querySelector("[data-explained]");
+  // A card is read on its own, as a dialog named for the metric. (The focus
+  // moves into it, which jsdom's popover cannot do: metric_name_security_test.)
+  const panel = document.querySelector<HTMLElement>("[data-explained]");
   expect(panel?.getAttribute("aria-hidden")).toBeNull();
-  expect(panel?.querySelector("[aria-hidden]")?.textContent).toContain(
-    "What customers paid",
-  );
-  // (The fixture's card is hidden whole, as a phone's card is.)
-  expect(link()?.closest("[aria-hidden]:not(#card)")).toBeNull();
+  expect(panel?.getAttribute("role")).toBe("dialog");
+  expect(panel?.getAttribute("aria-label")).toBe("Net sales");
+  expect(panel?.textContent).toContain("What customers paid");
+});
+
+it("stands in the body, so a press in it is no press on the heading it explains", async () => {
+  const sorted = vi.fn();
+  await show(SALES, undefined, sorted);
+  press("#row button");
+  sorted.mockClear();
+  const panel = document.querySelector("[data-explained]");
+  expect(panel?.parentElement).toBe(document.body);
+  // The link's click, in the React tree under the heading's button, stops there.
+  act(() => {
+    link()?.addEventListener("click", (event) => {
+      event.preventDefault();
+    });
+    link()?.click();
+  });
+  expect(sorted).not.toHaveBeenCalled();
+});
+
+it("gives the focus back to the name on Escape, and closes where a press lands outside", async () => {
+  await show(SALES);
+  press("#card button");
+  const key = (type: string, init: KeyboardEventInit) => {
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent(type, { bubbles: true, ...init }),
+      );
+    });
+  };
+  key("keydown", { key: "Escape" });
+  expect(document.querySelector("[data-explained]")).toBeNull();
+  expect(document.activeElement).toBe(document.querySelector("#card button"));
+  press("#card button");
+  act(() => {
+    document.body.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true }),
+    );
+  });
+  expect(document.querySelector("[data-explained]")).toBeNull();
 });
 
 it("shows no link in a text opened by pointing, which lets the pointer through", async () => {
