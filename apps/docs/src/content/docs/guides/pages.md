@@ -291,7 +291,7 @@ A statement lists extra facts about its entity with `facts: [partners.country, p
 
 A table column takes a printed heading with `label`, for example `{metric: number_of_orders, label: Orders}`. The label is 1 to 60 characters (`pages.column_label_empty`, `pages.column_label_long`) and changes only what the page shows. The governed name stays in the catalog and in the CSV.
 
-A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays.
+A metric column in a printed statement takes `hide_when_all_zero: true` to leave the column out when every row is zero or has no value, for example children's places at a partner with none. Without it a real zero is a value and the column stays. The setting changes the PDF only.
 
 ### Sections with nothing to show
 
@@ -302,13 +302,14 @@ A section stays, with its message, when:
 - a block in it failed to load, or holds something the reader may not see
 - a filter other than the dates is set, since the section may have something without it. A filter the Page needs does not count
 - it has no title, since the line could not name it. The PDF leaves this one out
-- it holds a block that is never empty, such as `kpi_tiles` or `prose`, or one drawn by a script that does not listen with `mb.onData`. A table counts as empty when it has no rows, or no value beside its row names. A `trend`, `pivot`, `map` or `profit_and_loss` counts as empty when it has no data, and a block with metric or split buttons only when no other choice could hold something
+- its table reads all dates (`period: false`), since the line says "in this period"
+- it holds a block that is never empty, such as `kpi_tiles` or `prose`, or one drawn by a script that does not listen with `mb.onData`. A table counts as empty when it has no rows, or no value beside its row names; a real zero is a value. A `trend`, `pivot`, `map` or `profit_and_loss` counts as empty when it has no data, and a block with metric or split buttons only when no other choice could hold something. A `map` with a `heat` layer also needs that layer to have no places and no note
 
-Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once.
+Nothing the reader has seen moves while the Page loads. Sections appear from the top, each once those above it have answered. After a change of dates the Page keeps its sections until all have answered, then changes once. Another split or an unfolded tile leaves the closing line as it is.
 
 The PDF follows the same rule and prints no line. Present, PowerPoint, Markdown and `get_page` keep every section. A section the reader may not see at all is in none of them, and the line never names it.
 
-A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. The PDF, Present and PowerPoint show the same 0. Markdown, `get_page`, the CSV and a script that does not listen get what the query returned.
+A table on such a Page shows 0 for a count that is missing beside another count in its row, since there was none of that kind. A count here is a metric tagged `unit:count` with `rollup:sum` or `rollup:distinct`. An amount, a rate, a balance and a row with no count at all still say "No value", because the value may be unknown. A count that shows its change (`change`) says that its row was counted, but its own cell keeps the rule for a change. The parts of an opened row and the Total row follow the same rule. The PDF, Present and PowerPoint show the same 0, but the PDF leaves out a count column that is empty in every row, where the screen shows 0. Markdown, `get_page` and the CSV keep what the query returned, and a script that does not listen gets its rows and totals unchanged.
 
 Present mode, Markdown, PDF, PowerPoint and table CSV are available by default. Set `exports` or `csv` in `shell.yml` for project defaults, then override them on individual Pages. Blocks can opt out of formats enabled on the Page. Tables have their own `csv` switch. The reader's permissions apply to exported data.
 

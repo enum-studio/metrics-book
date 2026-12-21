@@ -426,6 +426,9 @@ function PlainMap(
       ? heat.answer.points
       : undefined;
   const heatName = heat?.answer?.label;
+  // Its heat may still have places, or a note that says why it has none.
+  const noHeat =
+    heat === null || (heat.answer?.points.length === 0 && heat.note === "");
   const wide = props.width === "full";
   return (
     <div className="flex min-w-0 flex-col gap-3" data-map>
@@ -511,7 +514,9 @@ function PlainMap(
       {answer.points.length === 0 ? (
         <BlockEmpty
           filtered
-          nothing={choices.length === 1 && answer.data.rows.length === 0}
+          nothing={
+            choices.length === 1 && answer.data.rows.length === 0 && noHeat
+          }
         >
           No points in this period.
         </BlockEmpty>

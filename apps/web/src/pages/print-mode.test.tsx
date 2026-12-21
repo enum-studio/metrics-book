@@ -247,6 +247,67 @@ it("prints a section that is empty while a filter is set, as the screen shows it
   expect(gaps?.querySelector("[data-empty-state]")).not.toBeNull();
 });
 
+it("prints a table of rows without a value as one without rows", async () => {
+  const GAPS = {
+    rows: "shop.gap",
+    columns: [{ metric: "visits", dataset: "shop" }],
+  };
+  const blank = result([{ "shop.gap": "One", visits: null }], "shop.gap");
+  const document_ = page(
+    { blocks: [STATEMENT] },
+    { title: "Gaps", blocks: [{ table: GAPS }] },
+  );
+  const gaps = () =>
+    [...document.querySelectorAll(".block-stack > section")][1];
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    seed(document_)(client);
+    client.setQueryData(
+      tableQuery(GAPS, FILTERS, null, undefined, "person:viewer").queryKey,
+      blank,
+    );
+  });
+  expect(gaps()?.hasAttribute("hidden")).toBe(true);
+  close();
+  const narrowed = pageFilters(
+    SHELL.filters,
+    { country: "DK" },
+    { today: TODAY, weekStarts: "monday" },
+  );
+  await openAt("/pages/sales/overview?export=pdf&country=DK", (client) => {
+    seed(document_)(client);
+    client.setQueryData(
+      tableQuery(GAPS, narrowed, null, undefined, "person:viewer").queryKey,
+      blank,
+    );
+  });
+  // The heading keeps its section, so something stands under it.
+  expect(gaps()?.hasAttribute("hidden")).toBe(false);
+  expect(gaps()?.querySelector("[data-empty-state]")).not.toBeNull();
+  close();
+  // The other split may have values, so this one says it has none.
+  const split = {
+    ...GAPS,
+    splits: [
+      { rows: "shop.day", button: "Day" },
+      { rows: "shop.gap", button: "Gap" },
+    ],
+  };
+  await openAt("/pages/sales/overview?export=pdf", (client) => {
+    seed(
+      page(
+        { blocks: [STATEMENT] },
+        { title: "Gaps", blocks: [{ table: split }] },
+      ),
+    )(client);
+    client.setQueryData(
+      tableQuery(split, FILTERS, null, undefined, "person:viewer").queryKey,
+      blank,
+    );
+  });
+  expect(gaps()?.hasAttribute("hidden")).toBe(false);
+  expect(gaps()?.querySelector("[data-empty-state]")).not.toBeNull();
+});
+
 it("prints ordinary PDFs without controls, keeping the table's order, page size and links", async () => {
   const paged = { ...DAYS, page_size: 2, link: "example/[day]" };
   const document_ = page({ title: "Days", blocks: [{ table: paged }] });

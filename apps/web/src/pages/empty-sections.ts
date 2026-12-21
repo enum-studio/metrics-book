@@ -81,7 +81,7 @@ export type SectionsLeft = {
   empty: ReadonlySet<number>;
   /** Not drawn yet, because a section above them still reads. */
   held: ReadonlySet<number>;
-  /** A section still reads, so what is left out may change. */
+  /** The page still reads for what it was asked, so what is left out may change. */
   reading: boolean;
 };
 
@@ -116,7 +116,8 @@ export function useSectionsLeft({
   // The blocks speak in layout effects, before this one: until it has run for
   // this question, what they said answers the last one.
   const [heard, setHeard] = useState<string>();
-  const [decided, setDecided] = useState<string>();
+  // What was left out once every block had answered, and what they were asked.
+  const [decided, setDecided] = useState<{ asked: string; empty: string }>();
   useLayoutEffect(() => {
     setHeard(asked);
   }, [asked]);
@@ -133,15 +134,18 @@ export function useSectionsLeft({
   if (waiting === -1) {
     const empty = indexes(emptyAt);
     const now = [...empty].join();
-    if (now !== decided) setDecided(now);
+    if (now !== decided?.empty || asked !== decided.asked)
+      setDecided({ asked, empty: now });
     return { ...SHOWN, empty };
   }
   if (decided !== undefined) {
-    const kept = new Set(decided.split(","));
+    const kept = new Set(decided.empty.split(","));
     return {
       empty: indexes((at) => kept.has(String(sections[at]?.index))),
       held: NONE,
-      reading: true,
+      // A block that reads more for the same question, as another split or an
+      // unfolded tile, leaves the closing line where it is.
+      reading: asked !== decided.asked,
     };
   }
   // Nothing is left out under a filter, so there is nothing to wait for.

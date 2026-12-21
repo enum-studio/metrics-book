@@ -205,6 +205,82 @@ it("reads rows without one value as empty", async () => {
   expect(closing()).toBe("Nothing in this period: Passes");
 });
 
+it("keeps a table whose column is all zeros, which only paper may leave out", async () => {
+  const report = page(STATEMENT, section("Visits"), {
+    title: "Passes",
+    blocks: [
+      {
+        table: {
+          rows: "shop.passes",
+          columns: [
+            { metric: "orders", dataset: "shop", hide_when_all_zero: true },
+          ],
+        },
+      },
+    ],
+  });
+  await openAt(
+    "/pages/sales/overview",
+    answers(report, {
+      1: FULL("visits"),
+      2: rowsOf("passes", [{ "shop.passes": "One", orders: 0 }]),
+    }),
+  );
+  expect(seen()).toEqual(["Visits", "Passes"]);
+  expect(closing()).toBeUndefined();
+});
+
+it("keeps a table that reads all dates, which is not empty in this period", async () => {
+  const report = page(STATEMENT, section("Visits"), {
+    title: "Passes",
+    blocks: [{ table: { ...table("passes"), period: false } }],
+  });
+  await openAt(
+    "/pages/sales/overview",
+    answers(report, { 1: FULL("visits"), 2: NONE("passes") }),
+  );
+  expect(seen()).toEqual(["Visits", "Passes"]);
+  expect(sections()[2]?.textContent).toContain("No rows across all dates.");
+  expect(closing()).toBeUndefined();
+});
+
+it("leaves the closing line where it is while a table reads another split", async () => {
+  const report = page(
+    STATEMENT,
+    {
+      title: "Visits",
+      blocks: [
+        {
+          table: {
+            ...table("visits"),
+            splits: [
+              { rows: "shop.visits", button: "Day" },
+              { rows: "shop.stores", button: "Store" },
+            ],
+          },
+        },
+      ],
+    },
+    section("Passes"),
+  );
+  await openAt(
+    "/pages/sales/overview",
+    answers(report, { 1: FULL("visits"), 2: NONE("passes") }),
+  );
+  expect(closing()).toBe("Nothing in this period: Passes");
+  await act(async () => {
+    [...document.querySelectorAll("button")]
+      .find((each) => each.textContent === "Store")
+      ?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  // Nothing answers the other split here, so the table waits for it.
+  expect(sections()[1]?.querySelector("[data-loading]")).not.toBeNull();
+  expect(seen()).toEqual(["Visits"]);
+  expect(closing()).toBe("Nothing in this period: Passes");
+  expect(reading()).toBeUndefined();
+});
+
 it("says nothing when every section has something", async () => {
   const report = page(STATEMENT, section("Visits"));
   await openAt("/pages/sales/overview", answers(report, { 1: FULL("visits") }));
@@ -385,6 +461,35 @@ it("shows 0 for a count that is missing beside another count, and no value for a
     ["4", "0", "No value"],
     ["No value", "No value", "90"],
   ]);
+});
+
+it("shows 0 in the Total row for a count that is missing beside another", async () => {
+  const report = page(STATEMENT, {
+    title: "Visits",
+    blocks: [{ table: { ...table("visits"), totals: true } }],
+  });
+  await openAt(
+    "/pages/sales/overview",
+    answers(report, {
+      1: {
+        ...rowsOf("visits", [
+          { "shop.visits": "One", orders: 4, returns: null, net_sales: null },
+        ]),
+        totals: { orders: 4, returns: null, net_sales: null },
+        tags: {
+          orders: ["unit:count", "rollup:sum"],
+          returns: ["unit:count", "rollup:sum"],
+          net_sales: ["unit:money", "rollup:sum"],
+        },
+      },
+    }),
+  );
+  const total = [...document.querySelectorAll("tr")].find((row) =>
+    row.firstElementChild?.textContent.includes("Total"),
+  );
+  expect(
+    [...(total?.children ?? [])].slice(1).map((cell) => cell.textContent),
+  ).toEqual(["4", "0", ""]);
 });
 
 /** A table whose only count with a value stands beside one gap of each kind. */

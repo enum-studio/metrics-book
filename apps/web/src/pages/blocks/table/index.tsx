@@ -111,7 +111,7 @@ import {
   type TableRow,
   rowFilters,
 } from "./data";
-import { countColumns, withZeroCounts } from "./counts";
+import { countColumns, NO_COUNTS, withZeroCounts } from "./counts";
 import { isStatement } from "../../empty-sections";
 import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
@@ -537,9 +537,9 @@ function SplitTable({
           answer.data?.tags,
           (column) => withheld(column) !== undefined,
         )
-      : [];
+      : NO_COUNTS;
   const rows =
-    counts.length === 0
+    counts.filled.length === 0
       ? readRows
       : readRows.map((row) => withZeroCounts(row, counts));
   // A date column reads as a date, and the row field's as months where its groups
@@ -588,8 +588,9 @@ function SplitTable({
       ? { ...partsQuery, enabled: false }
       : partsQuery,
   );
-  // The columns that hold a value in some row. A zero is a value, and a column
-  // withheld from this reader stays marked, as it shows.
+  // The columns that hold a value in some row. A zero is a value, except on
+  // paper where its column asks to be left out, and a column withheld from this
+  // reader stays marked, as it shows.
   const valued = declared.filter(
     (column, index) =>
       index === 0 ||
@@ -598,16 +599,25 @@ function SplitTable({
       readRows.some(
         (row) =>
           !isEmptyValue(row[column.name]) &&
-          !(column.hideWhenAllZero === true && isZero(row[column.name])),
+          !(
+            print !== null &&
+            column.hideWhenAllZero === true &&
+            isZero(row[column.name])
+          ),
       ),
   );
   // A printed table leaves out the other columns.
   const printed = print === null ? declared : valued;
   // The table read nothing: no rows, or rows with no value beside their key. A
   // withheld column may have had rows, and so may the split the table opens on.
-  // A script that does not listen has its own words for that.
+  // A table that leaves the period alone is not empty "in this period", and a
+  // script that does not listen has its own words for no rows.
+  const datesText = tableDatesText(inputs);
+  /** Whether the page's period leaves the rows alone. */
+  const undated = datesText !== undefined;
   const nothing =
     !plain &&
+    !undated &&
     answer.data !== undefined &&
     answer.data.withheld === undefined &&
     (splits.length < 2 || inputs.rows === splits[0]?.rows) &&
@@ -755,9 +765,6 @@ function SplitTable({
   if (error) return without(<BlockFailure error={error} />);
   if (!answer.data || !brand.data)
     return without(<Loading what="the table" />, held);
-  const datesText = tableDatesText(inputs);
-  /** Whether the page's period leaves the rows alone. */
-  const undated = datesText !== undefined;
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";
@@ -779,17 +786,19 @@ function SplitTable({
     ));
   // One that names mb.onData runs on unseen, as it may still say it listens.
   if (!named && refusal !== false) return without(refusal);
-  if (!rows.length && !plain) {
-    const empty = (
-      <BlockEmpty filtered>
-        {undated ? "No rows across all dates." : "No rows in this period."}
-      </BlockEmpty>
-    );
-    // On paper only a table that may have had rows says it has none.
-    if (print !== null) return nothing && !print.narrowed ? null : empty;
-    // Its script has no rows to say it listens with.
-    return without(empty, undefined, true);
-  }
+  const empty = (
+    <BlockEmpty filtered>
+      {undated ? "No rows across all dates." : "No rows in this period."}
+    </BlockEmpty>
+  );
+  // On paper a table that read nothing leaves its section out, unless it may
+  // hold something elsewhere: then it says it has none.
+  const printedEmpty = nothing && print?.narrowed !== true ? null : empty;
+  if (!rows.length && !plain)
+    return print === null
+      ? // Its script has no rows to say it listens with.
+        without(empty, undefined, true)
+      : printedEmpty;
   // A note or a long text wraps; everything else keeps one line.
   const long = (column: TableColumn) =>
     column.kind === "record"
@@ -909,7 +918,7 @@ function SplitTable({
     const value =
       column.kind === "record"
         ? recordValues.get(`${column.name}:${text(row[key])}`)
-        : withZeroCounts(row, counts)[column.name];
+        : row[column.name];
     // A text or date metric, such as a status or a latest order date, reads as
     // text: only a number takes the metric's number format.
     const asText =
@@ -1147,6 +1156,14 @@ function SplitTable({
             : null;
   // One read serves the table, so with every row open its state stands once.
   const stated = allOpen ? shown.find(isOpen) : undefined;
+  /** A row's parts as they are shown, with 0 for a missing count as in the rows. */
+  const countedParts = (
+    parts: ReadonlyMap<string, readonly TableRow[]>,
+    row: TableRow,
+  ) =>
+    (parts.get(partsKey(row, key)) ?? []).map((part) =>
+      withZeroCounts(part, counts),
+    );
   /**
    * An open row's parts, in the order the table's rows have, and what to know
    * of them: the lines drawn under it, on the screen and on paper. Undefined
@@ -1159,8 +1176,8 @@ function SplitTable({
         ? undefined
         : [{ note: partsState, kind: "state" }];
     if (folded.data === undefined || folded.data.cut) return undefined;
-    const { parts, gaps, type } = folded.data;
-    const own = parts.get(partsKey(row, key)) ?? [];
+    const { gaps, type } = folded.data;
+    const own = countedParts(folded.data.parts, row);
     // The last parts beside a newer row: no difference of the two is real.
     const missed = folded.isPlaceholderData
       ? []
@@ -1601,7 +1618,7 @@ function SplitTable({
                     )
                     .map((row) => [
                       text(row[key]),
-                      (readParts.parts.get(partsKey(row, key)) ?? []).map(kept),
+                      countedParts(readParts.parts, row).map(kept),
                     ]),
                 );
           const data = {
@@ -1687,15 +1704,15 @@ function SplitTable({
           );
         })();
   if (print !== null || pdf) {
-    // A statement can omit a section with no values. An ordinary PDF keeps
-    // the same columns, rows and record reads as its interactive table.
+    // Rows with no value beside their key print as no rows do. An ordinary PDF
+    // keeps the same columns, rows and record reads as its interactive table.
     if (
       drawing === null &&
       print !== null &&
       declared.length > 1 &&
       printed.length === 1
     )
-      return null;
+      return printedEmpty;
     // A date reads on one line: a break at its hyphens would split it.
     const kept = (column: TableColumn) =>
       column.bar

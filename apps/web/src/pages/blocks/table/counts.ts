@@ -5,23 +5,39 @@ import {
 import { isEmptyValue } from "../../print-mode";
 import type { TableRow } from "./data";
 
+/** The counts of a statement's table, by column name. */
+export type CountColumns = {
+  /** Every count: one with a value says its row was counted. */
+  counted: readonly string[];
+  /** Those whose missing value is then none. */
+  filled: readonly string[];
+};
+export const NO_COUNTS: CountColumns = { counted: [], filled: [] };
+
 /**
- * The columns of a statement's table whose missing value is none: counts, by
- * their tags. A column beside its change keeps its own rule (`withTableChanges`).
+ * The columns that count things, by their tags. One that shows its change says
+ * its row was counted, but keeps its own rule for a missing value
+ * (`withTableChanges`).
  */
-export const countColumns = (
+export function countColumns(
   columns: readonly TableColumn[],
   tags: Readonly<Record<string, readonly string[]>> | undefined,
   withheld: (column: TableColumn) => boolean,
-): string[] =>
-  columns.flatMap((column) =>
+): CountColumns {
+  const counted = columns.flatMap((column) =>
     column.kind === "metric" &&
     countsThings(tags?.[column.name] ?? []) &&
-    !withheld(column) &&
-    !columns.some(({ change }) => change?.of.name === column.name)
+    !withheld(column)
       ? [column.name]
       : [],
   );
+  return {
+    counted,
+    filled: counted.filter(
+      (name) => !columns.some(({ change }) => change?.of.name === name),
+    ),
+  };
+}
 
 /**
  * The row with 0 for each count it lacks, where it holds another count: the
@@ -31,10 +47,11 @@ export const countColumns = (
  */
 export function withZeroCounts<Row extends TableRow>(
   row: Row,
-  counts: readonly string[],
+  { counted, filled }: CountColumns,
 ): Row {
-  const missing = counts.filter((name) => isEmptyValue(row[name]));
-  return missing.length === 0 || missing.length === counts.length
+  const missing = filled.filter((name) => isEmptyValue(row[name]));
+  return missing.length === 0 ||
+    counted.every((name) => isEmptyValue(row[name]))
     ? row
     : { ...row, ...Object.fromEntries(missing.map((name) => [name, 0])) };
 }
