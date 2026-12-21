@@ -796,13 +796,9 @@ export default function KpiTiles(props: BlockProps) {
     return <BlockFailure error={viewerFailure} />;
   if (brand === undefined) return <Loading what="the tiles" />;
   const title = props.inputs.title;
-  return (
-    <div className="mb-kpi-row" data-layout={brand.components.kpi_tiles.layout}>
-      {typeof title === "string" && (
-        <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
-          <h3 data-kpi-title>{title}</h3>
-        </Hinted>
-      )}
+  const layout = brand.components.kpi_tiles.layout;
+  const row = (
+    <div className="mb-kpi-row" data-layout={layout}>
       {section === undefined && tilesBreakDown(props.inputs) && (
         <div data-own-toggle>
           <BreakdownToggle
@@ -849,6 +845,18 @@ export default function KpiTiles(props: BlockProps) {
           />
         ))
       )}
+    </div>
+  );
+  // The heading stands above the row of tiles, not in it, so that a row made
+  // taller by its neighbour gives the room to the tiles; a joined look draws
+  // its frame round both (breakdown.css).
+  if (typeof title !== "string") return row;
+  return (
+    <div className="kpi-titled" data-layout={layout}>
+      <Hinted about={title} hint={props.inputs.hint} className="kpi-hinted">
+        <h3 data-kpi-title>{title}</h3>
+      </Hinted>
+      {row}
     </div>
   );
 }

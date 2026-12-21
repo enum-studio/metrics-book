@@ -38,7 +38,7 @@ brand:
     rail: { style: light, items: large }
     nav_item: { style: filled }
     page: { inset: none }
-    kpi_tiles: { layout: cards, change: inline, label: dotted }
+    kpi_tiles: { layout: cards, change: inline, label: plain }
     segmented: { style: pills }
     section_titles:
       numbered: true

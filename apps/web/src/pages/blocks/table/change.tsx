@@ -35,7 +35,7 @@ export function Change({
 }) {
   if (change === null)
     return (
-      <span className="block text-right text-ink-muted" aria-label="No change">
+      <span className="inline-block text-ink-muted" aria-label="No change">
         <span aria-hidden="true">-</span>
       </span>
     );
@@ -56,7 +56,7 @@ export function Change({
       data-outcome={
         result === "better" || result === "worse" ? result : undefined
       }
-      className="mb-change block text-right whitespace-nowrap tabular-nums"
+      className="mb-change inline-block whitespace-nowrap tabular-nums"
     >
       <span aria-hidden="true">{changeArrow(change, result)}</span>
       {points
