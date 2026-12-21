@@ -143,11 +143,11 @@ are the same and keep working.
 
 ## A drawn table keeps its table
 
-A `table` with `draw:` keeps Download CSV and the large view. What else stands
-around the drawing depends on its script.
+A `table` with `draw:` keeps its download menu, its (?) and the large view. What
+else stands around the drawing depends on its script.
 
 **A script that listens**, by calling `mb.onData(draw)`, keeps the whole table:
-its split buttons or segments, search, Open all, notes and (?), a "Sort by"
+its split buttons or segments, search, Open all and notes, a "Sort by"
 control above the drawing, and the table's Total row and row count under it, on
 a phone and in a file too. It draws the marks alone: never a title, a switch, a
 search box, a sort control, a Total or a CSV button. Write new scripts this way.
