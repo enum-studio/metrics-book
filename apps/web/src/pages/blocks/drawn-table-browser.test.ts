@@ -192,6 +192,8 @@ it.each([
   [1280, "#deaf"],
   [1280, "#deaf+totals"],
   [375, "#deaf+totals"],
+  // Its text names mb.onData, in a comment: that was only a guess.
+  [1280, "#comment+totals"],
 ])(
   "leaves a script that does not listen alone, at %i px (%s)",
   async (width, script) => {
@@ -205,9 +207,11 @@ it.each([
       );
     // Past the time a script that named mb.onData would have had.
     await page.waitForTimeout(3500);
-    expect(await surroundings(page)).toEqual(ALONE);
     // The answer in the order it came, not the table's.
-    expect((await noted(page, "given"))?.split(",")[0]).toBe("Fjord Supply");
+    await expect
+      .poll(async () => (await noted(page, "given"))?.split(",")[0])
+      .toBe("Fjord Supply");
+    expect(await surroundings(page)).toEqual(ALONE);
     await page.close();
   },
   120_000,

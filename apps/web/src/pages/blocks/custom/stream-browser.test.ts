@@ -9,7 +9,8 @@ const LISTENS = `
   window.started = (window.started ?? 0) + 1;
   const draw = (block) => { document.body.dataset.drawn = JSON.stringify([block.data.n, block.chosen.split, block.pending, block.filters.input.conditions.length, mb.format(0.5, "rate")]); };
   draw(Anfra.block);
-  mb.onData(draw);
+  // It listens for as long as it stands: the page never hears of an end.
+  document.body.dataset.remover = typeof mb.onData(draw);
 `;
 const DOES_NOT = `
   document.body.dataset.drawn = JSON.stringify([Anfra.block.data.n, Anfra.block.chosen.split, Anfra.block.pending, Anfra.block.filters.input.conditions.length, mb.format(0.5, "rate")]);
@@ -35,6 +36,7 @@ const FAULTS: Record<string, string> = {
 const SCRIPTS: Record<string, string> = {
   listens: LISTENS,
   "does-not": DOES_NOT,
+  comment: `/* mb.onData(draw) */ ${DOES_NOT}`,
   ...FAULTS,
 };
 
@@ -55,6 +57,8 @@ const fixture = (
     parameter: null, width: "full", theme: "light",
     choices, choose: () => undefined,
   };
+  // An export draws in a frame of its own.
+  const at = location.search === "?export" ? "/report-preview-frame" : "/drawing";
   function Drawn() {
     const [state, set] = useState({n: 1, split: "a", pending: false, conditions: [], figures: {formats: {}, meanings: {}}, actions: steady.actions});
     window.next = (change) => set((before) => ({...before, ...change}));
@@ -62,7 +66,7 @@ const fixture = (
   }
   const root = createRootRoute();
   const pages = createRoute({getParentRoute: () => root, path: "/pages/$", component: Drawn});
-  createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: "/drawing"}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
+  createRoot(document.getElementById("root")).render(h(PreviewFrame.Provider, {value: at}, h(RouterProvider, {router: createRouter({routeTree: root.addChildren([pages])})})));
 </script>`;
 
 /** Gives the block a new answer or choice, as a read or a click would. */
@@ -90,12 +94,14 @@ const served = () =>
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const url = request.url ?? "";
-        if (url === "/drawing") {
+        if (url === "/drawing" || url === "/report-preview-frame") {
           response.setHeader("content-type", "text/html");
           response.end("<!doctype html><title>Report</title>");
         } else if (url.startsWith("/pages/")) {
           response.setHeader("content-type", "text/html");
-          const html = fixture(SCRIPTS[url.split("/").at(-1) ?? ""] ?? "");
+          const html = fixture(
+            SCRIPTS[url.split("?")[0]?.split("/").at(-1) ?? ""] ?? "",
+          );
           void server.transformIndexHtml(url, html).then((text) => {
             response.end(text);
           }, next);
@@ -112,6 +118,7 @@ it("draws a new answer in place for a drawing that listens, and starts again for
     const page = await browser.newPage();
     await page.goto(`${vite.origin}/pages/listens`);
     await expect.poll(() => drawn(page)).toBe('[1,"a",false,0,"0.5"]');
+    expect(await drawn(page, "remover")).toBe("undefined");
     const inner = page
       .frames()
       .find((frame) => frame.parentFrame()?.parentFrame() != null);
@@ -154,6 +161,28 @@ it("draws a new answer in place for a drawing that listens, and starts again for
     await next(page, { actions: [] });
     await expect.poll(seen).toEqual(["pending", "pending"]);
     await expect.poll(() => settled(page)).toBe("passed");
+  } finally {
+    await browser?.close();
+    await vite.close();
+  }
+}, 60_000);
+
+it("puts its Tab stops beside a drawing that listens on the page, never in an export or beside one that does not", async () => {
+  const vite = await served();
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    const stops = page.frameLocator("iframe").locator("[tabindex]");
+    await page.goto(`${vite.origin}/pages/listens`);
+    await expect.poll(() => stops.count()).toBe(2);
+    for (const path of ["listens?export", "does-not", "comment"]) {
+      await page.goto(`${vite.origin}/pages/${path}`);
+      await expect
+        .poll(() => settled(page), { message: path, timeout: 10_000 })
+        .toBe("passed");
+      expect(await stops.count(), path).toBe(0);
+    }
   } finally {
     await browser?.close();
     await vite.close();

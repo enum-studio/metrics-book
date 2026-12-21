@@ -312,12 +312,26 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
       ["Footwear", "Boots", SECRET, 9, 4.8],
     ]),
   });
-  await open("?table.0.0.open=Footwear&table.0.0.sort=net_sales", {
-    ...TABLE,
-    totals: true,
-    draw: "bars",
-    code: { text: "draw(Anfra.block); mb.onData(draw);" },
-  });
+  const told = (label: string) => ({ label, text: `What ${label} counts.` });
+  await open(
+    "?table.0.0.open=Footwear&table.0.0.sort=net_sales",
+    {
+      ...TABLE,
+      totals: true,
+      draw: "bars",
+      code: { text: "draw(Anfra.block); mb.onData(draw);" },
+    },
+    {
+      descriptions: {
+        viewer: "person:viewer",
+        metrics: {
+          "shop.net_sales": told("Net sales"),
+          "shop.customers": told("Customers"),
+        },
+        dimensions: {},
+      },
+    },
+  );
   type Given = {
     data: {
       rows: Record<string, unknown>[];
@@ -329,9 +343,10 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
     };
     chosen: Record<string, unknown>;
     choices: Record<string, { options: { value: string }[] }>;
+    figures: { formats: object; meanings: object };
     choose: (name: string, value: unknown) => string | undefined;
   };
-  const { data, chosen, choices, choose } = drawn.given.at(
+  const { data, chosen, choices, figures, choose } = drawn.given.at(
     -1,
   ) as unknown as Given;
   expect(data.rows).toHaveLength(2);
@@ -344,6 +359,9 @@ it("hands a drawing no value withheld from the reader: not in its rows, totals, 
   ])
     expect(held).not.toHaveProperty("net_sales");
   expect(data.columns.map(({ name }) => name)).not.toContain("net_sales");
+  // Nor how its numbers are written, or what it means.
+  expect(Object.keys(figures.formats)).toEqual(["customers", "rating"]);
+  expect(Object.keys(figures.meanings)).toEqual(["customers"]);
   // Named, so the script never takes what is left for the whole.
   expect(data.withheld).toEqual([{ name: "net_sales", heading: "Net sales" }]);
   // Its column stays in the file, empty.

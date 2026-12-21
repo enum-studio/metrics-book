@@ -153,13 +153,18 @@ const CLAIMS = `${DEAF}
 parent.postMessage({ type: "anfra:event", name: "block.listening", payload: true }, "*");
 setTimeout(() => mb.choose("sort", "orders").catch((error) => { document.body.dataset.claimed = error.message; }), 1000);
 `;
+/** Names mb.onData in a comment and never calls it. */
+const COMMENT = `// Later: mb.onData(draw).
+${DEAF}`;
 const SCRIPTS: Readonly<Record<string, string>> = {
   deaf: DEAF,
   late: LATE,
   hidden: HIDDEN,
   claims: CLAIMS,
+  comment: COMMENT,
 };
-const [WHICH = "", TOTALS] = location.hash.slice(1).split("+");
+/** Half stands beside a taller block, in the same row of the page. */
+const [WHICH = "", TOTALS, HALF] = location.hash.slice(1).split("+");
 
 const COLUMNS = [
   { metric: "sales", dataset: "shop" },
@@ -174,7 +179,13 @@ const TABLE = {
   search: true,
   ...(TOTALS !== undefined && { totals: true }),
   code: { text: SCRIPTS[WHICH] ?? SCRIPT },
-  width: "full",
+  width: HALF === undefined ? "full" : "half",
+};
+const TALL = {
+  text: Array.from({ length: 40 }, () => "A line of a taller block.").join(
+    "\n\n",
+  ),
+  width: "half",
 };
 const metric = (label: string, format: string, tags: string[]) => ({
   label,
@@ -228,7 +239,15 @@ const PAGE = {
     },
     dimensions: {},
   },
-  sections: [{ title: "Shops", blocks: [{ table: TABLE }] }],
+  sections: [
+    {
+      title: "Shops",
+      blocks: [
+        { table: TABLE },
+        ...(HALF === undefined ? [] : [{ prose: TALL }]),
+      ],
+    },
+  ],
   exports: ["present"],
   csv: true,
 } as unknown as Page;

@@ -622,6 +622,54 @@ it("keeps the last drawing, marked as the old one, while another split is read",
   ]);
 });
 
+it("opens no row of the last split while another one is read", async () => {
+  const breakdown = { by: "orders.city", kind: "one" };
+  await open("", {
+    ...TABLE,
+    ...DRAW,
+    breakdown,
+    splits: TABLE.splits.map((split) => ({ ...split, breakdown })),
+  });
+  served.reads = new Promise(() => undefined);
+  act(() => {
+    lastDrawn().choose("split", "orders.campaign");
+  });
+  await settle();
+  expect(countries()).toContain("Denmark");
+  let refused: string | undefined;
+  act(() => {
+    refused = lastDrawn().choose("open", "Denmark");
+  });
+  await settle();
+  expect(refused).toBe(
+    "These rows are of another split. Open a row once the new ones are drawn.",
+  );
+  expect(lastDrawn().chosen.open).toEqual([]);
+});
+
+it("gives a script that names mb.onData and never calls it what one that does not listen gets", async () => {
+  drawn.quiet = true;
+  await open("", {
+    ...TABLE,
+    ...DEAF,
+    code: { text: "// Later: mb.onData(draw).\ndraw(Anfra.block);" },
+  });
+  const guessed = lastDrawn();
+  expect(guessed.choices).toHaveProperty("sort");
+  act(() => {
+    (guessed as unknown as Drawing).onListening(false);
+  });
+  await settle();
+  const told = lastDrawn();
+  close();
+  drawn.given.length = 0;
+  await open("", { ...TABLE, ...DEAF });
+  const before = lastDrawn();
+  for (const same of ["data", "chosen", "choices", "figures"] as const)
+    expect(told[same]).toEqual(before[same]);
+  expect(told.choices).toEqual({});
+});
+
 it("keeps no drawing across a change of reader", async () => {
   const { client } = await open("", { ...TABLE, ...DRAW });
   expect(document.querySelector("[data-drawn]")).not.toBeNull();
