@@ -79,7 +79,8 @@ def test_sizes_at_scale_one_are_within_ten_percent(rows: Rows) -> None:
 def test_a_scale_whose_busiest_day_overflows_the_order_number_is_refused(
     rows: Rows,
 ) -> None:
-    from sample_ecommerce import MAX_SCALE, source
+    from sample_ecommerce import source
+    from sample_ecommerce.history import MAX_SCALE
 
     # An order number is the day and a four-digit ordinal; customer ids too.
     busiest = max(Counter(row["created_at"].date() for row in rows["orders"]).values())
