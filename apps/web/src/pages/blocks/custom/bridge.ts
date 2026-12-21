@@ -15,11 +15,14 @@ import {
   FIT_LEAST,
   FIT_MOST,
   FIT_SETTLES_MS,
+  METRIC_LOOKUPS_MOST,
   offersChoice,
   type DrawingStream,
   type DrawnChoices,
   type FrameFigures,
+  type MetricLookup,
 } from "../drawn-marks";
+import { validMetricName } from "./metric-figures";
 
 export { pageOpener };
 export type { DrawnChoices, Offered } from "../drawn-marks";
@@ -221,6 +224,11 @@ export function blockPlugin(
     pending?: boolean;
     /** What `mb.format` and `mb.meaning` read, and the source that writes a number by it. */
     figures?: FrameFigures & { writer: string };
+    /**
+     * Looks a metric up by name, as the reader, for a block that queries its
+     * own datasets. Absent, `mb.metric` answers only the names the block gave.
+     */
+    lookup?: MetricLookup;
   } = {},
 ): Plugin {
   const { records = [], offered = [] } = reads;
@@ -233,7 +241,9 @@ export function blockPlugin(
     stream,
     pending = false,
     figures,
+    lookup,
   } = drawn;
+  let looked = 0;
   // A press that counts is the reader's latest, in this drawing.
   const drawing = {};
   const pressed = () =>
@@ -256,6 +266,7 @@ export function blockPlugin(
   const names = JSON.stringify({
     formats: figures?.formats ?? {},
     meanings: figures?.meanings ?? {},
+    metrics: figures?.metrics ?? {},
   }).replaceAll("<", "\\u003c");
   const arrived = pastArrival();
   return {
@@ -352,6 +363,25 @@ export function blockPlugin(
             const refused = choose(request.name, request.value);
             if (refused !== undefined) throw forbidden(refused);
             return true;
+          },
+        },
+        // What a metric is: read, not a choice, so no press is needed. Only a
+        // name the reader may see, of a dataset the block lists, answers.
+        metric: {
+          frame: true,
+          handler: async (request: unknown) => {
+            if (!record(request) || !validMetricName(request.name))
+              throw forbidden("A metric is asked for by its name");
+            if (lookup === undefined) return null;
+            if (looked >= METRIC_LOOKUPS_MOST)
+              throw forbidden(
+                `A drawing may look up at most ${String(METRIC_LOOKUPS_MOST)} names`,
+              );
+            looked += 1;
+            const found = await lookup(request.name);
+            return found === undefined
+              ? null
+              : { ...found.figure, spec: found.spec };
           },
         },
         fit: {
@@ -452,10 +482,54 @@ export function blockPlugin(
       const data = ${settings};
       // Written in the frame, so hovering over marks costs no message to the host.
       const writer = ${figures?.writer ?? "(() => value => String(value))"};
-      let figures = ${names};
-      let writeNumber = writer(figures.formats);
+      // What the host gave, and what a drawing has since asked for by name; an
+      // update from the host never forgets a name that was looked up.
+      let given = ${names};
+      const learned = { formats: {}, meanings: {}, metrics: {} };
+      let figures;
+      let writeNumber;
+      const settleFigures = () => {
+        figures = {
+          formats: { ...given.formats, ...learned.formats },
+          meanings: { ...given.meanings, ...learned.meanings },
+          metrics: { ...given.metrics, ...learned.metrics },
+        };
+        writeNumber = writer(figures.formats);
+      };
+      settleFigures();
       const format = (value, name, short) => writeNumber(value, String(name), short === true || (short !== null && typeof short === "object" && short.short === true));
       const meaning = name => Object.hasOwn(figures.meanings, String(name)) ? { ...figures.meanings[String(name)] } : undefined;
+      // What a metric is: its name, first sentence, format and kind of number,
+      // as the semantic layer says, for the reader looking. Asked by name; a
+      // name the reader may not see answers undefined. After it answers,
+      // mb.format, mb.meaning and mb.tone work for the name without asking.
+      const asking = new Map();
+      const metric = name => {
+        const key = String(name);
+        if (Object.hasOwn(figures.metrics, key)) return Promise.resolve({ ...figures.metrics[key] });
+        if (!asking.has(key)) asking.set(key, context.call("block.metric", {name: key}).then(found => {
+          if (found === null || found === undefined) return undefined;
+          const { spec, ...info } = found;
+          learned.formats[key] = spec;
+          learned.meanings[key] = { name: info.name, text: info.text };
+          learned.metrics[key] = info;
+          settleFigures();
+          return info;
+        }));
+        return asking.get(key).then(info => info === undefined ? undefined : { ...info });
+      };
+      // Whether a change is better or worse, by the metric's own direction:
+      // "better", "worse" or "neither"; colour it with the theme's better and
+      // worse colours.
+      const tone = (name, change) => {
+        const key = String(name);
+        const kind = Object.hasOwn(figures.metrics, key) ? figures.metrics[key].direction : null;
+        const moved = Number(change);
+        if (!Number.isFinite(moved) || moved === 0) return "neither";
+        if (kind === "higher_is_better") return moved > 0 ? "better" : "worse";
+        if (kind === "lower_is_better") return moved < 0 ? "better" : "worse";
+        return "neither";
+      };
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -474,14 +548,14 @@ export function blockPlugin(
       context.on("data", update => {
         Object.assign(block, { data: update.data, chosen: update.chosen, choices: update.choices, pending: update.pending });
         if (update.figures !== undefined) {
-          figures = update.figures;
-          writeNumber = writer(figures.formats);
+          given = { metrics: {}, ...update.figures };
+          settleFigures();
         }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
         for (const draw of [...listeners]) void run(draw);
       });
-      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, contract: data.contract });
+      context.window.mb = Object.freeze({ actions: Object.freeze([...data.actions]), action, open, records, recordList, choose, fit, onData, format, meaning, metric, tone, contract: data.contract });
       context.provide(block);
       const apply = theme => {
         context.window.document.documentElement.style.colorScheme = theme.scheme;

@@ -1649,6 +1649,30 @@ function SplitTable({
                       : [[column.name, meaning]];
                   }),
                 ),
+                // The same worked-out columns, for mb.metric and mb.tone.
+                metrics: Object.fromEntries(
+                  declared.flatMap((column, index) => {
+                    if (column.kind !== "metric" || away.has(column.name))
+                      return [];
+                    const each = describedColumn(column, index);
+                    if (!("adds_up" in each)) return [];
+                    return [
+                      [
+                        column.name,
+                        {
+                          name: each.full_name,
+                          dataset: column.dataset ?? null,
+                          text: meaningOf(column, index)?.text ?? "",
+                          format: each.format,
+                          unit: each.unit,
+                          rollup: each.rollup,
+                          direction: each.direction,
+                          adds_up: each.adds_up,
+                        },
+                      ],
+                    ];
+                  }),
+                ),
               }}
               pending={
                 answer.isPlaceholderData || partsPending || loadingRecords

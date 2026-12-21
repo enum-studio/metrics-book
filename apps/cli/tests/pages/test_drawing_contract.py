@@ -7,7 +7,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.commands.blocks import DRAWING_CONTRACT
+from metrics_book.commands.blocks import DRAWING_CONTRACT, METRIC_FIGURES
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -85,9 +85,27 @@ def test_a_block_without_draw_lists_no_drawing() -> None:
     assert blocks()["pivot"]["drawing"] == {
         "contract": DRAWING_CONTRACT,
         "keeps_block": False,
+        "metric_figures": METRIC_FIGURES,
     }
 
 
 def test_the_contract_is_the_web_apps_version() -> None:
     source = (REPO / "apps/web/src/pages/blocks/drawn-marks.ts").read_text()
     assert re.search(rf'DRAWING_CONTRACT = "{re.escape(DRAWING_CONTRACT)}"', source)
+
+
+def test_every_drawing_is_promised_the_meaning_of_its_metrics() -> None:
+    """The fields stated are the ones the web app hands over, from its own types."""
+    every = blocks()
+    for name in ("table", "pivot", "kpi_tiles", "trend", "custom"):
+        if "drawing" in every.get(name, {}):
+            assert every[name]["drawing"]["metric_figures"] == METRIC_FIGURES
+    marks = web("apps/web/src/pages/blocks/drawn-marks.ts")
+    figure = between(marks, "export type MetricFigure = {\n", "\n};")
+    handed = set(re.findall(r"^  (\w+):", figure, re.M))
+    assert set(METRIC_FIGURES["fields"]) == handed
+    # Never the definition itself: no frame code path sends these.
+    source = web("apps/web/src/pages/blocks/custom/metric-figures.ts")
+    kept = between(source, "export function figureOfMetric(", "\n}\n")
+    for withheld in ("aql", "formula", "owner", "policy_tags"):
+        assert withheld not in kept

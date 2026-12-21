@@ -1349,6 +1349,19 @@ file and grants no read or write operation.
   in the drawing or a Tab the host heard on its own stop beside the frame, so a
   script that takes the focus gets nothing from what the reader types on the page
   (`pages/blocks/custom/choose_security_test.ts`).
+  `block.metric` hands a drawing the semantic layer's own words for a metric: its
+  name, first sentence, format, unit, rollup and direction tags, and whether groups
+  add up (`pages/blocks/custom/metric-figures.ts`). It is a read, asked by name, and
+  needs no press. A built-in block is given only the descriptors the page read
+  already holds for its own metrics, which the page read gives to this reader and
+  no other (`metric_descriptors.viewer`). A `custom` block that queries its own
+  datasets looks a name up through the catalog's own metric read, as the reader, and
+  only in a dataset the block lists: a name the reader may not see, one in an
+  unlisted dataset and one that does not exist all answer nothing, never a reason.
+  A name is checked against a plain-identifier pattern first and a drawing may ask
+  for at most 100. The formula, the AQL, the owners, the labels and the policy tags
+  are never given, so what a script learns is what the catalog shows this reader
+  beside the metric's name. Tests: `pages/blocks/custom/metric_security_test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

@@ -19,8 +19,15 @@ before: it sorts, counts and totals its own rows, gets them in no set order, and
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).
 `mb.format(value, name)` writes a number as the table does and
-`mb.meaning(name)` gives a name's governed sentence; `mb blocks list --json`
-states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
+`mb.meaning(name)` gives a name's governed sentence. In every drawn block, whatever
+its kind, `mb.metric(name)` answers what the semantic layer already says of a metric
+(`name`, `text`, `format`, `unit`, `rollup`, `direction`, `adds_up`), for the metrics the
+block names and, in a `custom` block that queries its own datasets, for any metric of
+those datasets the reader may see; a name they may not see answers `undefined`. After it,
+`mb.format`, `mb.meaning` and `mb.tone(name, change)` (better, worse or neither, from the
+metric's direction) work for that name. Never write a metric's format, unit or direction
+into a page or a script: name the metric. `mb blocks list --json` states the contract
+under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`

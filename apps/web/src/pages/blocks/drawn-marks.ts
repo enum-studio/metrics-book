@@ -53,7 +53,7 @@ export const scriptWithheld = () =>
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
  */
-export const DRAWING_CONTRACT = "1.2";
+export const DRAWING_CONTRACT = "1.3";
 
 /** The least and most height a drawing may fit itself to, in pixels. */
 export const FIT_LEAST = 160;
@@ -101,13 +101,40 @@ export type DrawnChoices = {
 export type DrawnFigures = {
   formats: Readonly<Record<string, string | null>>;
   meanings: Readonly<Record<string, { name: string; text: string }>>;
+  /** What each name is, for `mb.metric` and `mb.tone`. */
+  metrics?: Readonly<Record<string, MetricFigure>>;
+};
+
+/**
+ * What the semantic layer says of a metric, as a drawing reads it: its name
+ * and first sentence, its format, and what kind of number it is. The same
+ * fields a table column carries, for every drawn block.
+ */
+export type MetricFigure = {
+  name: string;
+  dataset: string | null;
+  text: string;
+  format: string | null;
+  unit: string | null;
+  rollup: string | null;
+  direction: string | null;
+  adds_up: boolean;
 };
 
 /** `DrawnFigures` as the frame reads it: each format parsed by the host. */
 export type FrameFigures = {
   formats: Readonly<Record<string, FormatSpec | null>>;
   meanings: DrawnFigures["meanings"];
+  metrics?: DrawnFigures["metrics"];
 };
+
+/** A metric the frame asked for by name: what it is, and its format parsed. */
+export type MetricLookup = (
+  name: string,
+) => Promise<{ figure: MetricFigure; spec: FormatSpec | null } | undefined>;
+
+/** The most names a drawing may look up: more is a loop, not a drawing. */
+export const METRIC_LOOKUPS_MOST = 100;
 
 /** What a running drawing gets when its block has a new answer or choice. */
 export type DrawingUpdate = {
