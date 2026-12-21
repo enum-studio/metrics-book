@@ -518,6 +518,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.map_dataset` | current |
 | `pages.map_heat_dataset` | current |
 | `pages.map_heat_views` | current |
+| `pages.map_mix` | current |
 | `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
@@ -1260,6 +1261,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   <field> in <dataset>` and adds the reason after a colon, and the `suggestion`
   names a form that passes. `pages.table_change` also refuses a `change` on a
   calendar balance whose metric's date is not a date of that calendar.
+- 2026-12-21: `pages.map_mix` added. `mb check` refuses a map's `mix` whose first
+  metric does not add up (`rollup:sum`), since the mix compares shares of it.
 - 2026-12-18: `pages.map_heat_dataset` and `pages.map_heat_views` added.
   `mb check` refuses a map's `heat` whose fields no one dataset holds, whose
   named dataset does not hold them, or whose metric that dataset cannot answer,

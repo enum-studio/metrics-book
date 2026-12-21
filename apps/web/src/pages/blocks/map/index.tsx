@@ -545,6 +545,7 @@ function PlainMap(
                       points={half.points}
                       view={view}
                       colour={colour}
+                      sized={answer.amount}
                       scale={scale}
                       fit={fit}
                       categories={categories}

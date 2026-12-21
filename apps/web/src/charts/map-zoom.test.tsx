@@ -94,6 +94,7 @@ it("keeps the reader's zoom and pan when clusters regroup", () => {
         points={points}
         view="clusters"
         colour="value"
+        sized
         scale={{ min: 0, max: 1 }}
         fit={fitBounds(points)}
         categories={[""]}
@@ -163,6 +164,7 @@ const points = [place("a", 5, 5), place("b", 5.5, 5.5), place("c", 25, 25)];
 const props = {
   points,
   colour: "value",
+  sized: true,
   scale: { min: 0, max: 1 },
   fit: fitBounds(points),
   categories: [""],

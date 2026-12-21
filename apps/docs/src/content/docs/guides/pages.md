@@ -533,6 +533,27 @@ Set `dataset` when several datasets hold the points and metrics. `mb check` refu
 
 ### Lay a heat under the points
 
+A map with `places` can also show what each point is made of, such as what each city buys more of than the others:
+
+```yaml
+- map:
+    points: cities.city_id
+    latitude: cities.latitude
+    longitude: cities.longitude
+    label: cities.city
+    metrics: [total_net_sales, average_order_value]
+    mix:
+      by: products.category
+      label: Buys more of
+    places:
+      - name: Copenhagen
+        bounds: { west: 12.48, south: 55.61, east: 12.66, north: 55.73 }
+```
+
+`mix.by` is a dimension of the map's dataset, and the first metric is split by it, so that metric must add up: it carries `rollup:sum`, or `mb check` refuses with `pages.map_mix`. The reader picks the label beside the metrics. Each point then takes the colour and icon of the value whose share there is furthest above its share of all points together, and shows by how much, in points. A value that is 30% of one city's sales and 20% of all cities' is `+10.0 pp` there. Shares compare a small city and a large one alike, where a map of totals would only show which is bigger. An open point lists every value with its share and a bar to the right or left of all points together.
+
+The mix is one query of its own, read after the map has opened and up to 10,000 rows (2,000 in the public demo), so it does not slow the page down. It has no comparison period. The map without stored streets, Markdown, `get_page` and the exports leave it out.
+
 A map can show where one thing gathers and where another stands: where customers live as heat, and the stores as points on top. Add `heat:` with its own places and one metric:
 
 ```yaml

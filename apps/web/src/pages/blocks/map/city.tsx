@@ -30,8 +30,6 @@ import {
 } from "react";
 import { changeArrow, verdict, type Direction } from "../../../charts/change";
 import type { CityMapHandle, Padding } from "../../../charts/city/map";
-import { ICON_PATHS } from "../../../charts/city/icons";
-import { categoryIcon } from "../../../charts/city/kinds";
 import type { MapTiles } from "../../../charts/city/tiles";
 import {
   fitBounds,
@@ -48,6 +46,7 @@ import type { Meaning } from "../../../shell/explained";
 import { Loading } from "../../../shell/states";
 import { Presenting } from "../../preview-context";
 import { MetricSelect } from "../metric-select";
+import { CategoryIcon, tint } from "./category";
 import { Photo, type Photos } from "./photo";
 import { useFullScreen } from "./full-screen";
 import { Range, type Limit } from "./range";
@@ -81,38 +80,6 @@ function rankPoints(points: readonly MapPoint[], lowest: boolean) {
 const LISTED = 40;
 /** A print holds this many, each on two lines. */
 const PRINTED = 7;
-
-/** A category's pictogram in the line style of the app's icons. */
-export function CategoryIcon({
-  category,
-  size = 16,
-}: {
-  category: string | null;
-  size?: number;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {ICON_PATHS[categoryIcon(category)].map((path) => (
-        <path key={path} d={path} />
-      ))}
-    </svg>
-  );
-}
-
-/** Gives an element its category's colour; a `style` attribute would need the CSP's leave. */
-const tint = (colour: string | undefined) => (element: HTMLElement | null) => {
-  element?.style.setProperty("--kind", colour ?? "var(--mb-accent)");
-};
 
 /** A point's change on the comparison period, coloured by whether that is better. */
 export type PointChange = {
@@ -187,6 +154,8 @@ export type CityProps = {
   /** Places drawn as heat under the points, and its switch; null when the map has none. */
   heat?: CityHeat | null;
   actions: ReactNode;
+  /** What a point is made of, drawn above its page; null when the map has no mix. */
+  mix?: ((point: MapPoint) => ReactNode) | null;
   /** The page a point opens, drawn in the panel; null when points open nothing. */
   page: ((point: MapPoint) => ReactNode) | null;
   /** Drawn for a print or a preview, where nothing can be pressed. */
@@ -221,6 +190,7 @@ export function City({
   notes,
   heat = null,
   actions,
+  mix = null,
   page,
   still,
   onUnable,
@@ -915,6 +885,7 @@ export function City({
                   changeOf(open),
                 )}
               </p>
+              {mix?.(open)}
               {page?.(open)}
             </div>
           </>

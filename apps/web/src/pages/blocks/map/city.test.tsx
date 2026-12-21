@@ -17,6 +17,7 @@ import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { City, type CityProps } from "./city";
 import { mapQuery, type MapAnswer } from "./data";
 import MapBlock from "./index";
+import { mixesOf, mixQuery, placeOf, type MixAnswer } from "./mix";
 import { streetsQuery } from "./streets";
 
 // MapLibre needs WebGL, so the street map is a stand-in that keeps what the
@@ -129,6 +130,7 @@ const answer = (points: MapPoint[], extra: Partial<MapAnswer> = {}) => ({
   format: "#,##0",
   direction: "higher" as const,
   dated: true,
+  amount: true,
   csv: "/api/v1/query-results/map.csv",
   data: { columns: [], rows: [] },
   ...extra,
@@ -164,13 +166,18 @@ type Setting = {
   address?: string;
   version?: string | null;
   opens?: string;
+  mix?: MixAnswer;
   seed?: (client: QueryClient) => void;
 };
 const show = async (
   points: MapPoint[] = VISITED,
-  { address = "", version = STREETS.version, opens, seed }: Setting = {},
+  { address = "", version = STREETS.version, opens, mix, seed }: Setting = {},
 ) => {
-  const inputs = { ...INPUTS, ...(opens === undefined ? {} : { opens }) };
+  const inputs = {
+    ...INPUTS,
+    ...(opens === undefined ? {} : { opens }),
+    ...(mix === undefined ? {} : { mix: MIX }),
+  };
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
@@ -202,6 +209,11 @@ const show = async (
       ),
     );
     put(RATING, "comparison", answer([], rating));
+    if (mix !== undefined)
+      client.setQueryData(
+        mixQuery(VISITS, inputs, FILTERS, null).queryKey,
+        mix,
+      );
     seed?.(client);
   });
   // The first test waits for the map's own code to load.
@@ -518,6 +530,58 @@ it("leaves out a metric the reader may not see, and opens on the next", async ()
   await show(VISITED, { seed: withhold(VISITS) });
   expect(sorts()).toEqual(["Store rating"]);
   expect(cards()[0]).toContain("4.0");
+});
+
+const MIX = { by: "products.category", label: "Buys more of" };
+const mixed = (masked = false): MixAnswer => ({
+  mixes: mixesOf(
+    VISITED.flatMap((point) => [
+      {
+        place: placeOf(point),
+        part: "shoes",
+        value: point.key === "1" ? 9 : 2,
+      },
+      { place: placeOf(point), part: "apparel", value: 5 },
+    ]),
+  ),
+  parts: ["apparel", "shoes"],
+  capped: false,
+  masked,
+  csv: null,
+  data: { columns: [], rows: [] },
+});
+
+it("shows what each place has more of, and every part's difference in an open one", async () => {
+  await show(VISITED, { mix: mixed() });
+  await press("Buys more of");
+  expect(map.last?.points.map(({ key, category }) => [key, category])).toEqual([
+    ["1", "shoes"],
+    ["2", "apparel"],
+    ["3", "apparel"],
+    ["4", "apparel"],
+  ]);
+  expect([...(map.last?.categories.keys() ?? [])]).toEqual([
+    "apparel",
+    "shoes",
+  ]);
+  expect(cards()[0]).toContain("+");
+  // The comparison belongs to the metrics, not to what stands out.
+  expect(cards()[0]).not.toContain("%");
+  await act(async () => {
+    const [first] = map.last?.points ?? [];
+    if (first !== undefined) map.last?.onOpen(first);
+    await Promise.resolve();
+  });
+  await settle();
+  const rows = [...document.querySelectorAll(".city-mix li")];
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.textContent).toMatch(/Shoes.*\+\d/u);
+  expect(rows[1]?.textContent).toMatch(/Apparel.*-\d/u);
+});
+
+it("offers no mix to a reader who sees its parts masked", async () => {
+  await show(VISITED, { mix: mixed(true) });
+  expect(document.body.textContent).not.toContain("Buys more of");
 });
 
 it("goes back to the metric before when the chosen one is refused", async () => {

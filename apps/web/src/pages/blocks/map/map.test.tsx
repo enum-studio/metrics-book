@@ -112,6 +112,7 @@ const answer = (
   format: "#,##0",
   direction: null,
   dated: true,
+  amount: true,
   csv: "/api/v1/query-results/map.csv",
   data: { columns: [], rows: [] },
   ...extra,

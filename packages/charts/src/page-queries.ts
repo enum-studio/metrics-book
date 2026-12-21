@@ -2187,6 +2187,44 @@ export function mapQuery(
 }
 
 /**
+ * What a map's points are made of (`mix`): the dimension that splits its first
+ * metric, and what the choice is called. Null when it names none.
+ */
+export function mapMixOf(
+  inputs: Readonly<Record<string, unknown>>,
+): { by: string; label: string } | null {
+  const mix = inputs.mix;
+  if (typeof mix !== "object" || mix === null || Array.isArray(mix))
+    return null;
+  const { by, label } = mix as Record<string, unknown>;
+  // It reaches AQL, so it is a plain `model.field`, as the catalog writes it.
+  if (typeof by !== "string" || !FIGURE_FIELD.test(by)) return null;
+  return { by, label: typeof label === "string" ? label : "Stands out for" };
+}
+
+/** The most rows a map's mix reads: a point and a value of the split each. */
+export const MAP_MIX_ROWS = 10_000;
+
+/**
+ * A map's mix: the points' query split once more, by the mix's dimension, so
+ * each point's parts can be set against those of all points together.
+ */
+export function mapMixQuery(
+  inputs: Readonly<Record<string, unknown>>,
+  metric: string,
+  options: { date: string | null; range: Range; anonymous?: boolean },
+): (NonNullable<ReturnType<typeof mapQuery>> & { by: string }) | null {
+  const mix = mapMixOf(inputs);
+  if (mix === null) return null;
+  // The split takes the category's place in the query, and its name in the answer.
+  const built = mapQuery({ ...inputs, category: mix.by }, metric, options);
+  const by = built?.fields.category;
+  if (built === null || by === undefined) return null;
+  const most = options.anonymous === true ? mapPointLimit(true) : MAP_MIX_ROWS;
+  return { ...built, by, limit: most + 1 };
+}
+
+/**
  * A map's photos: each point's key beside its `image` dimension, in the map's
  * own dataset. The caller narrows it to the points its list shows, so a photo
  * is read only once someone looks at it. Null when the block names no image.

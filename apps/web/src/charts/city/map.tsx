@@ -48,7 +48,13 @@ import {
   type PointData,
   type Side,
 } from "./points";
-import { loadTile, TILE_SCHEME, tileUrl, type MapTiles } from "./tiles";
+import {
+  closeUp,
+  loadTile,
+  TILE_SCHEME,
+  tileUrl,
+  type MapTiles,
+} from "./tiles";
 
 setWorkerUrl(workerUrl);
 
@@ -575,12 +581,12 @@ export default function CityMap({
       reveal: (point) => {
         map?.easeTo({
           center: [point.longitude, point.latitude],
-          zoom: Math.max(14.5, map.getZoom()),
+          zoom: Math.max(closeUp(point, points, tiles.areas), map.getZoom()),
           duration: 700,
         });
       },
     }),
-    [map],
+    [map, points, tiles.areas],
   );
 
   return (

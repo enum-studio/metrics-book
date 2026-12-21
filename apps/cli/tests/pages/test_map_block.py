@@ -285,6 +285,52 @@ def test_the_format_refuses_places_outside_it(
         load_pages(page_project)
 
 
+def test_map_mix_splits_an_additive_first_metric_by_a_dimension_of_its_dataset(
+    page_project: Path,
+) -> None:
+    (page_project / "semantic/models/shops.aml").write_text(
+        "Model shops { dimension shop_id { type: 'text' } "
+        "dimension latitude { type: 'number' } "
+        "dimension longitude { type: 'number' } "
+        "dimension category { type: 'text' } }\n"
+        "Dataset shop_sales { models: [shops] "
+        "@tag('domain:sales.shops') @tag('rollup:sum') "
+        "metric shop_net_sales { type: 'number' } "
+        "@tag('domain:sales.shops') @tag('rollup:ratio') "
+        "metric shop_basket { type: 'number' } }"
+    )
+    shops: dict[str, object] = {
+        "points": "shops.shop_id",
+        "latitude": "shops.latitude",
+        "longitude": "shops.longitude",
+        "metrics": ["shop_net_sales", "shop_basket"],
+        "places": [LISBON],
+        "mix": {"by": "shops.category", "label": "Sells more of"},
+    }
+    write_map(page_project, shops)
+    load_pages(page_project)
+    assert findings(page_project) == []
+
+    write_map(page_project, {**shops, "mix": {"by": "shops.categories"}})
+    [problem] = findings(page_project, "pages.unknown_dimension")
+    assert problem.field.endswith(".map.mix.by")
+    assert problem.suggestion == "shops.category"
+
+    # A dimension of another dataset cannot split this one's metric.
+    write_map(page_project, {**shops, "mix": {"by": "partners.country"}})
+    assert findings(page_project, "pages.unknown_dimension") != []
+
+    write_map(page_project, {**shops, "metrics": ["shop_basket", "shop_net_sales"]})
+    [problem] = findings(page_project, "pages.map_mix")
+    assert problem.field.endswith(".map.metrics[0]")
+    assert problem.value == "shop_basket"
+
+    # The points take their mix's colour on the street map alone.
+    write_map(page_project, {k: v for k, v in shops.items() if k != "places"})
+    with pytest.raises(ProjectError, match="places"):
+        load_pages(page_project)
+
+
 def place(name: str, west: float, south: float, side: float) -> dict[str, Any]:
     bounds = {"west": west, "south": south, "east": west + side, "north": south + side}
     return {"name": name, "bounds": bounds}

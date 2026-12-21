@@ -1652,6 +1652,28 @@
             ]
           ]
         },
+        "mix": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+              "description": "The dimension each point is split by, model.field, such as a product category. Its model is in the map's dataset.",
+              "examples": ["products.category"]
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "default": "Stands out for",
+              "description": "What the choice is called beside the metrics."
+            }
+          },
+          "required": ["by"],
+          "description": "What each point has more of than all points together, on a map with places: the first metric split by a dimension. The reader picks it beside the metrics; each point then takes the colour and icon of the value whose share is furthest above its share of all points, and an open point shows every value's difference. The first metric adds up (rollup:sum).",
+          "examples": [{ "by": "products.category", "label": "Buys more of" }]
+        },
         "opens": {
           "enum": ["everywhere"],
           "description": "Open a map with places on all its points instead of the first place. The reader still picks a place."
@@ -1671,7 +1693,7 @@
         }
       },
       "required": ["points", "latitude", "longitude", "metrics"],
-      "dependentRequired": { "opens": ["places"] },
+      "dependentRequired": { "opens": ["places"], "mix": ["places"] },
       "description": "Points on a world basemap, sized and coloured by a governed metric under the page filters, with the points in view listed beside it. The basemap is Natural Earth's countries at 1:50m, bundled with the app: no street-level detail.",
       "examples": [
         {

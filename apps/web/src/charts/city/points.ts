@@ -4,7 +4,14 @@ import type {
   GeoJSONSourceSpecification,
   LayerSpecification,
 } from "maplibre-gl";
-import { numeric, pointId, type Bounds, type MapPoint } from "../map-layout";
+import {
+  numeric,
+  pointId,
+  rampStep,
+  type Bounds,
+  type MapPoint,
+  valueRange,
+} from "../map-layout";
 import { textFont } from "./basemap";
 import {
   BLACK,
@@ -60,10 +67,27 @@ export type Looks = {
   numberFont: string;
 };
 
-const colourOf = (point: MapPoint, looks: Looks) =>
-  (point.category === null
-    ? undefined
-    : looks.categories.get(point.category)) ?? looks.roles.accent;
+/**
+ * A point's colour: its category's, or how high its value is on a map that
+ * has no categories. The ramp's faintest steps are left out: they are the
+ * colour of the land.
+ */
+const colourOf = (
+  point: MapPoint,
+  looks: Looks,
+  range: ReturnType<typeof valueRange>,
+) => {
+  const { categories, roles } = looks;
+  if (categories.size > 0)
+    return (
+      (point.category === null ? undefined : categories.get(point.category)) ??
+      roles.accent
+    );
+  const shades = roles.sequential.slice(2);
+  const step =
+    range === null ? null : rampStep(point.value, range, shades.length);
+  return (step === null ? undefined : shades[step]) ?? roles.accent;
+};
 
 /** The points in the list's order: highest first, or lowest. */
 const ranked = (points: readonly MapPoint[], lowest: boolean) => {
@@ -153,11 +177,12 @@ export function pointFeatures(
 ): PointData {
   const { roles } = looks;
   const largest = largestOf(points);
+  const range = valueRange(points);
   return {
     type: "FeatureCollection",
     features: ranked(points, lowest).map((point, rank) => {
       const id = pointId(point);
-      const colour = colourOf(point, looks);
+      const colour = colourOf(point, looks, range);
       const icon = categoryIcon(point.category);
       const ink = inkOn(colour);
       const text = point.value === null ? "" : looks.text(point.value);

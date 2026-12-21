@@ -649,6 +649,7 @@ it("gives a drawn map its first metric's points and, when it compares, the compa
     format: null,
     direction: null,
     dated: true,
+    amount: true,
     csv: null,
     data: { columns: [], rows: [] },
   });

@@ -26,6 +26,14 @@ Every signed-in reader can read the bounds and district names of all listed plac
 `get_page` give the map's top 50 points by its first metric as a table, with a link to the CSV of
 every point read when the page allows CSV.
 
+A map with `places` can show what each point is made of. `mix: {by: products.category, label: Buys more of}`
+adds a choice beside the metrics: the first metric split by that dimension of the map's dataset. Each point takes
+the colour and icon of the value whose share there is furthest above its share of all points together, and an open
+point shows every value's difference in points, so a small city and a large one compare alike. A shop sees which
+city buys more shoes than the others, whatever its size. The first metric adds up (`rollup:sum`), or `mb check`
+refuses with `pages.map_mix`. It is one more query, read after the map has opened, up to 10,000 rows, 2,000 in the
+public demo. The map without stored streets, Markdown, `get_page` and exports leave it out.
+
 A `map` may lay a heat of other places under its points: customers as heat and
 stores as points, say. `heat:` names its own `points`, `latitude`, `longitude`,
 an optional `label` and one `metric`, all from one dataset, which may differ from

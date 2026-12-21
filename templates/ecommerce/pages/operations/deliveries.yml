@@ -1,6 +1,6 @@
 # template: ecommerce@1
-page: Delivery map
-subtitle: See where orders arrive late, and open a city to find them.
+page: Deliveries
+subtitle: See which cities get their orders late, and open one to find them.
 about:
   - question: Where do we break our delivery promise?
     decision: Which city to raise with the carrier, or promise a later day.
@@ -18,18 +18,8 @@ sections:
             - median_time_to_ship_in_hours
             - median_time_to_deliver_in_days
   - title: Deliveries by city
-    hint: A bigger dot has a larger share of late orders. The table starts with the worst city. Open a city to see its orders.
+    hint: The city with the largest share of late orders comes first. Open a city to see its orders.
     blocks:
-      - map:
-          points: dim_orders_base__shipping_cities.city
-          latitude: dim_orders_base__shipping_cities.latitude
-          longitude: dim_orders_base__shipping_cities.longitude
-          label: dim_orders_base__shipping_cities.shipping_city
-          metrics:
-            - late_delivery_rate
-            - failed_delivery_rate
-            - median_time_to_deliver_in_days
-          link: operations/city/[city]
       - table:
           rows: dim_orders_base__shipping_cities.city
           label: dim_orders_base__shipping_cities.shipping_city

@@ -4,7 +4,11 @@ import {
   pointsText,
   relativeChange,
 } from "@metrics-book/charts";
-import { mapMetricPlanned, partNames } from "@metrics-book/charts/page-queries";
+import {
+  mapMetricPlanned,
+  mapMixOf,
+  partNames,
+} from "@metrics-book/charts/page-queries";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Suspense,
@@ -29,6 +33,7 @@ import { brandQuery } from "../../../shell/brand";
 import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { useMeanings } from "../../meanings";
+import { usePageNameOf } from "../../value-names";
 import { partSource, useBlockRead } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import {
@@ -42,6 +47,7 @@ import { BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
 import { City, type CityProps, type PointChange } from "./city";
 import { mapPhotos, mapQuery, type MapAnswer } from "./data";
+import { MixBars, mixedPoints, mixQuery, placeOf } from "./mix";
 import { mapNotes, pointPage, valueText } from "./point";
 import { EVERYWHERE } from "./place";
 import type { Photos } from "./photo";
@@ -134,7 +140,11 @@ export default function CityBlock({
   const theme = useChartTheme();
   const client = useQueryClient();
   const anonymous = scope === "anonymous";
-  const compared = inputs.compare === true && filters.comparison !== null;
+  // What a place stands out for has no change of its own to show.
+  const compared =
+    inputs.compare === true &&
+    filters.comparison !== null &&
+    index < metrics.length;
   const heat = useHeatLayer({ inputs, filters, parameter, scope, anonymous });
   const period = (at: number, which: "current" | "comparison") => {
     const ref = metrics[at] ?? { dataset: "", metric: "" };
@@ -154,30 +164,67 @@ export default function CityBlock({
       descriptor !== null &&
       !(planned && read === null) &&
       (which === "current"
-        ? at === index || filtering
+        ? at === index || filtering || (at === 0 && index === metrics.length)
         : at === index && compared);
     return on ? query : { ...query, enabled: false };
   };
-  const answers = useQueries({
+  const mix = useMemo(() => mapMixOf(inputs), [inputs]);
+  // The mix is the last choice of the picker: the first metric's points,
+  // coloured by what each has more of than all of them together.
+  const mixAt = mix === null ? -1 : metrics.length;
+  const single = useQueries({
     queries: metrics.map((_, at) => period(at, "current")),
   });
+  const first = single[0];
+  const mixOptions = mixQuery(
+    metrics[0] ?? { dataset: "", metric: "" },
+    inputs,
+    filters,
+    parameter,
+    descriptors[0] ?? undefined,
+    anonymous,
+  );
+  const mixRead = useQuery({
+    ...mixOptions,
+    // It waits for the map itself, which opens without it.
+    enabled: mix !== null && descriptors[0] !== null && first?.data != null,
+  });
+  const mixed = useMemo<MapAnswer | undefined>(
+    () =>
+      mix === null || first?.data === undefined || mixRead.data === undefined
+        ? undefined
+        : {
+            ...first.data,
+            points: mixedPoints(first.data.points, mixRead.data.mixes, pointId),
+            capped: first.data.capped || mixRead.data.capped,
+            label: mix.label,
+            csv: mixRead.data.csv,
+            data: mixRead.data.data,
+          },
+    [mix, first?.data, mixRead.data],
+  );
+  const answers = [
+    ...single,
+    ...(mix === null
+      ? []
+      : [{ data: mixed, error: first?.error ?? mixRead.error }]),
+  ];
   const comparison = useQuery(period(index, "comparison"));
   const current = answers[index];
+  const latest = current?.data;
   const before = compared ? comparison.data : undefined;
   const ready =
-    current?.data !== undefined &&
-    (!compared || !current.data.dated || before !== undefined);
+    latest !== undefined &&
+    (!compared || !latest.dated || before !== undefined);
   // The map stays up while another metric or period is read, showing the last
   // answer whole: its name, its numbers and its changes belong together.
   type Shown = { index: number; now: MapAnswer; before?: MapAnswer };
   const [held, setHeld] = useState<Shown>();
   if (
     ready &&
-    (held?.now !== current.data ||
-      held.before !== before ||
-      held.index !== index)
+    (held?.now !== latest || held.before !== before || held.index !== index)
   )
-    setHeld({ index, now: current.data, ...(before && { before }) });
+    setHeld({ index, now: latest, ...(before && { before }) });
 
   // A metric this reader may not see leaves the picker and the filters, for as
   // long as the block is open: who may see it does not change with a filter.
@@ -187,6 +234,7 @@ export default function CityBlock({
   const refused = answers.map(
     ({ error }, at) =>
       unseen[at] === true ||
+      (at === mixAt && mixRead.data?.masked === true) ||
       (error instanceof ApiError && error.status === 403),
   );
   if (refused.some((is, at) => is && unseen[at] !== true)) setUnseen(refused);
@@ -218,7 +266,22 @@ export default function CityBlock({
     typeof inputs.image === "string" && !still,
     photosOf,
   );
-  const points = useNamedPoints(held?.now.points, inputs);
+  const drawsMix = mix !== null && held?.index === mixAt;
+  const named = useMemo(
+    () => (drawsMix ? { ...inputs, category: mix.by } : inputs),
+    [drawsMix, inputs, mix],
+  );
+  const points = useNamedPoints(held?.now.points, named);
+  const nameOf = usePageNameOf();
+  const kinds = useMemo(
+    () =>
+      categoryColours(
+        mixRead.data?.parts ?? [],
+        theme.categorical,
+        theme.roles.previous,
+      ),
+    [mixRead.data, theme],
+  );
   const categories = useMemo(
     () =>
       categoryColours(
@@ -256,12 +319,22 @@ export default function CityBlock({
   const values = answers.map(({ data }, at) => data ?? kept[at]);
   const failed = answers.map(({ error }) => error != null);
   const said = useMemo(
-    () =>
-      metrics.map((ref, at) => {
+    () => {
+      const read = (at: number) => {
         const data = values[at];
         return {
           value: String(at),
-          name: ref.heading ?? data?.label ?? readable(ref.metric),
+          values:
+            data &&
+            new Map(data.points.map((point) => [pointId(point), point.value])),
+          capped: data?.capped ?? false,
+          failed: failed[at] ?? false,
+        };
+      };
+      return [
+        ...metrics.map((ref, at) => ({
+          ...read(at),
+          name: ref.heading ?? values[at]?.label ?? readable(ref.metric),
           meaning: meanings.metric(
             ref.dataset,
             ref.metric,
@@ -270,16 +343,28 @@ export default function CityBlock({
           text: (value: MapPoint["value"]) =>
             brand === undefined
               ? String(value ?? "")
-              : valueText(value, data?.format ?? null, brand),
-          values:
-            data &&
-            new Map(data.points.map((point) => [pointId(point), point.value])),
-          capped: data?.capped ?? false,
-          failed: failed[at] ?? false,
-        };
-      }),
+              : valueText(value, values[at]?.format ?? null, brand),
+        })),
+        ...(mix === null
+          ? []
+          : [
+              {
+                ...read(mixAt),
+                name: mix.label,
+                meaning: {
+                  name: mix.label,
+                  text: "What each place has more of than all places together, and how much bigger its share is there.",
+                },
+                text: (value: MapPoint["value"]) =>
+                  !numeric(value) || brand === undefined
+                    ? "No value"
+                    : pointsText(value, "0%", brand),
+              },
+            ]),
+      ];
+    },
     // Each answer is its own object until it is read again.
-    [metrics, meanings, brand, ...values, ...failed],
+    [metrics, mix, mixAt, meanings, brand, ...values, ...failed],
   );
 
   const withheld = refused.join();
@@ -319,7 +404,7 @@ export default function CityBlock({
       onPlace={onPlace}
       points={points}
       capped={held.now.capped}
-      categories={categories}
+      categories={drawsMix ? kinds : categories}
       metrics={shown}
       chosen={String(index)}
       drawn={String(held.index)}
@@ -330,6 +415,23 @@ export default function CityBlock({
       onFilters={() => {
         setFiltering(true);
       }}
+      mix={
+        mix === null || mixRead.data === undefined || refused[mixAt] === true
+          ? null
+          : (point) => {
+              const parts = mixRead.data.mixes.get(placeOf(point));
+              return (
+                parts !== undefined && (
+                  <MixBars
+                    parts={parts}
+                    nameOf={(name) => nameOf(name, mix.by)}
+                    colours={kinds}
+                    brand={brand}
+                  />
+                )
+              );
+            }
+      }
       changeOf={(point) => changes.get(pointId(point)) ?? null}
       views={views}
       photos={photos}

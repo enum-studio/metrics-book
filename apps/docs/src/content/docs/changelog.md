@@ -18,8 +18,21 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The sample shop's tile names show plainly, without a dotted underline: its look sets
   `label: plain` under `components.kpi_tiles`.
 
+**Added**
+
+- A `map` with `places` can show what each point is made of: `mix: {by: products.category, label: Buys more of}`
+  colours each city by the category it buys more of than the others, and an open city shows every
+  category's difference. `mb check` refuses a first metric that does not add up with `pages.map_mix`.
+- The sample shop has a page `Where we sell`: a street map of its cities by net sales, average order
+  value and orders, with what each city buys more of.
+
 **Changed**
 
+- A street map without a `category` shades its points by the metric, darker for more. A point that is
+  a whole city opens as far out as a city reads, and no point closer than the streets the map holds.
+- The plain map, drawn without stored streets, has smaller points with the highest named, hairline
+  borders and land in its right proportions. A rate's points are all one size, coloured by the rate.
+- The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
 - A table's change column now has its heading over its values, aligned the same way, and
   reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
   its own metric. A screen reader and a hover still hear the whole name, as do the CSV,

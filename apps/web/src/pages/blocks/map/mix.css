@@ -1,0 +1,69 @@
+/* What a place is made of, beside all places: more of it to the right, less to the left. */
+.city-mix {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+.city-mix h4 {
+  margin-block-end: var(--space-2);
+  color: var(--mb-ink-muted);
+  font-size: 13px;
+}
+.city-mix li {
+  display: grid;
+  height: 32px;
+  align-items: center;
+  column-gap: var(--space-2);
+  grid-template-columns: 20px minmax(0, 9.5rem) minmax(0, 1fr) 4.25rem;
+  font-size: 14px;
+}
+.city-mix-icon {
+  display: grid;
+  place-items: center;
+  color: var(--kind);
+}
+.city-mix-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.city-mix-name small {
+  color: var(--mb-ink-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.city-mix-bar {
+  position: relative;
+  height: 100%;
+}
+.city-mix-bar::before {
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  background: var(--mb-border);
+  content: "";
+  inset-block: 0;
+}
+.city-mix-bar::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--reach);
+  height: 12px;
+  background: var(--kind);
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+  content: "";
+  translate: 0 -50%;
+}
+.city-mix li[data-less] .city-mix-bar::after {
+  right: 50%;
+  left: auto;
+  border-radius: 0;
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+  opacity: 0.4;
+}
+.city-mix-by {
+  color: var(--mb-ink-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
