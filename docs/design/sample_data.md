@@ -32,13 +32,41 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
 ```
 
 - `end_date` is an ISO date; `None` means yesterday in UTC. The history runs
-  1,095 days up to and including `end_date`. The store opened on the first
-  day: its demand climbs from 35% of the curve to all of it over the first
-  120 days, so the last two years, the ones reports read, have a mature
-  repeat base.
+  1,095 days up to and including `end_date`. The store opened before any
+  window, so every year of it has a mature repeat base.
 - The same `(seed, scale, end_date)` yields exactly the same rows, in the same
-  order, every time. Randomness comes only from `random.Random(seed)`
-  instances; nothing reads the clock except to resolve a `None` end date.
+  order, every time. Randomness comes only from `random.Random` instances
+  seeded with the seed; nothing reads the clock except to resolve a `None` end
+  date.
+- A day's rows depend only on the seed, the scale and that date. Each area
+  (orders, shipping, returns, spend, sessions and so on) draws from a
+  generator seeded with the seed, the area and the day, and ids come from the
+  date and the number within the day. Every pattern sits at a calendar date
+  counted from a fixed anchor, Monday 2 January 2023. A month's kept returns
+  (below) depend on its calendar month alone: they read every order of each
+  month the window touches. State that crosses days
+  looks back a bounded number of days, so where the window starts changes no
+  row of a day inside it: a returning customer comes from a cohort day up to
+  two years back, whose size depends on that day alone, and stock starts at
+  each variant's count, every two years, before the window. One count still
+  moves with the window's start: the marts call a customer new on their first
+  order inside the window, so a customer whose first order has left it counts
+  as new at their next one. That next order comes within 120 days of the
+  window's start, so new-customer counts by day can differ between runs only
+  in the window's first 120 days. Restocks are planned
+  from the sales of the weeks ahead, so the generator makes orders for 56
+  days after `end_date` that it never writes.
+- What "closed" means. Totals by event date (orders placed, refunds paid,
+  spend, sessions, stock) are equal on every day two runs both cover; refunds,
+  returns and complaints belong to orders inside the window, so in a window's
+  first 120 days they lose those of orders that have left it. Order-date
+  totals stop changing 120 days after the order: every later event of an
+  order (shipping, delivery, a complaint, a return, a refund) falls within 120
+  days of it, and a run shows each once its end date reaches it. An order on
+  1 March refunded on 20 April: 1 March's net sales change on 20 April, and
+  from 29 June on they never change again.
+  `tests/test_sample_ecommerce_closed_days.py` proves both on runs a day and
+  a month apart.
 - Each resource yields its rows in pages and can be read once. Once dlt has
   extracted a table, nothing holds its rows, so they are not in memory
   through normalize and load (`docs/decisions/runner.md`, "The load child's
@@ -48,11 +76,19 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
   stock that serves them: the units on hand and received follow the sales, so
   stock reads the same at any scale (patterns below). Products, variants,
   campaigns, the session grid, the budget and the rates stay the same size. A small run
-  stocks fewer variants and warehouses: a variant is on the shelf from a few
-  weeks before its first sale, and one never bought is never stocked.
+  stocks fewer variants and warehouses: a warehouse carries a variant it
+  expects to sell at least 1.2 units of a year at the run's scale, from its
+  product's launch, and sells none it does not carry.
+- `scale` is above 0 and at most 10; `source()` refuses any other. An order's
+  number is its day and a four-digit number within the day, and the busiest
+  day holds about 370 orders at scale 1.
+- The catalog is fixed: products launch from 2 January 2023 to 30 June 2026
+  and are discontinued up to 30 September 2026. A window that ends later shows
+  no newer launches or discontinuations, so it holds fewer launches than the
+  default one; its closed days hold all the same.
 - No network access, no secrets.
-- Every resource is `write_disposition="replace"`, since every run
-  regenerates the whole history, with the primary key below and column
+- Every resource is `write_disposition="replace"`, since every run makes
+  the whole window again and its first day moves, with the primary key below and column
   hints for every money column (`decimal`, precision 18, scale 4), every
   exchange rate (`decimal`, precision 18, scale 6), every
   timestamp (`timestamp`, UTC) and every date (`date`).
@@ -64,18 +100,18 @@ def source(seed: int = 42, scale: float = 1.0, end_date: str | None = None) -> I
 
 | Resource | Rows, roughly |
 |---|---|
-| customers | 27,000 |
+| customers | 27,700 |
 | products | 400 |
-| variants | 2,400 |
-| orders | 85,000 |
-| order_lines | 210,000 |
-| refunds | 10,700 |
-| returns | 17,000 |
-| fulfillments | 72,000 |
+| variants | 2,300 |
+| orders | 84,000 |
+| order_lines | 209,000 |
+| refunds | 10,500 |
+| returns | 16,700 |
+| fulfillments | 71,400 |
 | ad_spend | 21,900 |
 | web_sessions | 23,000 |
-| inventory_snapshots | 358,000 |
-| stock_receipts | 9,400 |
+| inventory_snapshots | 341,000 |
+| stock_receipts | 9,600 |
 | complaints | 1,800 |
 | store_visits | 3,285 |
 | budget | 120 |
@@ -93,10 +129,10 @@ Primary key `customer_id`.
 
 | Column | Type | Meaning |
 |---|---|---|
-| customer_id | text | `cus_000001` |
+| customer_id | text | `cus_` and the day of the first order with its number that day, such as `cus_202611030057`; the four staff accounts that place test orders are `cus_000001` to `cus_000004` |
 | created_at | timestamp | when the customer record was created (at the first order, or at a newsletter sign-up before it) |
 | updated_at | timestamp | |
-| email | text | `customer_<n>@example.com`, with `<n>` the customer number as an integer; invented, one per customer |
+| email | text | `customer_<n>@example.com`, with `<n>` the digits of the customer id as an integer; invented, one per customer |
 | country_code | text | `DK`, `SE`, `DE`, `NL` |
 | accepts_marketing | bool | |
 
@@ -139,8 +175,8 @@ column on the order (the source sets `max_table_nesting=0`); staging unnests it.
 
 | Column | Type | Meaning |
 |---|---|---|
-| order_id | text | `ord_0000001` |
-| order_number | bigint | sequential, from 1001 |
+| order_id | text | `ord_` and the order number |
+| order_number | bigint | the day as `yyyymmdd` and the order's number that day, such as `202611030057`; rising with time |
 | customer_id | text | null on every marketplace order (the marketplace owns the buyer) and on about 40% of store orders (paid without a receipt email or loyalty card) |
 | created_at | timestamp | when the order was placed |
 | updated_at | timestamp | |
@@ -173,7 +209,7 @@ Primary key `order_line_id`.
 
 | Column | Type | Meaning |
 |---|---|---|
-| order_line_id | text | `oli_00000001` |
+| order_line_id | text | `oli_`, the order number and the line's number on it |
 | order_id | text | |
 | product_id | text | |
 | variant_id | text | |
@@ -334,7 +370,7 @@ Primary key `(month_start_date, metric)`. The shop's monthly plan for whole
 calendar years: every month from 1 January of the year before `end_date`'s
 year to 31 December of `end_date`'s year (2025 and 2026 for the default end
 date). Each value is the same month a year earlier times 1.12, within 3% of
-that, new customers too: a year before the plan the store is past its launch.
+that, new customers too.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -352,8 +388,9 @@ the month's `ad_spend`.
 Primary key `(date, currency)`. The exchange rates a central bank publishes
 against the euro: one row per weekday and currency, none at weekends, from a
 week before the first day of the history to `end_date`, so the first day has
-a rate even when it is a weekend. Each rate is a random walk from the one
-before; the Danish krone, pegged to the euro, barely moves. The shop sells in
+a rate even when it is a weekend. Each rate is a smooth drift of the date plus
+that day's own noise, so a day's rate is the same in every run; the Danish
+krone, pegged to the euro, barely moves. The shop sells in
 EUR only, so no amount in the sample is converted with them; they feed the
 conversion rate base package. Same size at every scale.
 
@@ -366,8 +403,13 @@ conversion rate base package. Same size at every scale.
 
 ## Patterns to find
 
-Dates are relative to `end_date` (day 0) so the patterns stay in the
-history whatever the run date. Each has a test that finds it.
+Patterns sit at calendar dates, so a day reads the same in every run.
+Seasonal ones repeat every year, so the last twelve months always show each;
+structural ones happen once. A structural change shows while the 1,095-day
+window still holds the day before it: the footwear price rise of 1 March 2025
+shows up to an end date of 27 February 2028, while 28 February 2025 is in the
+window, and Meta's tracking change of 1 November 2025 up to one of 29 October
+2028, while 31 October 2025 is. Each has a test that finds it.
 
 - **Weekly**: online orders peak Sunday and Monday evening; store orders
   peak on Saturday.
@@ -376,18 +418,19 @@ history whatever the run date. Each has a test that finds it.
 - **Black Friday**: from the Thursday to the Monday around the Friday after
   the fourth Thursday of November, orders about 3.5 times a normal day, most
   with a percentage discount code.
-- **Price rise**: from day -425, footwear list prices are 8% higher, for
+- **Price rise**: from 1 March 2025, footwear list prices are 8% higher, for
   good.
-- **Spend shift**: from day -180, paid social's share of paid spend climbs
-  from 25% to 50%, and paid search falls with it.
-- **Returns spike**: from day -120 for 60 days, footwear returns for
+- **Spend shift**: every year from 1 June, paid social's share of paid spend
+  climbs from 25% to 50% over 90 days, and paid search falls with it; January's
+  budget sets it back to 25%.
+- **Returns spike**: every year from 1 July for 60 days, footwear returns for
   `size_too_small` double.
-- **Stock-out**: the best-selling variant has 0 units on hand for 21 days
-  from day -75, and no order lines in that window. At scale 1 that is
-  three Monday counts of 0, 21 days. At a small scale it can start up to a
-  week earlier, because a quiet week at low volume runs the stock out sooner:
-  28 days at the dev build's 0.1.
-- **Late deliveries**: about 1 in 20 restocks of a variant that has sold out
+- **Stock-out**: every year from 10 September, the best-selling variant has 0
+  units on hand for 21 days, and no order lines in that window: three Monday
+  counts of 0. It is restocked with what it will sell in the six weeks ahead,
+  never past the stock-out, so its stock reaches 0 on 10 September at any
+  scale; at a small scale a quiet last week can show one Monday of 0 more.
+- **Late deliveries**: about 1 in 12 restocks of a variant that has sold out
   is 1 or 2 weeks late, never later than the variant's next sale. So a few
   variants other than the best seller are out of stock at most month ends,
   one in a thousand variant-warehouses or fewer. Few on purpose: the lost
@@ -403,24 +446,29 @@ history whatever the run date. Each has a test that finds it.
   product sold or received for 91 days) is 5% to 15% of stock value at cost
   on average over the month ends, and the yearly turnover (cost of goods
   kept over the average stock at cost) is 2 to 4. The dev build reads about
-  23 weeks, 66%, 13% and 2.2; scale 1 about 21 weeks, 68%, 6% and 2.5.
+  19 weeks, 68%, 8% and 2.7; scale 1 about 22 weeks, 66%, 5% and 2.3.
 - **Exclusions**: about 0.5% test orders and 3% cancelled orders (cancelled
   within a day, `financial_status` `voided`, no fulfillment).
 - **Customers**: about 35% of customers order more than once; repeat
   customers' orders cluster 20 to 60 days after their previous one. Counted
   on identified orders, since marketplace and many store orders have none.
 - **Over-attribution**: Meta claims about 1.45 times its last-click orders
-  until day -200, when a tracking change lifts it to about 1.85 over 60
+  until 1 November 2025, when a tracking change lifts it to about 1.85 over 60
   days. The other platforms stay level.
 - **Exchanges**: a footwear size return is exchanged about a third of the
   time, an apparel one a fifth, other returns rarely, so exchanges peak with
-  the footwear size returns from day -120.
+  the footwear size returns from 1 July.
+- **Kept returns**: every whole calendar month in the window has an accepted
+  `size_too_small` return and an accepted return for another reason, so a
+  month's returns split by reason at any scale. Where the draws leave one out, the month's
+  first delivered order with no return and a line that can come back for it
+  sends that line back, for `size_too_small` or else `changed_mind`. Scales
+  0.1 and 1 draw both in every month already, so only smaller runs change.
 - **Store conversion**: store orders are about 20% of store visits, highest
   on Saturdays.
-- **Launch**: the store opened on day -1094. Its first 120 days take about
-  two thirds of the orders the same days take a year later, and most of the
-  identified ones are first orders. By the second year the repeat base is mature: its Q4 brings
-  at most 2.5 times the new customers per month of its spring.
+- **Repeat base**: the store opened before the window, so its repeat base is
+  mature from the first day: the second year's Q4 brings at most 2.5 times
+  the new customers per month of its spring.
 - **Acquisition cost**: over the last 365 days, net sales are 3.5 to 5.5
   times all marketing spend (MER), and spend per new customer (CAC) is 1.0 to
   1.6 times the gross profit of a first order (net sales less the cost of its

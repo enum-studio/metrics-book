@@ -219,7 +219,7 @@ def test_warning_guidance_does_not_guarantee_composite_parts() -> None:
     assert (
         "No warning does not prove every part of a composite was filtered" in guidance
     )
-    assert "4,747.2491" in guidance and "5,204.63" in guidance
+    assert "645.5449" in guidance and "4,981.04" in guidance
 
 
 def test_parent_copy_sample_covers_each_copy_once() -> None:
@@ -369,6 +369,43 @@ with connection:
     print(json.dumps(connection.execute(sys.argv[2], []).fetchall(), default=str))
 """
 )
+
+
+# Accepted returns of August 2026 orders, and those exchanged, by VAT rate: the
+# two counts share_of_returns_exchanged divides.
+EXCHANGES_BY_VAT_RATE = """
+    select l.vat_rate,
+           sum(case when r.return_resolution = 'exchange' then 1 else 0 end),
+           count(*)
+    from marts.fct_orders_base__returns r
+    join marts.fct_orders_base__order_lines l on r.order_line_id = l.order_line_id
+    where r.is_returned_item and r.is_sold_item
+      and r.order_created_date >= date '2026-08-01'
+      and r.order_created_date < date '2026-09-01'
+    group by l.vat_rate order by l.vat_rate
+"""
+
+
+def equal_exchange_shares(
+    stack: E2eStack, total: list[Any], rows: list[list[Any]]
+) -> bool:
+    """Whether the VAT rates split August's returns into groups of different
+    sizes that each exchange the total's share of them, and the breakdown's
+    rows are exactly those rates."""
+    groups = {
+        Decimal(str(rate)): (Decimal(str(exchanged)), Decimal(str(received)))
+        for rate, exchanged, received in stack.jobs_python(
+            READ_MARTS, stack.warehouse, EXCHANGES_BY_VAT_RATE
+        )
+    }
+    return (
+        sorted(Decimal(str(row[0])) for row in rows) == sorted(groups)
+        and len({received for _, received in groups.values()}) > 1
+        and all(
+            close(total, [str(exchanged / received)], Decimal("0.000001"))
+            for exchanged, received in groups.values()
+        )
+    )
 
 
 @pytest.fixture(scope="module")
@@ -776,23 +813,23 @@ def test_child_date_filter_keeps_total_but_dates_selects_the_day(
                 - coalesce(cost_of_goods_sold_excl_vat_eur, 0)
                 - coalesce(expected_return_losses_excl_vat_eur, 0))
             from marts.fct_ecommerce_high_level__order_line_profits
-            where is_sold_item and order_created_date = date '2026-08-05'
+            where is_sold_item and order_created_date = date '2026-08-06'
         ) + (
             select sum(shipping_revenue_excl_vat_eur)
             from marts.fct_orders_base__orders
-            where not is_cancelled_order and order_created_date = date '2026-08-05'
+            where not is_cancelled_order and order_created_date = date '2026-08-06'
         ) - (
             select sum(order_cost_excl_vat_eur)
             from marts.fct_orders_base__order_costs
-            where not is_cancelled_order and order_created_date = date '2026-08-05'
+            where not is_cancelled_order and order_created_date = date '2026-08-06'
         ) - (
             select sum(return_costs_excl_vat_eur)
             from marts.fct_orders_base__returns
-            where is_sold_item and order_created_date = date '2026-08-05'
+            where is_sold_item and order_created_date = date '2026-08-06'
         )
     """,
     )
-    assert close(["1560.89"], day, Decimal("0.01"))
+    assert close(["312.90"], day, Decimal("0.01"))
     for field, expected in [
         ("fct_orders_base__order_costs.order_created_date", month[:1]),
         ("dim_ecommerce_high_level__dates.calendar_date", day),
@@ -806,7 +843,7 @@ def test_child_date_filter_keeps_total_but_dates_selects_the_day(
                     "total_expected_contribution_before_marketing_excl_vat } "
                     "filters { dim_ecommerce_high_level__dates.calendar_date "
                     "| month() == @2026-08-01, "
-                    f"{field} == @2026-08-05 }} }}"
+                    f"{field} == @2026-08-06 }} }}"
                 ),
             },
         )
@@ -1592,6 +1629,28 @@ def test_warning_oracle(
                             )
                         ):
                             reason = "complete_coverage"
+                        elif (
+                            # In the 0.1 sample a quarter of August's accepted
+                            # returns are exchanged at each VAT rate that has
+                            # any: 7 of 28 at 25% and 2 of 8 at 19%, 9 of 36 in
+                            # all. So every rate and the complement repeat the
+                            # total. The marts must show the rate splitting the
+                            # returns into groups of different sizes, each with
+                            # the total's share, and the breakdown must hold
+                            # exactly those rates: one that did not apply would
+                            # repeat the total for 21% too (20 December 2026).
+                            metric == "share_of_returns_exchanged"
+                            and name == "fct_orders_base__order_lines.vat_rate"
+                            and same_scope
+                            and len(group_rows) > 1
+                            and counter is not None
+                            and all(
+                                close(total, row, Decimal("0.000001"))
+                                for row in counter["records"]
+                            )
+                            and equal_exchange_shares(stack, total, group_rows)
+                        ):
+                            reason = "equal_shares"
                         else:
                             reason = "unexplained"
                     if (
@@ -2083,29 +2142,29 @@ def test_warning_shapes_oracle(
         (
             f"case(when: {channel} == 'web' or {channel} == 'store', "
             f"then: {reason} == VALUE, else: false)",
-            "15112.7719",
+            "9208.7460",
         ),
         (
             f"case(when: {channel} == 'web', then: {reason} == VALUE, else: false)",
-            "11357.3819",
+            "6549.2300",
         ),
-        (f"concat({channel}, {reason}) == 'webVALUE'", "11357.3819"),
+        (f"concat({channel}, {reason}) == 'webVALUE'", "6549.2300"),
         (
             f"({channel} == 'web' or {channel} == 'store') == ({reason} == VALUE)",
-            "21320.8563",
+            "13810.7864",
         ),
         (
             f"({channel} == 'web' and {channel} != 'store') != ({reason} == VALUE)",
-            "21320.8563",
+            "13810.7864",
         ),
         (
             f"concat(fct_orders_base__orders . sales_channel, {reason}) == 'webVALUE'",
-            "11357.3819",
+            "6549.2300",
         ),
         (
             "case(when: fct_orders_base__orders . sales_channel == 'web', "
             f"then: {reason} == VALUE, else: false)",
-            "11357.3819",
+            "6549.2300",
         ),
     ]:
         for value in ["no_such_reason", "size_too_small"]:
@@ -2117,9 +2176,9 @@ def test_warning_shapes_oracle(
                 answer["result"]["records"][0],
                 [
                     (
-                        "6208.0844"
+                        "4602.0404"
                         if ") == (" in expression
-                        else "11357.3819"
+                        else "6549.2300"
                         if ") != (" in expression
                         else "0"
                     )
@@ -2141,7 +2200,7 @@ def test_warning_shapes_oracle(
             ),
         )
         assert close(
-            answer["result"]["records"][0], ["21320.8563"], Decimal("0.000001")
+            answer["result"]["records"][0], ["13810.7864"], Decimal("0.000001")
         )
         assert [w["code"] for w in answer["warnings"]] == ["warnings_not_checked"]
 
@@ -2168,12 +2227,12 @@ def test_warning_shapes_oracle(
                 for row in split["result"]["records"]
                 if row[:2] == ["size_too_small", "web"]
             )
-            assert close([row[2]], ["11357.38"], Decimal("0.01"))
+            assert close([row[2]], ["6549.23"], Decimal("0.01"))
 
     for condition, code, expected in [
-        (f"{reason} == 'size_too_small'", "filter_not_applied", "21320.8563"),
-        (f"{reason} == 'no_such_reason'", "filter_not_applied", "21320.8563"),
-        (f"{channel} == 'web'", None, "11357.3819"),
+        (f"{reason} == 'size_too_small'", "filter_not_applied", "13810.7864"),
+        (f"{reason} == 'no_such_reason'", "filter_not_applied", "13810.7864"),
+        (f"{channel} == 'web'", None, "6549.2300"),
     ]:
         answer = ask(gross, condition=condition)
         assert close(answer["result"]["records"][0], [expected], Decimal("0.000001"))
@@ -2182,28 +2241,28 @@ def test_warning_shapes_oracle(
         )
 
     for expression, absent, present in [
-        (f"{channel} == 'web' and {reason} == VALUE", "0", "11357.3819"),
-        (f"{channel} == 'web' or {reason} == VALUE", "11357.3819", "21320.8563"),
+        (f"{channel} == 'web' and {reason} == VALUE", "0", "6549.2300"),
+        (f"{channel} == 'web' or {reason} == VALUE", "6549.2300", "13810.7864"),
         (
             f"{reason} == VALUE or "
             "dim_ecommerce_high_level__dates.calendar_date == @2026-08-04",
-            "0",
-            "11299.0137",
+            "663.9760",
+            "5501.4888",
         ),
-        (f"{channel} == 'web' and VALUE == {reason}", "0", "11357.3819"),
-        (f"{channel} == 'web' and {reason} == VALUE == true", "0", "11357.3819"),
-        (f"{channel} == 'web' and {reason} is VALUE", "0", "11357.3819"),
+        (f"{channel} == 'web' and VALUE == {reason}", "0", "6549.2300"),
+        (f"{channel} == 'web' and {reason} == VALUE == true", "0", "6549.2300"),
+        (f"{channel} == 'web' and {reason} is VALUE", "0", "6549.2300"),
         (
             f"{channel} == 'web' and "
             "fct_orders_base__returns.returned_quantity > VALUE",
             "0",
-            "11357.3819",
+            "6549.2300",
         ),
         (
             f"{channel} == 'web' and "
             "fct_orders_base__returns.return_requested_date >= VALUE",
             "0",
-            "11357.3819",
+            "6549.2300",
         ),
     ]:
         values = ["'no_such_reason'", "'size_too_small'"]
@@ -2256,7 +2315,7 @@ def test_warning_shapes_oracle(
             ), (shape["name"], variant, answer["warnings"])
 
     answer = ask(f"x: {gross} * 1", condition=f"{reason} == 'size_too_small'")
-    assert close(answer["result"]["records"][0], ["21320.8563"], Decimal("0.000001"))
+    assert close(answer["result"]["records"][0], ["13810.7864"], Decimal("0.000001"))
     assert [w["code"] for w in answer["warnings"]] == ["warnings_not_checked"]
     before_marketing = ask(
         "total_expected_contribution_before_marketing_excl_vat",
@@ -2267,8 +2326,8 @@ def test_warning_shapes_oracle(
     )
     cm2 = before_marketing["result"]["records"][0][0]
     cm3 = after_marketing["result"]["records"][0][0]
-    assert close([cm3], ["4747.2491"], Decimal("0.000001"))
-    assert close([Decimal(cm2) - Decimal(cm3)], ["5204.63"], Decimal("0.000001"))
+    assert close([cm3], ["645.5449"], Decimal("0.000001"))
+    assert close([Decimal(cm2) - Decimal(cm3)], ["4981.04"], Decimal("0.000001"))
     assert after_marketing["warnings"] == []
 
 
@@ -2308,7 +2367,7 @@ def test_fan_out_filter_names_the_relationship(
         answer = ask("ecommerce_customers", "cohort_retention_rate", condition)
         assert close(
             answer["result"]["records"][0],
-            ["0.6095890410958904"],
+            ["0.61"],
             Decimal("0.000001"),
         )
         assert [

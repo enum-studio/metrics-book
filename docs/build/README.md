@@ -428,7 +428,7 @@ a line adding up the run: on stdout, or on stderr beside `--json`.
   it; `--check` fails when one drifts.
 - Keep a change to what its issue or pull request says. If it needs more,
   say so in the pull request.
-- Tests: tier 1 (root `AGENTS.md`, "How to check") while working, and the
+- Tests: tier 1 (`docs/agents/checking.md`) while working, and the
   area's checks once at the end. Postgres in tests is real, never mocked. A
   skipped test is a failed test.
 - No real credentials anywhere. Sample data only. No production.

@@ -2,7 +2,7 @@
 
 **Every `mb` command answers the same way: one result document, one exit-code
 rule, no question asked.** An agent that has learned one command has learned
-them all. The principle is the core `AGENTS.md`, "Built for agents first"; this
+them all. The principle is in `docs/agents/agent-first.md`; this
 file records how the commands keep it and what each choice costs.
 
 Holds for every command except mb secrets set with a terminal attached, which

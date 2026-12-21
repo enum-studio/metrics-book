@@ -175,7 +175,7 @@ test("query answers rows as types.ts describes them, within the row limit", asyn
   const september = months.result.records.find(
     ([month]) => month === "2026-09-01T00:00:00Z",
   );
-  expect(Number(september?.[1]).toFixed(2)).toBe("25764.63");
+  expect(Number(september?.[1]).toFixed(2)).toBe("24984.96");
 });
 
 test("compile answers the SQL and its hash", async () => {
