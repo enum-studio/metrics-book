@@ -37,7 +37,11 @@ def test_a_table_lists_what_its_drawing_reads() -> None:
     bridge = web("apps/web/src/pages/blocks/custom/bridge.ts")
 
     given = between(table, "const data = {\n", "\n          };")
-    built = set(re.findall(r"^ {12}(\w+):", given, re.M)) | {"parts", "partsBy"}
+    # A name set to undefined, as `short`, is kept from the script.
+    built = set(re.findall(r"^ {12}(\w+):(?! undefined,)", given, re.M)) | {
+        "parts",
+        "partsBy",
+    }
     assert "parts, partsBy:" in given
     assert built >= {"rows", "columns", "totals", "withheld", "csv"}
     answer = between(
