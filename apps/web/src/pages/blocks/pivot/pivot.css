@@ -215,7 +215,7 @@
     justify-content: space-between;
     gap: var(--space-3, 0.75rem);
     padding: 0.25rem 0.375rem;
-    border-radius: var(--radius-control, 0.25rem);
+    border-radius: var(--radius-control);
     text-align: right;
   }
   .mb-pivot td[data-label]::before {
