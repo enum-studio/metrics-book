@@ -576,6 +576,17 @@ export default function CityMap({
     if (map === null) return;
     const was = room.current;
     room.current = padding;
+    // On the way back from a point, or to one, the map ends where it means to
+    // in the room that is left: moving it now would stop it half way.
+    if (map.isMoving()) {
+      const settle = () => {
+        map.jumpTo({ padding: room.current });
+      };
+      map.once("moveend", settle);
+      return () => {
+        map.off("moveend", settle);
+      };
+    }
     if (was !== padding && keepsLand(was, padding)) {
       map.fitBounds(boxOf(shownBounds(map, was)), { padding, duration: 0 });
       return;
