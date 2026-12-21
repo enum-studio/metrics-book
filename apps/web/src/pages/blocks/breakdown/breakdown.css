@@ -163,8 +163,11 @@
 
 /* A look that joins the tiles draws the row's background as their hairlines.
    The heading's text starts where a tile's label does. */
-:root[data-kpi-layout="joined"] .dashboard-metrics [data-kpi-title] {
-  padding: var(--space-3) calc(var(--mb-density-pad) * 0.75) 0;
+:root[data-kpi-layout="joined"]
+  .dashboard-metrics
+  .kpi-titled
+  > :is([data-kpi-title], .kpi-hinted) {
+  padding: calc(var(--mb-density-pad) * 0.75);
   background: var(--mb-surface);
 }
 

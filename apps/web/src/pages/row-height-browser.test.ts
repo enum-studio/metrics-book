@@ -681,25 +681,33 @@ it("starts a full-width joined row's heading where its first tile's label does",
       );
       const label = document.querySelector(".dashboard-metrics .mb-kpi-label");
       if (!heading || !label) throw new Error("No dashboard tiles");
-      const padded = (element: Element, side: "Left" | "Top") =>
-        parseFloat(getComputedStyle(element)[`padding${side}`]);
+      const textBox = (element: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect();
+      };
+      const hint = heading.parentElement?.querySelector("button");
+      const row = document.querySelector(".dashboard-metrics");
+      if (!hint || !row) throw new Error("No hint beside the heading");
+      const text = textBox(heading);
+      const icon = hint.getBoundingClientRect();
       return {
-        // The heading's text and the label's text, from the viewport's left.
-        headingText:
-          heading.getBoundingClientRect().left + padded(heading, "Left"),
-        labelText: label.getBoundingClientRect().left,
-        // Every wrapper between the row and the heading, padded once.
-        wrapped: [heading.parentElement, heading.parentElement?.parentElement]
-          .filter((each) => each?.matches(".kpi-hinted, .kpi-titled"))
-          .map((each) => (each ? padded(each, "Left") : NaN)),
-        lines:
-          heading.getBoundingClientRect().height < padded(heading, "Top") + 40,
+        headingText: text.left,
+        labelText: textBox(label).left,
+        lines: textBox(heading).height,
+        middles: [text.top + text.height / 2, icon.top + icon.height / 2],
+        overflow: getComputedStyle(row).overflow,
       };
     });
+    // The heading's text starts where the tiles' labels do, padded once.
     expect(Math.abs(found.headingText - found.labelText)).toBeLessThan(1);
-    // One rule pads it: the wrappers hold none of their own.
-    expect(found.wrapped.every((left) => left === 0)).toBe(true);
-    expect(found.lines).toBe(true);
+    expect(found.lines).toBeLessThan(30);
+    // The (?) stands on the heading's line.
+    expect(
+      Math.abs((found.middles[0] ?? 0) - (found.middles[1] ?? 99)),
+    ).toBeLessThan(2);
+    // The frame's round corners cut the square tiles inside it.
+    expect(found.overflow).toBe("hidden");
   } finally {
     await page.close();
   }

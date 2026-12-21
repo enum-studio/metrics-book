@@ -409,3 +409,14 @@ it("a table without a breakdown has no button to open a row", async () => {
   expect(document.querySelectorAll("tbody")).toHaveLength(1);
   expect(served.queries).toEqual([]);
 });
+
+it("draws a part's name as something to read when its value has a description", async () => {
+  await open("", TABLE, {
+    value_names: {
+      "products.sub_category": { descriptions: { Boots: "Ankle-high shoes." } },
+    },
+  });
+  await press("Show Footwear by sub category");
+  const described = [...document.querySelectorAll(".data-part .explained")];
+  expect(described.map((each) => each.textContent)).toEqual(["Boots"]);
+});

@@ -226,8 +226,11 @@
   white-space: nowrap;
 }
 
+/* The frame cuts the square tiles and the heading at its round corners, as the
+   kit's own joined row does. */
 :root[data-kpi-layout="joined"] .dashboard-metrics {
   gap: 1px;
+  overflow: hidden;
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-card);
   background: var(--mb-border);
