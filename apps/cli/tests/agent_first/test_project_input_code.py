@@ -4,7 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.init.agents import managed_block
+from metrics_book.init.agents import all_guidance
 from metrics_book.output import codes
 
 
@@ -20,4 +20,4 @@ def test_project_input_refusal_is_discoverable(repo_root: Path, surface: str) ->
         assert result.exit_code == 0
         assert "project.input_type" in result.stdout
     else:
-        assert "project.input_type" in managed_block()
+        assert "project.input_type" in all_guidance()

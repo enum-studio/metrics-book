@@ -60,11 +60,12 @@ def command(
 
     stack.yml pins the project to this mb's core version, with the duckdb
     warehouse and the sops secrets provider. compose.yml is the core's stack,
-    and the files under .metrics_book/ are the core's standards and the files
-    its stack binds; mb writes them, and they are never edited by hand. Unless
-    the folder is already inside a Git repository, it becomes one, with the
-    project as its first commit. With --dry-run the project is made in a scratch
-    folder and the result holds the diff of every file it would write.
+    and the files under .metrics_book/ are the core's standards, the topic files
+    that AGENTS.md points to and the files its stack binds; mb writes them, and
+    they are never edited by hand. Unless the folder is already inside a Git
+    repository, it becomes one, with the project as its first commit. With
+    --dry-run the project is made in a scratch folder and the result holds the
+    diff of every file it would write.
 
     --code-owner names the GitHub reviewer of sensitive paths in CODEOWNERS.
     A person must replace the default @your-github-handle before its rules work,
