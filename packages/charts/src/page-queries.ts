@@ -700,6 +700,14 @@ export const countsUp = (tags: readonly string[]) =>
   ["sum", "last", "first", "distinct"].includes(tagOf(tags, "rollup"));
 
 /**
+ * Whether a metric counts things over a period. An amount may be unknown and a
+ * snapshot may not have been taken, but a count with nothing to count is none.
+ */
+export const countsThings = (tags: readonly string[]) =>
+  tagOf(tags, "unit") === "count" &&
+  ["sum", "distinct"].includes(tagOf(tags, "rollup"));
+
+/**
  * What a metric's number is, from its tags alone, so a drawing never works it
  * out from a name: its `unit`, its `rollup` and its direction (`higher_is_better`,
  * `lower_is_better`, or neither), and `adds_up`: whether the figures of

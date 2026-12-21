@@ -18,7 +18,7 @@ before: it sorts, counts and totals its own rows, gets them in no set order, and
 `heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).
-`mb.format(value, name)` writes a number as the table does and
+`mb.format(value, name)` writes a number in full and
 `mb.meaning(name)` gives a name's governed sentence. In every drawn block, whatever
 its kind, `await mb.metric(name)` answers what the semantic layer already says of a metric,
 in the words a table column reads (`name`, `short_name`, `text`, `format`, `unit`,

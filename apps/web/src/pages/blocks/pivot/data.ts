@@ -1,3 +1,4 @@
+import { shortColumn } from "../../../charts/compact-value";
 import { pageCsv } from "../../page-csv";
 import { queryOptions } from "@tanstack/react-query";
 import { isDecimal } from "@metrics-book/charts";
@@ -194,6 +195,11 @@ export const pivotPartQuery = (
         // The anonymous limit counts one detection cell more than it shows.
         limit: anonymous ? ANONYMOUS_PIVOT_CELLS : built.limit,
         format: definition.format ?? null,
+        /** Whether the numbers stand short, 9.03M. The totals follow the cells. */
+        short: shortColumn(
+          definition.tags,
+          cells.map(({ v }) => v),
+        ),
         /** The field the page's period is on; null when it holds none. */
         date: definition.values?.date ?? null,
         csv: pageCsv(answer, source, partNames.pivot(index, part)),

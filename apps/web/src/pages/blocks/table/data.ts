@@ -1,4 +1,5 @@
 import { isDecimal } from "@metrics-book/charts";
+import { shortColumn } from "../../../charts/compact-value";
 import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   QueryObserver,
@@ -276,8 +277,10 @@ export type TableAnswer = {
   /** Why a table with `totals: rows` shows no Total row. */
   totalsMissing?: string;
   formats: Record<string, string | null>;
-  /** The tags of each metric that shows a change, whose direction colours it, or whose parts a reader can open. */
+  /** The tags of each metric: a change takes its colour from them, and a count is told from an amount. */
   tags?: Record<string, readonly string[]>;
+  /** The columns whose numbers stand short, 9.03M (`shortColumn`). An answer kept from before this has none. */
+  short?: readonly string[];
   types: Record<string, string | null>;
   /** The metric columns the read left out, each with its refusal: their cells are empty. */
   withheld?: TableLayout["withheld"];
@@ -796,6 +799,20 @@ export const tableQuery = (
                 joined,
               )
           ).map(filled);
+        const shortOf = (rows: readonly TableRow[]) =>
+          [
+            ...metrics.map((column) => ({ name: column.name, of: column })),
+            ...changes.flatMap(({ name, change }) =>
+              change?.as === "number" ? [{ name, of: change.of }] : [],
+            ),
+          ]
+            .filter(({ name, of }) =>
+              shortColumn(
+                factsOf(of).tags,
+                rows.map((row) => row[name]),
+              ),
+            )
+            .map(({ name }) => name);
         /** The columns' types, each change's right after its metric's. */
         const typed = (types: Record<string, string | null>) =>
           Object.fromEntries(
@@ -812,14 +829,9 @@ export const tableQuery = (
           capped,
           key: layout.key,
           formats,
-          ...((changes.length > 0 || tableBreakdown(inputs) !== undefined) && {
-            tags: Object.fromEntries(
-              (tableBreakdown(inputs) === undefined
-                ? changes.flatMap(({ change }) => change?.of ?? [])
-                : metrics
-              ).map((column) => [column.name, factsOf(column).tags]),
-            ),
-          }),
+          tags: Object.fromEntries(
+            metrics.map((column) => [column.name, factsOf(column).tags]),
+          ),
           behind: {
             dataset: layout.dataset,
             dates: Object.fromEntries(dated),
@@ -847,10 +859,12 @@ export const tableQuery = (
             },
           }),
         };
-        if (joined.length === 0)
+        if (joined.length === 0) {
+          const whole = complete(main.rows);
           return {
             ...answer,
-            rows: complete(main.rows),
+            rows: whole,
+            short: shortOf(whole),
             data: { columns: main.answer.columns, rows: main.rawRows },
             types: typed(main.types),
             csv:
@@ -858,11 +872,14 @@ export const tableQuery = (
                 ? null
                 : pageCsv(main.answer, source, partNames.table),
           };
+        }
         const rows = joinTableRows(layout.key, main.rows, joined);
         const added = joined.flatMap(({ metrics }) => metrics);
+        const whole = complete(rows);
         return {
           ...answer,
-          rows: complete(rows),
+          rows: whole,
+          short: shortOf(whole),
           data: {
             columns: [
               ...main.answer.columns,

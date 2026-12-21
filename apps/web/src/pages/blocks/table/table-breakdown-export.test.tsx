@@ -11,7 +11,7 @@ import { pageQuery, type Page } from "../../data";
 import { PagePreview } from "../../preview-page";
 import { previewRoot } from "../../preview-root";
 import { pageSettled } from "../../settled";
-import { PAGE } from "../../test-open";
+import { close, PAGE } from "../../test-open";
 import {
   button,
   notes,
@@ -28,17 +28,24 @@ vi.mock("../../../api/client", async (importOriginal) =>
     await importOriginal<typeof import("../../../api/client")>(),
   ),
 );
+/** The parts a drawing hands its script, by their row's key. */
+const drawn = vi.hoisted(() => ({
+  parts: undefined as Record<string, Record<string, unknown>[]> | undefined,
+}));
 // The drawing's own frame needs a browser; what stands beside it does not.
 vi.mock("../drawn-marks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../drawn-marks")>()),
   // Says what the frame says of its script.
   DrawnMarks({
     script,
+    data,
     onListening,
   }: {
     script: string;
+    data: { parts?: typeof drawn.parts };
     onListening: (listens: boolean) => void;
   }) {
+    drawn.parts = data.parts;
     useEffect(() => {
       onListening(script.includes("mb.onData"));
     }, [script, onListening]);
@@ -297,6 +304,37 @@ it("says beside a drawing what the table says of an open row's parts", async () 
   ]);
   await press("Close all");
   expect(notes()).toEqual([]);
+});
+
+it("reads an open row's missing count as 0 on a statement's page, in the order and for a script that listens", async () => {
+  const report = (table: Record<string, unknown>) =>
+    ({
+      sections: [{ blocks: [{ table }] }, { blocks: [{ statement: {} }] }],
+    }) as unknown as Partial<Page>;
+  served.answer = () => ({
+    status: 200,
+    body: answer(PARTS, [
+      ["Bags", "Totes", 8, 5, 4],
+      ["Bags", "Wallets", null, 2, null],
+    ]),
+  });
+  const smallest = { sort: "net_sales", direction: "asc" };
+  await open("?table.0.0.open=Bags", TABLE, report({ ...TABLE, ...smallest }));
+  // A missing value stands last in either order, and a 0 where it belongs.
+  expect(
+    [...document.querySelectorAll(".data-part")].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    ),
+  ).toEqual([
+    ["Wallets", "0", "2", "No value"],
+    ["Totes", "8", "5", "4"],
+  ]);
+  close();
+  await open("?table.0.0.open=Bags", DRAWN, report(DRAWN));
+  expect(drawn.parts?.["Bags"]).toEqual([
+    expect.objectContaining({ net_sales: 8, customers: 5 }),
+    expect.objectContaining({ net_sales: 0, customers: 2, rating: null }),
+  ]);
 });
 
 it("says once for the whole drawing that the parts of its open rows overlap", async () => {
