@@ -48,6 +48,21 @@ const FULL = (name: string) =>
   ]);
 const NONE = (name: string) => rowsOf(name, []);
 
+/** Each page's read is seeded once: a second seed is a new read, which the first's answers do not belong to. */
+const reads = new WeakMap<
+  QueryClient,
+  Map<string, ReturnType<typeof seedRead>>
+>();
+function readOf(client: QueryClient, filters: FilterSearch) {
+  const seeded =
+    reads.get(client) ?? new Map<string, ReturnType<typeof seedRead>>();
+  reads.set(client, seeded);
+  const key = JSON.stringify(filters);
+  const part = seeded.get(key) ?? seedRead(client, { filters });
+  seeded.set(key, part);
+  return part;
+}
+
 /** Where the open page keeps the table of the section at `at`. */
 function tableKey(
   client: QueryClient,
@@ -61,7 +76,7 @@ function tableKey(
     today: TODAY,
     weekStarts: "monday",
   });
-  const part = seedRead(client, { filters: search });
+  const part = readOf(client, search);
   return tableQuery(
     inputsOf(block),
     filters,
@@ -97,10 +112,15 @@ const answers =
 const sections = () => [
   ...document.querySelectorAll<HTMLElement>(".block-stack > section"),
 ];
-/** The titles the reader sees, in the order the numbers count them. */
+/** The titles the reader sees, in the order the numbers count them; the statement draws a heading of its own. */
 const seen = () =>
   sections()
-    .filter((each) => !each.hidden && !each.hasAttribute("data-section-held"))
+    .filter(
+      (each) =>
+        !each.hidden &&
+        !each.hasAttribute("data-section-held") &&
+        each.querySelector(".statement") === null,
+    )
     .flatMap((each) => each.querySelector("h2")?.textContent ?? []);
 const closing = () =>
   document.querySelector("[data-sections-empty]")?.textContent;
@@ -245,7 +265,7 @@ it("shows sections from the top as they answer, so nothing drawn moves", async (
   const answer = (at: number, given: Answer) =>
     act(async () => {
       client.setQueryData(tableKey(client, REPORT, at), given);
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   await answer(1, FULL("visits"));
   expect(seen()).toEqual(["Visits", "Classes"]);
@@ -280,7 +300,7 @@ it("keeps the page's sections until every one has answered for new dates", async
   expect(seen()).toEqual(["Visits", "Classes"]);
   await act(async () => {
     client.setQueryData(tableKey(client, report, 3, search), FULL("classes"));
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(seen()).toEqual(["Passes", "Classes"]);
   expect(closing()).toBe("Nothing in this period: Visits");
