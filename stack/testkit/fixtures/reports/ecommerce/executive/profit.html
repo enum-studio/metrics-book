@@ -3238,6 +3238,9 @@
               axisLabel: {
                 color: theme.text,
                 hideOverlap: true,
+                // The axis ends where the bars' labels need it to, on no round number.
+                showMinLabel: low < 0 ? false : null,
+                showMaxLabel: false,
                 formatter: (v) => moneyShort.format(v),
               },
               splitLine: { lineStyle: { color: theme.grid } },
@@ -3627,6 +3630,8 @@
         );
         option.legend = { show: false };
         option.grid.top = 16;
+        // Room above the line for its label where every month is under it.
+        option.yAxis.max = (range) => (range.max < 1.2 ? 1.2 : null);
         chartOf("first-order").setOption(
           markShort("first-order", rows, option),
           {

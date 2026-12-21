@@ -897,21 +897,24 @@ function SplitTable({
         : false;
     const number = numeric(value) ? value : null;
     const format = answer.data.formats[column.name] ?? null;
+    // A date's words or a value's name stand whole: only a stored value is cut
+    // to its day.
+    const words =
+      column.kind === "dimension" &&
+      (typeof value === "string" || typeof value === "boolean")
+        ? (datesOf(column.name)?.(String(value)) ??
+          nameOf(String(value), fieldOf(column.name)))
+        : null;
     const formatted =
       column.kind === "metric" && !asText
         ? formatValue(number, format, brand.data)
-        : text(
-            formatResultCell(
-              column.kind === "dimension" &&
-                (typeof value === "string" || typeof value === "boolean")
-                ? (datesOf(column.name)?.(String(value)) ??
-                    nameOf(String(value), fieldOf(column.name)))
-                : value,
-              {
+        : words !== null && words !== String(value)
+          ? words
+          : text(
+              formatResultCell(words ?? value, {
                 semantic_type: answer.data.types[column.name] ?? undefined,
-              },
-            ),
-          );
+              }),
+            );
     // A value the project described: its name, with its meaning on hover and tap.
     if (
       index === 0 &&
