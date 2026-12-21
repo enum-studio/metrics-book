@@ -191,6 +191,15 @@ describe("changeOf", () => {
     expect(text).toEqual(changeOf(up, 120.5, 100, "percent", brand));
     expect(text?.change).toBeCloseTo(0.205);
   });
+  it("reads decimal text with an exponent, as the query service sends a tiny value", () => {
+    expect(changeOf(up, "1.2e-04", "1.0e-04", "number", brand)).toEqual(
+      changeOf(up, 0.00012, 0.0001, "number", brand),
+    );
+    expect(
+      changeOf(up, "8.5e-05", "1e-4", "percent", brand)?.change,
+    ).toBeCloseTo(-0.15);
+    expect(changeOf(up, "1e", "1", "percent", brand)).toBeUndefined();
+  });
   it("is undefined where there is nothing to compare", () => {
     expect(changeOf(up, 5, 0, "percent", brand)).toBeUndefined();
     expect(changeOf(up, "x", 1, "percent", brand)).toBeUndefined();

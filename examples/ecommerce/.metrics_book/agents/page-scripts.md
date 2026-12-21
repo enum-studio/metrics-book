@@ -25,7 +25,7 @@ in the words a table column reads (`name`, `short_name`, `text`, `format`, `unit
 `rollup`, `direction`, `adds_up`), for the metrics the block names: its own metrics in a
 tile, trend, pivot, map, notice, table, equation or metric card, and in a `custom` block
 the ones its `metrics: [sales.net_sales, ...]` list (at most 30). A block that names none
-is told of none, and `mb.metric` says which key to add. It asks for nothing: the page
+is told of none, and `mb.metric` answers `undefined`. Each name must be a metric of a dataset the block lists in `datasets` (`mb check` refuses another). It asks for nothing: the page
 read described them, for the reader looking. Ask by `dataset.metric`, or by `metric` alone when
 only one of the block's metrics has that name; a name two datasets share is an error that
 says to use `dataset.metric`. A metric of the block that the reader
@@ -33,7 +33,7 @@ may not see answers `undefined`, as does a name the block does not hold. `name`,
 `textContent`. `await mb.change(name, value, base)` writes a change as the table does
 (`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
 `"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's
-format, unit or direction into a page or a script: name the metric.
+format, unit or direction into a page or a script: name the metric. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series.
 `mb.metricName(element, name)` makes an element the metric's name, which opens its governed
 name and first sentence on pointing, a tap, Enter or focus, and a kept box offers
 "Open the metric page" where the project serves it: call it for every name the

@@ -215,7 +215,7 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   writes a change as the table does: `{change, text, arrow, tone, flat}`, a share of the
   comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
   `better`, `worse` or `neither` from the metric's direction; colour a change with it,
-  never with a guess from the sign. `mb.metricName(element, name)` makes an element the
+  never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. Each metric a `custom` block names must belong to a dataset it lists in `datasets`. `mb.metricName(element, name)` makes an element the
   metric's name: pointing at it, a tap, Enter or the keyboard's focus open the metric's
   governed name and first sentence in the page's own box (at the foot of the screen on a
   phone), the box every name in the app has. It is true for a metric of the block and

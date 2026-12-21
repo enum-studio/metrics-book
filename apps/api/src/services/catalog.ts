@@ -550,9 +550,9 @@ export interface CatalogService {
    * What a drawing is told of the metrics its block names: each as a table
    * column words it, `dataset.metric` to its name, short name, first sentence,
    * format and the tags that say what kind of number it is. One the principal
-   * may not see, or that a policy tag or a lineage lock withholds from them,
-   * is left out. It is read for every principal and place a page is read for
-   * in display: the screen, an export, a stored preview, impersonation.
+   * may not see, or that a policy tag masks for them, is left out. It is read
+   * for every principal and place a page is read for in display: the screen,
+   * an export, a stored preview, impersonation.
    */
   drawnMetrics(
     principal: Principal,
@@ -1828,13 +1828,11 @@ function catalogService(
             );
             const answer: DrawnMetrics = {};
             for (const { row, attrs } of parsed) {
-              // A metric withheld from this reader, by a policy tag that
-              // masks it or a lineage lock, is not described either.
+              // A metric a policy tag masks for this reader has no entry. A
+              // metric whose column the catalog locks by lineage is still
+              // described, as in the catalog: only its numbers stay refused.
               if (
-                anyMasked(
-                  notesOf(attrs.policy_tags, attrs.policy_tags_unfit),
-                ) ||
-                attrs.policy_tags_lineage_untagged != null
+                anyMasked(notesOf(attrs.policy_tags, attrs.policy_tags_unfit))
               )
                 continue;
               const said = describe(row, short);

@@ -2126,7 +2126,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "The metrics the script may ask about, as dataset.metric, such as sales.net_sales (a bare name works where one dataset holds it). It is told, for each, the name the page shows for it, its first sentence, number format and what kind of number it is, and nothing else: it reads them with mb.metric, mb.meaning, mb.format and mb.change, and shows a name with mb.metricName. A block that names none is told of none, whatever datasets it lists. A metric the reader may not see is left out for them, and a name the project does not have is refused by mb check.",
+          "description": "The metrics the script may ask about, as dataset.metric, such as sales.net_sales (a bare name works where one dataset holds it). It is told, for each, the name the page shows for it, its first sentence, number format and what kind of number it is, and nothing else: it reads them with mb.metric, mb.meaning, mb.format and mb.change, and shows a name with mb.metricName. A block that names none is told of none, whatever datasets it lists. Each must be a metric of a dataset the block lists (mb check refuses another, and a name the project does not have, with the nearest name, and one named twice). A block that lists a dataset the reader may not open is not shown to them, and a metric a policy tag withholds has no entry.",
           "examples": [["sales.net_sales", "sales.number_of_orders"]]
         },
         "settings": {

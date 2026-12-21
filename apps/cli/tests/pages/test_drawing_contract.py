@@ -100,6 +100,12 @@ def test_every_drawing_is_promised_the_meaning_of_its_metrics() -> None:
     for name in ("table", "pivot", "kpi_tiles", "trend", "custom"):
         assert "drawing" in every[name], name
         assert every[name]["drawing"]["metric_figures"] == METRIC_FIGURES
+    # A custom block is told of the metrics it names and of no others: no
+    # promise that a dataset it lists is described whole.
+    assert "datasets" not in every["custom"]["drawing"]
+    for text in (json.dumps(every["custom"]["drawing"]), json.dumps(METRIC_FIGURES)):
+        assert "every metric of" not in text
+        assert "listed datasets" not in text
     marks = web("apps/web/src/pages/blocks/drawn-marks.ts")
     figure = between(marks, "export type MetricFigure = {\n", "\n};")
     handed = set(re.findall(r"^  (\w+):", figure, re.M))

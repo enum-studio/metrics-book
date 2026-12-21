@@ -59,8 +59,7 @@ METRIC_FIGURES = {
     "text_is_text": "name, short_name and text are text, never markup: write "
     "them with textContent",
     "never_given": "the formula, the AQL, the owners and the policy tags; a "
-    "metric a policy tag or a lineage lock withholds from the reader is not "
-    "described at all",
+    "metric a policy tag withholds from the reader is not described at all",
 }
 
 # What a table's drawing reads, beside the block's own frame. A column's
@@ -156,14 +155,6 @@ def drawing(name: str, schema: dict[str, Any]) -> dict[str, Any]:
         "contract": DRAWING_CONTRACT,
         "keeps_block": False,
         "metric_figures": METRIC_FIGURES,
-        **(
-            {
-                "datasets": "every metric of the datasets the block lists is "
-                "described, so a script may ask for any of them by name"
-            }
-            if name == "custom"
-            else {}
-        ),
     }
 
 

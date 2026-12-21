@@ -75,7 +75,13 @@ export function blockKey(block: Block): string {
       : [inputs.columns];
   const refs = [
     ...(inputs.datasets ?? []).map((dataset) => `dataset:${dataset}`),
-    ...[inputs.metric, ...(inputs.metrics ?? []), ...columns].map(refOf),
+    // A custom block's `metrics` only say which figures its script is told
+    // of: leaving them out keeps every block saved before the key existed.
+    ...[
+      inputs.metric,
+      ...(kind === "custom" ? [] : (inputs.metrics ?? [])),
+      ...columns,
+    ].map(refOf),
     // One script draws many blocks over the same datasets, told apart by these.
     ...(inputs.settings === undefined
       ? []

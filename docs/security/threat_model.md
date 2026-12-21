@@ -1383,11 +1383,16 @@ file and grants no read or write operation.
   page's own descriptors are decided: the dataset must be one the principal may
   query (so a dataset with a row rule gives the same answer as for the page
   itself), every dataset a metric reads must be one they may query, and a metric
-  that a policy tag masks for them or that a lineage lock withholds has no
-  entry, so a script cannot tell it from a name that does not exist. A named
-  metric the reader may not see is not an error: naming it grants nothing. The
-  policy-tag decision comes before the snapshot, with its audit row (action
-  `describe`, resource `drawn-metrics`), and a failure of that decision gives
+  that a policy tag masks for them has no entry, so a script cannot tell it from
+  a name that does not exist. A metric whose column the catalog locks by lineage
+  is still described, as in the catalog: only its numbers stay refused. A named
+  metric the reader may not see is not an error: naming it grants nothing. A
+  `custom` block may name only metrics of the datasets it lists (`mb check`
+  refuses another), so a block that lists a dataset the reader may not open is
+  not shown to them, as before, and no dataset outside the list is described to
+  them through it. The policy-tag decision is made inside the snapshot, before
+  anything is answered, and the decision comes with its audit row (action
+  `describe`, resource `drawn-metrics`); a failure of that decision gives
   the page without these words, never metrics nobody has ruled on. A name is
   checked against a plain-identifier pattern, and a bare name two datasets share
   is an error that asks for `dataset.metric`. The formula, the AQL, the owners,
@@ -1405,8 +1410,9 @@ file and grants no read or write operation.
   of the rows, so naming a group gives nothing a click on the table's number would
   not.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
-  visibility, masking with and without the role, lineage lock, a metric over a
-  dataset the reader may not query, the exact fields), `page-metric-names.test.ts`,
+  visibility, masking with and without the role, a lineage lock that changes
+  nothing, a dataset with row rules, a metric over a dataset the reader may not
+  query, the exact fields), `page-metric-names.test.ts`,
   `pages/blocks/custom/metric-name.test.tsx`,
   `pages/blocks/custom/metric_security_test.ts`, `metric-figures.test.ts`.
   A block's `settings` are plain text, numbers and booleans from the page file.
