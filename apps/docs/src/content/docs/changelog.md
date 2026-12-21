@@ -7,16 +7,23 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-**What changes without a choice**
+Nothing yet.
 
-- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
-- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
-  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
-  refuse a longer one and say how to fix it: shorten the title and put the rest in the
-  block's `hint`.
-- A full-width row of joined tiles has round corners all the way round.
-- The sample shop's tile names show plainly, without a dotted underline: its look sets
-  `label: plain` under `components.kpi_tiles`.
+## 0.5.29 (2026-12-21)
+
+Project format 4. To upgrade: `mb upgrade 0.5.29`.
+
+Short agent files that point to topic files, blocks of one height in a row, tile titles that fit one line, dates and months that read as dates, and a sample shop whose past holds from one day to the next.
+
+**Added**
+
+- The agent files are split into a short main file and topic files, so an agent
+  reads the rules that always apply first and the detail only when its task needs it.
+  `mb init` and `mb upgrade` write the topic files to `.metrics_book/agents/`, one
+  for each topic (pages, tables, drawn blocks, pipelines, the connector, access and
+  more), and the block in `AGENTS.md` is a list of the rules that always apply
+  (secrets, personal data, access, what needs a person's approval, files mb writes)
+  with a table that says when to read each file.
 
 **Changed**
 
@@ -28,13 +35,35 @@ Each release gets an entry here, newest first, with what it adds, what it change
   "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
   "Jan 2026". Queries, filters, links, addresses, sort
   order and the CSV keep the stored value.
+- `mb init` writes a project's own part of `AGENTS.md` above the managed block, because
+  Codex reads only the first 32 KiB of the combined agent files and cuts the rest.
+- A release is tagged only after a green run of the release checks on the same commit.
+
+**What changes without a choice**
+
+- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
+- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
+  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
+  refuse a longer one and say how to fix it: shorten the title and put the rest in the
+  block's `hint`.
+- A full-width row of joined tiles has round corners all the way round.
+- The sample shop's tile names show plainly, without a dotted underline: its look sets
+  `label: plain` under `components.kpi_tiles`.
 
 **Fixed**
 
 - The sample shop's past days now hold from one run day to the next. A sample day's rows depend only on the seed, the scale and that date, and its patterns sit at calendar dates, so the history still reaches yesterday while closed days stay put. Totals by event date (orders placed, refunds paid, spend, sessions, stock) are equal on every day two runs both cover; refunds count only orders inside the window, so in its first 120 days they lack those of orders that have left it, and a customer whose first order has left the window counts as new at their next order, so new-customer counts move in those days too. "Closed" means order-date totals stop changing 120 days after the order: an order on 1 March refunded on 20 April changes 1 March's net sales on 20 April, and from 29 June on they never change again. Seasonal patterns repeat every year: footwear size returns double from 1 July for 60 days, the best seller is out of stock for 21 days from 10 September, and paid social's share of paid spend climbs from 25% to 50% from 1 June until January. Footwear prices rise 8% on 1 March 2025 and Meta's tracking change comes on 1 November 2025, once each. The store opened before the window, so the launch ramp is gone. Ids now come from the day: an order is `ord_` and its number, the day as `yyyymmdd` and its number that day, such as `ord_202611030057`; the four staff accounts that place test orders are `cus_000001` to `cus_000004`. Tables, columns, keys and types are unchanged. `scale` is now at most 10, since an order's number holds 9,999 orders a day.
+- An order's number in a table reads as it is stored, `ord_202310260001`, where it read `Ord 202310260001`: a dimension over the key's column now counts as the key.
 
 **After you upgrade**
 
+- Run `mb upgrade 0.5.29` and commit the result. It writes the shorter block and the
+  files in `.metrics_book/agents/`. Nothing else is required. `mb upgrade` replaces only
+  what lies between the block's markers and keeps every other line of `AGENTS.md`
+  as it is, so a project's own rules stay where they are. A project whose own section
+  sits below the block can move it above `<!-- metrics-book:begin -->`: Codex reads only
+  the first 32 KiB of the combined agent files, and a long section below the block
+  is the part it cuts.
 - A page with a `kpi_tiles` `title` over 32 characters is refused. Shorten it to a few words
   and move the rest to the block's `hint`.
 - A project that took the sample shop's look keeps `label: dotted`, so it no longer matches
