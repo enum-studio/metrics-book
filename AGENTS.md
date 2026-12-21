@@ -199,9 +199,10 @@ it. Tell a maintainer, who decides whether the history must be rewritten.
    and publishes the images, the wheel and the docs; why it is built that way: `docs/decisions/release.md`.
    An agent pushes the tag only when a maintainer asks for that release,
    on a commit where `release.py verify <version>`, the release dry run
-   (with its start of the api image, `dry_run.api_image_start`) and
-   `release.py check-tag v<version>` pass, and where the targeted VM runs
-   passed: the security tests of the areas the release changed, plus
+   (with its start of the api image, `dry_run.api_image_start`),
+   `release.py check-tag v<version>` and `release.py checks-run <version>`
+   (the `release-checks` workflow, run by hand on that commit) pass, and where
+   the targeted VM runs passed: the security tests of the areas the release changed, plus
    `incremental_chain_security_test.py`. No full suite runs at a release;
    `release.py verify --heavy` runs one on request. A maintainer approves the
    `pypi` deployment or delegates it. No one moves or deletes a published
