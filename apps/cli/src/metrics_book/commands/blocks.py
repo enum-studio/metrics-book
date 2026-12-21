@@ -83,6 +83,7 @@ TABLE_DRAWING = {
         "mb.open(key, page)",
         "mb.records(type, keys)",
         "mb.recordList(type, filter)",
+        "mb.csv(rows)",
     ],
 }
 
