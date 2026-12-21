@@ -14,23 +14,27 @@ afterAll(async () => {
 });
 it("evaluates real grouped data through the same query service as the viewer", async () => {
   const principal = person(["viewer"]);
-  const result = await fixture.service.evaluate(principal, [RULE.name], NOW);
-  expect(result[0]?.period).toEqual({ start: "2026-10-12", end: "2026-10-19" });
+  const result = await fixture.service.evaluate(
+    principal,
+    [RULE.name],
+    new Date("2026-10-13T12:00:00Z"),
+  );
+  expect(result[0]?.period).toEqual({ start: "2026-10-05", end: "2026-10-12" });
   const direct = await fixture.queries.queryDataset(principal, {
-    dataset: RULE.metric.dataset,
-    aql: "explore { dimensions { group_0: fct_orders_base__orders.channel } measures { value: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-12, dim_ecommerce_high_level__dates.calendar_date < @2026-10-19 } }",
-    page_size: 1000,
-  });
-  const previous = await fixture.queries.queryDataset(principal, {
     dataset: RULE.metric.dataset,
     aql: "explore { dimensions { group_0: fct_orders_base__orders.channel } measures { value: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-10-05, dim_ecommerce_high_level__dates.calendar_date < @2026-10-12 } }",
     page_size: 1000,
   });
+  const previous = await fixture.queries.queryDataset(principal, {
+    dataset: RULE.metric.dataset,
+    aql: "explore { dimensions { group_0: fct_orders_base__orders.channel } measures { value: total_net_sales_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date >= @2026-09-28, dim_ecommerce_high_level__dates.calendar_date < @2026-10-05 } }",
+    page_size: 1000,
+  });
   const currentByChannel = byChannel(direct);
   const baseByChannel = byChannel(previous);
-  // The sample has affiliate sales only in the base week. Its absence is not a fall to zero.
-  expect(currentByChannel.has("affiliate")).toBe(false);
-  expect(baseByChannel.has("affiliate")).toBe(true);
+  // The sample has referral sales only in the base week. Their absence is not a fall to zero.
+  expect(currentByChannel.has("referral")).toBe(false);
+  expect(baseByChannel.has("referral")).toBe(true);
   const channels = [
     ...new Set([...currentByChannel.keys(), ...baseByChannel.keys()]),
   ].sort((left, right) => left.localeCompare(right));
@@ -47,10 +51,13 @@ it("evaluates real grouped data through the same query service as the viewer", a
       baseByChannel.get(channel) ?? null,
     ]),
   );
-  expect(result[0]?.groups[0]).toMatchObject({
-    by: { "fct_orders_base__orders.channel": "affiliate" },
+  expect(
+    result[0]?.groups.find(
+      (group) => group.by["fct_orders_base__orders.channel"] === "referral",
+    ),
+  ).toMatchObject({
     value: null,
-    compared: baseByChannel.get("affiliate"),
+    compared: baseByChannel.get("referral"),
     change: null,
     triggered: false,
   });
