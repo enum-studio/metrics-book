@@ -957,9 +957,9 @@ given `(seed, scale, end_date)`, dates ending yesterday, prices in EUR:
   customers, 2,400 variants. `--scale` multiplies orders and customers.
 - Patterns to find: weekly and yearly seasonality, Black Friday, a price
   rise in one month, a shift of spend to paid social, a returns spike in one
-  category, a stock-out of a best seller, the store's launch (demand ramps up
-  over its first 120 days), and an acquisition cost that pays back in months,
-  not at once.
+  category, a stock-out of a best seller, and an acquisition cost that
+  pays back in months, not at once. Each sits at a calendar date, so a closed
+  day reads the same on every run day (`docs/design/sample_data.md`).
 
 ### The e-commerce template's metrics
 

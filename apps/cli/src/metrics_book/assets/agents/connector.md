@@ -55,8 +55,8 @@ details. Definitions change in git, through review; the connector reads and
 queries them. REST offers the same services under `/api/v1`.
 `warnings_incomplete` means the dataset's relationships were still being read: repeat
 the query to receive them. No warning does not prove every part of a composite was filtered.
-On the August 2026 sample data, CM3 filtered to web reads 4,747.2491, while each channel subtracts
-all 5,204.63 of marketing spend. This remains a known limit.
+On the August 2026 sample data, CM3 filtered to web reads 645.5449, while each channel subtracts
+all 4,981.04 of marketing spend. This remains a known limit.
 `warnings_not_checked` means repeating will not help: only dataset metrics
 requested by name are checked, and not at all with `with_relationships`, `of_all`,
 `of_all_except`, explore-level `relationships`, `select` or `where`. Missing dependency definitions,
