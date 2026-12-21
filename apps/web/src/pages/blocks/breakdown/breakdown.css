@@ -198,9 +198,9 @@
 .kpi-titled[data-layout="joined"] > .mb-kpi-row {
   overflow: visible;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-none);
   background: none;
-  box-shadow: none;
+  box-shadow: var(--shadow-none);
 }
 
 @media (prefers-contrast: more) {

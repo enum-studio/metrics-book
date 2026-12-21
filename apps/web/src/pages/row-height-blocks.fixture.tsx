@@ -169,7 +169,7 @@ const drawing = (
     data-custom-settled="passed"
     className="block w-full border-0"
     style={{ height: 160 }}
-    srcDoc="<body style='margin:0;background:#dff3ee'><p style='font:14px sans-serif;padding:8px'>A drawing</p></body>"
+    srcDoc="<body style='margin:0'><p>A drawing</p></body>"
   />
 );
 const statementLine = (metric: string) => ({ metric, dataset: "shop" });
