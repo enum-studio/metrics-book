@@ -60,18 +60,19 @@ export default function Waterfall({ inputs, filters }: BlockProps) {
       ranges={ranges}
       brand={brand.data}
       tools={
-        offersCsv && (
-          <DownloadText
-            name={`${label}.csv`}
-            text={() =>
-              waterfallCsv(
-                rows,
-                { openingDate, closingDate: ranges.range.end },
-                ranges.comparison !== null,
-              )
-            }
-          />
-        )
+        <DownloadText
+          name={`${label}.csv`}
+          text={
+            offersCsv
+              ? () =>
+                  waterfallCsv(
+                    rows,
+                    { openingDate, closingDate: ranges.range.end },
+                    ranges.comparison !== null,
+                  )
+              : undefined
+          }
+        />
       }
     />
   );

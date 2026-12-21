@@ -8,6 +8,8 @@ export function previewParameters(
   exportFormat?: "pdf" | "pptx" | "png";
   /** A picture's one block, by its place on the page: `<section>.<block>`. */
   block?: string;
+  /** How wide that block is drawn, in pixels. */
+  width?: number;
 } {
   const parameters = new URLSearchParams(search);
   const path = parameters.get("path");
@@ -15,10 +17,11 @@ export function previewParameters(
   const keys = [...parameters.keys()];
   const allowed =
     kind === "page"
-      ? ["path", "theme", "filters", "export", "block"]
+      ? ["path", "theme", "filters", "export", "block", "width"]
       : ["path", "theme"];
   const format = parameters.get("export");
   const block = parameters.get("block");
+  const width = parameters.get("width");
   if (
     new Set(keys).size !== keys.length ||
     keys.some((key) => !allowed.includes(key)) ||
@@ -32,8 +35,10 @@ export function previewParameters(
       format !== "pdf" &&
       format !== "pptx" &&
       format !== "png") ||
-    // A picture names its one block, and only a picture names one.
+    // A picture names its one block and its width, and only a picture does.
     (format === "png") !== (block !== null) ||
+    (block !== null) !== (width !== null) ||
+    (width !== null && !/^[1-9][0-9]{2,3}$/u.test(width)) ||
     (block !== null &&
       !/^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/u.test(block))
   )
@@ -62,7 +67,7 @@ export function previewParameters(
     theme,
     ...(filters === undefined ? {} : { filters }),
     ...(format === null ? {} : { exportFormat: format }),
-    ...(block === null ? {} : { block }),
+    ...(block === null ? {} : { block, width: Number(width) }),
   };
 }
 

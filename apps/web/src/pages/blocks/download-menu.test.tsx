@@ -1,11 +1,14 @@
 import type * as apiClient from "../../api/client";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PageDefinition } from "../definition-context";
 import type { Page } from "../data";
 import { BlockCsv, CsvLines } from "./block-csv";
 import { PictureScope, picturable } from "./block-image";
+import { BlockChoicesContext, useBlockView } from "../block-choices";
+import { BlockIdContext } from "../page-read";
+import { NothingDrawn } from "../../shell/states";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const original = await importOriginal<typeof apiClient>();
@@ -125,6 +128,103 @@ it("offers the picture alone where the page turns CSV off", () => {
   expect(open().map((item) => item.textContent)).toEqual(["Download image"]);
 });
 
+/** A trend's metric choice, on its second. */
+function SecondMetric() {
+  const [, choose] = useBlockView("trend", "metric");
+  return (
+    <button
+      type="button"
+      data-second
+      onClick={() => {
+        choose("shop.orders");
+      }}
+    />
+  );
+}
+
+it("names in the picture's request how its reader has the block, and no other block's choice", async () => {
+  const bodies: { filters: Record<string, unknown> }[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    bodies.push((await request.json()) as (typeof bodies)[number]);
+    return Response.json(
+      { error: "pages.export_too_many", message: "Wait for one to finish." },
+      { status: 429 },
+    );
+  });
+  vi.stubGlobal("innerWidth", 1440);
+  const page = { csv: false, exports: ["png"] } as unknown as Page;
+  const shown = new Map<string, string | readonly string[]>([
+    ["table.0.2.sort", "orders"],
+  ]);
+  const choices = { chosen: {}, shown };
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => {
+    root?.render(
+      <PageDefinition.Provider value={page}>
+        <PictureScope.Provider value={SCOPE}>
+          <BlockChoicesContext.Provider value={choices}>
+            <BlockIdContext.Provider value="0.1">
+              <BlockCsv
+                name="Visits"
+                inputs={{}}
+                picture={{ place: "0.1", name: "Visits" }}
+              >
+                <SecondMetric />
+              </BlockCsv>
+            </BlockIdContext.Provider>
+          </BlockChoicesContext.Provider>
+        </PictureScope.Provider>
+      </PageDefinition.Provider>,
+    );
+  });
+  const ask = async () => {
+    open();
+    act(() => {
+      document.querySelector<HTMLButtonElement>("[data-image]")?.click();
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    act(() => {
+      document.querySelector<HTMLButtonElement>("[data-download]")?.click();
+    });
+  };
+  await ask();
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-second]")?.click();
+  });
+  await ask();
+  // As the page opens it, a block sends no choice of its own.
+  expect(bodies.map(({ filters }) => filters)).toEqual([
+    SCOPE.filters,
+    { ...SCOPE.filters, "trend.0.1.metric": "shop.orders" },
+  ]);
+  expect(bodies[1]).toMatchObject({ window_width: 1440 });
+});
+
+it.each([true, false])(
+  "offers a drawn block without a CSV its picture, and one that drew nothing no download, with csv %s",
+  (csv) => {
+    const page = { csv, exports: ["png"] } as unknown as Page;
+    const block = (place: string, drawn: ReactNode) => (
+      <BlockCsv name="Block" inputs={{}} picture={{ place, name: "Block" }}>
+        <div data-place={place}>{drawn}</div>
+      </BlockCsv>
+    );
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => {
+      root?.render(
+        <PageDefinition.Provider value={page}>
+          <PictureScope.Provider value={SCOPE}>
+            {block("0.0", "A statement, an equation or a drawn pivot")}
+            {block("0.1", <NothingDrawn />)}
+          </PictureScope.Provider>
+        </PageDefinition.Provider>,
+      );
+    });
+    expect(document.querySelectorAll("[data-download]")).toHaveLength(1);
+    expect(open().map((item) => item.textContent)).toEqual(["Download image"]);
+  },
+);
+
 it("queues the block's picture with the page's filters and theme, then saves it", async () => {
   const requests: { method: string; url: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -169,6 +269,7 @@ it("queues the block's picture with the page's filters and theme, then saves it"
     block: "0.1",
     // The block's own width on the reader's screen, and their theme.
     width: 343,
+    window_width: 1024,
     filters: { country: "DK", "trend.visits.grain": "week" },
     theme: "dark",
   });
@@ -202,4 +303,30 @@ it("says why a picture could not be made, in the api's words", async () => {
     "cannot be downloaded as a picture",
   );
   expect(saved).toEqual([]);
+});
+
+it("keeps the suggestion of an error shown with the menu closed", async () => {
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json(
+        {
+          error: "pages.export_too_many",
+          message: "Three of your downloads are waiting.",
+          suggestion: "Ask again when one is done.",
+        },
+        { status: 429 },
+      ),
+    ),
+  );
+  show(SCOPE, ["pdf", "png"]);
+  open();
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-image]")?.click();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  act(() => {
+    document.querySelector<HTMLButtonElement>("[data-download]")?.click();
+  });
+  expect(document.querySelector("[data-csv]")).toBeNull();
+  expect(document.body.textContent).toContain("Ask again when one is done.");
 });

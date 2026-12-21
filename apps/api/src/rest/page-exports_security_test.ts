@@ -588,6 +588,7 @@ it("queues a block's picture with that block alone, without running data queries
     format: "png",
     block: "0.1",
     width: 343,
+    window_width: 390,
     theme: "dark",
   });
   expect(queued.status).toBe(202);
@@ -598,21 +599,68 @@ it("queues a block's picture with that block alone, without running data queries
     format: string;
     block: string | null;
     width: number | null;
+    window_width: number | null;
     theme: string;
     datasets: string[];
-  }>("select format,block,width,theme,datasets from page_export where id=$1", [
-    export_id,
-  ]);
+  }>(
+    "select format,block,width,window_width,theme,datasets from page_export where id=$1",
+    [export_id],
+  );
   // The renderer draws the prose too, so the number keeps its place there.
   expect(rows).toEqual([
     {
       format: "png",
       block: "0.1",
       width: 343,
+      window_width: 390,
       theme: "dark",
       datasets: [RULE.metric.dataset],
     },
   ]);
+  expect(runtime.reads).toEqual([]);
+});
+
+it("lays a picture out for a window that suits its width when none is named", async () => {
+  const { app } = application();
+  for (const [width, expected] of [
+    [343, 343],
+    [560, 1280],
+    [1900, 1900],
+  ]) {
+    const queued = await picture(app, {
+      format: "png",
+      block: "0.1",
+      width,
+      theme: "light",
+    });
+    const { export_id } = z
+      .object({ export_id: z.uuid() })
+      .parse(await queued.json());
+    const { rows } = await migrator.query(
+      "select window_width from page_export where id=$1",
+      [export_id],
+    );
+    expect(rows).toEqual([{ window_width: expected }]);
+  }
+});
+
+it.each([
+  ["a choice its block does not offer", "kpi_tiles.0.1.unfolded", "1"],
+  ["a choice of a block that is not there", "trend.0.1.metric", "x.y"],
+])("refuses a picture that names %s", async (_name, key, value) => {
+  const { app, runtime } = application();
+  const refused = await picture(app, {
+    format: "png",
+    block: "0.1",
+    width: 900,
+    theme: "light",
+    filters: { [key]: value },
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: "pages.choice_not_offered",
+    field: `filters.${key}`,
+  });
   expect(runtime.reads).toEqual([]);
 });
 
@@ -706,6 +754,25 @@ it.each([
     (await migrator.query("select count(*) from page_export")).rows,
   ).toEqual(before.rows);
   expect(runtime.reads).toEqual([]);
+});
+
+it.each([
+  ["a window for a PDF", { format: "pdf", window_width: 900 }, "unused"],
+  ["a window under 320", { window_width: 319 }, "invalid"],
+  ["a window over 4000", { window_width: 4001 }, "invalid"],
+  ["a fractional window", { window_width: 1280.5 }, "invalid"],
+] as const)("refuses %s before queuing a file", async (_name, body, kind) => {
+  const { app } = application();
+  const refused = await picture(app, {
+    ...(kind === "invalid" && { format: "png", block: "0.1", width: 900 }),
+    theme: "light",
+    ...body,
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({
+    error: `pages.export_width_${kind}`,
+    field: "window_width",
+  });
 });
 
 it("refuses a picture without a theme, and a theme that is neither light nor dark", async () => {

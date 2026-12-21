@@ -1,3 +1,4 @@
+import { PictureChoice } from "../block-image";
 import { DownloadCsv, DownloadText } from "../download-csv";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -84,7 +85,9 @@ import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
 import {
   BlockChoicesContext,
+  useBlockViews,
   useChosenRead,
+  usePicturedViews,
   useTableSplit,
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
@@ -215,7 +218,17 @@ function SplitTable({
     place === undefined
       ? `table.${String(inputs.rows)}.`
       : `table.${String(place.section)}.${String(place.block)}.`;
-  const state = inputsOf(search);
+  // A picture has no address: it draws the table as its reader had it.
+  const pictured = usePicturedViews("table");
+  const state =
+    pictured === undefined
+      ? inputsOf(search)
+      : Object.fromEntries(
+          Object.entries(pictured).map(([view, value]) => [
+            `${prefix}${view}`,
+            value,
+          ]),
+        );
   const term = text(state[`${prefix}search`]);
   const segment = text(state[`${prefix}segment`]);
   const shownLabel = tableLabel(inputs);
@@ -439,6 +452,21 @@ function SplitTable({
       ? [{ value: "mine", title: "Mine", matches: mine }]
       : []),
   ];
+  const chosenSegment = choices.find(({ value }) => value === segment);
+  // What of the address the table follows; a sort it does not have is no choice.
+  const followsSort = requested === "" || requestedSort !== "";
+  useBlockViews("table", {
+    sort: requestedSort || undefined,
+    direction:
+      followsSort && state[`${prefix}direction`] !== undefined
+        ? descending
+          ? "desc"
+          : "asc"
+        : undefined,
+    page: pageNumber >= 1 ? String(Math.floor(pageNumber)) : undefined,
+    segment: chosenSegment === undefined ? undefined : segment || undefined,
+    search: (inputs.search === true && term) || undefined,
+  });
   const rows = answer.data?.rows ?? [];
   const key = answer.data?.key ?? text(inputs.rows);
   // Open rows stand in the address by their key, or in an export's filters. One
@@ -507,8 +535,7 @@ function SplitTable({
       (shownLabel !== undefined && matches(row, shownLabel)),
   );
   const selected = searched.filter(
-    (row) =>
-      choices.find((choice) => choice.value === segment)?.matches(row) ?? true,
+    (row) => chosenSegment?.matches(row) ?? true,
   );
   // Sorted by its first column's field, a table follows the project's order of
   // that field's values.
@@ -580,7 +607,7 @@ function SplitTable({
         ? byRecord.slice(offset, offset + size)
         : pageRows;
   const actions =
-    privateViewer === null
+    privateViewer === null || pictured !== undefined
       ? []
       : (page?.actions?.filter(
           (entry) =>
@@ -1342,7 +1369,7 @@ function SplitTable({
                 </fieldset>
               </div>
             )}
-        {!staticGrouped && dates}
+        {!staticGrouped && pictured === undefined && dates}
         {breakdown !== undefined && (
           <p role="status" className="sr-only">
             {partsState}
@@ -1351,7 +1378,6 @@ function SplitTable({
         {breakdown !== undefined && (
           <button
             type="button"
-            data-screen-only=""
             className="mb-button"
             onClick={() => {
               setBlankToggled(false);
@@ -1367,7 +1393,6 @@ function SplitTable({
         )}
         {inputs.search === true && (
           <input
-            data-screen-only=""
             className="field min-w-0"
             type="search"
             aria-label="Search rows"
@@ -1379,19 +1404,20 @@ function SplitTable({
           />
         )}
         <div className="ml-auto flex items-center gap-2 empty:hidden">
-          {csv &&
-            (answer.data.csv === null || openedCsv !== undefined ? (
-              <DownloadText
-                name={`${label(text(inputs.rows))}.csv`}
-                text={() => tableCsv(answer.data, openedCsv)}
-                waits={
-                  openedCsv !== undefined &&
-                  (folded.isPending || folded.isPlaceholderData)
-                }
-              />
-            ) : (
-              <DownloadCsv csv={answer.data.csv} />
-            ))}
+          {!csv ? (
+            <DownloadCsv />
+          ) : answer.data.csv === null || openedCsv !== undefined ? (
+            <DownloadText
+              name={`${label(text(inputs.rows))}.csv`}
+              text={() => tableCsv(answer.data, openedCsv)}
+              waits={
+                openedCsv !== undefined &&
+                (folded.isPending || folded.isPlaceholderData)
+              }
+            />
+          ) : (
+            <DownloadCsv csv={answer.data.csv} />
+          )}
           {!whole && (
             <>
               <BlockToolsHint />
@@ -1400,7 +1426,11 @@ function SplitTable({
           )}
         </div>
       </div>
-      {staticGrouped && dates}
+      {(staticGrouped || pictured !== undefined) && dates}
+      {segment !== "" && chosenSegment !== undefined && (
+        <PictureChoice>{chosenSegment.title}</PictureChoice>
+      )}
+      {term !== "" && <PictureChoice>Rows matching “{term}”</PictureChoice>}
       {missingTotalNote}
       {cappedNote}
       {/* A table sorts by its headings, which a phone's cards hide. */}
@@ -1586,7 +1616,6 @@ function SplitTable({
             { label: "Next", page: current + 1 },
           ].map((step) => (
             <button
-              data-screen-only=""
               className="mb-button"
               key={step.label}
               disabled={step.page < 0 || step.page > last}

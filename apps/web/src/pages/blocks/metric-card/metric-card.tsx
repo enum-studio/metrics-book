@@ -1,6 +1,6 @@
 import { CsvLines } from "../block-csv";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useContext, useState } from "react";
+import { Fragment, useContext } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
 import { arithmetic, Formula } from "../../../catalog/formula/formula";
 import { ReportMarkdown } from "../deferred";
@@ -26,6 +26,7 @@ import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
+import { useBlockView } from "../../block-choices";
 import { PreviewIdentity } from "../../preview-context";
 
 export type CardMetric = Pick<
@@ -58,7 +59,8 @@ export function MetricCardContent({
   dataset: string;
   show: number;
 }) {
-  const [all, setAll] = useState(false);
+  const [every, setEvery] = useBlockView("metric_card", "all");
+  const all = every === "1";
   const resolve = operands(tree, dataset);
   const markdown = (text: string) => (
     <ReportMarkdown
@@ -213,7 +215,7 @@ export function MetricCardContent({
             <button
               className="mb-button mt-3"
               onClick={() => {
-                setAll(true);
+                setEvery("1");
               }}
             >
               Show all {moves.length}

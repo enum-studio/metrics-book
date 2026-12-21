@@ -38,6 +38,12 @@ export const pageExportInput = z.strictObject({
     .describe(
       "A PNG's width in pixels, the block's own on the reader's screen, a whole number from 160 to 2000. Sent with format png only.",
     ),
+  window_width: z
+    .number()
+    .optional()
+    .describe(
+      "The width in pixels of the window the reader has the block in, a whole number from 320 to 4000: a PNG is laid out for it, as a phone's or a desktop's page. Without it, a window that suits `width`. Sent with format png only.",
+    ),
   filters: z
     .record(
       z.string().max(1024),

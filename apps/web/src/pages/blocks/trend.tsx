@@ -4,6 +4,7 @@ import {
   relativeChange,
   type NumberBrand,
 } from "@metrics-book/charts";
+import { figureId } from "@metrics-book/charts/block-view";
 import {
   figureAql,
   partNames,
@@ -38,7 +39,13 @@ import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { useMeanings } from "../meanings";
-import { useChosenRead, useTrendStep } from "../block-choices";
+import {
+  useBlockView,
+  useBlockViews,
+  useChosenRead,
+  usePicturedViews,
+  useTrendStep,
+} from "../block-choices";
 import { ChosenRead } from "./chosen-read";
 import {
   coveredDays,
@@ -72,6 +79,7 @@ import {
 } from "./data";
 import { BlockToolsHint } from "../hint";
 import { trendCsv } from "./csv";
+import { PictureChoice } from "./block-image";
 import { DownloadText, useCsvOffered } from "./download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "./large-view";
 import { MetricSelect } from "./metric-select";
@@ -664,7 +672,6 @@ function ViewSwitch({
       role="group"
       aria-label="Show as"
       data-trend-view
-      data-screen-only=""
       className="mb-segmented"
     >
       {(
@@ -771,7 +778,7 @@ function MetricChoice({
     };
   }, []);
   return (
-    <div ref={box} className="flex min-w-0">
+    <div ref={box} data-tools className="flex min-w-0">
       {menu ? (
         <MetricSelect
           label="Metric"
@@ -823,7 +830,8 @@ export default function Trend(given: BlockProps) {
   const step = useTrendStep(given.inputs, given.place);
   const props = { ...given, inputs: step.inputs };
   const metrics = metricRefs(props.inputs.metrics);
-  const [chosen, setChosen] = useState(0);
+  const figures = metrics.map(figureId);
+  const [chosen, setChosen] = useBlockView("trend", "metric");
   const large = useLargeView();
   const [figure, setFigure] = useState<string | null>(null);
   const drawn = figure !== null;
@@ -831,7 +839,12 @@ export default function Trend(given: BlockProps) {
   const search = useLocation({ select: (location) => location.search });
   const navigate = useNavigate({ from: "/pages/$" });
   const viewKey = trendViewKey(props.place);
-  const view: TrendView = search[viewKey] === "table" ? "table" : "chart";
+  const pictured = usePicturedViews("trend");
+  const view: TrendView =
+    (pictured === undefined ? search[viewKey] : pictured.view) === "table"
+      ? "table"
+      : "chart";
+  useBlockViews("trend", { view: view === "table" ? view : undefined });
   const setView = (next: TrendView) => {
     void navigate({
       search: (previous) =>
@@ -851,7 +864,10 @@ export default function Trend(given: BlockProps) {
     readable(ref.metric);
   const valueName = usePageNameOf();
   const nameOf = (ref: MetricRef) => ref.heading ?? governedName(ref);
-  const index = metrics[chosen] === undefined ? 0 : chosen;
+  const index = Math.max(
+    0,
+    figures.findIndex((figure) => figure === chosen),
+  );
   const metric = metrics[index];
   const { inputs } = props;
   const ranges = trendRanges(inputs, props.filters);
@@ -880,14 +896,17 @@ export default function Trend(given: BlockProps) {
         />
       )}
       <ViewSwitch view={view} choose={setView} />
-      {offersCsv && figure !== null && (
-        <DownloadText name={`${nameOf(metric)}.csv`} text={() => figure} />
+      {figure !== null && (
+        <DownloadText
+          name={`${nameOf(metric)}.csv`}
+          text={offersCsv ? () => figure : undefined}
+        />
       )}
     </div>
   );
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center gap-2 self-end">
+      <div data-tools className="flex items-center gap-2 self-end">
         {tools}
         <BlockToolsHint />
         <LargeViewButton large={large} disabled={!drawn} />
@@ -897,7 +916,9 @@ export default function Trend(given: BlockProps) {
           // Other names take other room.
           key={metrics.map(nameOf).join("\n")}
           chosen={index}
-          choose={setChosen}
+          choose={(next) => {
+            setChosen(figures[next]);
+          }}
           choices={metrics.map((each) => ({
             id: `${each.dataset}.${figureAql(each)}`,
             name: nameOf(each),
@@ -917,6 +938,7 @@ export default function Trend(given: BlockProps) {
           }))}
         />
       )}
+      {metrics.length > 1 && <PictureChoice>{nameOf(metric)}</PictureChoice>}
       <ChosenRead {...stepRead}>
         <TrendLine
           key={`${metric.dataset}.${figureAql(metric)}`}

@@ -9,7 +9,7 @@ import {
 import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
+import { Loading, NothingDrawn } from "../../../shell/states";
 import { BlockFailure } from "../state";
 import {
   usePageMetricDescriptors,
@@ -227,11 +227,13 @@ export function CustomFrame({
       {/* A drawing has no row of controls of its own. */}
       <div
         data-block-csv=""
+        data-tools
         className="flex items-center justify-end gap-2 empty:hidden"
       >
         {error === undefined &&
-          file !== null &&
-          ("href" in file ? (
+          (file === null ? (
+            <DownloadMenu />
+          ) : "href" in file ? (
             <DownloadMenu
               csv={{
                 kind: "link",
@@ -327,7 +329,7 @@ export default function CustomBlock(props: BlockProps) {
       ? { ...query, enabled: false }
       : query,
   );
-  if (hideMemberBlock) return null;
+  if (hideMemberBlock) return <NothingDrawn />;
   if (unresolved) return <Loading what="the custom block" />;
   const code = props.inputs.code;
   if (

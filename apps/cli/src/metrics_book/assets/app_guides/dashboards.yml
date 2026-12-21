@@ -42,6 +42,6 @@ sections:
   - prose:
       text: |
         - **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.
-        - The **Download** icon on a block with numbers or rows opens a menu. **Download CSV** gives you them, with the same filters and the same access as the page. **Download image** gives you a picture of the block as you see it, in the theme you are using and at the block's width, with its title, the filters and the period above it.
+        - The **Download** icon on a block opens a menu. **Download CSV** gives you its numbers or rows, with the same filters and the same access as the page. **Download image** gives you a picture of the block as you see it, in the theme you are using and at the block's width, with its title, the filters and the period above it. It keeps the metric, the view and the sorting you chose.
 
         "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/pages/help/alerts).

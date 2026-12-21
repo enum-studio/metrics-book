@@ -2,7 +2,7 @@ import { formatValue } from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../shell/brand";
-import { Loading } from "../../shell/states";
+import { Loading, NothingDrawn } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -61,7 +61,7 @@ function Sentence({
   const { data } = notice;
   if (data === undefined || brand === undefined)
     return <Loading what="the notice" />;
-  if (data.value === null || data.value === 0) return null;
+  if (data.value === null || data.value === 0) return <NothingDrawn />;
   return (
     <p data-notice className="mb-notice">
       {text.replaceAll("{value}", formatValue(data.value, data.format, brand))}
@@ -72,7 +72,8 @@ function Sentence({
 /** One sentence with the metric's value in it; nothing at all when the value is zero or empty. */
 export default function Notice({ inputs, filters, parameter }: BlockProps) {
   const metric = metricRef(inputs.metric);
-  if (metric === undefined || typeof inputs.text !== "string") return null;
+  if (metric === undefined || typeof inputs.text !== "string")
+    return <NothingDrawn />;
   return (
     <Sentence
       metric={metric}

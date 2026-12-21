@@ -131,9 +131,14 @@ export default function PageScreen() {
   const [stood, setStood] = useState({ readOf, choices });
   if (stood.readOf !== readOf) setStood({ readOf, choices });
   const readChoices = stood.readOf === readOf ? stood.choices : choices;
+  // What the blocks on screen show by the reader's hand, for their pictures.
+  const [shownViews] = useState(
+    () => new Map<string, string | readonly string[]>(),
+  );
   const liveChoices = useMemo<BlockChoices>(
     () => ({
       chosen: choices,
+      shown: shownViews,
       choose: (key, value, clear = []) => {
         void navigate({
           search: (previous) =>

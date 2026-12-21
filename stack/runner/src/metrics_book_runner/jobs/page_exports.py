@@ -64,6 +64,7 @@ def run(context: JobContext) -> None:
             # A picture's one block; every other file has none.
             block=value.get("block"),
             width=value.get("width"),
+            window_width=value.get("window_width"),
         )
         checked_output(output, value["format"], block=value.get("block"))
         with context.connection.transaction():

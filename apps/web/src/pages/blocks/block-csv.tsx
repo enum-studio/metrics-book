@@ -8,10 +8,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Vacant } from "../../shell/states";
 import { BlockIdContext } from "../page-read";
 import { PicturedBlock } from "./block-image";
 import { csvText } from "./csv";
-import { DownloadMenu } from "./download-menu";
+import { MenuDrawn } from "./download-menu";
 import { DownloadText, useCsvOffered } from "./download-csv";
 
 /** The lines one figure puts into its block's file, as CSV text. */
@@ -29,8 +30,6 @@ type Placed = {
   /** The first figure to claim shows it; returns the release. */
   claim: (id: string) => () => void;
   first: string | undefined;
-  /** The file is switched off but the block has a picture: the menu offers that alone. */
-  imageOnly: boolean;
 };
 const Place = createContext<Placed | undefined>(undefined);
 
@@ -45,9 +44,7 @@ export function CsvInPlace() {
   const claim = placed?.claim;
   useEffect(() => claim?.(id), [claim, id]);
   if (placed?.first !== id) return null;
-  if (placed.text !== undefined)
-    return <DownloadText name={`${placed.name}.csv`} text={placed.text} />;
-  return placed.imageOnly ? <DownloadMenu /> : null;
+  return <DownloadText name={`${placed.name}.csv`} text={placed.text} />;
 }
 
 /** A page drawn inside a block, such as a place opened on a map, keeps its own downloads. */
@@ -56,7 +53,9 @@ export function CsvScope({ children }: { children: ReactNode }) {
     <Report.Provider value={undefined}>
       <Place.Provider value={undefined}>
         <PicturedBlock.Provider value={undefined}>
-          {children}
+          <MenuDrawn.Provider value={undefined}>
+            <Vacant.Provider value={undefined}>{children}</Vacant.Provider>
+          </MenuDrawn.Provider>
         </PicturedBlock.Provider>
       </Place.Provider>
     </Report.Provider>
@@ -103,10 +102,23 @@ export function CsvLines(props: {
   return null;
 }
 
+/** How many hold it now, and the hold itself, which returns its release. */
+function useHolds() {
+  const [holds, setHolds] = useState(0);
+  const hold = useCallback(() => {
+    setHolds((before) => before + 1);
+    return () => {
+      setHolds((before) => before - 1);
+    };
+  }, []);
+  return [holds, hold] as const;
+}
+
 /**
- * The download of a block whose figures report their own lines: one icon for
- * all of them, above the block. A block that draws its own icon reports none.
- * Inside another of these, the outer one collects, and its picture stands.
+ * The download of a block that does not draw its own icon: one above it, for
+ * the lines its figures report and for its picture, whichever it has. A block
+ * that drew nothing offers neither. Inside another of these, the outer one
+ * collects, and its picture stands.
  */
 export function BlockCsv({
   name,
@@ -157,30 +169,36 @@ export function BlockCsv({
         : undefined,
     [offered, first, drawn],
   );
-  const imageOnly = !offered && picture !== undefined;
   const placed = useMemo(
-    () => ({ name, text, claim, first: claims[0], imageOnly }),
-    [name, text, claim, claims, imageOnly],
+    () => ({ name, text, claim, first: claims[0] }),
+    [name, text, claim, claims],
   );
+  const [menus, menuDrawn] = useHolds();
+  const [vacancies, vacant] = useHolds();
+  const empty = first === undefined && vacancies > 0;
+  const bare = claims.length === 0 && menus === 0 && !empty;
+  // One pass later, since a figure that has just drawn may bring its own icon.
+  const [above, setAbove] = useState(false);
+  useEffect(() => {
+    setAbove(bare);
+  }, [bare]);
   if (outer !== undefined) return children;
   return (
     <Report.Provider value={report}>
       <PicturedBlock.Provider value={picture}>
+        {above && bare && (
+          <div
+            data-block-csv=""
+            className={`flex justify-end empty:hidden ${className}`}
+            data-screen-only=""
+          >
+            <DownloadText name={`${name}.csv`} text={text} />
+          </div>
+        )}
         <Place.Provider value={placed}>
-          {(text !== undefined || imageOnly) && claims.length === 0 && (
-            <div
-              data-block-csv=""
-              className={`flex justify-end ${className}`}
-              data-screen-only=""
-            >
-              {text === undefined ? (
-                <DownloadMenu />
-              ) : (
-                <DownloadText name={`${name}.csv`} text={text} />
-              )}
-            </div>
-          )}
-          {children}
+          <MenuDrawn.Provider value={menuDrawn}>
+            <Vacant.Provider value={vacant}>{children}</Vacant.Provider>
+          </MenuDrawn.Provider>
         </Place.Provider>
       </PicturedBlock.Provider>
     </Report.Provider>

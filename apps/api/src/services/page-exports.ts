@@ -45,6 +45,7 @@ import { refuseOpenFilters } from "./needed-filters.js";
 import {
   openRowsByTable,
   refuseBlockChoices,
+  refuseBlockViews,
   refuseOpenRows,
   renderedBlockChoices,
   renderedPlace,
@@ -76,7 +77,21 @@ const PLACE_RULE =
 const WIDTHS = { least: 160, most: 2000 };
 const WIDTH_RULE = `A PNG is drawn at the width of its block on your screen: a whole number of pixels from ${String(WIDTHS.least)} to ${String(WIDTHS.most)}.`;
 
-/** The refusals of a picture's width and theme; undefined where both are as a picture needs. */
+/**
+ * The reader's window, which decides whether a block is laid out for a phone
+ * or a desktop; the block keeps its own width inside it. `margin` is the
+ * picture's own on both sides (PICTURE_MARGIN in jobs/report_previews.py).
+ */
+const WINDOWS = { least: 320, most: 4000, phone: 480, desktop: 1280 };
+const WINDOW_RULE = `A PNG is laid out for the window its reader has: a whole number of pixels from ${String(WINDOWS.least)} to ${String(WINDOWS.most)}.`;
+
+/** The window for a caller that names only the block's width: a phone's for a phone's block, else a desktop's. */
+const windowFor = (width: number) =>
+  width <= WINDOWS.phone
+    ? Math.max(WINDOWS.least, width)
+    : Math.max(WINDOWS.desktop, width);
+
+/** The refusals of a picture's width, window and theme; undefined where both are as a picture needs. */
 function pictureShape(input: ExportInput) {
   const refuse = (
     status: 400,
@@ -86,7 +101,7 @@ function pictureShape(input: ExportInput) {
       | "pages.export_width_invalid"
       | "pages.export_theme_needed",
     message: string,
-    field: "width" | "theme",
+    field: "width" | "window_width" | "theme",
     value: string | undefined,
     rule: string,
     suggestion: string,
@@ -97,18 +112,22 @@ function pictureShape(input: ExportInput) {
       rule,
       suggestion,
     });
-  if (input.format !== "png")
-    return input.width === undefined
+  if (input.format !== "png") {
+    const field =
+      input.width === undefined ? "window_width" : ("width" as const);
+    const value = input[field];
+    return value === undefined
       ? undefined
       : refuse(
           400,
           "pages.export_width_unused",
           "Only a PNG takes a width; every other format has its own page size.",
-          "width",
-          String(input.width),
-          "width is sent with format png only.",
-          "Leave width out, or send format png.",
+          field,
+          String(value),
+          `${field} is sent with format png only.`,
+          `Leave ${field} out, or send format png.`,
         );
+  }
   if (input.width === undefined)
     return refuse(
       400,
@@ -132,6 +151,22 @@ function pictureShape(input: ExportInput) {
       String(input.width),
       WIDTH_RULE,
       `Send a whole number from ${String(WIDTHS.least)} to ${String(WIDTHS.most)}.`,
+    );
+  const { window_width: windowWidth } = input;
+  if (
+    windowWidth !== undefined &&
+    (!Number.isInteger(windowWidth) ||
+      windowWidth < WINDOWS.least ||
+      windowWidth > WINDOWS.most)
+  )
+    return refuse(
+      400,
+      "pages.export_width_invalid",
+      "A picture cannot be laid out for this window.",
+      "window_width",
+      String(windowWidth),
+      WINDOW_RULE,
+      "Leave window_width out for the window a block of this width has.",
     );
   if (input.theme === undefined)
     return refuse(
@@ -232,6 +267,8 @@ export type ExportInput = {
   block?: string;
   /** A PNG's width in pixels: the block's own on the reader's screen, 160 to 2000. */
   width?: number;
+  /** The width of the reader's window, 320 to 4000; one that suits `width` without it. */
+  window_width?: number;
   filters?: Record<string, string | string[]>;
   parameter?: string;
   theme?: "light" | "dark";
@@ -699,6 +736,8 @@ export function createPageExports(deps: {
       refuseBlockChoices(answer.sections, input.filters ?? {}, applied);
       answer.sections = withBlockChoices(answer.sections, input.filters ?? {});
       refuseOpenRows(answer.sections, input.filters ?? {});
+      if (input.format === "png")
+        refuseBlockViews(answer.sections, input.filters ?? {});
       const openRows = openRowsByTable(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(
@@ -1007,19 +1046,22 @@ export function createPageExports(deps: {
           theme: input.theme ?? "light",
           export: input.format,
           filters,
-          ...(block !== undefined && { block }),
+          ...(block !== undefined && { block, width: input.width }),
         });
         const id = randomUUID();
-        await drizzle(deps.pool).transaction(async (transaction) => {
+        const width = block === undefined ? null : (input.width ?? null);
+        const queue = drizzle(deps.pool).transaction(async (transaction) => {
           // One person queues a few renders at a time: each holds a renderer
           // and the reader's access for minutes. The lock makes two requests
-          // at the cap count one after the other.
+          // at the cap count one after the other. A render past its grant can
+          // no longer start or finish, so it holds none.
           await transaction.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${`page_export:${principal.id}`}, 0))`,
           );
           const queued = await transaction.execute<{ queued: number }>(sql`
             select count(*)::int as queued from public.page_export
             where requested_by=${principal.id} and status in ('pending','running')
+              and grant_expires_at>clock_timestamp()
           `);
           if ((queued.rows[0]?.queued ?? 0) >= MAX_QUEUED_EXPORTS)
             throw new ServiceError(
@@ -1037,10 +1079,10 @@ export function createPageExports(deps: {
           // Named columns only: the API holds INSERT on the request columns
           // (migration 0092), and a Drizzle insert lists the rest as DEFAULT.
           await transaction.execute(sql`
-            insert into public.page_export(id,page,format,block,width,filters,parameter,theme,
+            insert into public.page_export(id,page,format,block,width,window_width,filters,parameter,theme,
               requested_by,connection,datasets,required_filters)
             values(${id}::uuid,${concrete},${input.format},${block ?? null},
-              ${block === undefined ? null : (input.width ?? null)},
+              ${width},${width === null ? null : (input.window_width ?? windowFor(width))},
               ${JSON.stringify(filters)}::jsonb,
               ${input.parameter ?? resolved.value},${input.theme ?? "light"},
               ${principal.id},${JSON.stringify(connection)}::jsonb,
@@ -1053,6 +1095,10 @@ export function createPageExports(deps: {
             values('page_exports',jsonb_build_object('export_id',${id}::text),
               'manual',${principal.id})
           `);
+        });
+        // The refusal rolled the queue back; its audit row stands on its own.
+        await queue.catch(async (cause: unknown) => {
+          throw await denied(cause);
         });
         return { export_id: id, status: "pending" as const };
       }

@@ -8,6 +8,7 @@ import { metricQuery } from "../catalog/values/queries";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
 import { pageQuery, type Page } from "./data";
+import type { FilterSearch } from "./filters";
 import { PagePreview } from "./preview-page";
 import { previewRoot } from "./preview-root";
 import { PAGE } from "./test-open";
@@ -167,47 +168,37 @@ it("reads an export's page in one read and runs no block query of its own", asyn
   ]);
 });
 
-it("draws a block's picture alone with its title and the words of the page's filters and period, and no margin", async () => {
+/** Draws one block's picture as the renderer does, from the lines its read answers. */
+async function draw(
+  sections: Page["sections"],
+  parameters: { block: string; width?: number; filters?: FilterSearch },
+  lines: string,
+) {
   served.answer = (request) => {
     const path = new URL(request.url).pathname;
     if (path !== READ) throw new Error(`The preview asked for ${path}`);
     return Promise.resolve(
-      new Response(
-        line({ block: "0.1", part: "tile:0:current", answer: answer(1200) }) +
-          line({
-            block: "0.1",
-            part: "tile:0:comparison",
-            answer: answer(1000),
-          }) +
-          line({ done: true, queries: 1, timings: [] }),
-        { headers: { "content-type": "application/x-ndjson" } },
-      ),
+      new Response(lines + line({ done: true, queries: 1, timings: [] }), {
+        headers: { "content-type": "application/x-ndjson" },
+      }),
     );
   };
-  const page: Page = {
-    ...PAGE,
-    exports: ["png"],
-    reference_date: "2026-11-24",
-    metric_descriptors: {
-      viewer: "person:viewer",
-      items: { "shop.net_sales": { ...DESCRIBED, label: "Net sales" } },
-    },
-    sections: [
-      {
-        title: "Headline",
-        blocks: [
-          { prose: { text: "Not in the picture." } },
-          { kpi_tiles: { metrics: [SALES] } },
-        ],
-      },
-    ],
+  const items = {
+    "shop.net_sales": { ...DESCRIBED, label: "Net sales" },
+    "shop.orders": { ...DESCRIBED, label: "Orders" },
   };
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
     },
   });
-  client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, page);
+  client.setQueryData(pageQuery(PAGE.path, "renderer").queryKey, {
+    ...PAGE,
+    exports: ["png"],
+    reference_date: "2026-11-24",
+    metric_descriptors: { viewer: "person:viewer", items },
+    sections,
+  });
   client.setQueryData(
     brandQuery.queryKey,
     parseBrand({
@@ -225,19 +216,21 @@ it("draws a block's picture alone with its title and the words of the page's fil
     truncated: false,
     catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
   });
-  client.setQueryData(
-    [...metricQuery("shop.net_sales").queryKey, "preview:person"],
-    { ...DESCRIBED, name: "shop.net_sales", label: "Net sales" },
-  );
+  for (const [name, described] of Object.entries(items))
+    client.setQueryData([...metricQuery(name).queryKey, "preview:person"], {
+      ...described,
+      name,
+    });
   const preview = previewRoot(client, () => (
     <PagePreview
       client={client}
       parameters={{
         path: PAGE.path,
         theme: "dark",
-        filters: { period: "month_to_date" },
         exportFormat: "png",
-        block: "0.1",
+        width: 560,
+        ...parameters,
+        filters: { period: "month_to_date", ...parameters.filters },
       }}
     />
   ));
@@ -246,15 +239,38 @@ it("draws a block's picture alone with its title and the words of the page's fil
     root.render(preview.element);
     await preview.router.load();
   });
+}
+
+it("draws a block's picture alone in its frame, with its title and the words of the page's filters and period", async () => {
+  await draw(
+    [
+      {
+        title: "Headline",
+        blocks: [
+          { prose: { text: "Not in the picture." } },
+          { kpi_tiles: { metrics: [SALES] } },
+        ],
+      },
+    ],
+    { block: "0.1", width: 343 },
+    line({ block: "0.1", part: "tile:0:current", answer: answer(1200) }) +
+      line({ block: "0.1", part: "tile:0:comparison", answer: answer(1000) }),
+  );
   await vi.waitFor(() => {
     expect(document.querySelector("[data-kpi-value]")?.textContent).toBe(
       "1,200",
     );
   });
-  // The block alone, and its header inside the element the renderer takes.
+  // The block alone, and its header beside it in the element the renderer takes.
   expect(document.body.textContent).not.toContain("Not in the picture.");
-  const block = document.querySelector('[data-block-id="0.1"]');
-  const header = block?.querySelector("[data-picture-header]");
+  const frames = document.querySelectorAll<HTMLElement>("[data-picture-frame]");
+  expect(frames).toHaveLength(1);
+  const [frame] = frames;
+  const block = frame?.querySelector('[data-block-id="0.1"]');
+  const header = frame?.querySelector("[data-picture-header]");
+  expect(block?.contains(header ?? null)).toBe(false);
+  // The block at the reader's width, with the margin round it.
+  expect(frame?.style.width).toBe("391px");
   // The block has no title of its own, so its section's names it.
   expect(header?.textContent).toContain("Headline");
   // The dates as the filter bar writes them, each kept whole on one line.
@@ -266,13 +282,128 @@ it("draws a block's picture alone with its title and the words of the page's fil
   expect(spans.length).toBeGreaterThan(0);
   for (const span of spans)
     expect(span.classList).toContain("whitespace-nowrap");
-  // The sheet adds no margin: the block's own is in its element (print.css).
+  // The sheet adds no margin: the frame's is the picture's (print.css).
   expect(document.querySelector("main")?.classList).not.toContain("p-6");
-  // The block's download control is drawn, and marked screen-only.
-  const controls = [...(block?.querySelectorAll("[data-download]") ?? [])];
-  expect(controls.length).toBeGreaterThan(0);
-  for (const control of controls)
-    expect(control.hasAttribute("data-screen-only")).toBe(true);
+});
+
+const ORDERS = { dataset: "shop", metric: "orders" };
+
+it("draws a trend's picture with the metric and the table its reader chose", async () => {
+  const points = (value: number) => ({
+    ...answer(value),
+    result: {
+      fields: ["bucket", "value"],
+      records: [["2026-11-01", value]],
+    },
+  });
+  await draw(
+    [
+      {
+        blocks: [
+          {
+            trend: {
+              metrics: [SALES, ORDERS],
+              grain: "month",
+              annotations: false,
+            },
+          },
+        ],
+      },
+    ],
+    {
+      block: "0.0",
+      filters: {
+        "trend.0.0.metric": "shop.orders",
+        "trend.0.0.view": ["table"],
+      },
+    },
+    [111, 222]
+      .map(
+        (value, index) =>
+          line({
+            block: "0.0",
+            part: `trend:${String(index)}:current`,
+            answer: points(value),
+          }) +
+          line({
+            block: "0.0",
+            part: `trend:${String(index)}:comparison`,
+            answer: points(1),
+          }),
+      )
+      .join(""),
+  );
+  await vi.waitFor(() => {
+    expect(document.querySelector("table")?.textContent).toContain("222");
+  });
+  expect(document.body.textContent).not.toContain("111");
+  // The metric's buttons are not in the picture: its name is.
+  expect(document.querySelector("[data-picture-choice]")?.textContent).toBe(
+    "Orders",
+  );
+});
+
+it("draws a table's picture in its reader's order and search", async () => {
+  await draw(
+    [
+      {
+        blocks: [
+          {
+            table: {
+              rows: "shop.city",
+              dataset: "shop",
+              columns: [SALES],
+              search: true,
+            },
+          },
+        ],
+      },
+    ],
+    {
+      block: "0.0",
+      filters: {
+        "table.0.0.sort": "net_sales",
+        "table.0.0.direction": "asc",
+        "table.0.0.search": "o",
+      },
+    },
+    line({
+      block: "0.0",
+      part: "table",
+      answer: {
+        ...answer(0),
+        columns: ["city", "net_sales"].map((name) => ({
+          name,
+          semantic_type: null,
+        })),
+        result: {
+          fields: ["city", "net_sales"],
+          records: [
+            ["Oslo", 300],
+            ["Rome", 100],
+            ["Berlin", 900],
+            ["Porto", 200],
+          ],
+        },
+        table_layout: {
+          dataset: "shop",
+          key: "shop.city",
+          fields: [
+            { name: "shop.city", alias: "city" },
+            { name: "net_sales", alias: "net_sales" },
+          ],
+        },
+        total_rows: 4,
+      },
+    }),
+  );
+  const cities = () =>
+    [...document.querySelectorAll("tbody tr")].map(
+      (row) => /Oslo|Rome|Berlin|Porto/u.exec(row.textContent)?.[0],
+    );
+  await vi.waitFor(() => {
+    expect(cities()).toEqual(["Rome", "Porto", "Oslo"]);
+  });
 });
 
 it("prints a statement page from the same single read: print mode asks the API for nothing more", async () => {

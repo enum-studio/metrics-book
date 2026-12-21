@@ -39,7 +39,7 @@ describe("the address a file is drawn at", () => {
     expect(renderAddress(drawn)).toBe(address);
   });
 
-  it("names a picture's block last, as the renderer does", () => {
+  it("names a picture's block and width last, as the renderer does", () => {
     // test_page_address.py holds page_address to the same address.
     expect(
       renderAddress({
@@ -48,10 +48,33 @@ describe("the address a file is drawn at", () => {
         export: "png",
         filters: {},
         block: "0.1",
+        width: 560,
       }),
     ).toBe(
-      "/page-preview?path=a&theme=light&export=png&filters=%7B%7D&block=0.1",
+      "/page-preview?path=a&theme=light&export=png&filters=%7B%7D&block=0.1&width=560",
     );
+  });
+
+  it("tells a picture's reader about the picture", () => {
+    try {
+      refuseLongAddress({
+        path: "sales/overview",
+        theme: "light",
+        export: "png",
+        filters: { channel: "x".repeat(RENDER_ADDRESS) },
+        block: "0.1",
+        width: 560,
+      });
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toMatchObject({
+        code: "pages.filters_too_long",
+        message: "The filters are too long for a picture.",
+        detail: {
+          suggestion: "Choose fewer filter values, or download the CSV.",
+        },
+      });
+    }
   });
 
   it("takes filters up to the last character, and refuses one more", () => {

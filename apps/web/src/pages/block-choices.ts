@@ -1,4 +1,9 @@
-import { createContext, useContext } from "react";
+import {
+  blockViewKey,
+  type BlockView,
+  type ViewedBlock,
+} from "@metrics-book/charts/block-view";
+import { createContext, useContext, useEffect, useState } from "react";
 import { PageDefinition } from "./definition-context";
 import {
   tableSplitKeys,
@@ -8,7 +13,10 @@ import {
   withTrendGrain,
   type TrendGrain,
 } from "./filters";
-import { PageReadContext, pageReadQuery } from "./page-read";
+import { BlockIdContext, PageReadContext, pageReadQuery } from "./page-read";
+
+/** One choice on a block, as a filter carries it. */
+type View = string | readonly string[];
 
 /**
  * What the reader chose on the page's own blocks, by `blockChoiceKeys`: the
@@ -31,6 +39,10 @@ export type BlockChoices = {
     value: string | undefined,
     clear?: readonly string[],
   ) => void;
+  /** What each block on screen shows by its reader's hand, for its picture (`useBlockViews`). */
+  shown?: Map<string, View>;
+  /** In a block's picture: the filters it was asked with, which say how its reader had the block. */
+  pictured?: Readonly<Record<string, View>>;
 };
 export const BlockChoicesContext = createContext<BlockChoices>({ chosen: {} });
 
@@ -121,4 +133,78 @@ export function useChosenRead(
     ),
     own: true,
   };
+}
+
+type Views<Kind extends ViewedBlock> = Partial<Record<BlockView<Kind>, View>>;
+
+/**
+ * In a block's picture, what its reader had the block show; undefined on a
+ * page on screen and in every other file.
+ */
+export function usePicturedViews<Kind extends ViewedBlock>(
+  kind: Kind,
+): Views<Kind> | undefined {
+  const place = useContext(BlockIdContext);
+  const { pictured } = useContext(BlockChoicesContext);
+  if (pictured === undefined || place === undefined) return undefined;
+  const prefix = `${kind}.${place}.`;
+  return Object.fromEntries(
+    Object.entries(pictured).flatMap(([key, value]) =>
+      key.startsWith(prefix)
+        ? // The CLI sends every filter as a list.
+          [
+            [
+              key.slice(prefix.length),
+              typeof value !== "string" && value.length === 1
+                ? value[0]
+                : value,
+            ],
+          ]
+        : [],
+    ),
+  ) as Views<Kind>;
+}
+
+/**
+ * Says what a block shows by its reader's hand, so its picture shows the same.
+ * Undefined is as the page's author wrote it.
+ */
+export function useBlockViews<Kind extends ViewedBlock>(
+  kind: Kind,
+  views: Views<Kind>,
+) {
+  const place = useContext(BlockIdContext);
+  const { shown } = useContext(BlockChoicesContext);
+  const now = JSON.stringify(views);
+  useEffect(() => {
+    if (shown === undefined || place === undefined) return;
+    const keys = Object.entries(JSON.parse(now) as Record<string, View>).map(
+      ([view, value]) => {
+        const key = blockViewKey(kind, place, view as BlockView<Kind>);
+        shown.set(key, value);
+        return key;
+      },
+    );
+    return () => {
+      for (const key of keys) shown.delete(key);
+    };
+  }, [shown, kind, place, now]);
+}
+
+/**
+ * A choice a block keeps itself, such as the metric it shows: `useState` on
+ * the page, and in the block's picture what its reader chose. Every such
+ * choice goes through here, or its picture shows another thing.
+ */
+export function useBlockView<Kind extends ViewedBlock>(
+  kind: Kind,
+  view: BlockView<Kind>,
+) {
+  const [chosen, choose] = useState<View>();
+  const pictured = usePicturedViews(kind);
+  const value = pictured === undefined ? chosen : pictured[view];
+  const views: Views<Kind> = {};
+  views[view] = value;
+  useBlockViews(kind, views);
+  return [value, choose] as const;
 }

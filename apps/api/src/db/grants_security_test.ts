@@ -3689,6 +3689,7 @@ it("limits action status readers and renderer writes to their exact columns", as
       "required_filters",
       "theme",
       "width",
+      "window_width",
     ]);
   });
 });

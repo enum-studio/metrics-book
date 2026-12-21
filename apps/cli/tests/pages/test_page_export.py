@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
+from metrics_book.output import codes
 
 
 @pytest.fixture
@@ -25,6 +26,23 @@ def export_server(
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.path, body))
+            if self.path == "/api/v1/pages/sales/refused/export":
+                content = json.dumps(
+                    {
+                        "error": body["parameter"],
+                        "message": "The api refused this export.",
+                        "field": "block",
+                        "value": "0.9",
+                        "rule": "What the api allows.",
+                        "suggestion": "Use 0.0 or 0.1.",
+                    }
+                ).encode()
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+                return
             if self.path == "/api/v1/pages/sales/queued/export":
                 self.pending()
                 return
@@ -220,3 +238,28 @@ def test_png_sends_its_block_and_saves_the_picture(
             "width": 900,
         },
     )
+
+
+@pytest.mark.parametrize("code", codes.PAGES_EXPORT_CODES)
+def test_an_export_refusal_is_answered_as_the_apis_own_code(
+    export_server: list[object], code: str
+) -> None:
+    # The stand-in refuses with the code its entity names.
+    result = CliRunner().invoke(
+        app,
+        [
+            "page",
+            "export",
+            "sales/refused",
+            "--png",
+            "--block",
+            "0.9",
+            "--parameter",
+            code,
+            "--json",
+        ],
+    )
+    assert result.exit_code == 1
+    refusal = json.loads(result.stdout)["refusals"][0]
+    assert refusal["code"] == code
+    assert refusal["suggestion"] == "Use 0.0 or 0.1."

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Tree } from "../../../api/catalog";
 import { DataRow, DataTable } from "../../../shell/data-table";
 import { sentence } from "../../../shell/text";
+import { useBlockView } from "../../block-choices";
 import { useCsvLines } from "../block-csv";
 import type { BlockProps } from "../types";
 import { BlockEmpty } from "../state";
@@ -30,7 +31,8 @@ function MetricList({
   metricSearch: BlockProps["metricSearch"];
 }) {
   const [localQuery, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(false);
+  const [every, setEvery] = useBlockView("metric_list", "all");
+  const expanded = every === "1";
   const query = metricSearch?.value ?? localQuery;
   const metrics = allMetrics(tree)
     .filter((metric) =>
@@ -70,10 +72,7 @@ function MetricList({
   return (
     <>
       {search && (
-        <label
-          data-screen-only=""
-          className="mb-3 flex flex-col gap-1 text-ink-secondary"
-        >
+        <label className="mb-3 flex flex-col gap-1 text-ink-secondary">
           Search metrics
           <input
             type="search"
@@ -82,7 +81,7 @@ function MetricList({
             placeholder="Name, key or alias"
             onChange={(event) => {
               setQuery(event.target.value);
-              setExpanded(false);
+              setEvery(undefined);
               metricSearch?.change(event.target.value);
             }}
           />
@@ -123,7 +122,7 @@ function MetricList({
           className="mb-button mt-3"
           aria-expanded={expanded}
           onClick={() => {
-            setExpanded(!expanded);
+            setEvery(expanded ? undefined : "1");
           }}
         >
           {expanded

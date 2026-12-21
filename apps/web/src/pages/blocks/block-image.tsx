@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
 import type { Theme } from "../../shell/theme";
@@ -22,19 +22,35 @@ export type PictureScope = {
 export const PictureScope = createContext<PictureScope | undefined>(undefined);
 
 /**
- * What a picture's page draws above the one block it shows, so the file reads
- * alone: the words of the page's filters and period, as its filter chips say
- * them. Only the renderer's picture of a block provides it.
+ * How a picture's page draws the one block it shows: `width` pixels wide, as
+ * its reader has it, under the words of the page's filters and period, as its
+ * filter chips say them, so the file reads alone. Only the renderer's picture
+ * of a block provides it.
  */
-export const PictureWords = createContext<readonly string[] | undefined>(
-  undefined,
-);
+export const PictureSheet = createContext<
+  { words: readonly string[]; width: number } | undefined
+>(undefined);
+
+/** In a picture, what a control it leaves out had chosen, such as the metric shown, as plain text. */
+export function PictureChoice({ children }: { children: ReactNode }) {
+  if (useContext(PictureSheet) === undefined) return null;
+  return (
+    <p data-picture-choice className="text-meta font-medium text-ink">
+      {children}
+    </p>
+  );
+}
 
 /** The title of the section the block stands in, for a block without a title of its own. */
 export const PictureSection = createContext<string | undefined>(undefined);
 
 /** The widths a picture may be drawn at, as the api takes them: a phone's block to a wide screen's. */
 export const PICTURE_WIDTHS = { least: 160, most: 2000 };
+/** The windows a picture may be laid out for, as the api takes them. */
+const PICTURE_WINDOWS = { least: 320, most: 4000 };
+
+/** The margin round a block in its picture, as the renderer adds it (PICTURE_MARGIN in jobs/report_previews.py). */
+export const PICTURE_MARGIN = 24;
 
 /**
  * The element whose width is the block's on screen: the block's own wrapper,
@@ -59,15 +75,14 @@ export function pictureWidth(element: Element | null) {
   let box = element;
   while (box !== null && box.getBoundingClientRect().width === 0)
     box = box.parentElement;
-  const measured =
-    box === null
-      ? window.innerWidth
-      : Math.round(box.getBoundingClientRect().width);
-  return Math.min(
-    PICTURE_WIDTHS.most,
-    Math.max(PICTURE_WIDTHS.least, measured),
+  return within(
+    box === null ? window.innerWidth : box.getBoundingClientRect().width,
+    PICTURE_WIDTHS,
   );
 }
+
+const within = (value: number, { least, most }: typeof PICTURE_WIDTHS) =>
+  Math.min(most, Math.max(least, Math.round(value)));
 
 /** The block a picture shows, by its place on the page, and the name its file takes. */
 export type PicturedBlock = { place: string; name: string };
@@ -106,20 +121,31 @@ const wait = (milliseconds: number, signal: AbortSignal) =>
 /**
  * The block's picture, as the page's PDF is made: the api queues the page's
  * export of that one block, its renderer draws it under the reader's own
- * access at `width`, the block's own on the reader's screen, in the reader's
- * theme, and the file is read once it is done.
+ * access at `width`, the block's own on the reader's screen, laid out for the
+ * reader's window and in the reader's theme, and the file is read once it is
+ * done. `views` say how the reader has the block, beside the page's filters.
  */
 export async function blockPicture(
   scope: PictureScope,
   place: string,
   width: number,
+  views: Readonly<Record<string, string | readonly string[]>>,
   signal: AbortSignal,
 ): Promise<Blob> {
   const body: ExportRequest = {
     format: "png",
     block: place,
     width,
-    filters: { ...scope.filters },
+    window_width: within(window.innerWidth, PICTURE_WINDOWS),
+    filters: {
+      ...scope.filters,
+      ...Object.fromEntries(
+        Object.entries(views).map(([key, value]) => [
+          key,
+          typeof value === "string" ? value : [...value],
+        ]),
+      ),
+    },
     theme: scope.theme,
     ...(scope.parameter === undefined ? {} : { parameter: scope.parameter }),
   };

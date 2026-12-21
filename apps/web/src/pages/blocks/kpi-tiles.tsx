@@ -53,6 +53,7 @@ import { usePageNameOf } from "../value-names";
 import { sparkRanges, type PageFilters } from "../filters";
 import { Hinted, HintsDrawn } from "../hint";
 import { useMeanings } from "../meanings";
+import { useBlockViews, usePicturedViews } from "../block-choices";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { PreviewIdentity } from "../preview-context";
 import {
@@ -810,7 +811,12 @@ export default function KpiTiles(props: BlockProps) {
   // such as one in a person's space, draws its own.
   const section = useContext(SectionBreakdowns);
   const [own, setOwn] = useState(false);
-  const shown = section ?? own;
+  const pictured = usePicturedViews("kpi_tiles");
+  const shown =
+    pictured === undefined ? (section ?? own) : pictured.unfolded === "1";
+  useBlockViews("kpi_tiles", {
+    unfolded: shown && tilesBreakDown(props.inputs) ? "1" : undefined,
+  });
   const breakdowns = useTileBreakdowns(props, viewer, shown);
   const unfold = (index: number): Unfold => ({
     breakdown: breakdowns[index],
@@ -831,7 +837,7 @@ export default function KpiTiles(props: BlockProps) {
         </Hinted>
       )}
       {section === undefined && tilesBreakDown(props.inputs) && (
-        <div data-own-toggle>
+        <div data-tools data-own-toggle>
           <BreakdownToggle
             shown={own}
             toggle={() => {

@@ -13,13 +13,15 @@ end $$;
 --> statement-breakpoint
 delete from public.page_export where format='png';
 --> statement-breakpoint
-revoke insert(block,width) on public.page_export from api_rw;
+revoke insert(block,width,window_width) on public.page_export from api_rw;
 --> statement-breakpoint
 ALTER TABLE "page_export" DROP CONSTRAINT "page_export_file";--> statement-breakpoint
 ALTER TABLE "page_export" DROP CONSTRAINT "page_export_format";--> statement-breakpoint
 ALTER TABLE "page_export" DROP CONSTRAINT "page_export_block";--> statement-breakpoint
 ALTER TABLE "page_export" DROP CONSTRAINT "page_export_width";--> statement-breakpoint
+ALTER TABLE "page_export" DROP CONSTRAINT "page_export_window_width";--> statement-breakpoint
 ALTER TABLE "page_export" DROP COLUMN "block";--> statement-breakpoint
 ALTER TABLE "page_export" DROP COLUMN "width";--> statement-breakpoint
+ALTER TABLE "page_export" DROP COLUMN "window_width";--> statement-breakpoint
 ALTER TABLE "page_export" ADD CONSTRAINT "page_export_format" CHECK ("page_export"."format" in ('pdf','pptx'));--> statement-breakpoint
 ALTER TABLE "page_export" ADD CONSTRAINT "page_export_file" CHECK ("page_export"."file" is null or ("page_export"."format"='pdf' and octet_length("page_export"."file") between 5 and 20971520 and substring("page_export"."file" from 1 for 5)=decode('255044462d','hex')) or ("page_export"."format"='pptx' and octet_length("page_export"."file") between 4 and 52428800 and substring("page_export"."file" from 1 for 4)=decode('504b0304','hex')));

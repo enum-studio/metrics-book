@@ -5374,7 +5374,8 @@ the route in `apps/api/src/rest/pages.ts`.
   filters and the periods pinned for that dataset, if any ("Page PDF and PowerPoint export render
   credentials"). A query outside them is refused for its parts before it runs.
   A picture's bearer reads its one block alone: the page read leaves every other
-  block of the page out, so it plans and runs the queries of that block only.
+  block of the page out, so it plans and runs the queries of that block, and of
+  an entity page's own header, only.
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and
@@ -11923,15 +11924,21 @@ transaction takes a per-requester advisory lock, counts that person's pending
 and running `page_export` rows and refuses a fourth with 429
 `pages.export_too_many`, so a script cannot fill the renderer's queue, each row
 of which holds a render under the reader's access, with requests that all pass
-the page's checks. Other people's rows are not counted.
+the page's checks. Other people's rows are not counted, nor is a row whose
+render grant has run out (`grant_expires_at`), since it can no longer be drawn.
+The refusal is written to the audit as a denial with its code, after the queue's
+transaction has rolled back.
 
 A PNG is one block's picture (`format: png`), made by the same exchange and
 renderer as a PDF, and everything above holds for it. What it adds:
 
 - **The caller chooses the width.** `width` is a whole number of pixels from 160
   to 2000, required with `png` and refused with any other format
-  (`pages.export_width_*`). It sizes the browser's window and nothing else: the
-  caller already reads the page, and the renderer draws it at twice that width.
+  (`pages.export_width_*`). `window_width`, 320 to 4000 and under the same
+  refusals, is the window the page is laid out in. The API, a check of the
+  `page_export` table and the runner each hold both bounds. They size the
+  browser's window and the block in it, and nothing else: the caller already
+  reads the page, and the renderer draws the block at twice its width.
   A width the caller invents shows no data they may not read, only a layout.
   The theme is required too (`pages.export_theme_needed`).
 - **The block is part of the exact address.** `block` is the block's place,
@@ -11949,16 +11956,30 @@ renderer as a PDF, and everything above holds for it. What it adds:
   the audit as a denial with the refusal's code. A caller learns no more than
   the page's own read shows them: the refusal names the places that pass, and
   a hidden dataset's block is one of the places left out.
+- **The caller's choices are checked against the page.** How a reader has the
+  block, such as a trend's metric or a table's sort, travels in `filters` as
+  `<kind>.<section>.<block>.<choice>`. The API refuses, with 400
+  `pages.choice_not_offered` and before any file is queued, a place without such
+  a block, a choice the block does not have and a value it does not offer
+  (`services/block-choices.ts`). Only a table's search and the categories a map
+  shows are free text, since only the data knows them: at most 200 characters
+  each, no control characters, and used by the page to pick among the rows the
+  caller may read. No choice adds a query the page would refuse: each runs
+  under the bearer's pinned datasets and filters. The whole address keeps its
+  2,048 character limit.
 - **The page read plans that block only.** Under a picture's bearer the page
   read (`exportedSections`) empties every other block of the page, so it
-  plans, authorizes, queries and audits that block's parts alone. The export
+  plans, authorizes, queries and audits that block's parts and an entity page's
+  header alone. The export
   pins only the datasets, dates, record types and alert sources that block
   reads.
-- **The file is bounded and checked.** The runner refuses a screenshot over
-  20 MiB or past 4000 by 16384 pixels (twice the largest width), and the file
+- **The file is bounded and checked.** Before the screenshot the runner reads
+  the element's box and refuses one whose doubled size passes 4096 by 16384
+  pixels (twice the largest width with its margin), so the browser never draws
+  it. It refuses a finished file over 20 MiB or past the same size, and the file
   must begin with the PNG signature; the database constraint repeats the size
   (8 bytes to 20 MiB) and the eight header bytes before the row can finish.
-  A larger file fails the export as `too_large`.
+  A larger picture fails the export as `too_large`.
 - **Anonymous callers get none.** A demo visitor's export of a PNG is refused
   with 403 `forbidden` before a row is queued, as a PDF is; the web app offers
   no Download image without a signed-in person on the page on screen.

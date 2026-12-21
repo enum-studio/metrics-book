@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import type { paths } from "../../../api/schema";
 import { brandQuery } from "../../../shell/brand";
 import { periodLabel } from "../../../shell/dates";
-import { Loading } from "../../../shell/states";
+import { Loading, NothingDrawn } from "../../../shell/states";
 import { readable, sentence } from "../../../shell/text";
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
@@ -231,7 +231,7 @@ export default function Alerts({ inputs }: BlockProps) {
         Declare at least one alert rule in this block.
       </section>
     );
-  if (viewer === null || viewer === "anonymous") return null;
+  if (viewer === null || viewer === "anonymous") return <NothingDrawn />;
   if (viewer === undefined) return <Loading what="the alerts" />;
   return <Evaluated rules={rules} viewer={viewer} />;
 }

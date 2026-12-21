@@ -1,8 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  type ReactNode,
+} from "react";
 import { accountQueryReference } from "../api/account-reference";
 import { ApiError } from "../api/client";
+
+/**
+ * Told of each state that stands where content would, so what holds it knows
+ * that nothing is drawn, such as a page's block, which then offers no
+ * download. Returns the release.
+ */
+export const Vacant = createContext<(() => () => void) | undefined>(undefined);
+
+/** Says that this stands where content would: a wait, an empty place or a failure. */
+export function useVacant() {
+  const vacant = useContext(Vacant);
+  useLayoutEffect(() => vacant?.(), [vacant]);
+}
+
+/** Nothing at all, where a part has nothing to say to this reader. */
+export function NothingDrawn() {
+  useVacant();
+  return null;
+}
 
 /** Nothing to show yet: what is missing, then the one thing to do. A dashed outline holds the place of what will appear there. */
 export function EmptyState({
@@ -14,6 +38,7 @@ export function EmptyState({
   children: ReactNode;
   action?: ReactNode;
 }) {
+  useVacant();
   return (
     <section
       data-empty-state
@@ -27,6 +52,7 @@ export function EmptyState({
 }
 
 export function Loading({ what }: { what: string }) {
+  useVacant();
   return (
     <p
       data-loading
@@ -107,6 +133,7 @@ function LockedState({ error }: { error: ApiError }) {
 
 /** A refusal: what the rule measured and the one change that would pass, as the api said them. */
 export function RefusalState({ error }: { error: ApiError }) {
+  useVacant();
   const { detail } = error;
   if (isLocked(error)) return <LockedState error={error} />;
   return (
@@ -167,6 +194,7 @@ export function ErrorState({
   error: unknown;
   retry?: () => void;
 }) {
+  useVacant();
   const demoWait = demoLimitWait(error);
   const demoLimit = demoWait !== null;
   const sentence =

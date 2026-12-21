@@ -259,6 +259,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.export_width_invalid` | current |
 | `pages.export_theme_needed` | current |
 | `pages.export_too_many` | current |
+| `pages.choice_not_offered` | current |
 | `page.too_many_queries` | current |
 | `page.many_queries` | current |
 | `policy_tags.column_unknown` | current |
@@ -1216,6 +1217,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-21: `pages.choice_not_offered` added. A picture shows a block as its
+  reader set it, and names each choice in `filters` by the block's kind and
+  place, such as `trend.0.1.metric` or `table.0.2.sort`; the api refuses one the
+  block does not offer. `mb page export` now answers each `pages.export_*`
+  refusal of the api as its own `code`, not as a general one.
 - 2026-12-21: `pages.export_too_many` added. One person may have 3 page
   downloads (PDF, PowerPoint or picture) queued or running at once; the api
   refuses a fourth with 429 and `retry_after` until one finishes.

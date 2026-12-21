@@ -55,10 +55,12 @@ OUTPUT_MAX_BYTES = PNG_MAX_BYTES + 1024
 PDF_MAX_BYTES = 20 * 1024 * 1024
 PPTX_MAX_BYTES = 50 * 1024 * 1024
 # A block's picture is drawn at the width of the block on its reader's screen,
-# 160 to 2,000 pixels as the api checks, with the page's margin on both sides
-# (print.css, [data-picture]), at twice that scale, so it is at most 4,096
-# pixels wide; a long table may run tall, never past Chromium's texture.
+# 160 to 2,000 pixels as the api checks, laid out for the reader's window, with
+# a margin on every side (print.css, [data-picture-frame]), at twice that scale,
+# so it is at most 4,096 pixels wide; a long table may run tall, never past
+# Chromium's texture.
 BLOCK_WIDTHS = range(160, 2001)
+WINDOW_WIDTHS = range(320, 4001)
 PICTURE_MARGIN = 24
 BLOCK_PNG_MAX_BYTES = 20 * 1024 * 1024
 BLOCK_PNG_MAX_SIZE = (2 * (BLOCK_WIDTHS.stop - 1 + 2 * PICTURE_MARGIN), 16384)
@@ -1637,14 +1639,15 @@ def page_address(
     output_format: str,
     filters: dict[str, object] | None,
     block: str | None = None,
+    width: int | None = None,
 ) -> str:
     """The path and query a page or report is drawn at.
 
     The api counts an export's with `renderAddress` before it queues the file:
     `page-export-address.example.json` beside it holds both to one spelling.
-    A block's picture is an export too, and names its block last.
+    A block's picture is an export too, and names its block and width last.
     """
-    query = {"path": path, "theme": theme}
+    query: dict[str, object] = {"path": path, "theme": theme}
     if output_format in {"pdf", "pptx"} or block is not None:
         # Open rows are named one by one, and the api refuses an address past
         # 2,048 characters.
@@ -1655,7 +1658,7 @@ def page_address(
             ),
         }
         if block is not None:
-            query["block"] = block
+            query |= {"block": block, "width": width}
     elif filters:
         query["filters"] = json.dumps(filters, ensure_ascii=False)
     document = "/page-preview?" if kind == "page" else "/report-preview?"
@@ -1676,12 +1679,15 @@ def render(
     public: str = "",
     block: str | None = None,
     width: int | None = None,
+    window_width: int | None = None,
 ) -> bytes:
     if (
         output_format not in {"png", "pdf", "pptx"}
         or (output_format != "png" and kind != "page")
-        # A picture names its block and its width together; nothing else has either.
+        # A picture names its block, its width and its reader's window together;
+        # nothing else has any of them.
         or (block is None) != (width is None)
+        or (block is None) != (window_width is None)
         or (
             block is not None
             and (
@@ -1689,6 +1695,8 @@ def render(
                 or not BLOCK.fullmatch(block)
                 or isinstance(width, bool)
                 or width not in BLOCK_WIDTHS
+                or isinstance(window_width, bool)
+                or window_width not in WINDOW_WIDTHS
             )
         )
     ):
@@ -1730,6 +1738,7 @@ def render(
                 public=public,
                 block=block,
                 width=width,
+                window_width=window_width,
             )
         finally:
             browser.close()
@@ -1850,10 +1859,12 @@ def render_page(
     public: str = "",
     block: str | None = None,
     width: int | None = None,
+    window_width: int | None = None,
 ) -> bytes:
     # block names the one block of a page a picture shows, by its place; the
-    # page is drawn as its export, in a window of the block's own width on its
-    # reader's screen, at twice the scale, and only that block's element is taken.
+    # page is drawn as its export, in a window as wide as its reader's, at twice
+    # the scale. The page holds the block at its own width there, and only its
+    # frame, the block with its margin, is taken.
     # viewport, after_settle and console serve the kit render (jobs/kit_preview):
     # one of its fixed sizes, its measuring script after the shot, and the
     # console's errors. main_console takes the lines proved to come from the
@@ -1876,8 +1887,9 @@ def render_page(
 
     # A chart or map keeps the drawing it measured when the PDF lays the page out
     # again at the paper's width, so a page's window is that width from the start.
+    # A picture's frame fits its window, so a phone's is wider by the margin.
     window = (
-        width + 2 * PICTURE_MARGIN
+        max(window_width or 0, width + 2 * PICTURE_MARGIN)
         if block is not None and width is not None
         else PAPER_WIDTH
         if (kind, output_format) == ("page", "pdf")
@@ -1979,7 +1991,7 @@ def render_page(
                 else policy.public + "/sign-in"
                 if kind == "sign_in"
                 else (policy.public or api)
-                + page_address(kind, path, theme, output_format, filters, block),
+                + page_address(kind, path, theme, output_format, filters, block, width),
                 timeout=remaining(60000),
             )
             if response is None or response.status != 200:
@@ -2048,16 +2060,23 @@ def render_page(
                 )
             elif block is not None:
                 refuse_still_loading()
-                # The block's own wrapper, as the page names it; its download
-                # button is the reader's, not part of the picture.
-                element = page.locator(f'[data-block-id="{block}"]')
+                # The page's own frame around the block, which has its margin.
+                element = page.locator(
+                    f'[data-picture-frame]:has([data-block-id="{block}"])'
+                )
                 if element.count() != 1:
                     raise ValueError("preview_did_not_settle")
+                # Refused by its size, before Chromium draws it.
+                box = element.bounding_box(timeout=remaining(5000))
+                if box is None:
+                    raise ValueError("preview_did_not_settle")
+                most_wide, most_tall = BLOCK_PNG_MAX_SIZE
+                if 2 * box["width"] > most_wide or 2 * box["height"] > most_tall:
+                    raise ValueError("preview_output_too_large")
                 png = element.screenshot(
                     type="png",
                     animations="disabled",
                     scale="device",
-                    style="[data-screen-only] { display: none !important; }",
                     timeout=remaining(30000),
                 )
             else:
@@ -2177,6 +2196,7 @@ def render_child(
     timeout_seconds: float = TIMEOUT_SECONDS,
     block: str | None = None,
     width: int | None = None,
+    window_width: int | None = None,
 ) -> bytes:
     with closing(
         child_results(
@@ -2193,6 +2213,7 @@ def render_child(
             timeout_seconds=min(TIMEOUT_SECONDS, timeout_seconds),
             block=block,
             width=width,
+            window_width=window_width,
         )
     ) as results:
         result = next(results)
@@ -2234,6 +2255,7 @@ def child_results(
     frame_max: int = OUTPUT_MAX_BYTES,
     block: str | None = None,
     width: int | None = None,
+    window_width: int | None = None,
 ) -> Generator[bytes | Exception]:
     # module and parse let the kit render (jobs/kit_preview) run its own child
     # through this same identity, deadline and framing; parse checks its frames.
@@ -2279,6 +2301,7 @@ def child_results(
             **({"targets": targets} if targets is not None else {}),
             **({"block": block} if block is not None else {}),
             **({"width": width} if width is not None else {}),
+            **({"window_width": window_width} if window_width is not None else {}),
         }
     ).encode()
     output_limit = (
@@ -2859,10 +2882,12 @@ if __name__ == "__main__":
                 if data.get("alert_rules") is not None
                 else None,
                 # Positional, as every argument here: the child's public
-                # origin stays empty, and then the picture's block and width.
+                # origin stays empty, and then the picture's block, its width
+                # and its reader's window.
                 "",
                 data.get("block"),
                 data.get("width"),
+                data.get("window_width"),
             )
         )
     except Exception as error:

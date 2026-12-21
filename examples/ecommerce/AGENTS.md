@@ -1260,7 +1260,11 @@ hold `png`. The picture is 2x sharp and in `--theme`: the block drawn `--width`
 pixels wide (default 1280, 160 to 2000) with a margin of 24 around it, under its
 title, the page's filters and its period. It leaves out what only a screen can
 press, such as a search box. A reader's Download image sends the block's own
-width and theme.
+width, their window, theme and how they have the block. Name a choice the same
+way, by the block's kind and place: `--filter trend.0.1.metric=shop.net_sales`,
+`--filter table.0.2.sort=orders`. One the block does not offer is refused with
+`pages.choice_not_offered`, whose suggestion lists what it does. A picture too
+large to draw fails: narrow the filters, or use the CSV.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
 names a display dimension on the entity model, such as `orders.order_number`.
 Set `dataset: sales` too when that model belongs to several datasets;
@@ -1616,7 +1620,9 @@ the name pages show for a stored value; query and filter by the stored one. Ever
 block with numbers or rows shows a Download icon, drawn or not, unless it or
 its page says `csv: false`. Its menu offers Download CSV, and Download image
 where `exports` holds `png`, and a page or project that sets `exports` itself
-lists `png` too. `csv: false` leaves the image alone in the menu. Tiles that
+lists `png` too. `csv: false`, or a block without numbers such as a drawing
+that never calls `mb.csv`, leaves the image alone in the menu. Text and a block
+that drew nothing have no icon. Tiles that
 several blocks share in one dashboard row have no picture. In a `custom` block, and in a drawn pivot with several metrics,
 `mb.csv(rows)` gives the block that icon: an array of rows, the first the headings. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first

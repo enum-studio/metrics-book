@@ -51,7 +51,7 @@ it("accepts page export filters and format without widening report parameters", 
 it("takes a picture's one block, and a block only with a picture", () => {
   expect(
     previewParameters(
-      "path=sales&theme=dark&export=png&filters=%7B%7D&block=0.1",
+      "path=sales&theme=dark&export=png&filters=%7B%7D&block=0.1&width=560",
       "page",
     ),
   ).toEqual({
@@ -60,21 +60,29 @@ it("takes a picture's one block, and a block only with a picture", () => {
     exportFormat: "png",
     filters: {},
     block: "0.1",
+    width: 560,
   });
   for (const suffix of [
     "export=png",
-    "export=pdf&block=0.1",
-    "block=0.1",
-    "export=png&block=1",
-    "export=png&block=0.01",
-    "export=png&block=0.1&block=0.2",
-    'export=png&block=0.1"]',
+    "export=png&block=0.1",
+    "export=png&width=560",
+    "export=pdf&width=560",
+    "export=pdf&block=0.1&width=560",
+    "block=0.1&width=560",
+    "export=png&block=1&width=560",
+    "export=png&block=0.01&width=560",
+    "export=png&block=0.1&block=0.2&width=560",
+    'export=png&block=0.1"]&width=560',
+    "export=png&block=0.1&width=159",
+    "export=png&block=0.1&width=2001",
+    "export=png&block=0.1&width=1e3",
+    "export=png&block=0.1&width=560&width=561",
   ])
     expect(() =>
       previewParameters(`path=sales&theme=light&${suffix}`, "page"),
     ).toThrow();
   expect(() =>
-    previewParameters("path=a.html&theme=light&export=png&block=0.1"),
+    previewParameters("path=a.html&theme=light&export=png&block=0.1&width=560"),
   ).toThrow();
 });
 

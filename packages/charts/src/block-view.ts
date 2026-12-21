@@ -1,0 +1,174 @@
+import {
+  columnsOf,
+  figureAql,
+  figureOf,
+  mapHeatOf,
+  mapViews,
+  tableLabel,
+  tableSortName,
+  tilesBreakDown,
+} from "@metrics-book/charts/page-queries";
+import { statementLines } from "@metrics-book/charts/profit-and-loss";
+
+type Inputs = Readonly<Record<string, unknown>>;
+
+/**
+ * What a reader may choose: one of the values the block's own definition
+ * offers, several of them, or, where only the data knows them, any text of
+ * this form.
+ */
+type Offer = {
+  values: readonly string[] | RegExp;
+  several?: true;
+  /** What to send, where `values` is a form. */
+  words?: string;
+};
+
+/** Text only the reader or the data knows: short, and free of control characters. */
+const TEXT = /^\P{Cc}{1,200}$/u;
+
+/** A figure of a block that offers several, by its name and what limits it. */
+export const figureId = (ref: { dataset: string; metric: string }) =>
+  `${ref.dataset}.${figureAql(ref)}`;
+
+const metricsOf = (inputs: Inputs): string[] =>
+  (Array.isArray(inputs.metrics) ? (inputs.metrics as unknown[]) : []).flatMap(
+    (value) => {
+      const figure = figureOf(value);
+      const { dataset } = (value ?? {}) as Inputs;
+      return figure === null || typeof dataset !== "string"
+        ? []
+        : [figureId({ dataset, ...figure })];
+    },
+  );
+
+const on = (offered: boolean): Offer => ({ values: offered ? ["1"] : [] });
+const metric = (inputs: Inputs): Offer => ({ values: metricsOf(inputs) });
+
+/**
+ * What a reader may choose on one block beside the page's filters, and what
+ * the block offers: the metric it shows, how it is drawn, how its rows stand.
+ * A picture of the block names each choice as a filter,
+ * `<block>.<section>.<index>.<choice>`, so it draws what its reader sees. The
+ * web's `useBlockView` takes only a choice listed here.
+ */
+const VIEWS = {
+  trend: {
+    metric,
+    view: () => ({ values: ["chart", "table"] }),
+  },
+  pivot: { metric },
+  map: {
+    metric: (inputs) => ({
+      values: [
+        ...metricsOf(inputs),
+        ...(typeof inputs.category === "string" ? ["category"] : []),
+      ],
+    }),
+    view: (inputs) => ({ values: mapViews(inputs) }),
+    types: (inputs) => ({
+      values: typeof inputs.category === "string" ? TEXT : [],
+      several: true,
+      words: "types of place, each at most 200 characters",
+    }),
+    lowest: () => on(true),
+    heatless: (inputs) => on(mapHeatOf(inputs) !== null),
+    all: () => on(true),
+  },
+  table: {
+    sort: (inputs) => ({
+      values: [
+        ...new Set([
+          ...columnsOf(inputs).map((column) => tableSortName(column)),
+          ...[tableLabel(inputs) ?? []].flat(),
+        ]),
+      ],
+    }),
+    direction: () => ({ values: ["asc", "desc"] }),
+    page: () => ({
+      values: /^(?:0|[1-9][0-9]{0,5})$/u,
+      words: "a page number, from 0",
+    }),
+    segment: (inputs) => ({
+      // A reader's own rows ("Mine") are found by who reads, and the renderer
+      // is nobody.
+      values: Object.entries((inputs.segments ?? {}) as Inputs).flatMap(
+        ([dimension, values]) =>
+          Array.isArray(values)
+            ? values.map((value) => `${dimension}:${String(value)}`)
+            : [],
+      ),
+    }),
+    search: (inputs) => ({
+      values: inputs.search === true ? TEXT : [],
+      words: "at most 200 characters",
+    }),
+  },
+  kpi_tiles: { unfolded: (inputs) => on(tilesBreakDown(inputs)) },
+  profit_and_loss: {
+    folded: (inputs) => ({
+      values: statementLines(inputs)
+        .filter((line) => line.children.length > 0)
+        .map((line) => String(line.index)),
+      several: true,
+    }),
+  },
+  waterfall: { scale: () => ({ values: ["zoomed", "zero"] }) },
+  metrics: { all: () => on(true) },
+  metric_list: { all: () => on(true) },
+  metric_card: { all: () => on(true) },
+} satisfies Record<string, Record<string, (inputs: Inputs) => Offer>>;
+
+export type ViewedBlock = keyof typeof VIEWS;
+export type BlockView<Kind extends ViewedBlock> = keyof (typeof VIEWS)[Kind] &
+  string;
+
+/** The filter that names a choice on the block at `place`, such as "trend.0.1.metric". */
+export const blockViewKey = <Kind extends ViewedBlock>(
+  kind: Kind,
+  place: string,
+  view: BlockView<Kind>,
+) => `${kind}.${place}.${view}`;
+
+const KEY = /^([a-z_]+)\.(\d+\.\d+)\.([a-z_]+)$/u;
+const OPEN_ROWS = /^table\.\d+\.\d+\.(?:open|openall|closed)$/u;
+
+/**
+ * The block a key's choice is on; undefined for any other filter. The rows a
+ * table has open are named alike and are no part of this: every file takes them.
+ */
+export function blockViewOf(
+  key: string,
+): { kind: string; place: string; view: string } | undefined {
+  const [, kind, place, view] = KEY.exec(key) ?? [];
+  return kind === undefined ||
+    place === undefined ||
+    view === undefined ||
+    OPEN_ROWS.test(key)
+    ? undefined
+    : { kind, place, view };
+}
+
+/** What the block offers for a choice; undefined for a choice it does not have. */
+export function blockViewOffer(
+  block: Inputs | undefined,
+  { kind, view }: { kind: string; view: string },
+): Offer | undefined {
+  const inputs = block?.[kind];
+  const views: Readonly<Record<string, (inputs: Inputs) => Offer>> | undefined =
+    Object.hasOwn(VIEWS, kind) ? VIEWS[kind as ViewedBlock] : undefined;
+  if (typeof inputs !== "object" || inputs === null) return undefined;
+  return views !== undefined && Object.hasOwn(views, view)
+    ? views[view]?.(inputs as Inputs)
+    : undefined;
+}
+
+/** Whether a block offers every value a choice names. */
+export const offersView = (
+  { values, several }: Offer,
+  chosen: readonly string[],
+): boolean =>
+  (several === true || chosen.length === 1) &&
+  chosen.every((each) =>
+    values instanceof RegExp ? values.test(each) : values.includes(each),
+  );

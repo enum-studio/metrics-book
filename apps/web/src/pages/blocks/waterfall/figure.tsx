@@ -15,6 +15,7 @@ import {
 import { useContext, useId, useState, type ReactNode } from "react";
 import { WaterfallChart } from "../../../charts/waterfall";
 import type { Range } from "../../filters";
+import { useBlockView } from "../../block-choices";
 import { PreviewIdentity } from "../../preview-context";
 import "./waterfall.css";
 
@@ -75,7 +76,8 @@ export function WaterfallFigure({
 }) {
   const id = useId();
   const interactive = useContext(PreviewIdentity) === undefined;
-  const [selected, setScale] = useState(scale);
+  const [asked, setScale] = useBlockView("waterfall", "scale");
+  const selected = asked === "zoomed" || asked === "zero" ? asked : scale;
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const active = hover ?? focus;
@@ -152,7 +154,7 @@ export function WaterfallFigure({
                 )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div data-tools className="flex items-center gap-2">
             {interactive && zoomed && zoomed.baseline !== 0 && (
               <div
                 className="mb-segmented"

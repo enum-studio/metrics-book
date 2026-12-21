@@ -16,14 +16,20 @@ Each release gets an entry here, newest first, with what it adds, what it change
   reader needs to read it alone: the block's title (or its section's), the filters as
   the filter chips say them, and the period with its comparison. It is drawn on the
   server as you, as a PDF is, so a masked value stays masked in the picture.
+  It shows the block as you have it: the metric you chose, the chart or the table, a
+  table's sort, search and page, open breakdowns and closed groups. A block without
+  numbers, such as an equation or a drawing without `mb.csv`, offers the image alone.
 - `mb page export PATH --png --block 0.1 --width 900 --theme dark` saves the same
-  picture. The api takes `format: png` with `block`, `width` (160 to 2000) and
-  `theme`, and refuses a missing or misplaced one with `pages.export_block_needed`,
+  picture. The api takes `format: png` with `block`, `width` (160 to 2000),
+  `theme` and an optional `window_width` (320 to 4000), the window the block is laid
+  out in. How a reader has the block goes in `filters`, such as `trend.0.1.metric` or
+  `table.0.2.sort`; one the block does not offer is `pages.choice_not_offered`. It refuses a missing or misplaced one with `pages.export_block_needed`,
   `pages.export_block_unused`, `pages.export_block_unknown`,
   `pages.export_block_left_out`, `pages.export_width_needed`,
   `pages.export_width_unused`, `pages.export_width_invalid` or
   `pages.export_theme_needed`. One person may have 3 downloads queued or running
   at once; a fourth is refused with `pages.export_too_many` until one finishes.
+  A picture too large to draw fails as `too_large` and says what to do.
 - The Download icon is on every block: tiles, trends, waterfalls, statements, alerts,
   records and a guide's figures, as well as tables, pivots and maps. A drawn block
   (`draw:` or `custom`) gets it too, from the numbers the host already holds.
@@ -32,6 +38,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- `mb page export` answers a refusal of the api with the api's own code, such as
+  `pages.export_too_many`, instead of a general one.
+- The line of filters under a PowerPoint slide's title writes dates as the filter bar
+  does, such as `1 – 24 Nov 2026`.
 - A project that sets `exports` explicitly in `shell.yml` or on a page gets no
   picture until it adds `png` to the list. The default list now holds `png`.
 - A block or page with `csv: false` keeps Download image; the menu then offers the

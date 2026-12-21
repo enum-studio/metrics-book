@@ -961,7 +961,11 @@ def test_a_block_picture_keeps_its_own_size_within_bounds(tmp_path: Path) -> Non
 
     from PIL import Image
 
-    from metrics_book_runner.jobs.report_previews import checked_output, frame_result
+    from metrics_book_runner.jobs.report_previews import (
+        BLOCK_PNG_MAX_SIZE,
+        checked_output,
+        frame_result,
+    )
 
     def png(size: tuple[int, int]) -> bytes:
         buffer = io.BytesIO()
@@ -973,25 +977,35 @@ def test_a_block_picture_keeps_its_own_size_within_bounds(tmp_path: Path) -> Non
     # A stored preview is the window's 1280 by 800, whatever a block measures.
     with pytest.raises(ValueError, match="preview_png_dimensions"):
         frame_result(block, "token", "http://api", tmp_path, "png")
-    with pytest.raises(ValueError, match="preview_png_dimensions"):
-        checked_output(png((4001, 10)), "png", block="0.1")
+    # The limit itself passes, and one pixel past it on either side does not.
+    widest, tallest = BLOCK_PNG_MAX_SIZE
+    for size in ((widest, 1), (1, tallest)):
+        checked_output(png(size), "png", block="0.1")
+    for size in ((widest + 1, 1), (1, tallest + 1)):
+        with pytest.raises(ValueError, match="preview_png_dimensions"):
+            checked_output(png(size), "png", block="0.1")
     with pytest.raises(ValueError, match="preview_png_trailing_bytes"):
         checked_output(block + b"x", "png", block="0.1")
 
 
 @pytest.mark.parametrize(
-    ("block", "width"),
+    ("block", "width", "window_width"),
     [
-        ("0.1", None),
-        (None, 900),
-        ("0.1", 159),
-        ("0.1", 2001),
-        ("0.1", True),
-        ("0.1", 343.5),
+        ("0.1", None, 1280),
+        (None, 900, None),
+        (None, None, 1280),
+        ("0.1", 159, 1280),
+        ("0.1", 2001, 1280),
+        ("0.1", True, 1280),
+        ("0.1", 343.5, 1280),
+        ("0.1", 343, None),
+        ("0.1", 343, 319),
+        ("0.1", 343, 4001),
+        ("0.1", 343, True),
     ],
 )
-def test_a_block_picture_needs_a_block_and_a_width_in_range(
-    block: str | None, width: int | None, tmp_path: Path
+def test_a_block_picture_needs_a_block_a_width_and_a_window_in_range(
+    block: str | None, width: int | None, window_width: int | None, tmp_path: Path
 ) -> None:
     from metrics_book_runner.jobs.report_previews import render
 
@@ -1007,6 +1021,7 @@ def test_a_block_picture_needs_a_block_and_a_width_in_range(
             "png",
             block=block,
             width=width,
+            window_width=window_width,
         )
 
 

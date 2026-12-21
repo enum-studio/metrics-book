@@ -33,9 +33,10 @@ import type { Block } from "./blocks/types";
 import { inputsOf, metricRefs, widthOf, type BlockProps } from "./blocks/types";
 import { BlockCsv, CsvScope } from "./blocks/block-csv";
 import {
+  PICTURE_MARGIN,
   PictureScope,
   PictureSection,
-  PictureWords,
+  PictureSheet,
   picturable,
 } from "./blocks/block-image";
 import { ReportRenderer } from "./blocks/deferred";
@@ -207,7 +208,10 @@ function PictureHeader({
   words: readonly string[];
 }) {
   return (
-    <header data-picture-header className="mb-3 flex flex-col gap-1">
+    <header
+      data-picture-header
+      className="not-content mb-3 flex flex-col gap-1"
+    >
       {title !== undefined && title !== "" && (
         <p className="font-semibold text-ink">{title}</p>
       )}
@@ -268,9 +272,9 @@ function PageBlock({
   const controls = useContext(BlockControls);
   const control =
     controls === undefined || id === undefined ? null : controls(id, name);
-  // A block's picture draws it alone and as wide as its window, under its
-  // title and what the page's filters and period say.
-  const words = useContext(PictureWords);
+  // A block's picture draws it alone, under its title and what the page's
+  // filters and period say.
+  const picture = useContext(PictureSheet);
   const sectionTitle = useContext(PictureSection);
   // Tiles that draw their own title show it once, not again above them.
   const heading = ownHint
@@ -278,7 +282,7 @@ function PageBlock({
     : typeof title === "string"
       ? title
       : sectionTitle;
-  return (
+  const drawn = (
     <div
       data-block={name}
       // An export that finds this block still loading names it by this id.
@@ -292,9 +296,8 @@ function PageBlock({
             : "a4"
           : undefined
       }
-      className={`min-w-0 ${words === undefined ? `col-span-1 ${SPAN[width]}` : "col-span-full"} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
+      className={`min-w-0 col-span-1 ${SPAN[width]} ${guide ? guideBlockClass(name) : ""} ${control === null ? "" : "block-host"}`}
     >
-      {words !== undefined && <PictureHeader title={heading} words={words} />}
       {control}
       {!ownHint && !inTools && <BlockHint about={about} hint={hint} />}
       {Block === undefined ? (
@@ -311,7 +314,8 @@ function PageBlock({
               name={typeof title === "string" ? title : readable(name)}
               inputs={blockInputs}
               picture={
-                id !== undefined && picturable(page, inputs)
+                // Prose is the page's own words, not a figure to carry off.
+                id !== undefined && name !== "prose" && picturable(page, inputs)
                   ? {
                       place: id,
                       name: typeof title === "string" ? title : readable(name),
@@ -326,6 +330,19 @@ function PageBlock({
           </ReportRenderer>
         </BlockIdContext.Provider>
       )}
+    </div>
+  );
+  if (picture === undefined) return drawn;
+  // The element the renderer takes: the block at its own width in a margin,
+  // so no rule of the page or the block has a say in either.
+  return (
+    <div
+      data-picture-frame
+      className="col-span-full"
+      style={{ width: picture.width + 2 * PICTURE_MARGIN }}
+    >
+      <PictureHeader title={heading} words={picture.words} />
+      {drawn}
     </div>
   );
 }
@@ -482,6 +499,7 @@ function PageBody({
   waiting,
   exportFormat,
   only,
+  pictureWidth,
   eyebrow,
   period,
   entity,
@@ -498,6 +516,8 @@ function PageBody({
    * (`<section>.<block>`), as Present draws one step of the page.
    */
   only?: ReadonlySet<string>;
+  /** The width of the one block of a picture, as its reader has it. */
+  pictureWidth?: number;
   actions?: ReactNode;
   controls?: ReactNode;
   /** The family's tabs: the header then names the family, the lede stays the page's own. */
@@ -661,8 +681,10 @@ function PageBody({
       ),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
-  const pictureWords =
-    exportFormat === "png" && only !== undefined ? filterWords : undefined;
+  const picture =
+    pictureWidth === undefined
+      ? undefined
+      : { words: filterWords, width: pictureWidth };
   // A page with sub pages: its tabs are part of the title's header where the
   // layout puts them there. An entity's header carries its facts on a line of
   // their own, so its tabs stand apart, unless the facts stand inline.
@@ -716,7 +738,7 @@ function PageBody({
   return (
     <CsvScope>
       <PageDefinition.Provider value={page}>
-        <PictureWords.Provider value={pictureWords}>
+        <PictureSheet.Provider value={picture}>
           <HintsDrawn.Provider
             value={
               exportFormat === undefined && print === null && only === undefined
@@ -725,9 +747,7 @@ function PageBody({
             <div
               className={guide ? "guide-reading" : "contents"}
               data-pdf={exportFormat === "pdf" ? "" : undefined}
-              data-picture={
-                exportFormat === "png" && only !== undefined ? "" : undefined
-              }
+              data-picture={picture === undefined ? undefined : ""}
               data-print={print === null ? undefined : ""}
             >
               {guide && <OnThisPage entries={contents} folded={false} />}
@@ -903,7 +923,7 @@ function PageBody({
               </div>
             </div>
           </HintsDrawn.Provider>
-        </PictureWords.Provider>
+        </PictureSheet.Provider>
       </PageDefinition.Provider>
     </CsvScope>
   );

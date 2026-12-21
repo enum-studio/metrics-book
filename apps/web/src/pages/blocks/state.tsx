@@ -1,6 +1,11 @@
 import { useContext, useEffect, useId } from "react";
 import { ApiError } from "../../api/client";
-import { EmptyState, ErrorState, RefusalState } from "../../shell/states";
+import {
+  EmptyState,
+  ErrorState,
+  RefusalState,
+  useVacant,
+} from "../../shell/states";
 import { PageFailures } from "../failures";
 import { useClearFilters } from "../use-filters";
 
@@ -11,6 +16,7 @@ import { useClearFilters } from "../use-filters";
  * Elsewhere the block says what went wrong itself.
  */
 export function BlockFailure({ error }: { error: unknown }) {
+  useVacant();
   const report = useContext(PageFailures);
   const block = useId();
   const refused = error instanceof ApiError && error.status === 403;

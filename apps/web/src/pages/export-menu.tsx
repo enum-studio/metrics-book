@@ -42,7 +42,11 @@ export async function exportResult(
   )
     throw new Error("The export returned an invalid status.");
   if (pending.status === "failed")
-    throw new Error("The export failed. Please try again.");
+    throw new Error(
+      "reason" in pending && pending.reason === "too_large"
+        ? "This is too large to draw. Narrow the filters, or download the CSV."
+        : "The export failed. Please try again.",
+    );
   if (pending.status !== "pending" && pending.status !== "running")
     throw new Error("The export returned an invalid status.");
   return { kind: "pending", id: pending.export_id };

@@ -1,4 +1,9 @@
 import {
+  blockViewOf,
+  blockViewOffer,
+  offersView,
+} from "@metrics-book/charts/block-view";
+import {
   blockChoiceKeys,
   isBlockChoiceKey,
   isTableSplitKey,
@@ -103,6 +108,43 @@ export function refuseOpenRows(sections: Sections, search: FilterSearch) {
           : places.length > 0
             ? `Use ${places.map((each) => `${openRowsPrefix(each)}open`).join(", ")}.`
             : "Leave the key out: no table of this page has rows that fold out.",
+      },
+    );
+  }
+}
+
+/**
+ * Refuses a picture that names a choice its page's blocks do not offer: a
+ * metric, view, sort or unfolded part (`block-view.ts`). A picture alone takes
+ * them, since it alone shows a block as its reader has it. `sections` hold
+ * each block at the step and split asked for.
+ */
+export function refuseBlockViews(sections: Sections, search: FilterSearch) {
+  for (const [key, given] of Object.entries(search)) {
+    const asked = blockViewOf(key);
+    if (asked === undefined) continue;
+    const [section = -1, block = -1] = asked.place.split(".").map(Number);
+    const offer = blockViewOffer(sections[section]?.blocks[block], asked);
+    const values = [given].flat();
+    if (offer !== undefined && offersView(offer, values)) continue;
+    const offered =
+      offer === undefined || offer.values instanceof RegExp
+        ? offer?.words
+        : offer.values.join(", ");
+    throw new ServiceError(
+      400,
+      "pages.choice_not_offered",
+      offer === undefined
+        ? `Block ${asked.place} of this page has no choice named ${asked.view}.`
+        : `A picture of this block cannot show ${asked.view} "${values.join(", ").slice(0, 80)}".`,
+      undefined,
+      {
+        field: `filters.${key}`,
+        value: values.join(",").slice(0, 80),
+        rule: "A picture shows a block as its page lets a reader set it: each choice under the block's kind and place, with a value the block offers.",
+        suggestion: offered
+          ? `Use ${offered}, or leave the key out for the block as the page opens it.`
+          : "Leave the key out for the block as the page opens it.",
       },
     );
   }
@@ -274,7 +316,10 @@ export function renderedBlockChoices(
 ) {
   const filters = Object.fromEntries(
     Object.entries(search).filter(
-      ([key]) => !isBlockChoiceKey(key) && openRowsPlace(key) === undefined,
+      ([key]) =>
+        !isBlockChoiceKey(key) &&
+        openRowsPlace(key) === undefined &&
+        blockViewOf(key) === undefined,
     ),
   );
   const { keys, drawn } = drawnSections(sections, shown);
@@ -292,6 +337,10 @@ export function renderedBlockChoices(
     if (place !== undefined && moved !== undefined)
       filters[key.replace(openRowsPrefix(place), openRowsPrefix(moved))] =
         value;
+    const view = blockViewOf(key);
+    const shown = view === undefined ? undefined : places.get(view.place);
+    if (view !== undefined && shown !== undefined)
+      filters[`${view.kind}.${shown}.${view.view}`] = value;
   }
   return filters;
 }

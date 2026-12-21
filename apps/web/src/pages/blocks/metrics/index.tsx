@@ -1,6 +1,6 @@
-import { useState } from "react";
 import type { Tree } from "../../../api/catalog";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
+import { useBlockView } from "../../block-choices";
 import { FiguresCaption, GuideFigure } from "../guide/value";
 import {
   allMetrics,
@@ -81,7 +81,8 @@ function Metrics({
   props: BlockProps;
   show: number;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [every, setEvery] = useBlockView("metrics", "all");
+  const expanded = every === "1";
   const { area } = props.inputs;
   const { areas } = props;
   const metrics = byImportance(
@@ -156,7 +157,7 @@ function Metrics({
           className="mb-button"
           aria-expanded={expanded}
           onClick={() => {
-            setExpanded(!expanded);
+            setEvery(expanded ? undefined : "1");
           }}
         >
           {expanded

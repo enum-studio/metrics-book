@@ -5597,6 +5597,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "window_width": {
+          "name": "window_width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "filters": {
           "name": "filters",
           "type": "jsonb",
@@ -5742,6 +5748,10 @@
         "page_export_width": {
           "name": "page_export_width",
           "value": "(\"page_export\".\"format\"='png') = (\"page_export\".\"width\" is not null) and (\"page_export\".\"width\" is null or \"page_export\".\"width\" between 160 and 2000)"
+        },
+        "page_export_window_width": {
+          "name": "page_export_window_width",
+          "value": "(\"page_export\".\"format\"='png') = (\"page_export\".\"window_width\" is not null) and (\"page_export\".\"window_width\" is null or \"page_export\".\"window_width\" between 320 and 4000)"
         },
         "page_export_theme": {
           "name": "page_export_theme",

@@ -4,9 +4,19 @@ import {
   Image as ImageIcon,
   LoaderCircle,
 } from "lucide-react";
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { blockViewOf } from "@metrics-book/charts/block-view";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Refused } from "../../admin/ui";
 import { Popover } from "../../shell/popover";
+import { BlockChoicesContext } from "../block-choices";
 import {
   blockPicture,
   PictureScope,
@@ -28,6 +38,11 @@ export type CsvChoice =
     }
   | { kind: "link"; href: string; name?: string };
 
+/** Told of each download a block draws itself, so it gets no second one above it. Returns the release. */
+export const MenuDrawn = createContext<(() => () => void) | undefined>(
+  undefined,
+);
+
 /**
  * A block's download: one icon, named "Download", that opens the ways this
  * block offers its numbers. Download CSV is the file as before; Download
@@ -38,6 +53,7 @@ export type CsvChoice =
 export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
   const scope = useContext(PictureScope);
   const pictured = useContext(PicturedBlock);
+  const { shown } = useContext(BlockChoicesContext);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const choicesId = useId();
@@ -78,6 +94,12 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
         scope,
         pictured.place,
         width,
+        // How the reader has the block now: its metric, view, sort.
+        Object.fromEntries(
+          [...(shown ?? [])].filter(
+            ([key]) => blockViewOf(key)?.place === pictured.place,
+          ),
+        ),
         controller.signal,
       );
       if (controller.signal.aborted) return;
@@ -97,9 +119,12 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
       }
     }
   };
-  // Nothing to offer: no picture here and its file switched off.
-  if (csv === undefined && (scope === undefined || pictured === undefined))
-    return null;
+  // Nothing to offer: no picture here and no file.
+  const offers =
+    csv !== undefined || (scope !== undefined && pictured !== undefined);
+  const drawn = useContext(MenuDrawn);
+  useLayoutEffect(() => (offers ? drawn?.() : undefined), [offers, drawn]);
+  if (!offers) return null;
   return (
     <>
       <button
@@ -123,11 +148,7 @@ export function DownloadMenu({ csv }: { csv?: CsvChoice }) {
           <Download size={15} aria-hidden="true" />
         )}
       </button>
-      {error !== null && !open && (
-        <span role="alert" className="text-worse">
-          {error.message}
-        </span>
-      )}
+      {!open && <Refused error={error} />}
       <Popover
         anchor={trigger}
         open={open}

@@ -26,17 +26,42 @@ main.preview-sheet:has([data-print]):has([data-statement-size="letter"]) {
 }
 
 /*
- * A block's picture is that block's element, so its margin is the element's.
- * The renderer's window is wider by the same margin on both sides
- * (PICTURE_MARGIN in jobs/report_previews.py), and the block keeps its width.
+ * A block's picture is its frame: the block at the width its reader has it,
+ * with this margin on every side. The renderer counts the same margin
+ * (PICTURE_MARGIN in jobs/report_previews.py, and in blocks/block-image.tsx).
  */
-[data-picture] [data-block-id] {
+[data-picture-frame] {
   padding: 24px;
   background: var(--mb-surface);
 }
+/* A guide's one column is a reading measure, which a frame is wider than. */
+.guide-reading[data-picture] {
+  display: block;
+}
 
-/* A block's picture is a screenshot: no control of the screen is in it. */
-[data-picture] [data-screen-only] {
+/*
+ * A reader of a picture has nothing to press, so it has no control of any
+ * block, and no row that held only controls. A button that is the content
+ * itself stays: a name with its meaning, a number with its rows, a column's
+ * heading. What a hidden picker had chosen stands as text (PictureChoice).
+ */
+[data-picture]
+  :is(
+    button:not(.explained-name, .rows-number, .data-heading > button),
+    select,
+    input,
+    textarea,
+    .mb-segmented,
+    [role="tablist"],
+    a[download],
+    .select-control,
+    label:has(select, input, textarea),
+    details:not([open]),
+    .mb-pl-fold-space,
+    [data-tools],
+    [data-table-toolbar],
+    [data-screen-only]
+  ) {
   display: none !important;
 }
 

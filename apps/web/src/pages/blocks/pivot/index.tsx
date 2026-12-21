@@ -1,6 +1,7 @@
+import { PictureChoice } from "../block-image";
 import { DownloadCsv } from "../download-csv";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { figureId } from "@metrics-book/charts/block-view";
 import {
   partNames,
   pivotDataset,
@@ -25,6 +26,7 @@ import {
   type RowsFilter,
   type RowsTarget,
 } from "../../../rows/open";
+import { useBlockView } from "../../block-choices";
 import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import type { PageMetricDescriptors } from "../../data";
@@ -59,7 +61,7 @@ export default function PivotBlock(props: BlockProps) {
   const read = useBlockRead();
   const brand = useQuery(brandQuery);
   const large = useLargeView();
-  const [chosen, setChosen] = useState<number>();
+  const [chosen, setChosen] = useBlockView("pivot", "metric");
   const meanings = useMeanings(viewer);
   const metrics = pivot?.metrics ?? [];
   const parts = metrics.map((_, at) => partNames.pivot(at, "cells"));
@@ -70,8 +72,8 @@ export default function PivotBlock(props: BlockProps) {
   // A metric withheld from this reader is left out of the picker; when every
   // one is, the first one's refusal shows.
   const open = metrics.flatMap((_, at) => (withheld.has(at) ? [] : [at]));
-  const index =
-    chosen !== undefined && open.includes(chosen) ? chosen : (open[0] ?? 0);
+  const picked = metrics.findIndex((each) => figureId(each) === chosen);
+  const index = open.includes(picked) ? picked : (open[0] ?? 0);
   // The page read answers the metric the pivot opens on; a picked one reads
   // its own, as a trend's other tabs do.
   const planned = open.length === 0 || pivotMetricPlanned(index, withheld);
@@ -122,7 +124,10 @@ export default function PivotBlock(props: BlockProps) {
       pivot={pivot}
       open={open}
       index={index}
-      choose={setChosen}
+      choose={(next) => {
+        const metric = metrics[next];
+        setChosen(metric && figureId(metric));
+      }}
       descriptors={descriptors}
       meanings={meanings}
     />
@@ -130,11 +135,11 @@ export default function PivotBlock(props: BlockProps) {
   // The picker stays while a picked metric reads, and when it fails.
   const view = (whole: boolean) => (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
+      <div data-tools className="flex flex-wrap items-center gap-3">
         {picker}
         <div className="ml-auto flex items-center gap-2 empty:hidden">
-          {csv && ready && cells.cells.length > 0 && (
-            <DownloadCsv csv={cells.csv} />
+          {ready && cells.cells.length > 0 && (
+            <DownloadCsv csv={csv ? cells.csv : undefined} />
           )}
           {!whole && (
             <>
@@ -147,6 +152,9 @@ export default function PivotBlock(props: BlockProps) {
           )}
         </div>
       </div>
+      {open.length > 1 && (
+        <PictureChoice>{pivotName(pivot.metrics[index])}</PictureChoice>
+      )}
       {error ? (
         <BlockFailure error={error} />
       ) : !ready ? (

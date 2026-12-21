@@ -3508,6 +3508,8 @@ export const pageExport = pgTable(
     block: text("block"),
     /** A picture's width in pixels, the block's own on the reader's screen; only a PNG has one. */
     width: integer("width"),
+    /** The width of the window a picture's reader has it in, which lays it out for a phone or a desktop; only a PNG has one. */
+    windowWidth: integer("window_width"),
     filters: jsonb("filters").notNull(),
     parameter: text("parameter"),
     theme: text("theme").notNull(),
@@ -3557,6 +3559,10 @@ export const pageExport = pgTable(
     check(
       "page_export_width",
       sql`(${table.format}='png') = (${table.width} is not null) and (${table.width} is null or ${table.width} between 160 and 2000)`,
+    ),
+    check(
+      "page_export_window_width",
+      sql`(${table.format}='png') = (${table.windowWidth} is not null) and (${table.windowWidth} is null or ${table.windowWidth} between 320 and 4000)`,
     ),
     check("page_export_theme", sql`${table.theme} in ('light','dark')`),
     check(

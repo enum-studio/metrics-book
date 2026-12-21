@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./block-view": {
+      "types": "./src/block-view.ts",
+      "default": "./src/block-view.ts"
+    },
     "./page-filters": {
       "types": "./src/page-filters.ts",
       "default": "./src/page-filters.ts"

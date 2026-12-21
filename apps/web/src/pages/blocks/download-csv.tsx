@@ -12,17 +12,18 @@ export function useCsvOffered(inputs: Readonly<Record<string, unknown>>) {
   return typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
 }
 
-/** A CSV the page holds every row of, written when it is asked for. */
+/** A CSV the page holds every row of, written when it is asked for; without `text` the download is the image alone. */
 export function DownloadText({
   name,
   text,
   waits = false,
 }: {
   name: string;
-  text: () => string;
+  text: (() => string) | undefined;
   /** A part of the file is still being read. */
   waits?: boolean;
 }) {
+  if (text === undefined) return <DownloadMenu />;
   return (
     <DownloadMenu
       csv={{
@@ -39,7 +40,8 @@ export function DownloadText({
   );
 }
 
-export function DownloadCsv({ csv }: { csv: PageCsv }) {
+/** A CSV the api writes; without one the download is the image alone. */
+export function DownloadCsv({ csv }: { csv?: PageCsv }) {
   const client = useQueryClient();
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,7 @@ export function DownloadCsv({ csv }: { csv: PageCsv }) {
       request.current = null;
     };
   }, [csv]);
+  if (csv === undefined) return <DownloadMenu />;
   if (typeof csv === "string")
     return <DownloadMenu csv={{ kind: "link", href: csv }} />;
   const download = async () => {

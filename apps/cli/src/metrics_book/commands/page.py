@@ -545,16 +545,7 @@ def preview_page(
     (
         *codes.REMOTE_CODES,
         *codes.SHARED,
-        codes.PAGES_EXPORT_NOT_YET,
-        codes.PAGES_EXPORT_OFF,
-        codes.PAGES_EXPORT_BLOCK_NEEDED,
-        codes.PAGES_EXPORT_BLOCK_UNUSED,
-        codes.PAGES_EXPORT_BLOCK_UNKNOWN,
-        codes.PAGES_EXPORT_BLOCK_LEFT_OUT,
-        codes.PAGES_EXPORT_WIDTH_NEEDED,
-        codes.PAGES_EXPORT_WIDTH_UNUSED,
-        codes.PAGES_EXPORT_WIDTH_INVALID,
-        codes.PAGES_EXPORT_THEME_NEEDED,
+        *codes.PAGES_EXPORT_CODES,
     ),
 )
 def export_page(
@@ -605,6 +596,8 @@ def export_page(
     second block of the first section. It is drawn at --width pixels (default
     1280) in --theme, at twice that for sharpness, under the block's title, the
     filters and the period.
+    A picture also shows the block another way, named by its kind and place:
+    --filter trend.0.1.metric=shop.net_sales, or --filter table.0.2.sort=orders.
     To draw a trend by another step, name it by its first metric:
     --filter trend.net_sales.grain=week.
     To open rows of the second block in the first section, name each by its key:
@@ -679,12 +672,17 @@ def export_page(
             assert isinstance(identifier, str)
             export_id = identifier
             if reply.data["status"] == "failed":
+                large = reply.data.get("reason") == "too_large"
                 raise refuse(
                     codes.REMOTE_REFUSED,
-                    "The page export failed.",
+                    "The page export is too large to draw."
+                    if large
+                    else "The page export failed.",
                     field="export_id",
                     value=export_id,
-                    suggestion="Retry the export or check deployment logs.",
+                    suggestion="Narrow the filters, or use the CSV."
+                    if large
+                    else "Retry the export or check deployment logs.",
                 )
             if time.monotonic() >= deadline:
                 raise refuse(

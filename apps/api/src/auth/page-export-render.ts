@@ -106,8 +106,9 @@ export function createPageExportRender(auth: Auth) {
           input.get("path") !== row.page ||
           input.get("theme") !== row.theme ||
           input.get("export") !== row.format ||
-          // A picture names its one block; every other file names none.
+          // A picture names its one block and its width; every other file neither.
           input.get("block") !== row.block ||
+          input.get("width") !== (row.width?.toString() ?? null) ||
           !isDeepStrictEqual(filters, row.filters)
         )
           throw refused();

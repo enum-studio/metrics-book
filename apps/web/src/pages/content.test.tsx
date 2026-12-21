@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 import { pageQuery, type Page } from "./data";
 import { close, openAt, PAGE } from "./test-open";
@@ -144,5 +145,46 @@ it.each([true, false])(
       expect(dates).toMatch(/^All dates\b/u);
       expect(dates).not.toMatch(/\d{4}-\d{2}-\d{2}/u);
     }
+  },
+);
+
+it.each([true, false])(
+  "offers a drawing without a file of its own its picture, and prose none (CSV: %s)",
+  async (csv) => {
+    await openAt("/pages/sales/overview", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        csv,
+        exports: ["png"],
+        sections: [
+          {
+            blocks: [
+              { prose: { text: "Read it." } },
+              {
+                custom: {
+                  script: "drawn",
+                  code: { text: "document.body.textContent = 'Drawn'" },
+                  datasets: [],
+                },
+              },
+            ],
+          },
+        ],
+      });
+    });
+    const menus = (block: string) =>
+      document.querySelectorAll(`[data-block-id="${block}"] [data-download]`);
+    expect(menus("0.0")).toHaveLength(0);
+    expect(menus("0.1")).toHaveLength(1);
+    act(() => {
+      menus("0.1").forEach((menu) => {
+        (menu as HTMLButtonElement).click();
+      });
+    });
+    expect(
+      [...document.querySelectorAll("[role=group] .opt-row")].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["Download image"]);
   },
 );
