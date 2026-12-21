@@ -655,6 +655,30 @@ block does for a withheld number. Choices: `step`, `metric`, `view` (chart or ta
 and, where a block lists `windows: [...]`, the window. Keys are additive: a key
 added later is ignored by a script that does not know it.
 
+**Lines by role.** The answer's `lines` are already on one shared `x` axis (each
+`x` has a short and a full label), so a template draws and computes nothing. Each
+line carries `metric`, `role`, `points` aligned to `x` (a line that ends early has
+nulls after its end), `running` and, where it was left out, `withheld` with its
+reason.
+- `role` is one of `actual`, `compare`, `plan`, `target`, `earlier` (one per
+  calendar year, with `year`) or `second` (another metric of the block, drawn with
+  it). A role says what a line is, so a plan is dashed because it is a plan. The set
+  only grows; a template treats a role it does not know as `second`.
+- `running` is a fact on the line: true when its unfinished end continues the line
+  (a cumulative), false for a step, whose unfinished point stands alone. A template
+  never infers it.
+- A point is unfinished when `complete` is false; `to_date` and `days_covered` say
+  how far. The last full month is the last point with `complete: true`.
+- `gap` on a point is the plan's gap, counted only where a plan exists.
+
+**Several metrics in one block.** The answer always carries every metric of the
+block, each its own lines. Whether they draw in one picture is the page's setting
+`together` on the template (`settings: {together: true}`): the host reads it and
+offers the metric switch only when it is false, and `Anfra.block.chosen.metric`
+says which one is picked then. A template draws every line it is given when
+`together` is true and the chosen metric's lines otherwise. The setting is the
+page's choice; the contract never decides it.
+
 **Cost.** Points, comparison, plan and years read the same fact once per grouped
 step. Cumulative, gap and alignment are worked out in the core from those rows, not
 queried, so a running total with a comparison and a plan costs the page no extra
