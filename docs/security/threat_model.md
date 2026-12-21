@@ -1348,15 +1348,26 @@ file and grants no read or write operation.
   script can take that way, and the host hears nothing said on that one. Each
   press is told with the time it happened, and one older than the reader's latest
   press, or than the last time the focus moved on the page, counts for nothing: a
-  script can hold its frame up until the reader has gone elsewhere. A key counts
+  script can hold its frame up until the reader has gone elsewhere. The focus
+  coming back to the element that had it, as the reader returns from another
+  window or the browser's own bars, is no such move: the browser tells of it later
+  than the click that brought them back. A key counts
   only after a pointer press in the drawing or a Tab the host heard on its own
   stop beside the frame, and only until the reader presses or focuses anything
   else on the page. A script can put the focus on the document around its drawing,
   from where a Tab meant for the page reaches a stop: a stop reached that way lets
-  nobody in. So a script that takes the focus gets no choice and no height from
-  what the reader types on the page. It does see those keys, as any frame that
-  holds the focus does
-  (`pages/blocks/custom/choose_security_test.ts`).
+  nobody in. So taking the focus is not enough to get a choice or a height from a
+  key the reader types on the page. The script does see those keys, as any frame
+  that holds the focus does
+  (`pages/blocks/custom/choose_security_test.ts`,
+  `pages/blocks/custom/stops_security_test.ts`).
+  Known limit, accepted 21 December 2026: two Tabs typed on the page in certain
+  orders can still let the reader into the drawing without their meaning it, so
+  that the next key the script hears counts. One order is Tab and then Shift+Tab
+  after the script focused its own frame, another goes through a neighbouring
+  drawing's frame. No event tells the page where such a Tab came from. The script
+  gains one sort, split or open row in its own block, or a height: no data, no
+  write and no access.
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

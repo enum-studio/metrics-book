@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { blockPlugin } from "./bridge";
 
 // The page's Tab stops beside a drawing, in the document around its frame. That
@@ -17,6 +17,8 @@ const unmount = () => {
 afterEach(() => {
   unmount();
   document.body.replaceChildren();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function drawing() {
@@ -53,6 +55,13 @@ function drawing() {
     frame,
     stops: () => [...around.querySelectorAll<HTMLElement>("[tabindex]")],
     listens: () => heard.get("block.listening")?.(),
+    /** Asks for a choice, within the seconds the browser counts a gesture for. */
+    choose: () => {
+      vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+      const call = host?.calls?.choose;
+      if (typeof call !== "object") throw new Error("No choose call");
+      return call.handler({ name: "split", value: "a" }, {} as never);
+    },
   };
 }
 
@@ -80,8 +89,28 @@ it.each(["focus", "press"])(
   },
 );
 
-/** Tells a pointer press as the plugin's code in the frame does; answers its two ports. */
-async function press({ around, frame }: ReturnType<typeof drawing>) {
+/**
+ * Tells a press as the plugin's code in the frame does, on the port the script
+ * never holds, and waits until the host has heard it.
+ */
+async function tell(
+  [presses, answers]: readonly [MessagePort, MessagePort],
+  pointer: boolean,
+  at: number,
+) {
+  const heard = new Promise((resolve) => {
+    answers.onmessage = resolve;
+  });
+  presses.postMessage([pointer, at]);
+  await heard;
+}
+
+/** Hands the host a drawing's two ports and presses in it; answers the script's ends. */
+async function press(
+  { around, frame }: ReturnType<typeof drawing>,
+  // Later than any event of the page, which this DOM stamps on another clock.
+  at = Number.POSITIVE_INFINITY,
+) {
   const presses = new MessageChannel();
   const answers = new MessageChannel();
   around.defaultView?.dispatchEvent(
@@ -91,13 +120,9 @@ async function press({ around, frame }: ReturnType<typeof drawing>) {
       ports: [presses.port2, answers.port2],
     }),
   );
-  const heard = new Promise((resolve) => {
-    answers.port1.onmessage = resolve;
-  });
-  // Later than any event of the page, which this DOM stamps on another clock.
-  presses.port1.postMessage([true, Number.POSITIVE_INFINITY]);
-  await heard;
-  return [presses.port1, answers.port1];
+  const ports = [presses.port1, answers.port1] as const;
+  await tell(ports, true, at);
+  return ports;
 }
 
 it("leaves no stop active once the reader pressed in another drawing, and keeps it in its place", async () => {
@@ -116,8 +141,77 @@ it("leaves no stop active once the reader pressed in another drawing, and keeps 
 it("closes both ports of a drawing that is taken down", async () => {
   const closed: string[] = [];
   const [presses, answers] = await press(drawing());
-  presses?.addEventListener("close", () => closed.push("presses"));
-  answers?.addEventListener("close", () => closed.push("answers"));
+  presses.addEventListener("close", () => closed.push("presses"));
+  answers.addEventListener("close", () => closed.push("answers"));
   unmount();
   await expect.poll(() => closed.toSorted()).toEqual(["answers", "presses"]);
+});
+
+/** The page's own window, whose clock its events are stamped on. */
+const view = document.defaultView ?? window;
+/** An event of the page that happened this many milliseconds ago. */
+const aged = (type: string, age: number) =>
+  Object.defineProperty(new Event(type, { bubbles: true }), "timeStamp", {
+    value: view.performance.now() - age,
+  });
+/** The reader in the page's search, a second ago. */
+const searching = () => {
+  const search = document.body.appendChild(document.createElement("input"));
+  search.focus();
+  search.dispatchEvent(aged("pointerdown", 1000));
+  return search;
+};
+/** The page's window loses the focus: to a drawing's frame, or outside the page. */
+const blur = (to: "drawing" | "outside") => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(to === "drawing");
+  view.dispatchEvent(new Event("blur"));
+};
+const REFUSED = "requires transient user activation";
+
+it("takes the click in a drawing that brings the reader back from outside the page", async () => {
+  const one = drawing();
+  const search = searching();
+  blur("outside");
+  const clicked = Date.now() - 100;
+  // The browser tells of the search's focus again, later than the click.
+  search.dispatchEvent(aged("focusin", 0));
+  await press(one, clicked);
+  expect(one.choose()).toBe(true);
+});
+
+it.each(["the page kept", "a drawing took"])(
+  "takes no press older than the focus landing on the page, where %s the focus before",
+  async (way) => {
+    const one = drawing();
+    const search = searching();
+    if (way === "a drawing took") blur("drawing");
+    const clicked = Date.now() - 100;
+    search.dispatchEvent(aged("focusin", 0));
+    await press(one, clicked);
+    expect(() => one.choose()).toThrow(REFUSED);
+  },
+);
+
+it("excuses only the first focus after the reader comes back", async () => {
+  const one = drawing();
+  const search = searching();
+  blur("outside");
+  const other = document.body.appendChild(document.createElement("input"));
+  const clicked = Date.now() - 100;
+  other.dispatchEvent(aged("focusin", 500));
+  search.dispatchEvent(aged("focusin", 0));
+  await press(one, clicked);
+  expect(() => one.choose()).toThrow(REFUSED);
+});
+
+it("ends the reader's place in a drawing when they come back to the page from outside it", async () => {
+  const one = drawing();
+  const search = searching();
+  const ports = await press(one, Date.now() - 500);
+  await tell(ports, false, Date.now() - 400);
+  expect(one.choose()).toBe(true);
+  blur("outside");
+  search.dispatchEvent(aged("focusin", 0));
+  await tell(ports, false, Date.now() + 1000);
+  expect(() => one.choose()).toThrow(REFUSED);
 });
