@@ -1469,3 +1469,19 @@ def test_home_metrics_reach_the_page_catalog_and_a_bad_one_refuses_the_build(
     with pytest.raises(RefusalError) as refused:
         page_catalog_json(page_project)
     assert [r.code for r in refused.value.refusals] == ["shell.home_metric_repeated"]
+
+
+def test_a_tile_heading_is_a_few_words(page_project: Path) -> None:
+    # A heading reads on one line; what the tiles mean goes in hint.
+    def tiles(title: str) -> list[dict[str, object]]:
+        return [{"kpi_tiles": {"metrics": ["number_of_partners"], "title": title}}]
+
+    write_page(page_project, tiles("x" * 32))
+    load_pages(page_project)
+    write_page(page_project, tiles("x" * 33))
+    with pytest.raises(ProjectError, match=r"overview\.yml: .*title") as refused:
+        load_pages(page_project)
+    assert refused.value.suggestion == (
+        "Shorten the title to a few words, at most 32 characters; "
+        "put the rest in the block's hint."
+    )
