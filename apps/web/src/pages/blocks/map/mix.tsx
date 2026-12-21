@@ -208,14 +208,21 @@ export const mixQuery = (
     },
   });
 
-/** The points coloured by the part that stands out most in each, and how far it does. */
+/**
+ * The points coloured by the part that stands out most in each, and how far it
+ * does. A point whose parts all stand within `atLeast` of all points' keeps
+ * neither: it is close to the average.
+ */
 export const mixedPoints = (
   points: readonly MapPoint[],
   mixes: Mixes,
   idOf: (point: MapPoint) => string,
+  atLeast = 0,
 ): MapPoint[] =>
   points.map((point) => {
-    const [first] = mixes.get(placeOf(point)) ?? [];
+    const [most] = mixes.get(placeOf(point)) ?? [];
+    const first =
+      most !== undefined && lift(most) >= atLeast ? most : undefined;
     return {
       ...point,
       // The place stays the same point when what colours it changes.

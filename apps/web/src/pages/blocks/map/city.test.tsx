@@ -167,16 +167,25 @@ type Setting = {
   version?: string | null;
   opens?: string;
   mix?: MixAnswer;
+  count?: object;
   seed?: (client: QueryClient) => void;
 };
 const show = async (
   points: MapPoint[] = VISITED,
-  { address = "", version = STREETS.version, opens, mix, seed }: Setting = {},
+  {
+    address = "",
+    version = STREETS.version,
+    opens,
+    mix,
+    count,
+    seed,
+  }: Setting = {},
 ) => {
   const inputs = {
     ...INPUTS,
     ...(opens === undefined ? {} : { opens }),
     ...(mix === undefined ? {} : { mix: MIX, category: undefined }),
+    ...(count === undefined ? {} : { count }),
   };
   const opened = await openAt(`/pages/sales/overview${address}`, (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
@@ -583,6 +592,34 @@ it("shows what each place has more of, and every part's difference in an open on
   expect(rows).toHaveLength(2);
   expect(rows[0]?.textContent).toMatch(/Shoes.*\+\d/u);
   expect(rows[1]?.textContent).toMatch(/Apparel.*-\d/u);
+});
+
+it("says how much each point rests on, and compares none that rests on too little", async () => {
+  const count = {
+    metric: "number_of_store_visits",
+    label: "visits",
+    at_least: 400,
+  };
+  await show(VISITED, { mix: mixed(), count });
+  // An amount is as small as it looks, so it always shows.
+  expect(cards().at(-1)).toContain("Birch Hotel300");
+  expect(cards().at(-1)).toContain("300 visits");
+  await press("Store rating");
+  expect(cards().at(-1)).toContain("Birch HotelToo few to compare");
+  expect(cards().at(-1)).toContain("300 visits");
+  await press("Buys more of");
+  const birch = map.last?.points.find(({ key }) => key === "2");
+  expect(birch).toMatchObject({ category: null, value: null });
+  expect(cards().at(-1)).toContain("Too few to compare");
+  await act(async () => {
+    if (birch !== undefined) map.last?.onOpen(birch);
+    await Promise.resolve();
+  });
+  await settle();
+  expect(document.querySelectorAll(".city-mix li")).toHaveLength(0);
+  expect(document.querySelector(".city-mix-few")?.textContent).toBe(
+    "Too few visits to compare",
+  );
 });
 
 it("offers no mix to a reader who sees its parts masked", async () => {

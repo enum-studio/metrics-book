@@ -541,16 +541,22 @@ A map with `places` can also show what each point is made of, such as what each 
     latitude: cities.latitude
     longitude: cities.longitude
     label: cities.city
-    metrics: [total_net_sales, average_order_value]
+    metrics: [total_net_sales, average_order_value, number_of_orders]
     mix:
       by: products.category
       label: Buys more of
+      at_least: 5
+    count: { metric: number_of_orders, label: orders, at_least: 30 }
     places:
       - name: Copenhagen
         bounds: { west: 12.48, south: 55.61, east: 12.66, north: 55.73 }
 ```
 
 `mix.by` is a dimension of the map's dataset, and the first metric is split by it, so that metric must add up: it carries `rollup:sum`, or `mb check` refuses with `pages.map_mix`. The reader picks the label beside the metrics. Each point then takes the colour and icon of the value whose share there is furthest above its share of all points together, and shows by how much, in points. A value that is 30% of one city's sales and 20% of all cities' is `+10.0 pp` there. Shares compare a small city and a large one alike, where a map of totals would only show which is bigger. An open point lists every value with its share and a bar to the right or left of all points together.
+
+A point where no value stands `at_least` points above all points together (3 unless you set it) is grey and reads "Close to average".
+
+The average or the mix of a handful of orders looks like a finding and is mostly chance. `count` names one of the map's own metrics that says how much each point rests on. It shows beside every point in the list, as `536 orders`. A point with fewer than `at_least` (30 unless you set it) turns grey, goes last in the list and reads "Too few to compare" where a rate, an average or the mix would stand. Amounts and counts always show. `mb check` refuses a count that is not among the map's metrics with `pages.map_count`.
 
 On a map without a `category`, two to four choices stand as buttons on the map; more of them, or a map with types, are chosen under Sort by.
 

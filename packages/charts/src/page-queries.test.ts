@@ -21,6 +21,7 @@ import {
   mapQuery,
   mapHeatOf,
   MAP_MIX_ROWS,
+  mapCountOf,
   mapMixOf,
   mapMixQuery,
   mapViews,
@@ -925,7 +926,8 @@ describe("map queries", () => {
   it("splits the points once more by what they are made of", () => {
     const mix = { by: "products.category", label: "Buys more of" };
     const inputs = { ...STORES, category: "stores.store_type", mix };
-    expect(mapMixOf(inputs)).toEqual(mix);
+    expect(mapMixOf(inputs)).toEqual({ ...mix, atLeast: 0.03 });
+    expect(mapMixOf({ mix: { ...mix, at_least: 5 } })?.atLeast).toBe(0.05);
     expect(mapMixOf({ mix: { by: mix.by } })?.label).toBe("Stands out for");
     const built = mapMixQuery(inputs, "net_sales", {
       date: DATE,
@@ -942,6 +944,13 @@ describe("map queries", () => {
     expect(
       mapMixQuery({ ...STORES, mix: { by: "a.b } }" } }, "net_sales", without),
     ).toBeNull();
+  });
+
+  it("names what each point rests on", () => {
+    const count = { metric: "number_of_orders", label: "orders" };
+    expect(mapCountOf({ count })).toEqual({ ...count, atLeast: 30 });
+    expect(mapCountOf({ count: { ...count, at_least: 5 } })?.atLeast).toBe(5);
+    expect(mapCountOf(STORES)).toBeNull();
   });
 
   it("reads without a period filter when the metric has no values date", () => {

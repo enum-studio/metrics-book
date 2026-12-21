@@ -2188,18 +2188,44 @@ export function mapQuery(
 
 /**
  * What a map's points are made of (`mix`): the dimension that splits its first
- * metric, and what the choice is called. Null when it names none.
+ * metric, what the choice is called, and the least difference that stands out.
+ * Null when it names none.
  */
 export function mapMixOf(
   inputs: Readonly<Record<string, unknown>>,
-): { by: string; label: string } | null {
+): { by: string; label: string; atLeast: number } | null {
   const mix = inputs.mix;
   if (typeof mix !== "object" || mix === null || Array.isArray(mix))
     return null;
-  const { by, label } = mix as Record<string, unknown>;
+  const { by, label, at_least } = mix as Record<string, unknown>;
   // It reaches AQL, so it is a plain `model.field`, as the catalog writes it.
   if (typeof by !== "string" || !FIGURE_FIELD.test(by)) return null;
-  return { by, label: typeof label === "string" ? label : "Stands out for" };
+  return {
+    by,
+    label: typeof label === "string" ? label : "Stands out for",
+    // Points of share, as the reader sees them.
+    atLeast: (typeof at_least === "number" ? at_least : 3) / 100,
+  };
+}
+
+/**
+ * The metric that says how much each of a map's points rests on (`count`), such
+ * as orders, and the least of it before a rate, an average or a mix is shown.
+ * Null when the map names none.
+ */
+export function mapCountOf(
+  inputs: Readonly<Record<string, unknown>>,
+): { metric: string; label: string; atLeast: number } | null {
+  const count = inputs.count;
+  if (typeof count !== "object" || count === null || Array.isArray(count))
+    return null;
+  const { metric, label, at_least } = count as Record<string, unknown>;
+  if (typeof metric !== "string" || typeof label !== "string") return null;
+  return {
+    metric,
+    label,
+    atLeast: typeof at_least === "number" ? at_least : 30,
+  };
 }
 
 /** The most rows a map's mix reads: a point and a value of the split each. */

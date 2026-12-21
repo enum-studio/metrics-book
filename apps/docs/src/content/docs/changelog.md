@@ -23,6 +23,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A `map` with `places` can show what each point is made of: `mix: {by: products.category, label: Buys more of}`
   colours each city by the category it buys more of than the others, and an open city shows every
   category's difference. `mb check` refuses a first metric that does not add up with `pages.map_mix`.
+- A `map` with `places` can say how much each point rests on: `count: {metric: number_of_orders, label: orders, at_least: 30}`
+  shows the count beside every point, and a point with fewer reads "Too few to compare" instead of a rate,
+  an average or a mix. The metric is one of the map's own, or `mb check` refuses with `pages.map_count`.
 - The sample shop has a page `Where we sell`: a street map of its cities by net sales, average order
   value and orders, with what each city buys more of.
 
@@ -33,6 +36,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
   city reads, and no point opens closer than the streets the map holds.
 - The plain map, drawn without stored streets, has smaller points with the highest named, hairline
   borders and land in its right proportions. A rate's points are all one size, coloured by the rate.
+- The sample shop's cities differ: each has a category it buys more of and a basket size of its own, so
+  splits by city move. The city is drawn last, so every other column of every sample table is unchanged.
+- A point without a value on a street map is grey, where it was the accent colour.
 - The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
 - A table's change column now has its heading over its values, aligned the same way, and
   reads only the comparison ("vs last year" or "vs prior period"), as it stands beside

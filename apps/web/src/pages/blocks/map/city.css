@@ -739,6 +739,10 @@
   color: var(--mb-ink-muted);
   font-size: 13px;
 }
+.city-card-quiet {
+  color: var(--mb-ink-muted);
+  font-size: 14px;
+}
 .city-change {
   color: var(--mb-ink-muted);
   font-size: 13px;

@@ -325,6 +325,16 @@ def test_map_mix_splits_an_additive_first_metric_by_a_dimension_of_its_dataset(
     assert problem.field.endswith(".map.metrics[0]")
     assert problem.value == "shop_basket"
 
+    # The count that says how much a point rests on is a metric of the map.
+    counted = {"metric": "shop_net_sales", "label": "sales", "at_least": 30}
+    write_map(page_project, {**shops, "count": counted})
+    load_pages(page_project)
+    assert findings(page_project) == []
+    write_map(page_project, {**shops, "count": {**counted, "metric": "shop_visits"}})
+    [problem] = findings(page_project, "pages.map_count")
+    assert problem.field.endswith(".map.count.metric")
+    assert problem.suggestion == "Add shop_visits to the map's metrics"
+
     # The points take their mix's colour on the street map alone.
     write_map(page_project, {k: v for k, v in shops.items() if k != "places"})
     with pytest.raises(ProjectError, match="places"):

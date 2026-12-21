@@ -11,6 +11,7 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
+import pytest
 from sample_data_support import END_DATE
 
 type Rows = dict[str, list[dict[str, Any]]]
@@ -389,6 +390,62 @@ def test_parcels_to_the_slow_cities_are_late_about_three_times_as_often(
         late[slow] += parcel["delivered_at"].date() > parcel["promised_delivery_date"]
     shares = {slow: late[slow] / arrived[slow] for slow in arrived}
     assert 2.2 <= shares[True] / shares[False] <= 4.5
+
+
+def test_a_citys_taste_and_basket_stand_out_in_its_orders(rows: Rows) -> None:
+    """Over the year to date, the default period of the page that maps them."""
+    from sample_ecommerce.cities import BASKETS, TASTES
+
+    category = {p["product_id"]: p["category"] for p in rows["products"]}
+    city = {
+        o["order_id"]: o["shipping_city"]
+        for o in rows["orders"]
+        if not o["is_test"]
+        and o["cancelled_at"] is None
+        and o["created_at"].date() >= date(END_DATE.year, 1, 1)
+    }
+    sold: dict[str, Counter[str]] = defaultdict(Counter)
+    for line in rows["order_lines"]:
+        name = category[line["product_id"]]
+        if line["order_id"] in city and name != "gift_card":
+            value = line["quantity"] * line["unit_price"] - line["total_discount"]
+            sold[city[line["order_id"]]][name] += value
+    everywhere = sum(sold.values(), Counter())
+    average = {name: everywhere[name] / everywhere.total() for name in everywhere}
+    for name, taste in TASTES.items():
+        lifts = {
+            part: sold[name][part] / sold[name].total() - average[part]
+            for part in average
+        }
+        assert max(lifts, key=lifts.__getitem__) in taste, (name, lifts)
+        assert max(lifts.values()) >= 0.05, (name, lifts)
+    placed = Counter(city.values())
+    basket = {name: sold[name].total() / placed[name] for name in BASKETS}
+    big = [basket[name] for name, lean in BASKETS.items() if lean >= 0.5]
+    small = [basket[name] for name, lean in BASKETS.items() if lean <= -0.5]
+    assert min(big) > 1.1 * max(small), basket
+
+
+def test_a_citys_taste_moves_no_number_but_the_citys(
+    generate_rows: Callable[..., Rows], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every total by month, country, product and customer stays: with and
+    without the tastes, every table holds the same rows but for the city."""
+    from sample_ecommerce import cities
+
+    tasted = generate_rows(seed=42, scale=0.05)
+    monkeypatch.setattr(cities, "TASTES", {})
+    monkeypatch.setattr(cities, "BASKETS", {})
+    plain = generate_rows(seed=42, scale=0.05)
+    of_the_city = {"shipping_city", "shipping_latitude", "shipping_longitude"}
+    assert [o["shipping_city"] for o in tasted["orders"]] != [
+        o["shipping_city"] for o in plain["orders"]
+    ]
+    for run in (tasted, plain):
+        for order in run["orders"]:
+            for column in of_the_city:
+                del order[column]
+    assert tasted == plain
 
 
 def first_orders(rows: Rows) -> list[dict[str, Any]]:

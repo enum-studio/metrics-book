@@ -145,6 +145,10 @@ export type CityProps = {
   /** The reader opened the filters, so every metric's values are needed. */
   onFilters: () => void;
   changeOf: (point: MapPoint) => PointChange | null;
+  /** What a point rests on, such as its orders. */
+  countOf?: (point: MapPoint) => string | null;
+  /** Why a point shows no value, such as too few orders; null when it shows one. */
+  quietOf?: (point: MapPoint) => string | null;
   views: readonly View[];
   photos: Photos;
   /** The points the list shows, so their photos can be read. */
@@ -186,6 +190,8 @@ export function City({
   onMetric,
   onFilters,
   changeOf,
+  countOf,
+  quietOf,
   views,
   photos,
   onListed,
@@ -800,14 +806,23 @@ export function City({
               {listed.map((point) => {
                 const id = pointId(point);
                 const change = changeOf(point);
+                const count = countOf?.(point) ?? null;
+                const quiet = quietOf?.(point) ?? null;
                 const card = (
                   <>
                     <span className="city-card-text">
                       <span className="city-card-name">{point.label}</span>
                       <span className="city-card-value">
-                        <strong>{text(point.value)}</strong>
+                        {quiet === null ? (
+                          <strong>{text(point.value)}</strong>
+                        ) : (
+                          <span className="city-card-quiet">{quiet}</span>
+                        )}
                         {change !== null && <Change {...change} />}
                       </span>
+                      {count !== null && (
+                        <span className="city-card-kind">{count}</span>
+                      )}
                       {point.category !== null && (
                         <span className="city-card-kind">
                           {point.categoryName ?? point.category}

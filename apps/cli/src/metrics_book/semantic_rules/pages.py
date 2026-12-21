@@ -811,6 +811,17 @@ def check_pages(
         mix = inputs.get("mix")
         if isinstance(mix, dict):
             check_map_mix(document, where, inputs, mix, names)
+        count = inputs.get("count")
+        if isinstance(count, dict) and count.get("metric") not in names:
+            # The count is read, refused and masked as a metric of the map.
+            refuse_at(
+                document,
+                (*where, "count", "metric"),
+                codes.PAGES_MAP_COUNT,
+                str(count.get("metric", "")),
+                "A map's count is one of its own metrics",
+                f"Add {count.get('metric', '')} to the map's metrics",
+            )
         heat = inputs.get("heat")
         if isinstance(heat, dict):
             check_map_heat(document, where, inputs, heat)

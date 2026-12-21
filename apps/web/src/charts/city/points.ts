@@ -70,7 +70,8 @@ export type Looks = {
 /**
  * A point's colour: its category's, or how high its value is on a map that
  * has no categories. The ramp's faintest steps are left out: they are the
- * colour of the land.
+ * colour of the land. A point without a value is grey, so it never looks like
+ * the best or the worst.
  */
 const colourOf = (
   point: MapPoint,
@@ -78,11 +79,11 @@ const colourOf = (
   range: ReturnType<typeof valueRange>,
 ) => {
   const { categories, roles } = looks;
-  if (categories.size > 0)
-    return (
-      (point.category === null ? undefined : categories.get(point.category)) ??
-      roles.accent
-    );
+  const own =
+    point.category === null ? undefined : categories.get(point.category);
+  if (own !== undefined) return own;
+  if (point.value === null) return mix(roles.raised, roles.inkMuted, 0.6);
+  if (categories.size > 0) return roles.accent;
   const shades = roles.sequential.slice(2);
   const step =
     range === null ? null : rampStep(point.value, range, shades.length);

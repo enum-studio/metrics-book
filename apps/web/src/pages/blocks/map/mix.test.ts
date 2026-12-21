@@ -50,6 +50,11 @@ it("keeps a point the same point when what stands out colours it", () => {
   const [mixed] = mixedPoints([point], mixes, pointId);
   expect(mixed?.category).toBe("shirts");
   expect(mixed === undefined ? "" : pointId(mixed)).toBe(pointId(point));
+  // Under the least difference it is close to the average, not a finding.
+  expect(mixedPoints([point], mixes, pointId, 0.99)[0]).toMatchObject({
+    category: null,
+    value: null,
+  });
   expect(mixedPoints([city("empty")], mixes, pointId)[0]).toMatchObject({
     category: null,
     value: null,
