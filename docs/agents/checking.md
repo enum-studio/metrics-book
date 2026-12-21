@@ -148,21 +148,25 @@ and lists the test files for the diff: the tests you changed, the tests that
 import each changed module or file, and the tests that name a changed script.
 It also names the areas the diff changes by the release's own rule
 (`areas_of_paths` in `apps/cli/scripts/release.py`); the security tests of those
-areas belong in the run. A file the rule cannot place makes it every area,
-except `stack/dev/test-vm.sh`, which is an area of its own here (no security test
-exercises it). A changed file under "no test found" needs a decision from you,
-not a wider run. Paste the proof command it prints.
+areas belong in the run. The release adds `stack/e2e` and `stack/tests` for a
+change in an app or the stack; the plan names them as an option, with 60
+minutes, for a change that reaches that far. A file the rule cannot place makes
+it every area, except `stack/dev/test-vm.sh`, which is an area of its own here
+(no security test exercises it). A changed file under "no test found", a deleted
+file nothing imports and uncommitted changes are each said in the plan: they need
+a decision from you, not a wider run. Paste the proof command it prints.
 
 A pull request gets one server run, `test-vm.sh proof --tests SHA --areas A
 FILE...`, stopped after 10 minutes (`--minutes N` sets up to 60); merging `main`
-is no reason for another unless it conflicted in your own code. It runs the
-files and the security tests of the areas, one call for each suite root, because
-`stack/e2e` and `stack/tests` cannot share a pytest call. The log names every
-test as it starts, and a call quiet for 3 minutes says so with its last line.
-`proof SHA -- CMD` still works: name the test files in the command. A folder or a
-script hides what runs, and a script needs `--why TEXT`; an encoded script is
-kept as text in the run's `script.txt`. The run's `receipt:` line says the files
-named and the minutes used against the limit. A branch proof is not the full
+is no reason for another unless it conflicted in your own code. It refuses, before
+running anything, a file that is not a tracked test file, an area it does not know
+and a run with nothing in it. It runs the files and the security tests of the
+areas, one call for each suite root, because `stack/e2e` and `stack/tests` cannot
+share a pytest call. The log names every test as it starts, and a call quiet for 3
+minutes says so with its last line. A skipped test fails the proof and is listed.
+`proof SHA -- CMD` still works: name the test files in the command, as a folder or
+a script hides what runs. The run's `receipt:` line says the files named and the
+minutes used against the limit. A branch proof is not the full
 security floor: only the release runs every required file, and
 `release.py security-runs` decides which ran. Never run `mb check` on a server,
 never start a second copy of a proof that is queued or running, and never set 60

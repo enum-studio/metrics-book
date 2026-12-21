@@ -448,8 +448,11 @@ def changed_areas(root: Path, version: str, run: Runner) -> set[str] | None:
     return areas_of_paths(counted)
 
 
-def areas_of_paths(paths: Iterable[str]) -> set[str] | None:
-    """The areas these changed files need security runs of; None is every area."""
+def areas_of_paths(
+    paths: Iterable[str], *, whole_stack: bool = True
+) -> set[str] | None:
+    """The areas these changed files need security runs of; None is every area.
+    The release adds the whole stack's areas; a branch plan may leave them out."""
     areas: set[str] = set()
     for path in paths:
         found = area_of(path)
@@ -457,7 +460,9 @@ def areas_of_paths(paths: Iterable[str]) -> set[str] | None:
             return None
         areas |= found
     stack = ("apps/api", "apps/web", "apps/cli")
-    if any(area in stack or area.startswith("stack/") for area in areas):
+    if whole_stack and any(
+        area in stack or area.startswith("stack/") for area in areas
+    ):
         areas |= WHOLE_STACK
     return areas
 

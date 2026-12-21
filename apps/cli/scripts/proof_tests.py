@@ -12,6 +12,11 @@ that also collects stack/tests. Output is streamed with pytest's -v, so the log
 names every test as it starts; when a group is quiet for 180 seconds it
 says so, with the last line, long before the proof's time limit.
 
+It refuses, with exit 2 and before running anything, a file that is not a tracked
+test file, an area it does not know and a run with nothing in it, so a green
+proof never means that nothing ran. A skipped test fails the proof, as a skipped
+test is a failed test.
+
 It decides nothing about a release: release.py security-runs reads the logs
 and says which security test files ran.
 """
@@ -19,6 +24,7 @@ and says which security test files ran.
 import argparse
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -30,6 +36,11 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 QUIET_SECONDS = 180
 TS_TEST = (".test.ts", ".test.tsx", "_security_test.ts", "_security_test.tsx")
+SKIPPED = re.compile(r"^\S+::.* SKIPPED\b|^\s*Tests\s.*\b[1-9]\d* (skipped|todo)\b")
+
+
+class RefusedError(Exception):
+    """A run this script will not start; its text says what to change."""
 
 
 def load(name: str) -> Any:
@@ -38,6 +49,42 @@ def load(name: str) -> Any:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def tracked_files(root: Path) -> set[str]:
+    listed = subprocess.run(
+        ["git", "ls-files"], cwd=root, check=True, capture_output=True, text=True
+    )
+    return set(listed.stdout.splitlines())
+
+
+def check_files(files: Sequence[str], tracked: set[str]) -> None:
+    """Refuse a name that is not a tracked test file, instead of dropping it."""
+    bad = [
+        path
+        for path in files
+        if path not in tracked or not path.endswith((".py", *TS_TEST))
+    ]
+    if bad:
+        raise RefusedError(
+            "not a tracked test file (a .py file, or a TypeScript .test or "
+            "_security_test file): " + ", ".join(bad)
+        )
+
+
+def check_areas(root: Path, areas: str) -> None:
+    """Refuse an area release.py cannot produce, which would match no test."""
+    release = load("release")
+    known = {f"stack/{name}" for name in release.OWN_STACK_AREAS}
+    apps = root / "apps"
+    known |= {f"apps/{path.name}" for path in apps.iterdir() if path.is_dir()}
+    unknown = [
+        area for area in filter(None, areas.split(",")) if area not in {*known, "all"}
+    ]
+    if unknown:
+        raise RefusedError(
+            f"unknown area {', '.join(unknown)}; known: all, {', '.join(sorted(known))}"
+        )
 
 
 def floor_files(root: Path, areas: str) -> list[str]:
@@ -66,6 +113,8 @@ def groups(files: Sequence[str]) -> dict[tuple[str, str], list[str]]:
             found.setdefault(("vitest", root), []).append(path.removeprefix(f"{root}/"))
         elif path.endswith(".py"):
             found.setdefault(("pytest", root), []).append(path)
+        else:
+            raise RefusedError(f"{path} is not a test file this proof can run")
     return dict(sorted(found.items(), key=lambda item: (item[0][1], item[0][0])))
 
 
@@ -81,6 +130,7 @@ def run_group(
     say: Callable[[str], None],
     quiet: float = QUIET_SECONDS,
     tick: float = 1.0,
+    skipped: list[str] | None = None,
 ) -> int:
     """Run one call, streaming its output, and speak up when it goes quiet."""
     process = subprocess.Popen(
@@ -98,6 +148,8 @@ def run_group(
         for line in process.stdout:
             sys.stdout.write(line)
             sys.stdout.flush()
+            if skipped is not None and SKIPPED.search(line):
+                skipped.append(line.strip())
             state["last"] = line.strip() or state["last"]
             state["at"] = time.monotonic()
             state["told"] = 0.0
@@ -120,10 +172,18 @@ def main(argv: list[str]) -> int:
     parser.add_argument("files", nargs="*")
     options = parser.parse_args(argv)
     root = Path.cwd()
-    extra = floor_files(root, options.areas) if options.areas else []
-    wanted = sorted({*options.files, *extra})
-    if not wanted:
-        print("proof_tests: no test file named and no area given", file=sys.stderr)
+    try:
+        check_files(options.files, tracked_files(root))
+        if options.areas:
+            check_areas(root, options.areas)
+        extra = floor_files(root, options.areas) if options.areas else []
+        wanted = sorted({*options.files, *extra})
+        if not wanted:
+            raise RefusedError(
+                "no test file named and no security test file in the areas"
+            )
+    except RefusedError as error:
+        print(f"proof_tests: refused: {error}", file=sys.stderr)
         return 2
 
     def say(text: str) -> None:
@@ -136,14 +196,24 @@ def main(argv: list[str]) -> int:
     )
     outcome = 0
     report: list[str] = []
+    skipped: list[str] = []
     for (kind, where), files in groups(wanted).items():
         say(f"== {kind} {where}: {len(files)} files")
+        before = len(skipped)
         started = time.monotonic()
-        status = run_group(command_of(kind, where, files), say)
+        status = run_group(command_of(kind, where, files), say, skipped=skipped)
         seconds = int(time.monotonic() - started)
-        report.append(f"{kind} {where}: exit {status}, {len(files)} files, {seconds} s")
+        report.append(
+            f"{kind} {where}: exit {status}, {len(files)} files, "
+            f"{len(skipped) - before} skipped, {seconds} s"
+        )
         outcome = outcome or status
     say("groups: " + "; ".join(report))
+    if skipped:
+        say(f"{len(skipped)} skipped; a skipped test is a failed test:")
+        for line in skipped[:10]:
+            say(f"  {line}")
+        outcome = outcome or 1
     return outcome
 
 

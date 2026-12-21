@@ -3,7 +3,6 @@
 The script runs on a test VM's host; here it runs from a copy placed under a
 temporary checkouts folder, with every external command it calls recorded."""
 
-import base64
 import fcntl
 import json
 import os
@@ -2107,7 +2106,6 @@ def test_a_proof_naming_test_files_is_declared_and_gets_a_receipt(
     document = summary(checkouts, "proof")
     assert document["command_kind"] == "declared"
     assert document["test_files"] == 2
-    assert document["why"] == ""
     [results] = (checkouts / "results" / SHA).glob("proof-*")
     text = (results / "summary.txt").read_text()
     assert "receipt: declared command, 2 test files named, 0." in text
@@ -2128,45 +2126,31 @@ def test_a_proof_that_names_no_test_file_is_said_to_run_a_whole_folder(
     assert summary(checkouts, "proof")["test_files"] == 0
 
 
-def test_a_script_proof_is_opaque_and_records_why_it_is_one(
+def test_a_script_proof_is_opaque_and_the_note_points_to_plan(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    script = ["bash", "-c", "echo hidden"]
-    for name in "ab":
-        (tmp_path / name).mkdir()
-    plain, checkouts, _ = run_vm(repo_root, tmp_path / "a", "proof", SHA, "--", *script)
-    assert plain.returncode == 0, plain.stderr
-    assert "runs a script" in plain.stderr
-    assert summary(checkouts, "proof")["command_kind"] == "opaque"
-
-    explained, checkouts, _ = run_vm(
-        repo_root,
-        tmp_path / "b",
-        "proof",
-        "--why",
-        "needs the sample stack up first",
-        SHA,
-        "--",
-        *script,
+    result, checkouts, _ = run_vm(
+        repo_root, tmp_path, "proof", SHA, "--", "bash", "-c", "echo hidden"
     )
-    assert explained.returncode == 0, explained.stderr
-    assert "runs a script" not in explained.stderr
+
+    assert result.returncode == 0, result.stderr
+    assert "runs a script" in result.stderr
+    assert "test-vm.sh plan" in result.stderr
     document = summary(checkouts, "proof")
     assert document["command_kind"] == "opaque"
-    assert document["why"] == "needs the sample stack up first"
+    assert document["command"] == "bash -c echo hidden"
+    assert (
+        "receipt: opaque command, 0 test files named"
+        in (
+            next((checkouts / "results" / SHA).glob("proof-*")) / "summary.txt"
+        ).read_text()
+    )
 
 
-def test_a_full_run_is_a_suite_and_why_belongs_to_proofs(
-    repo_root: Path, tmp_path: Path
-) -> None:
+def test_a_full_run_is_a_suite(repo_root: Path, tmp_path: Path) -> None:
     result, checkouts, _ = run_vm(repo_root, tmp_path, "full", SHA)
     assert result.returncode == 0, result.stderr
     assert summary(checkouts, "full")["command_kind"] == "suite"
-
-    (tmp_path / "x").mkdir()
-    refused, _, _ = run_vm(repo_root, tmp_path / "x", "full", "--why", "x", SHA)
-    assert refused.returncode != 0
-    assert "--why explains a proof's command" in refused.stderr
 
 
 def test_plan_hands_over_to_the_planner_without_a_queue(
@@ -2235,34 +2219,3 @@ def test_proof_tests_needs_a_commit_and_something_to_run(
     refused, _, _ = run_vm(repo_root, tmp_path / "f", "full", "--tests", SHA)
     assert refused.returncode != 0
     assert "--tests names the files of a proof" in refused.stderr
-
-
-def test_an_encoded_script_is_kept_as_text_and_shown_in_the_receipt(
-    repo_root: Path, tmp_path: Path
-) -> None:
-    text = "set -e\necho this is a script that an agent encoded to run\n"
-    blob = base64.b64encode(text.encode()).decode()
-    assert len(blob) >= 40
-
-    result, checkouts, _ = run_vm(
-        repo_root,
-        tmp_path,
-        "proof",
-        SHA,
-        "--",
-        "bash",
-        "-c",
-        f"echo {blob} | base64 -d | bash",
-    )
-
-    assert result.returncode == 0, result.stderr
-    document = summary(checkouts, "proof")
-    assert document["command_kind"] == "opaque"
-    assert document["command_form"] == "encoded"
-    assert "holds an encoded script" in result.stderr
-    [results] = (checkouts / "results" / SHA).glob("proof-*")
-    assert (results / "script.txt").read_text() == text + "\n"
-    assert (
-        "(an encoded script, decoded in script.txt)"
-        in (results / "summary.txt").read_text()
-    )

@@ -120,13 +120,23 @@ def test_the_areas_and_security_floor_come_from_the_release_rule(
     result = proof_plan.plan(root, "main", sha)
 
     paths = proof_plan.changed_files(root, "main", sha)
-    assert result["areas"] == sorted(release.areas_of_paths(paths))
-    assert result["areas"] == ["apps/api", "apps/cli", "stack/e2e", "stack/tests"]
-    # Every security test of those areas is planned; the web app's is not.
-    assert result["security_floor"] == ["stack/e2e/e2e_security_test.py"]
+    assert result["areas"] == sorted(release.areas_of_paths(paths, whole_stack=False))
+    assert result["areas"] == ["apps/api", "apps/cli"]
+    # The release adds the whole stack to these; a branch plan names it instead.
+    assert result["optional_areas"] == ["stack/e2e", "stack/tests"]
+    assert sorted(release.areas_of_paths(paths)) == [
+        *result["areas"],
+        *result["optional_areas"],
+    ]
+    # Their security tests are already among the files chosen for the diff.
+    assert result["security_floor"] == []
+    assert result["minutes"] == 10
     assert result["command"].startswith(
-        f"stack/dev/test-vm.sh proof --minutes 60 --tests {sha} "
-        "--areas apps/api,apps/cli,stack/e2e,stack/tests "
+        f"stack/dev/test-vm.sh proof --minutes 10 --tests {sha} "
+        "--areas apps/api,apps/cli "
+    )
+    assert "the release also runs the security tests of stack/e2e, stack/tests" in (
+        proof_plan.render(result)
     )
 
 
@@ -186,7 +196,7 @@ def test_minutes_follow_docker_and_the_whole_stack(
     repository: tuple[Path, str],
 ) -> None:
     root, sha = repository
-    assert proof_plan.plan(root, "main", sha)["minutes"] == 60
+    assert proof_plan.plan(root, "main", sha)["minutes"] == 10
     git(root, "checkout", "-q", "main")
     git(root, "checkout", "-q", "-b", "small")
     write(root, {"apps/cli/src/metrics_book/pkg/other.py": "B = 2\n"})
@@ -197,7 +207,18 @@ def test_minutes_follow_docker_and_the_whole_stack(
 
     assert "apps/cli/tests/elsewhere/test_docker_thing.py" in small["files"]
     assert small["needs_docker"] == ["apps/cli/tests/elsewhere/test_docker_thing.py"]
-    assert small["areas"] == ["apps/cli", "stack/e2e", "stack/tests"]
+    assert small["areas"] == ["apps/cli"]
+    assert small["minutes"] == 30
+    git(root, "checkout", "-q", "main")
+    git(root, "checkout", "-q", "-b", "wide")
+    write(root, {"stack/e2e/e2e_security_test.py": "def test_e2e(): ...  # more\n"})
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "e2e")
+
+    wide = proof_plan.plan(root, "main", git(root, "rev-parse", "HEAD"))
+
+    assert wide["areas"] == ["stack/e2e"]
+    assert wide["minutes"] == 60
 
 
 def test_the_text_names_the_floor_the_unmapped_files_and_the_command(
@@ -207,8 +228,8 @@ def test_the_text_names_the_floor_the_unmapped_files_and_the_command(
 
     text = proof_plan.render(proof_plan.plan(root, "main", sha))
 
-    assert "plus 1 more security test files of the changed areas" in text
     assert "no test found for these changed files" in text
+    assert "not the full security floor" in text
     assert f"--tests {sha} --areas apps/api" in text
 
 
@@ -312,3 +333,132 @@ def test_no_security_test_exercises_test_vm_so_it_hides_none() -> None:
         if "test-vm" in (root / path).read_text(errors="replace")
     ]
     assert named == []
+
+
+def make(tmp_path: Path, base: dict[str, str], changed: dict[str, str | None]):
+    """A repository with a base commit and one commit on a branch; None deletes."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    write(tmp_path, base)
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    git(tmp_path, "checkout", "-q", "-b", "branch")
+    for name, text in changed.items():
+        if text is None:
+            (tmp_path / name).unlink()
+        else:
+            write(tmp_path, {name: text})
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "change")
+    return proof_plan.plan(tmp_path, "main", git(tmp_path, "rev-parse", "HEAD"))
+
+
+SRC = "apps/cli/src/metrics_book/pkg/"
+
+
+def test_a_deleted_or_renamed_file_plans_the_tests_that_import_it(
+    tmp_path: Path,
+) -> None:
+    result = make(
+        tmp_path,
+        {
+            f"{SRC}__init__.py": "",
+            f"{SRC}gone.py": "A = 1\n",
+            f"{SRC}lonely.py": "B = 1\n",
+            "apps/cli/tests/test_gone.py": "from metrics_book.pkg.gone import A\n",
+        },
+        {f"{SRC}gone.py": None, f"{SRC}lonely.py": None},
+    )
+
+    assert list(result["files"]) == ["apps/cli/tests/test_gone.py"]
+    assert result["unmapped"] == [f"{SRC}lonely.py (deleted or renamed away)"]
+
+
+def test_a_deleted_test_is_named_not_planned(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        {"apps/cli/tests/test_old.py": "x = 1\n"},
+        {"apps/cli/tests/test_old.py": None},
+    )
+
+    assert result["files"] == {}
+    assert result["deleted_tests"] == ["apps/cli/tests/test_old.py"]
+    assert "deleted test files, nothing to run" in proof_plan.render(result)
+
+
+def test_a_changed_conftest_plans_the_tests_of_its_folder(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        {
+            "apps/cli/tests/sub/conftest.py": "A = 1\n",
+            "apps/cli/tests/sub/test_a.py": "import os\n",
+            "apps/cli/tests/sub/deep/test_b.py": "import os\n",
+            "apps/cli/tests/other/test_c.py": "import os  # conftest.py\n",
+        },
+        {"apps/cli/tests/sub/conftest.py": "A = 2\n"},
+    )
+
+    assert sorted(result["files"]) == [
+        "apps/cli/tests/sub/deep/test_b.py",
+        "apps/cli/tests/sub/test_a.py",
+    ]
+
+
+def test_a_files_name_with_a_space_is_quoted_in_the_command(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        {"apps/cli/tests/odd name/test_x.py": "x = 1\n"},
+        {"apps/cli/tests/odd name/test_x.py": "x = 2\n"},
+    )
+
+    assert "'apps/cli/tests/odd name/test_x.py'" in result["command"]
+
+
+def test_a_shared_helper_plans_its_importers_in_other_apps(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        {
+            "stack/testkit/src/testkit/helper.py": "A = 1\n",
+            "apps/cli/tests/test_uses.py": "from testkit.helper import A\n",
+            "stack/runner/tests/test_uses_too.py": "import testkit.helper\n",
+        },
+        {"stack/testkit/src/testkit/helper.py": "A = 2\n"},
+    )
+
+    assert sorted(result["files"]) == [
+        "apps/cli/tests/test_uses.py",
+        "stack/runner/tests/test_uses_too.py",
+    ]
+
+
+def test_shipped_markdown_with_a_test_is_planned_and_a_doc_is_not(
+    tmp_path: Path,
+) -> None:
+    result = make(
+        tmp_path,
+        {
+            "apps/cli/src/metrics_book/assets/agents_managed_block.md": "one\n",
+            "apps/cli/tests/test_block.py": "NAME = 'agents_managed_block.md'\n",
+            "docs/note.md": "one\n",
+        },
+        {
+            "apps/cli/src/metrics_book/assets/agents_managed_block.md": "two\n",
+            "docs/note.md": "two\n",
+        },
+    )
+
+    assert list(result["files"]) == ["apps/cli/tests/test_block.py"]
+    assert result["docs_only"] == 1
+
+
+def test_uncommitted_changes_are_said_not_planned(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+    write(root, {"apps/cli/src/metrics_book/pkg/mod.py": "A = 3\n"})
+
+    result = proof_plan.plan(root, "main", sha)
+
+    assert result["uncommitted"] == 1
+    assert "1 uncommitted files are not in this plan: commit first" in (
+        proof_plan.render(result)
+    )

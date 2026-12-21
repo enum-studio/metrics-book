@@ -22,6 +22,7 @@ import fnmatch
 import importlib.util
 import posixpath
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -73,9 +74,8 @@ def is_test(path: str) -> bool:
     return bool(PY_TEST.search(path) or TS_TEST.search(path))
 
 
-def is_docs(path: str) -> bool:
-    top = path.split("/", 1)[0]
-    return top == "docs" or path.endswith(".md")
+def is_markdown(path: str) -> bool:
+    return path.endswith(".md")
 
 
 class Tree:
@@ -90,6 +90,8 @@ class Tree:
         self.text: dict[str, str] = {}
 
     def read(self, path: str) -> str:
+        if not self.text:
+            self.text = self.read_tests()
         if path not in self.text:
             shown = subprocess.run(
                 ["git", "show", f"{self.sha}:{path}"],
@@ -99,6 +101,28 @@ class Tree:
             )
             self.text[path] = shown.stdout.decode("utf-8", errors="replace")
         return self.text[path]
+
+    def read_tests(self) -> dict[str, str]:
+        """Every test file's text, from one git process."""
+        request = "".join(f"{self.sha}:{path}\n" for path in self.tests)
+        answer = subprocess.run(
+            ["git", "cat-file", "--batch"],
+            cwd=self.root,
+            input=request.encode(),
+            capture_output=True,
+            check=True,
+        ).stdout
+        found: dict[str, str] = {}
+        at = 0
+        for path in self.tests:
+            end = answer.index(b"\n", at)
+            header = answer[at:end].split()
+            at = end + 1
+            if len(header) == 3 and header[1] == b"blob":
+                size = int(header[2])
+                found[path] = answer[at : at + size].decode("utf-8", errors="replace")
+                at += size + 1
+        return found
 
 
 def python_location(path: str) -> tuple[str, str, list[str]] | None:
@@ -135,7 +159,7 @@ def python_tests(tree: Tree, path: str) -> dict[str, str]:
         rf"from\s+{re.escape(package)}\s+import\s[^\n]*\b{re.escape(leaf)}\b"
     )
     for candidate in tree.tests:
-        if not candidate.startswith(f"{tests}/") or not candidate.endswith(".py"):
+        if not candidate.endswith(".py"):
             continue
         text = tree.read(candidate)
         if direct.search(text) or named.search(text):
@@ -183,17 +207,27 @@ def typescript_tests(tree: Tree, path: str) -> dict[str, str]:
     return found
 
 
-def mentioning_tests(tree: Tree, path: str) -> dict[str, str]:
-    """For a script or data file, the tests that name its path or file name."""
+def mentioning_tests(tree: Tree, path: str, by_name: bool = True) -> dict[str, str]:
+    """For a script, data or Markdown file, the tests that name its path, or its
+    file name when by_name is set and the name is distinctive."""
     name = path.rpartition("/")[2]
     found: dict[str, str] = {}
-    if "." not in name or len(name) < 8:
-        return found
+    by_name = by_name and "." in name and len(name) >= 8
     for candidate in tree.tests:
         text = tree.read(candidate)
-        if path in text or name in text:
+        if path in text or (by_name and name in text):
             found[candidate] = f"names {name}"
     return found
+
+
+def conftest_tests(tree: Tree, path: str) -> dict[str, str]:
+    """A conftest.py reaches every test under its folder."""
+    folder = path.rpartition("/")[0]
+    return {
+        candidate: f"under {folder}/conftest.py"
+        for candidate in tree.tests
+        if candidate.startswith(f"{folder}/" if folder else "")
+    }
 
 
 def security_files(tree: Tree, release: Any) -> list[str]:
@@ -213,28 +247,42 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     chosen: dict[str, str] = {}
     unmapped: list[str] = []
     skipped: list[str] = []
+    deleted_tests: list[str] = []
     for path in changed:
-        if path not in tree.files:
-            continue
+        exists = path in tree.files
         if is_test(path):
-            chosen[path] = "changed"
+            if exists:
+                chosen[path] = "changed"
+            else:
+                deleted_tests.append(path)
             continue
-        if is_docs(path):
-            skipped.append(path)
-            continue
-        found = (
-            python_tests(tree, path)
-            or typescript_tests(tree, path)
-            or mentioning_tests(tree, path)
-        )
+        if path.endswith("conftest.py") and exists:
+            found = conftest_tests(tree, path)
+        elif is_markdown(path):
+            # Shipped Markdown has tests; a doc under docs/ only when one names it.
+            found = mentioning_tests(tree, path, by_name=not path.startswith("docs/"))
+            if not found:
+                skipped.append(path)
+                continue
+        else:
+            found = (
+                python_tests(tree, path)
+                or typescript_tests(tree, path)
+                or mentioning_tests(tree, path)
+            )
         if not found:
-            unmapped.append(path)
+            unmapped.append(path if exists else f"{path} (deleted or renamed away)")
         for candidate, why in found.items():
             chosen.setdefault(candidate, why)
     # The areas by the release's rule, from the paths alone: a proof clone has
-    # no tags. A file the rule cannot place makes every area.
+    # no tags. A file the rule cannot place makes every area. The release also
+    # adds the whole stack's areas for a change in an app or the stack; a branch
+    # plan names them as an option instead.
     own = [path for path in changed if path in OWN_BRANCH_AREAS]
-    areas = release.areas_of_paths([path for path in changed if path not in own])
+    others = [path for path in changed if path not in own]
+    areas = release.areas_of_paths(others, whole_stack=False)
+    release_areas = release.areas_of_paths(others)
+    optional = [] if areas is None else sorted(release_areas - areas)
     floor = sorted(release.security_files_of(security_files(tree, release), areas))
     floor = [path for path in floor if path not in chosen]
     docker = [
@@ -242,7 +290,9 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         for path in chosen
         if path.endswith(".py") and DOCKER_MARK.search(tree.read(path))
     ]
-    whole_stack = any(path.startswith(("stack/e2e/", "stack/tests/")) for path in floor)
+    whole_stack = any(
+        path.startswith(("stack/e2e/", "stack/tests/")) for path in [*floor, *chosen]
+    )
     minutes = WHOLE_STACK_MINUTES if whole_stack else DEFAULT_MINUTES
     if docker and minutes < DOCKER_MINUTES:
         minutes = DOCKER_MINUTES
@@ -253,6 +303,9 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         files={path: chosen[path] for path in sorted(chosen)},
         areas="all" if areas is None else sorted(areas),
         own_areas=own,
+        optional_areas=optional,
+        deleted_tests=deleted_tests,
+        uncommitted=len(git(root, "status", "--porcelain").splitlines()),
         security_floor=floor,
         unmapped=unmapped,
         docs_only=len(skipped),
@@ -270,7 +323,7 @@ def proof_command(
     start = f"stack/dev/test-vm.sh proof --minutes {minutes} --tests {sha}"
     scope = "all" if areas is None else ",".join(sorted(areas))
     given = f" --areas {scope}" if scope else ""
-    return f"{start}{given} {' '.join(files)}".rstrip()
+    return f"{start}{given} {' '.join(map(shlex.quote, files))}".rstrip()
 
 
 def render(result: dict[str, object]) -> str:
@@ -305,6 +358,23 @@ def render(result: dict[str, object]) -> str:
     if unmapped:
         lines.append("no test found for these changed files; decide what proves them:")
         lines.extend(f"  {path}" for path in unmapped)
+    optional = result["optional_areas"]
+    assert isinstance(optional, list)
+    if optional:
+        lines.append(
+            f"the release also runs the security tests of {', '.join(optional)} "
+            "for a change here; add them to --areas (and give --minutes 60) when "
+            "your change reaches across the stack"
+        )
+    deleted = result["deleted_tests"]
+    assert isinstance(deleted, list)
+    if deleted:
+        lines.append(f"deleted test files, nothing to run: {', '.join(deleted)}")
+    if result["uncommitted"]:
+        lines.append(
+            f"{result['uncommitted']} uncommitted files are not in this plan: "
+            "commit first"
+        )
     if result["docs_only"]:
         lines.append(f"changed docs: {result['docs_only']}, no test file needed")
     if len(files) > WIDE:

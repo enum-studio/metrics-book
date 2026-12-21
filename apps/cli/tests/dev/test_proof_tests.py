@@ -99,9 +99,23 @@ def test_a_quiet_call_speaks_up_with_its_last_line_before_it_ends() -> None:
     assert "starting test_slow" in said[0]
 
 
+def tracked_repo(root: Path, files: dict[str, str]) -> None:
+    git(root, "init", "-q")
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(root, "add", "-A")
+    (root / "apps/cli").mkdir(parents=True, exist_ok=True)
+
+
 def test_a_failing_group_fails_the_proof_and_the_others_still_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    tracked_repo(
+        tmp_path,
+        {"stack/e2e/test_demo.py": "x\n", "apps/cli/tests/a_test.py": "x\n"},
+    )
     calls: list[list[str]] = []
 
     def fake(
@@ -109,6 +123,7 @@ def test_a_failing_group_fails_the_proof_and_the_others_still_run(
         say: Callable[[str], None],
         quiet: float = 0,
         tick: float = 0,
+        skipped: list[str] | None = None,
     ) -> int:
         calls.append(command)
         return 1 if "stack/e2e/test_demo.py" in command else 0
@@ -116,17 +131,114 @@ def test_a_failing_group_fails_the_proof_and_the_others_still_run(
     monkeypatch.setattr(proof_tests, "run_group", fake)
     monkeypatch.chdir(tmp_path)
 
-    status = proof_tests.main(["stack/e2e/test_demo.py", "apps/cli/tests/a.py"])
+    status = proof_tests.main(["stack/e2e/test_demo.py", "apps/cli/tests/a_test.py"])
 
     assert status == 1
     assert len(calls) == 2
     assert "stack/e2e: exit 1" in capsys.readouterr().out
 
 
-def test_nothing_named_and_no_area_is_refused(
+def test_nothing_named_and_no_area_is_refused_before_anything_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    tracked_repo(tmp_path, {"README.md": "x\n"})
     monkeypatch.chdir(tmp_path)
 
     assert proof_tests.main([]) == 2
     assert "no test file named" in capsys.readouterr().err
+
+
+def test_an_area_with_no_security_test_and_no_file_is_an_empty_run_and_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tracked_repo(tmp_path, {"README.md": "x\n"})
+    monkeypatch.chdir(tmp_path)
+
+    assert proof_tests.main(["--areas", "apps/cli"]) == 2
+    assert "no test file named" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        "docs/agents/checking.md",
+        "apps/cli/tests/missing_test.py",
+        "apps/cli/tests/notes.txt",
+        "apps/api/src/plain.ts",
+    ],
+)
+def test_a_name_that_is_not_a_tracked_test_file_is_refused_not_dropped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    named: str,
+) -> None:
+    tracked_repo(
+        tmp_path,
+        {
+            "docs/agents/checking.md": "x\n",
+            "apps/cli/tests/notes.txt": "x\n",
+            "apps/api/src/plain.ts": "x\n",
+            "apps/cli/tests/ok_test.py": "x\n",
+        },
+    )
+    ran: list[list[str]] = []
+    monkeypatch.setattr(
+        proof_tests, "run_group", lambda command, *_, **__: ran.append(command) or 0
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert proof_tests.main(["apps/cli/tests/ok_test.py", named]) == 2
+    assert named in capsys.readouterr().err
+    assert ran == []
+
+
+def test_an_unknown_area_is_refused_and_not_matched_to_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tracked_repo(tmp_path, {"apps/cli/tests/ok_test.py": "x\n"})
+    monkeypatch.chdir(tmp_path)
+
+    assert (
+        proof_tests.main(["--areas", "apps/cli,apps/clu", "apps/cli/tests/ok_test.py"])
+        == 2
+    )
+    error = capsys.readouterr().err
+    assert "unknown area apps/clu" in error
+    assert "apps/cli" in error
+
+
+def test_a_skipped_test_is_reported_and_fails_the_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tracked_repo(tmp_path, {"apps/cli/tests/ok_test.py": "x\n"})
+    monkeypatch.chdir(tmp_path)
+    code = (
+        "print('apps/cli/tests/ok_test.py::test_a PASSED [ 50%]');"
+        "print('apps/cli/tests/ok_test.py::test_b SKIPPED (needs docker) [100%]')"
+    )
+    monkeypatch.setattr(
+        proof_tests, "command_of", lambda *_: [sys.executable, "-c", code]
+    )
+
+    status = proof_tests.main(["apps/cli/tests/ok_test.py"])
+
+    output = capsys.readouterr().out
+    assert status == 1
+    assert "1 skipped; a skipped test is a failed test" in output
+    assert "test_b SKIPPED" in output
+
+
+def test_run_group_collects_skipped_lines_and_a_vitest_summary() -> None:
+    skipped: list[str] = []
+    code = (
+        "print('a/b.py::t PASSED');print('x::t SKIPPED [1%]');"
+        "print(' Tests  2 skipped | 3 passed (5)')"
+    )
+
+    status = proof_tests.run_group(
+        [sys.executable, "-c", code], lambda _: None, skipped=skipped
+    )
+
+    assert status == 0
+    assert len(skipped) == 2
