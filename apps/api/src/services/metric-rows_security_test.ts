@@ -882,10 +882,10 @@ describe("a masked value is never told", () => {
     for (const field of [
       "not_this_dataset.country",
       `${LINES}.no_such_field`,
-      "country",
     ]) {
       const { read } = service();
-      // Refused as a query that is no query, or answered with no list.
+      // Refused as a query that is no query, or answered with no list. (A name
+      // with no model is refused earlier still, where the request is read.)
       const outcome: unknown = await read(viewer(), ORDER_COUNT, {
         ...AUGUST,
         filters: [{ field, operator: "is", values: ["DK"] }],
