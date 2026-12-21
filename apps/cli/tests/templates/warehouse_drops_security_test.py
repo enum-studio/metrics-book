@@ -21,7 +21,16 @@ def sample_drop_server(docker_engine: None) -> Iterator[tuple[str, str]]:
     repository = Path(__file__).resolve().parents[4]
     name = f"mb_{repository.name}_sample_drop_{uuid4().hex}"
     record_resource("container", name)
-    database = start_database(name=name, pids_limit=512, init=True, memory="512m")
+    # The data directory is a tmpfs, so its write-ahead log counts toward the
+    # memory limit. Unbounded, the log grows with each case that shares the server
+    # until the kernel kills a backend. The restore sandbox runs with these values.
+    database = start_database(
+        name=name,
+        pids_limit=512,
+        init=True,
+        memory="512m",
+        settings=("max_wal_size=64MB", "shared_buffers=32MB"),
+    )
     try:
         assert (
             docker(
