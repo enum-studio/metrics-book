@@ -62,7 +62,7 @@ def test_a_look_taken_before_plain_tile_labels_is_told_the_one_key_to_set(
 
     code, refused = look(project)
 
-    assert code == 1, refused
+    assert code != 0 and refused["ok"] is False, refused
     assert "label: plain under components.kpi_tiles" in json.dumps(refused)
 
 

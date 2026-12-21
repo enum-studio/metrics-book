@@ -161,9 +161,10 @@
   margin-block-end: 0;
 }
 
-/* A look that joins the tiles draws the row's background as their hairlines. */
+/* A look that joins the tiles draws the row's background as their hairlines.
+   The heading's text starts where a tile's label does. */
 :root[data-kpi-layout="joined"] .dashboard-metrics [data-kpi-title] {
-  padding: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3) calc(var(--mb-density-pad) * 0.75) 0;
   background: var(--mb-surface);
 }
 
