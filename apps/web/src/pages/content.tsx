@@ -63,6 +63,7 @@ import { BlockIdContext } from "./page-read";
 import { BlockChoicesContext, type BlockChoices } from "./block-choices";
 import { PageFailureNotices } from "./failures";
 import "./dashboard.css";
+import "./row-height.css";
 import "./guide.css";
 import "./print.css";
 import "./fill-page.css";

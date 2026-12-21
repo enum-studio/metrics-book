@@ -507,6 +507,62 @@ it("draws text and date metrics as text instead of failing the page", async () =
   expect(document.querySelector("[data-bar]")).toBeNull();
 });
 
+it("writes a month's first day as the trend's axis does, and keeps the stored value in the row's key", async () => {
+  const inputs: Inputs = {
+    rows: "shop.cohort_month",
+    columns: [{ metric: "sales", dataset: "shop" }],
+  };
+  await showTables([inputs], () => ({
+    ...answerOf(
+      [
+        { "shop.cohort_month": "2026-01-01", sales: "10" },
+        { "shop.cohort_month": "2026-02-01", sales: "20" },
+      ],
+      { "shop.cohort_month": "date" },
+    ),
+    key: "shop.cohort_month",
+    formats: { sales: "#,##0" },
+  }));
+  // The table opens on its metric, highest first.
+  expect(cells(0)).toEqual(["Feb 2026", "20"]);
+  expect(cells(1)).toEqual(["Jan 2026", "10"]);
+});
+
+it("writes a date that is a fact about the row as a whole date, a month's first day too", async () => {
+  await showTables(
+    [
+      {
+        rows: "shop.store",
+        columns: [
+          { dimension: "shop.opened_on", dataset: "shop" },
+          { metric: "sales", dataset: "shop" },
+        ],
+      },
+    ],
+    () => ({
+      ...answerOf(
+        [
+          {
+            "shop.store": "North",
+            "shop.opened_on": "2026-06-01",
+            sales: "20",
+          },
+          {
+            "shop.store": "South",
+            "shop.opened_on": "2026-07-01",
+            sales: "10",
+          },
+        ],
+        { "shop.store": "text", "shop.opened_on": "date" },
+      ),
+      key: "shop.store",
+      formats: { sales: "#,##0" },
+    }),
+  );
+  expect(cells(0)).toEqual(["North", "1 Jun 2026", "20"]);
+  expect(cells(1)).toEqual(["South", "1 Jul 2026", "10"]);
+});
+
 it("starts the bars and their amounts on one line, the total's amount included", async () => {
   await showTables(
     [

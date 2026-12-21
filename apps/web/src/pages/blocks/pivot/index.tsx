@@ -36,6 +36,7 @@ import { MetricSelect } from "../metric-select";
 import { useMeanings, type Meanings } from "../../meanings";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
+import { dateWords } from "../../../shell/dates";
 import { usePageMetricDescriptors, usePageViewer } from "../../viewer";
 import {
   pivotGrid,
@@ -377,6 +378,10 @@ export function PivotGrid({
     // The column totals are read in full, so they name every column.
     columnLabels: totals?.columns.map((cell) => pivotLabel(cell.c)),
   });
+  // A date axis reads as a trend's axis writes it (see `dateWords`), where the
+  // project gave its values no names; the stored values stay the keys.
+  const rowDates = dateWords(grid.rows, { groups: true });
+  const columnDates = dateWords(grid.columns, { groups: true });
   const byRow = new Map(
     (totals?.rows ?? []).map((cell) => [pivotLabel(cell.r), cell]),
   );
@@ -451,7 +456,8 @@ export function PivotGrid({
                 </th>
                 {grid.columns.map((column) => (
                   <th key={column} role="columnheader" scope="col">
-                    {labelOf(column, pivot.columns, { alone: true })}
+                    {columnDates?.(column) ??
+                      labelOf(column, pivot.columns, { alone: true })}
                   </th>
                 ))}
                 {totals && (
@@ -469,10 +475,12 @@ export function PivotGrid({
               {grid.rows.map((row) => (
                 <tr key={row} role="row">
                   <th role="rowheader" scope="row">
-                    {labelOf(row, pivot.rows, { alone: true })}
+                    {rowDates?.(row) ??
+                      labelOf(row, pivot.rows, { alone: true })}
                   </th>
                   {grid.columns.map((column) => {
-                    const label = nameOf(column, pivot.columns);
+                    const label =
+                      columnDates?.(column) ?? nameOf(column, pivot.columns);
                     const cell = grid.cell(row, column);
                     const value = cell?.v;
                     // A cell with no answer row, or a null one, takes no heat
@@ -526,7 +534,9 @@ export function PivotGrid({
                     <td
                       key={column}
                       role="cell"
-                      data-label={nameOf(column, pivot.columns)}
+                      data-label={
+                        columnDates?.(column) ?? nameOf(column, pivot.columns)
+                      }
                       className="mb-pivot-total"
                     >
                       {number(byColumn.get(column), "columns")}

@@ -132,6 +132,30 @@ describe("the pivot grid", () => {
     ).toEqual(["Retail", "Brand", "Sweden", "Denmark", "Norway"]);
   });
 
+  it("writes month dates as a trend's axis does, in the stored order", () => {
+    const html = renderToStaticMarkup(
+      <PageDefinition.Provider value={{} as unknown as Page}>
+        <PivotGrid
+          pivot={pivot}
+          metric="number_of_orders"
+          cells={[
+            { r: "2026-01-01", c: "Retail", v: 1 },
+            { r: "2026-02-01", c: "Retail", v: 2 },
+          ]}
+          partial={false}
+          truncated={false}
+          totals={null}
+          format={plain}
+        />
+      </PageDefinition.Provider>,
+    );
+    expect(
+      [...html.matchAll(/<th role="rowheader" scope="row">([^<]*)<\/th>/g)].map(
+        ([, text]) => text,
+      ),
+    ).toEqual(["Jan 2026", "Feb 2026"]);
+  });
+
   it("shows names for the stored values, in the stored values' order", () => {
     const grid = (names?: Page["value_names"]) =>
       renderToStaticMarkup(

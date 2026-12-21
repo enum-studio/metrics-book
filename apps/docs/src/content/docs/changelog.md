@@ -7,6 +7,17 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**What changes without a choice**
+
+- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
+- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
+  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
+  refuse a longer one and say how to fix it: shorten the title and put the rest in the
+  block's `hint`.
+- A full-width row of joined tiles has round corners all the way round.
+- The sample shop's tile names show plainly, without a dotted underline: its look sets
+  `label: plain` under `components.kpi_tiles`.
+
 **Added**
 
 - A block's Download icon opens a menu with **Download image** and **Download CSV**.
@@ -38,6 +49,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
+- A table's change column now has its heading over its values, aligned the same way, and
+  reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
+  its own metric. A screen reader and a hover still hear the whole name, as do the CSV,
+  a phone's cards and the PDF.
+- Dates in a table or pivot read as dates, "7 Sept 2026", where they were the stored
+  "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
+  "Jan 2026". Queries, filters, links, addresses, sort
+  order and the CSV keep the stored value.
 - `mb page export` answers a refusal of the api with the api's own code, such as
   `pages.export_too_many`, instead of a general one.
 - The line of filters under a PowerPoint slide's title writes dates as the filter bar
@@ -53,6 +72,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **After you upgrade**
 
+- A page with a `kpi_tiles` `title` over 32 characters is refused. Shorten it to a few words
+  and move the rest to the block's `hint`.
+- A project that took the sample shop's look keeps `label: dotted`, so it no longer matches
+  the look, and an open demo's `anonymous_access` check refuses it
+  (`anonymous_not_sample_project`), as does rerunning `mb templates look ecommerce`. Set
+  `label: plain` under `components.kpi_tiles` in the `brand` of `stack.yml`, or run
+  `mb brand reset` and then `mb templates look ecommerce`. The refusal names this fix.
 - If the project runs the sample, run `mb templates install ecommerce`. It updates the template files you have not edited, the sample's `pipelines/sample_ecommerce/` files and its README among them, and their digests in `templates.lock.yml`. Where you edited one, make the same change by hand. An open demo must hold them unedited: its `anonymous_access` check compares them byte for byte with the installed template.
 - The first chain after that loads the calendar-anchored history, whose ids and numbers all differ from the old one's. The sample's incremental mart, `fct_ecommerce_high_level__variant_days`, writes only the rows that differ from a full build and deletes the ones a build no longer gives, and its columns and types are unchanged, so it follows without `full_refresh`. Records or notes a project wrote against an old sample id, such as an order or customer note, point at an id the sample no longer has and show as orphans in `mb records orphans`.
 
