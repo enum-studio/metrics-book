@@ -225,10 +225,27 @@ it("opens on the first split with each column's change beside it", async () => {
   expect(headings()).toEqual([
     "Country",
     "Net sales",
-    "Net sales vs prior period",
+    "vs prior period",
     "Return rate",
-    "Return rate vs prior period",
+    "vs prior period",
   ]);
+  // Each change names its metric to a screen reader and on hover.
+  expect(
+    [...document.querySelectorAll("thead th button")].map((each) => [
+      each.getAttribute("aria-label"),
+      each.getAttribute("title"),
+    ]),
+  ).toEqual([
+    [null, null],
+    [null, null],
+    ["Net sales vs prior period", "Net sales vs prior period"],
+    [null, null],
+    ["Return rate vs prior period", "Return rate vs prior period"],
+  ]);
+  // A change sits where its column's text-align puts it, as the header does.
+  expect(
+    document.querySelector("tbody [data-table-change]")?.className,
+  ).not.toMatch(/(?:^|\s)block(?:\s|$)|text-right/u);
   expect(rows()).toEqual([
     // A rate moves in points. Its fall is the better way.
     ["Denmark", "1,200", "↑ 20.0%", "10.0%", "↓ 2.0 pp"],

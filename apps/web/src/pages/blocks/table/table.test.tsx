@@ -511,6 +511,26 @@ it("draws text and date metrics as text instead of failing the page", async () =
   expect(document.querySelector("[data-bar]")).toBeNull();
 });
 
+it("writes a month's first day as the trend's axis does, and keeps the stored value in the row's key", async () => {
+  const inputs: Inputs = {
+    rows: "shop.cohort_month",
+    columns: [{ metric: "sales", dataset: "shop" }],
+  };
+  await showTables([inputs], () => ({
+    ...answerOf(
+      [
+        { "shop.cohort_month": "2026-01-01", sales: "10" },
+        { "shop.cohort_month": "2026-02-01", sales: "20" },
+      ],
+      { "shop.cohort_month": "date" },
+    ),
+    key: "shop.cohort_month",
+    formats: { sales: "#,##0" },
+  }));
+  expect(cells(0)).toEqual(["Jan 2026", "10"]);
+  expect(cells(1)).toEqual(["Feb 2026", "20"]);
+});
+
 it("starts the bars and their amounts on one line, the total's amount included", async () => {
   await showTables(
     [

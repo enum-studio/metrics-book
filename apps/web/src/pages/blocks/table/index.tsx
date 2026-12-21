@@ -89,6 +89,7 @@ import {
 } from "../../block-choices";
 import { withTableSplit } from "../../filters";
 import { against, Change } from "./change";
+import { dateWords } from "../../../shell/dates";
 import { ActionDrawer } from "../records/action-drawer";
 import {
   type Action,
@@ -440,6 +441,19 @@ function SplitTable({
       : []),
   ];
   const rows = answer.data?.rows ?? [];
+  // A date column reads as the trend's axis writes its grain (see `dateWords`);
+  // the rows keep the stored value.
+  const dateColumns = new Map<string, ReturnType<typeof dateWords>>();
+  const datesOf = (name: string) => {
+    if (!dateColumns.has(name))
+      dateColumns.set(
+        name,
+        answer.data?.types[name] === "date"
+          ? dateWords(rows.map((row) => row[name]))
+          : null,
+      );
+    return dateColumns.get(name) ?? null;
+  };
   const key = answer.data?.key ?? text(inputs.rows);
   // Open rows stand in the address by their key, or in an export's filters. One
   // without a key to write opens too, on this screen alone.
@@ -756,7 +770,8 @@ function SplitTable({
             formatResultCell(
               column.kind === "dimension" &&
                 (typeof value === "string" || typeof value === "boolean")
-                ? nameOf(String(value), fieldOf(column.name))
+                ? (datesOf(column.name)?.(String(value)) ??
+                    nameOf(String(value), fieldOf(column.name)))
                 : value,
               {
                 semantic_type: answer.data.types[column.name] ?? undefined,
@@ -1474,7 +1489,23 @@ function SplitTable({
                   </span>
                 ) : (
                   <button
-                    title={meaning === undefined ? about(column) : undefined}
+                    // A change column stands beside its own metric: it reads
+                    // only the comparison, and says the whole name to a screen
+                    // reader and on hover.
+                    aria-label={
+                      column.change === undefined
+                        ? undefined
+                        : heading(column, index)
+                    }
+                    title={
+                      column.change !== undefined
+                        ? [heading(column, index), about(column)]
+                            .filter((line) => line !== undefined)
+                            .join(". ")
+                        : meaning === undefined
+                          ? about(column)
+                          : undefined
+                    }
                     onClick={() => {
                       set({
                         sort: name,
@@ -1485,7 +1516,9 @@ function SplitTable({
                     }}
                   >
                     <Explained meaning={meaning} note={limit(column)}>
-                      {heading(column, index)}
+                      {column.change === undefined
+                        ? heading(column, index)
+                        : against(filters.compare)}
                     </Explained>
                   </button>
                 ),
