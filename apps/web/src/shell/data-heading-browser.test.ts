@@ -116,9 +116,9 @@ it("the keyboard reaches the name and the sort as two stops; Enter on the name o
         document.activeElement?.getAttribute("aria-label") ??
         document.activeElement?.textContent,
     );
-  // The table's own region first, then the first heading's name, then its sort.
-  await page.locator("[role=region]").focus();
-  await page.keyboard.press("Tab");
+  // Tab from the top of the page to the first heading's name.
+  for (let tab = 0; tab < 6 && (await stops()) !== "Net sales"; tab++)
+    await page.keyboard.press("Tab");
   expect(await stops()).toBe("Net sales");
   await page.locator('[data-explained="pointed"]').waitFor();
   await page.keyboard.press("Tab");

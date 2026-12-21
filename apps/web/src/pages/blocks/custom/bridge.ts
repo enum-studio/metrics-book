@@ -414,6 +414,8 @@ export function blockPlugin(
     showRows,
     nameBus,
   } = drawn;
+  // What the drawing is told of now: a newer answer may carry newer figures.
+  const metricsNow = () => stream?.current.figures?.metrics ?? figures?.metrics;
   // A press that counts is the reader's latest, in this drawing.
   const drawing = {};
   const pressed = () =>
@@ -447,6 +449,7 @@ export function blockPlugin(
         failure: (value: unknown) => (value === true ? true : undefined),
         listening: (value: unknown) => (value === true ? true : undefined),
         undrawn: (value: unknown) => (value === true ? true : undefined),
+        interactive: (value: unknown) => (value === true ? true : undefined),
       },
       mount(context) {
         const { stops, deaf } = hearPresses(drawing, context.frame);
@@ -586,7 +589,7 @@ export function blockPlugin(
               showName?.(null);
               return true;
             }
-            const figure = figureOf(figures?.metrics, request.key);
+            const figure = figureOf(metricsNow(), request.key);
             const box = boxOf(request.box);
             if (
               figure === undefined ||
@@ -630,7 +633,7 @@ export function blockPlugin(
           frame: true,
           handler: (request: unknown) => {
             if (!record(request)) throw forbidden("Say which number to open");
-            const figure = figureOf(figures?.metrics, request.key);
+            const figure = figureOf(metricsNow(), request.key);
             if (figure === undefined || typeof request.key !== "string")
               throw forbidden("Not a metric of this block");
             const groups = groupsOf(request.groups);
@@ -831,7 +834,9 @@ export function blockPlugin(
       const named = new WeakMap();
       const metricName = (element, name) => {
         if (!(element instanceof context.window.Element)) throw new TypeError("mb.metricName takes the element that holds the name");
-        const key = keyOf(name);
+        // A bare name two datasets share leaves the element plain, not the whole drawing broken.
+        let key;
+        try { key = keyOf(name); } catch { return false; }
         if (key === undefined) return false;
         const had = named.get(element);
         if (had !== undefined) { had.key = key; return true; }

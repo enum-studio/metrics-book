@@ -884,26 +884,16 @@ describe("a masked value is never told", () => {
       `${LINES}.no_such_field`,
     ]) {
       const { read } = service();
-      // Refused as a query that is no query, or answered with no list. (A name
-      // with no model is refused earlier still, where the request is read.)
+      // Refused as a query that is no query: one outcome, so a change that
+      // answers something else fails here.
       const outcome: unknown = await read(viewer(), ORDER_COUNT, {
         ...AUGUST,
         filters: [{ field, operator: "is", values: ["DK"] }],
       }).catch((error: unknown) => ({ refused: error }));
-      console.log("OUTCOME", field, JSON.stringify(outcome).slice(0, 300));
+      expect(outcome, field).toMatchObject({
+        refused: { code: "invalid_query" },
+      });
       expect(JSON.stringify(outcome), field).not.toContain('"records":[');
-      if (
-        typeof outcome === "object" &&
-        outcome !== null &&
-        "refused" in outcome
-      )
-        expect(outcome.refused, field).toMatchObject({ code: "invalid_query" });
-      else
-        expect(outcome, field).toMatchObject({
-          status: "none",
-          rows: null,
-          reason: { code: "conditional" },
-        });
     }
   });
   it("gives no list picked by a masked value, and keeps that value out of the audit", async () => {

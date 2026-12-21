@@ -1,7 +1,9 @@
 import type { FormatSpec } from "@metrics-book/charts";
 import { lazy } from "react";
 import { ApiError } from "../../api/client";
-import type { Meaning } from "../../shell/explained";
+import type { Meaning, NameBox } from "../../shell/explained";
+
+export type { NameBox };
 import type { BlockProps } from "./types";
 
 /**
@@ -122,14 +124,6 @@ export type MetricFigure = {
   rollup: string | null;
   direction: string | null;
   adds_up: boolean;
-};
-
-/** Where a drawing says a metric's name stands, in its own frame's pixels. */
-export type NameBox = {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
 };
 
 /** A name a drawing asks to be explained: its words are the metric's own. */

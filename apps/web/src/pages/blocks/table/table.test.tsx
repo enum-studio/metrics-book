@@ -1196,8 +1196,8 @@ it("explains the field the first column shows, and names a field as the catalog 
     },
   );
   expect(
-    [...document.querySelectorAll("thead th button")].map((each) =>
-      each.getAttribute("aria-description"),
+    [...document.querySelectorAll("thead th button:not(.data-sort)")].map(
+      (each) => each.getAttribute("aria-description"),
     ),
   ).toEqual([
     "Trading name: The name over the door.",
@@ -1243,7 +1243,9 @@ it("says a short name's full one in the box once, with what the metric means", a
       dimensions: {},
     },
   );
-  const heading = [...document.querySelectorAll("thead th button")].at(-1);
+  const heading = [
+    ...document.querySelectorAll("thead th button:not(.data-sort)"),
+  ].at(-1);
   expect(heading?.textContent).toBe("Turnover");
   expect(heading?.getAttribute("title")).toBeNull();
   expect(heading?.getAttribute("aria-description")).toBe(
