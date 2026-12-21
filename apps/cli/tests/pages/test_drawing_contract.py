@@ -38,6 +38,8 @@ def test_a_table_lists_what_its_drawing_reads() -> None:
 
     given = between(table, "const data = {\n", "\n          };")
     built = set(re.findall(r"^ {12}(\w+):", given, re.M)) | {"parts", "partsBy"}
+    # A key set to undefined is taken out of the answer, not handed over.
+    built -= set(re.findall(r"^ {12}(\w+): undefined,", given, re.M))
     assert "parts, partsBy:" in given
     assert built >= {"rows", "columns", "totals", "withheld", "csv"}
     answer = between(
