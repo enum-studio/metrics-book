@@ -488,6 +488,7 @@ it("reads a picked metric on its own with the builder's query under the page fil
       pivotPartQuery(inputs, 1, "cells", filters, null, "person:p-1", {
         "ecommerce_sales.total_net_sales_excl_vat": {
           format: "#,##0",
+          tags: [],
           values: { date: "dim_ecommerce_high_level__dates.calendar_date" },
         },
       } as never),
@@ -564,6 +565,7 @@ it("pages through only the rows the grid shows, and says when the CSV stopped at
       pivotPartQuery(inputs, 0, "cells", filters, null, "person:p-1", {
         "ecommerce_sales.total_net_sales_excl_vat": {
           format: null,
+          tags: [],
           values: null,
         },
       } as never),
@@ -614,7 +616,11 @@ it("asks an anonymous reader for the demo's cells and cuts the answer there, who
     ],
   };
   const descriptors = {
-    "ecommerce_sales.total_net_sales_excl_vat": { format: null, values: null },
+    "ecommerce_sales.total_net_sales_excl_vat": {
+      format: null,
+      tags: [],
+      values: null,
+    },
   } as never;
   const client = new QueryClient();
   try {
@@ -738,6 +744,7 @@ it("drops the row a signed-in read's cell limit cut through", async () => {
         {
           "ecommerce_sales.total_net_sales_excl_vat": {
             format: null,
+            tags: [],
             values: null,
           },
         } as never,
