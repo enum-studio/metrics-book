@@ -11,6 +11,7 @@ const PAGES = {
   "/row-height-test": "/src/pages/row-height.fixture.ts",
   "/row-height-page": "/src/pages/row-height-page.fixture.tsx",
   "/row-height-blocks": "/src/pages/row-height-blocks.fixture.tsx",
+  "/row-height-drawn": "/src/pages/blocks/drawn-table.fixture.tsx",
 } as const;
 beforeAll(async () => {
   vite = await startTestVite({
@@ -18,6 +19,11 @@ beforeAll(async () => {
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const path = request.url?.split("?")[0] ?? "";
+        if (path === "/report-frame") {
+          response.setHeader("content-type", "text/html");
+          response.end("<!doctype html><title>Report</title>");
+          return;
+        }
         const script = (PAGES as Record<string, string | undefined>)[path];
         if (script === undefined) {
           next();
@@ -111,6 +117,39 @@ it("leaves the boxes inside a card as they are", async () => {
     await page.close();
   }
 });
+
+it("gives the room beside a taller block to a drawing, and none to its Total", async () => {
+  if (!browser || !vite) throw new Error("Browser setup incomplete");
+  const page = await browser.newPage({
+    viewport: { width: 1920, height: 850 },
+  });
+  try {
+    await page.goto(vite.origin + "/row-height-drawn#listens+totals+half");
+    const block = page.locator("[data-block=table]");
+    await block.locator("table").waitFor({ timeout: 90_000 });
+    // The frame has the height it asked for, and more from the taller block.
+    const spare = () =>
+      block.evaluate((cell) => {
+        const box = (selector: string) => {
+          const found = cell.querySelector<HTMLElement>(selector);
+          if (found === null) throw new Error(selector);
+          return found.getBoundingClientRect();
+        };
+        return {
+          frame:
+            box("iframe").height -
+            parseFloat(cell.querySelector("iframe")?.style.height ?? ""),
+          total: box(".mb-table").bottom - box("table").bottom,
+        };
+      });
+    await expect
+      .poll(async () => (await spare()).frame, { timeout: 30_000 })
+      .toBeGreaterThan(100);
+    expect((await spare()).total).toBeLessThan(4);
+  } finally {
+    await page.close();
+  }
+}, 120_000);
 
 /** Every box of every block, in page order, as the browser computes it. */
 const SNAPSHOT = () =>

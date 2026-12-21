@@ -14,6 +14,7 @@ afterEach(() => {
   served.again = undefined;
   served.answer = undefined;
   served.table = undefined;
+  served.total = undefined;
   served.comparison = undefined;
 });
 

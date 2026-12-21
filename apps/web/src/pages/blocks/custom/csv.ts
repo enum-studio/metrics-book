@@ -9,8 +9,6 @@ export function drawnCsv(block: unknown, data: unknown): BlockFile | null {
   // Each case reads what `customDataQuery` gave the script for that block,
   // which is what the block's own file is written from.
   switch (block) {
-    case "table":
-      return held(data);
     case "map":
       return held((data as readonly unknown[])[0]);
     case "pivot": {

@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { customDataQuery } from "./blocks/custom/data";
+import { tableQuery } from "./blocks/table/data";
 import { pageFilters } from "./filters";
 
 const served = vi.hoisted(() => ({
@@ -81,11 +82,6 @@ it("draws every block of a page from the page's descriptors without a metric GET
     { block: "kpi_tiles", metrics: refs },
     { block: "trend", metrics: refs, annotations: false },
     { block: "notice", metric: refs[0] },
-    {
-      block: "table",
-      rows: "orders.channel",
-      columns: refs.map(({ dataset, metric }) => ({ metric, dataset })),
-    },
   ];
   for (const each of inputs)
     await client.query(
@@ -96,9 +92,23 @@ it("draws every block of a page from the page's descriptors without a metric GET
         descriptors,
       ),
     );
+  // A table, drawn by a script or not, reads its rows itself.
+  await client.query(
+    tableQuery(
+      {
+        rows: "orders.channel",
+        columns: refs.map(({ dataset, metric }) => ({ metric, dataset })),
+      },
+      base.filters,
+      null,
+      undefined,
+      "anonymous",
+      descriptors,
+    ),
+  );
   expect(
     requests.filter((path) => path.startsWith("/api/v1/metrics/")),
   ).toEqual([]);
-  expect(queries.length).toBeGreaterThan(inputs.length);
+  expect(queries.length).toBeGreaterThan(inputs.length + 1);
   expect(queries.every((aql) => aql.includes("orders.shipped_on"))).toBe(true);
 });

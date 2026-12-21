@@ -7,19 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-**What changes without a choice**
-
-- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
-- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
-  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
-  refuse a longer one and say how to fix it: shorten the title and put the rest in the
-  block's `hint`.
-- A full-width row of joined tiles has round corners all the way round.
-- The sample shop's tile names show plainly, without a dotted underline: its look sets
-  `label: plain` under `components.kpi_tiles`.
-
 **Added**
 
+- A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. Download CSV and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number as the table does and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
 - A block's Download icon opens a menu with **Download image** and **Download CSV**.
   The image is a PNG of the block as you see it: in your theme, at the block's own
   width on your screen with an even margin around it, twice as sharp, and without
@@ -50,14 +40,6 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Changed**
 
-- A table's change column now has its heading over its values, aligned the same way, and
-  reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
-  its own metric. A screen reader and a hover still hear the whole name, as do the CSV,
-  a phone's cards and the PDF.
-- Dates in a table or pivot read as dates, "7 Sept 2026", where they were the stored
-  "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
-  "Jan 2026". Queries, filters, links, addresses, sort
-  order and the CSV keep the stored value.
 - `mb page export` answers a refusal of the api with the api's own code, such as
   `pages.export_too_many`, instead of a general one.
 - The line of filters under a PowerPoint slide's title writes dates as the filter bar
@@ -69,10 +51,63 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
+
+## 0.5.29 (2026-12-21)
+
+Project format 4. To upgrade: `mb upgrade 0.5.29`.
+
+Short agent files that point to topic files, blocks of one height in a row, tile titles that fit one line, dates and months that read as dates, and a sample shop whose past holds from one day to the next.
+
+**Added**
+
+- The agent files are split into a short main file and topic files, so an agent
+  reads the rules that always apply first and the detail only when its task needs it.
+  `mb init` and `mb upgrade` write the topic files to `.metrics_book/agents/`, one
+  for each topic (pages, tables, drawn blocks, pipelines, the connector, access and
+  more), and the block in `AGENTS.md` is a list of the rules that always apply
+  (secrets, personal data, access, what needs a person's approval, files mb writes)
+  with a table that says when to read each file.
+
+**Changed**
+
+- A table's change column now has its heading over its values, aligned the same way, and
+  reads only the comparison ("vs last year" or "vs prior period"), as it stands beside
+  its own metric. A screen reader and a hover still hear the whole name, as do the CSV,
+  a phone's cards and the PDF.
+- Dates in a table or pivot read as dates, "7 Sept 2026", where they were the stored
+  "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
+  "Jan 2026". Queries, filters, links, addresses, sort
+  order and the CSV keep the stored value.
+- `mb init` writes a project's own part of `AGENTS.md` above the managed block, because
+  Codex reads only the first 32 KiB of the combined agent files and cuts the rest.
+- A release is tagged only after a green run of the release checks on the same commit.
+
+**What changes without a choice**
+
+- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
+- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
+  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
+  refuse a longer one and say how to fix it: shorten the title and put the rest in the
+  block's `hint`.
+- A full-width row of joined tiles has round corners all the way round.
+- The sample shop's tile names show plainly, without a dotted underline: its look sets
+  `label: plain` under `components.kpi_tiles`.
+
+**Fixed**
+
 - The sample shop's past days now hold from one run day to the next. A sample day's rows depend only on the seed, the scale and that date, and its patterns sit at calendar dates, so the history still reaches yesterday while closed days stay put. Totals by event date (orders placed, refunds paid, spend, sessions, stock) are equal on every day two runs both cover; refunds count only orders inside the window, so in its first 120 days they lack those of orders that have left it, and a customer whose first order has left the window counts as new at their next order, so new-customer counts move in those days too. "Closed" means order-date totals stop changing 120 days after the order: an order on 1 March refunded on 20 April changes 1 March's net sales on 20 April, and from 29 June on they never change again. Seasonal patterns repeat every year: footwear size returns double from 1 July for 60 days, the best seller is out of stock for 21 days from 10 September, and paid social's share of paid spend climbs from 25% to 50% from 1 June until January. Footwear prices rise 8% on 1 March 2025 and Meta's tracking change comes on 1 November 2025, once each. The store opened before the window, so the launch ramp is gone. Ids now come from the day: an order is `ord_` and its number, the day as `yyyymmdd` and its number that day, such as `ord_202611030057`; the four staff accounts that place test orders are `cus_000001` to `cus_000004`. Tables, columns, keys and types are unchanged. `scale` is now at most 10, since an order's number holds 9,999 orders a day.
+- An order's number in a table reads as it is stored, `ord_202310260001`, where it read `Ord 202310260001`: a dimension over the key's column now counts as the key.
 
 **After you upgrade**
 
+- Run `mb upgrade 0.5.29` and commit the result. It writes the shorter block and the
+  files in `.metrics_book/agents/`. Nothing else is required. `mb upgrade` replaces only
+  what lies between the block's markers and keeps every other line of `AGENTS.md`
+  as it is, so a project's own rules stay where they are. A project whose own section
+  sits below the block can move it above `<!-- metrics-book:begin -->`: Codex reads only
+  the first 32 KiB of the combined agent files, and a long section below the block
+  is the part it cuts.
 - A page with a `kpi_tiles` `title` over 32 characters is refused. Shorten it to a few words
   and move the rest to the block's `hint`.
 - A project that took the sample shop's look keeps `label: dotted`, so it no longer matches

@@ -165,6 +165,22 @@ def test_each_split_folds_out_into_its_own_dimension(page_project: Path) -> None
     assert ["breakdown" in split for split in found["splits"]] == [True, False]
 
 
+def test_a_drawn_table_keeps_its_splits_and_open_rows(page_project: Path) -> None:
+    """A script draws only the marks: the table's switches and parts reach it."""
+    (page_project / "blocks").mkdir(exist_ok=True)
+    (page_project / "blocks/own.js").write_text("Anfra.block;\n")
+    table = {
+        "rows": [
+            {"dimension": "products.category", "breakdown": "products.sub_category"},
+            "products.sub_category",
+        ],
+        "columns": ["number_of_sales"],
+        "draw": "own",
+    }
+    assert check(page_project, table) == []
+    assert check(page_project, TABLE | {"draw": "own"}) == []
+
+
 def test_a_table_without_the_key_is_built_as_before(page_project: Path) -> None:
     table = {k: v for k, v in TABLE.items() if k != "breakdown"}
     assert check(page_project, table) == []

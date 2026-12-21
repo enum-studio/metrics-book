@@ -552,6 +552,11 @@ it("writes a date that is a fact about the row as a whole date, a month's first 
             "shop.opened_on": "2026-07-01",
             sales: "10",
           },
+          {
+            "shop.store": "West",
+            "shop.opened_on": "2023-10-26",
+            sales: "5",
+          },
         ],
         { "shop.store": "text", "shop.opened_on": "date" },
       ),
@@ -561,6 +566,8 @@ it("writes a date that is a fact about the row as a whole date, a month's first 
   );
   expect(cells(0)).toEqual(["North", "1 Jun 2026", "20"]);
   expect(cells(1)).toEqual(["South", "1 Jul 2026", "10"]);
+  // Longer than the ten characters of a stored day.
+  expect(cells(2)).toEqual(["West", "26 Oct 2023", "5"]);
 });
 
 it("starts the bars and their amounts on one line, the total's amount included", async () => {
