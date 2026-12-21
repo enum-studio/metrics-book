@@ -8,9 +8,10 @@ stack/dev/test-vm.sh proof --tests starts this in the clone. It adds the
 security test files of the areas it is given by release.py's own rule, and
 never leaves one out. It then runs the files in groups, one call each, because
 some groups cannot share one pytest call: stack/e2e's conftest stops a call
-that also collects stack/tests. Output is streamed with pytest's -v, so the log
-names every test as it starts; when a group is quiet for 180 seconds it
-says so, with the last line, long before the proof's time limit.
+that also collects stack/tests. Python files run with pytest -v -n 2, the form
+the release uses for the security files, so a proof is no slower than the gate
+it prepares for; the log names every test, and when a group is quiet for 180
+seconds it says so, with the last line, long before the proof's time limit.
 
 It refuses, with exit 2 and before running anything, a file that is not a tracked
 test file, an area it does not know and a run with nothing in it, so a green
@@ -36,8 +37,11 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 QUIET_SECONDS = 180
 TS_TEST = (".test.ts", ".test.tsx", "_security_test.ts", "_security_test.tsx")
+# A skip as pytest prints it alone, under xdist (the outcome comes first, after
+# the worker's name) and in Vitest's summary.
 SKIPPED = re.compile(
     r"^\S+::.* SKIPPED(?: \([^\n]*\))? \[\s*\d+%\]\s*$"
+    r"|^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?SKIPPED \S+::"
     r"|^\s*Tests\s.*\b[1-9]\d* (skipped|todo)\b"
 )
 
@@ -123,7 +127,17 @@ def groups(files: Sequence[str]) -> dict[tuple[str, str], list[str]]:
 
 def command_of(kind: str, root: str, files: list[str]) -> list[str]:
     if kind == "pytest":
-        run = ["uv", "run", "--frozen", "pytest", "-v", "-p", "no:cacheprovider"]
+        run = [
+            "uv",
+            "run",
+            "--frozen",
+            "pytest",
+            "-v",
+            "-n",
+            "2",
+            "-p",
+            "no:cacheprovider",
+        ]
         return [*run, *files]
     return ["pnpm", "--dir", root, "exec", "vitest", "run", *files]
 

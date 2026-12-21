@@ -46,6 +46,7 @@ def test_each_call_streams_test_names_and_vitest_runs_in_its_app() -> None:
     run = proof_tests.command_of("pytest", "apps/cli", ["apps/cli/tests/a.py"])
     assert run[:4] == ["uv", "run", "--frozen", "pytest"]
     assert "-v" in run
+    assert run[run.index("-n") + 1] == "2"
     assert proof_tests.command_of("vitest", "apps/api", ["src/x.test.ts"]) == [
         "pnpm",
         "--dir",
@@ -255,3 +256,16 @@ def test_a_test_id_that_contains_the_word_skipped_is_not_a_skip() -> None:
     proof_tests.run_group([sys.executable, "-c", code], lambda _: None, skipped=skipped)
 
     assert [line.split()[0] for line in skipped] == ["a/b.py::t2", "a/b.py::t3"]
+
+
+def test_a_skip_under_xdist_is_found() -> None:
+    skipped: list[str] = []
+    code = (
+        "print('[gw0] [ 50%] PASSED a/b.py::t1');"
+        "print('[gw1] [ 60%] SKIPPED a/b.py::t2');"
+        "print('[gw1] SKIPPED a/b.py::t3[PASSED x]')"
+    )
+
+    proof_tests.run_group([sys.executable, "-c", code], lambda _: None, skipped=skipped)
+
+    assert [line.split("::")[0].split()[-1] for line in skipped] == ["a/b.py", "a/b.py"]
