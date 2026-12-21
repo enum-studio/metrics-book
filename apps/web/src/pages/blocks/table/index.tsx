@@ -201,8 +201,8 @@ function SplitTable({
   const { parameter, place } = asked;
   // A script that listens (mb.onData) keeps the table's controls and notes
   // around its drawing. One that does not gets what a drawing had before them:
-  // its answer as it was read, and nothing said around it but the download and
-  // the large view. Only its frame says which it is, and not back again.
+  // its answer as it was read, and nothing said around it but the download, the
+  // page's own hint and the large view. Only its frame says which it is, and not back again.
   const script = drawingScript(asked.inputs);
   const [heard, setHeard] = useState<{ script: string; listens: boolean }>();
   const onListening = useCallback(
@@ -2072,7 +2072,7 @@ function SplitTable({
             )}
             {!whole && (
               <>
-                {beside("contents", <BlockToolsHint />)}
+                <BlockToolsHint />
                 <LargeViewButton large={large} />
               </>
             )}

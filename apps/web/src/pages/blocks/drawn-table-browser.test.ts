@@ -180,11 +180,11 @@ async function surroundings(page: Page) {
   };
 }
 const ALONE = {
-  text: "Download CSV",
-  controls: ["Download CSV", "View large"],
+  text: "",
+  controls: ["Download", "View large"],
   tables: 0,
 };
-const LISTENING = ["Sort rows", "Descending", "Search rows", "Download CSV"];
+const LISTENING = ["Sort rows", "Descending", "Search rows", "Download"];
 const noted = (page: Page, name: string) =>
   drawing(page).locator("body").getAttribute(`data-${name}`);
 
