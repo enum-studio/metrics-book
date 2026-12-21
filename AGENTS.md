@@ -356,19 +356,28 @@ not on the host by hand.
 Test budget: a branch tests only what it changes, a few minutes. Commit,
 then run `stack/dev/test-vm.sh plan` from your checkout. It reads git, runs
 nothing, and lists the test files for the diff: the tests you changed, the
-tests that import each changed module or file, and the security tests beside
-or importing the changed code. Keep every security test it lists. A changed
-file under "no test found" needs a decision from you, not a wider run. Paste
-the proof command it prints, with its `--minutes`.
+tests that import each changed module or file, and the tests that name a
+changed script. It also names the areas the diff changes by the release's own
+rule (`areas_of_paths` in `apps/cli/scripts/release.py`), and every security
+test file of those areas belongs in the run. A file the rule cannot place makes
+it every area. A changed file under "no test found" needs a decision from you,
+not a wider run. Paste the proof command it prints.
 
-A pull request gets one server run (`test-vm.sh proof`, stopped after 10
-minutes; `--minutes N` sets up to 60), and merging `main` is no reason for
-another unless it conflicted in your own code. Name the test files in the
-command. A folder or a script hides what runs: a script needs `--why TEXT`,
-and the run's `receipt:` line says the files named and the minutes used
-against the limit. Never run `mb check` on a server, never start a second copy
-of a proof that is queued or running, and never set 60 minutes by habit. A
-release gets targeted server runs, not the full suite (Through Git, rule 6).
+A pull request gets one server run, `test-vm.sh proof --tests SHA --areas A
+FILE...`, stopped after 10 minutes (`--minutes N` sets up to 60); merging `main`
+is no reason for another unless it conflicted in your own code. It runs the
+files and the security tests of the areas in separate calls, because
+`stack/e2e` and `stack/tests` cannot share one pytest call, and the log names
+every test as it starts. A call quiet for 3 minutes says so with its last
+line. The older form, `proof SHA -- CMD`, still works: name the test files in
+the command. A folder or a script hides what runs, and a script needs
+`--why TEXT`; an encoded script is kept as text in the run's `script.txt`. The
+run's `receipt:` line says the files named and the minutes used against the
+limit. A proof is not a full run: `release.py security-runs` reads the logs and
+decides which security test files ran. Never run `mb check` on a server, never
+start a second copy of a proof that is queued or running, and never set 60
+minutes by habit. A release gets targeted server runs, not the full suite
+(Through Git, rule 6).
 
 Tests run against real Postgres, never a mock. A skipped test is a failed
 test. Nothing is done before its area's check passes.

@@ -2,7 +2,9 @@
 
 import importlib.util
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -34,9 +36,11 @@ BASE = {
     "apps/api/src/c/baz.test.ts": "import { foo } from '../x/foo.js'\n",
     "apps/api/src/c/qux.ts": "export const qux = 1\n",
     "docs/guide.md": "one\n",
+    "stack/e2e/e2e_security_test.py": "def test_e2e(): ...\n",
+    "apps/web/src/w_security_test.ts": "export {}\n",
     "apps/cli/pyproject.toml": "[project]\n",
-    "stack/dev/runner-tool.sh": "echo one\n",
-    "apps/cli/tests/dev/test_runner_tool.py": "SCRIPT = 'stack/dev/runner-tool.sh'\n",
+    "templates/runner-tool.sh": "echo one\n",
+    "apps/cli/tests/dev/test_runner_tool.py": "SCRIPT = 'templates/runner-tool.sh'\n",
 }
 CHANGED = {
     "apps/cli/src/metrics_book/pkg/mod.py": "A = 2\n",
@@ -45,7 +49,7 @@ CHANGED = {
     "apps/cli/src/metrics_book/lone/thing.py": "C = 2\n",
     "docs/guide.md": "two\n",
     "apps/cli/pyproject.toml": "[project]\nname = 'x'\n",
-    "stack/dev/runner-tool.sh": "echo two\n",
+    "templates/runner-tool.sh": "echo two\n",
 }
 
 
@@ -106,10 +110,51 @@ def test_a_diff_maps_to_the_tests_that_import_its_code(
     assert result["files"]["apps/cli/tests/dev/test_runner_tool.py"] == (
         "names runner-tool.sh"
     )
-    assert result["security"] == [
-        "apps/api/src/b/bar_security_test.ts",
-        "apps/cli/tests/pkg/guard_security_test.py",
+
+
+def test_the_areas_and_security_floor_come_from_the_release_rule(
+    repository: tuple[Path, str],
+) -> None:
+    root, sha = repository
+    release = proof_plan.load_release()
+
+    result = proof_plan.plan(root, "main", sha)
+
+    paths = proof_plan.changed_files(root, "main", sha)
+    assert result["areas"] == sorted(release.areas_of_paths(paths))
+    assert result["areas"] == ["apps/api", "apps/cli", "stack/e2e", "stack/tests"]
+    # Every security test of those areas is planned; the web app's is not.
+    assert result["security_floor"] == ["stack/e2e/e2e_security_test.py"]
+    assert result["command"].startswith(
+        f"stack/dev/test-vm.sh proof --minutes 60 --tests {sha} "
+        "--areas apps/api,apps/cli,stack/e2e,stack/tests "
+    )
+
+
+def test_a_file_the_release_rule_cannot_place_plans_every_area(
+    repository: tuple[Path, str],
+) -> None:
+    root, _ = repository
+    write(root, {"unknown/place.txt": "x\n"})
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "unplaced")
+
+    result = proof_plan.plan(root, "main", git(root, "rev-parse", "HEAD"))
+
+    assert result["areas"] == "all"
+    assert result["security_floor"] == [
+        "apps/web/src/w_security_test.ts",
+        "stack/e2e/e2e_security_test.py",
     ]
+    assert " --areas all " in result["command"]
+    assert "every area" in proof_plan.render(result)
+
+
+def test_the_plan_needs_no_tags_in_the_clone(repository: tuple[Path, str]) -> None:
+    root, sha = repository
+
+    assert git(root, "tag", "--list") == ""
+    assert proof_plan.plan(root, "main", sha)["command"]
 
 
 def test_a_test_that_imports_a_different_folders_file_is_left_out(
@@ -138,48 +183,41 @@ def test_files_with_no_test_and_docs_are_named_not_widened(
     assert result["docs_only"] == 1
 
 
-def test_the_command_names_the_files_and_the_minutes_follow_docker(
+def test_minutes_follow_docker_and_the_whole_stack(
     repository: tuple[Path, str],
 ) -> None:
     root, sha = repository
-    plain = proof_plan.plan(root, "main", sha)
-    assert plain["minutes"] == 10
-    [pytest_command, vitest_command] = plain["commands"]
-    assert pytest_command.startswith("uv run --frozen pytest -q -p no:cacheprovider ")
-    assert "apps/cli/tests/pkg/test_mod.py" in pytest_command
-    assert vitest_command == (
-        "pnpm --dir apps/api exec vitest run "
-        "src/a/foo.test.ts src/b/bar_security_test.ts"
-    )
-
-    write(
-        root,
-        {"apps/cli/src/metrics_book/pkg/other.py": "B = 2\n"},
-    )
+    assert proof_plan.plan(root, "main", sha)["minutes"] == 60
+    git(root, "checkout", "-q", "main")
+    git(root, "checkout", "-q", "-b", "small")
+    write(root, {"apps/cli/src/metrics_book/pkg/other.py": "B = 2\n"})
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "other")
-    wider = proof_plan.plan(root, "main", git(root, "rev-parse", "HEAD"))
-    assert "apps/cli/tests/elsewhere/test_docker_thing.py" in wider["files"]
-    assert wider["needs_docker"] == ["apps/cli/tests/elsewhere/test_docker_thing.py"]
-    assert wider["minutes"] == 30
+
+    small = proof_plan.plan(root, "main", git(root, "rev-parse", "HEAD"))
+
+    assert "apps/cli/tests/elsewhere/test_docker_thing.py" in small["files"]
+    assert small["needs_docker"] == ["apps/cli/tests/elsewhere/test_docker_thing.py"]
+    assert small["areas"] == ["apps/cli", "stack/e2e", "stack/tests"]
 
 
-def test_the_text_and_json_forms_carry_the_same_plan(
+def test_the_text_form_and_the_json_form_carry_the_same_plan(
     repository: tuple[Path, str],
 ) -> None:
     root, sha = repository
 
     text = proof_plan.render(proof_plan.plan(root, "main", sha))
 
-    assert f"stack/dev/test-vm.sh proof --minutes 10 {sha} -- uv run" in text
-    assert "security tests: keep them in the run" in text
+    assert "plus 1 more security test files of the changed areas" in text
     assert "no test found for these changed files" in text
+    assert f"--tests {sha} --areas apps/api" in text
     result = subprocess.run(
-        ["python3", str(SCRIPT), "--base", "main", "--json"],
+        [sys.executable, str(SCRIPT), "--base", "main", "--json"],
         cwd=root,
         check=True,
         capture_output=True,
         text=True,
+        env={**os.environ, "PYTHONPATH": str(SCRIPT.parents[1] / "src")},
     )
     assert json.loads(result.stdout)["sha"] == sha
 

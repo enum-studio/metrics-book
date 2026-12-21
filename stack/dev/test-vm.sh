@@ -7,7 +7,10 @@
 #   stack/dev/test-vm.sh plan [--base REF] [--sha SHA] [--json]
 #                                             from the branch's diff: the test files
 #                                             to run and the proof command for them;
-#                                             reads git, runs nothing, needs python3
+#                                             reads git, runs nothing, needs uv
+#   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] --tests SHA [--areas A] FILE...
+#                                             run the named test files, and the security
+#                                             tests of the areas A (plan prints both)
 #   stack/dev/test-vm.sh proof [--exclusive] [--minutes N] [--why TEXT] SHA -- CMD...
 #                                             run CMD in a clone of SHA, stopped
 #                                             after N minutes (1 to 60, default 10)
@@ -80,11 +83,11 @@ tools=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # plan reads the diff of the checkout it is run in and needs no queue or Docker.
 if [ "${1:-}" = plan ]; then
   shift
-  command -v python3 > /dev/null || {
-    printf 'test-vm: plan needs python3\n' >&2
+  command -v uv > /dev/null || {
+    printf 'test-vm: plan needs uv, which the repository uses for every command\n' >&2
     exit 1
   }
-  exec python3 "$tools/apps/cli/scripts/proof_plan.py" "$@"
+  exec uv run --frozen python "$tools/apps/cli/scripts/proof_plan.py" "$@"
 fi
 # The mirror commits are cloned from: the one this script's checkout was
 # cloned from (stack/dev/README.md), so a run on any VM needs no setting.
@@ -133,7 +136,7 @@ die() {
 }
 
 usage() {
-  sed -n '6,31p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
+  sed -n '6,34p' "${BASH_SOURCE[0]}" | sed 's/^# *//' >&2
   exit 2
 }
 
@@ -887,6 +890,8 @@ json_string() {
 # it names. An opaque proof without --why gets a note: plan names the files.
 describe_command() {
   run_test_files=0
+  run_command_form=plain
+  [[ $run_command != *base64* ]] || run_command_form=encoded
   case "$run_kind" in
     proof) ;;
     *)
@@ -896,18 +901,37 @@ describe_command() {
   esac
   local word
   for word in $run_command; do
+    [[ $word == */proof_tests.py ]] && continue
     [[ ${word%%::*} =~ \.(py|tsx?)$ ]] && run_test_files=$((run_test_files + 1))
   done
   case "$run_command" in
-    "uv run "*pytest* | "pnpm "*vitest* | "npx vitest"*) run_command_kind=declared ;;
+    "uv run "*pytest* | "uv run "*proof_tests.py* | "pnpm "*vitest* | "npx vitest"*)
+      run_command_kind=declared
+      ;;
     *) run_command_kind=opaque ;;
   esac
   if [ "$run_command_kind" = opaque ] && [ -z "$run_why" ]; then
     say "this proof runs a script, so the host cannot see which tests it runs; test-vm.sh plan lists the files a diff needs, or say why with --why TEXT"
   fi
+  if [ "$run_command_form" = encoded ]; then
+    say "this proof's command holds an encoded script; the host keeps the decoded text in script.txt of the run's results"
+  fi
   if [ "$run_command_kind" = declared ] && [ "$run_test_files" = 0 ]; then
     say "this proof names no test file, so it runs a whole folder or suite; test-vm.sh plan lists the files a diff needs"
   fi
+  return 0
+}
+
+# An encoded script is kept as text in the run's results, so a reader can see
+# what ran. Every long base64 word of the command is decoded; one that is not
+# base64 or not text is skipped.
+keep_encoded_script() {
+  [ "$run_command_form" = encoded ] || return 0
+  local word
+  for word in $run_command; do
+    [[ $word =~ ^[A-Za-z0-9+/]{40,}={0,2}$ ]] || continue
+    { printf '%s' "$word" | base64 -d 2> /dev/null | tr -d '\000' && printf '\n'; } >> "$results/script.txt" || true
+  done
   return 0
 }
 
@@ -933,6 +957,7 @@ run() {
   run_jobs_cpu=$(jobs_cpu)
   results=$checkouts/results/$run_sha/$run_kind-$(date -u +%Y%m%dT%H%M%SZ)
   mkdir -p "$results"
+  keep_encoded_script
   run_status=1
   pid_file=$results/pid
   run_mark=
@@ -1093,8 +1118,8 @@ write_summary() {
   {
     printf '{\n'
     printf '  "sha": "%s",\n  "kind": "%s",\n  "command": %s,\n' "$run_sha" "$run_kind" "$(json_string "$run_command")"
-    printf '  "command_kind": "%s",\n  "test_files": %d,\n  "why": %s,\n' \
-      "$run_command_kind" "$run_test_files" "$(json_string "$run_why")"
+    printf '  "command_kind": "%s",\n  "command_form": "%s",\n  "test_files": %d,\n  "why": %s,\n' \
+      "$run_command_kind" "$run_command_form" "$run_test_files" "$(json_string "$run_why")"
     printf '  "exit_code": %d,\n  "started": "%s",\n  "finished": "%s",\n' \
       "$run_status" "$(utc "$run_started")" "$(utc "$run_finished")"
     printf '  "duration_seconds": %d,\n  "results": "%s",\n' "$seconds" "$results"
@@ -1114,9 +1139,9 @@ write_summary() {
       "$percent_before" "$percent_after" $((free_after / 1000000000)) $((total_after / 1000000000))
     [ "${timed_out:-0}" != 1 ] ||
       printf 'timed out: the proof ran past its limit of %s minutes (--minutes N sets another, 1 to 60)\n' "$run_limit_minutes"
-    printf 'receipt: %s command, %d test files named, %d.%d of %s minutes\n' \
-      "$run_command_kind" "$run_test_files" $((seconds / 60)) $((seconds % 60 * 10 / 60)) \
-      "${run_limit_minutes:-no}"
+    printf 'receipt: %s command%s, %d test files named, %d.%d of %s minutes\n' \
+      "$run_command_kind" "$([ "$run_command_form" = encoded ] && echo ' (an encoded script, decoded in script.txt)')" \
+      "$run_test_files" $((seconds / 60)) $((seconds % 60 * 10 / 60)) "${run_limit_minutes:-no}"
     printf 'results: %s\n' "$results"
   } > "$results/summary.txt"
 }
@@ -1181,6 +1206,7 @@ fi
 exclusive=0
 run_limit_minutes=''
 run_why=''
+run_tests=0
 if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
   kind=$1
   shift
@@ -1196,6 +1222,11 @@ if [[ ${1:-} =~ ^(proof|full|release)$ ]]; then
           die "--minutes takes a whole number from 1 to 60, not ${2:-nothing}"
         run_limit_minutes=$2
         shift 2
+        ;;
+      --tests)
+        [ "$kind" = proof ] || die "--tests names the files of a proof; $kind runs have none"
+        run_tests=1
+        shift
         ;;
       --why)
         [ "$kind" = proof ] || die "--why explains a proof's command; $kind runs have none"
@@ -1233,10 +1264,16 @@ case "${1:-}" in
     migrate
     ;;
   proof)
-    [ $# -ge 4 ] && [ "$3" = -- ] || usage
-    sha=$2
-    shift 3
-    run proof "$exclusive" "$sha" "$@"
+    sha=${2:-}
+    if [ "$run_tests" = 1 ]; then
+      [ $# -ge 3 ] && [ "$3" != -- ] || usage
+      shift 2
+      run proof "$exclusive" "$sha" uv run --frozen python apps/cli/scripts/proof_tests.py "$@"
+    else
+      [ $# -ge 4 ] && [ "$3" = -- ] || usage
+      shift 3
+      run proof "$exclusive" "$sha" "$@"
+    fi
     ;;
   full)
     [ $# -eq 2 ] || usage

@@ -1,26 +1,42 @@
 #!/usr/bin/env python3
 """What a branch needs run: the test files for the diff, and the proof command.
 
-    python3 apps/cli/scripts/proof_plan.py [--base REF] [--sha SHA] [--json]
+    uv run --frozen python apps/cli/scripts/proof_plan.py [--base REF] [--sha SHA]
+        [--json]
 
-Reads git only and runs nothing. It lists the changed test files, the tests
-that import each changed Python module, the siblings of a changed TypeScript
-file, and every `*_security_test` file beside or importing the changed code.
-It never drops a security test it finds. Files it cannot map are named, so a
-person decides what proves them. The merge gate still runs everything else.
+Reads git only and runs nothing. It lists the test files the diff touches (the
+changed tests, the tests that import each changed Python module or TypeScript
+file, the tests that name a changed script) and says which areas the diff
+changes by release.py's own rule (`areas_of_paths`), because every security
+test of those areas belongs in the run. A file it cannot place makes the plan
+every area, never fewer. proof_tests.py adds those security tests when the
+proof starts. The merge gate and the release run are unchanged.
 
-The minutes are a rule of thumb: 10, the proof default, and 30 when a chosen
-file needs Docker. They are not a measurement. stack/dev/test-vm.sh plan runs
-this script.
+The minutes are a rule of thumb, not a measurement: the ledgers hold checks,
+not files. stack/dev/test-vm.sh plan runs this script.
 """
 
 import argparse
+import fnmatch
+import importlib.util
 import json
 import posixpath
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+
+
+def load_release() -> Any:
+    """release.py, the one place the areas a change needs are worked out."""
+    path = Path(__file__).resolve().with_name("release.py")
+    spec = importlib.util.spec_from_file_location("release", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 
 PY_TEST = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.py$")
 TS_TEST = re.compile(r"(^|/)[^/]*(\.test|_security_test)\.tsx?$")
@@ -28,6 +44,7 @@ SECURITY = re.compile(r"_security_test\.(py|tsx?)$")
 DOCKER_MARK = re.compile(r"pytest\.mark\.docker|pytestmark\s*=.*docker")
 DEFAULT_MINUTES = 10
 DOCKER_MINUTES = 30
+WHOLE_STACK_MINUTES = 60
 WIDE = 40
 
 
@@ -170,7 +187,18 @@ def mentioning_tests(tree: Tree, path: str) -> dict[str, str]:
     return found
 
 
+def security_files(tree: Tree, release: Any) -> list[str]:
+    """Every security test file at the commit, by release.py's own pathspecs."""
+    specs = release.SECURITY_PATHSPECS
+    return sorted(
+        path
+        for path in tree.files
+        if any(fnmatch.fnmatchcase(path, spec) for spec in specs)
+    )
+
+
 def plan(root: Path, base: str, sha: str) -> dict[str, object]:
+    release = load_release()
     changed = changed_files(root, base, sha)
     tree = Tree(root, sha)
     chosen: dict[str, str] = {}
@@ -194,56 +222,68 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
             unmapped.append(path)
         for candidate, why in found.items():
             chosen.setdefault(candidate, why)
+    # The areas by the release's rule, from the paths alone: a proof clone has
+    # no tags. A file the rule cannot place makes every area.
+    areas = release.areas_of_paths(changed)
+    floor = sorted(release.security_files_of(security_files(tree, release), areas))
+    floor = [path for path in floor if path not in chosen]
     docker = [
         path
         for path in chosen
         if path.endswith(".py") and DOCKER_MARK.search(tree.read(path))
     ]
-    pytest_files = sorted(path for path in chosen if path.endswith(".py"))
-    vitest: dict[str, list[str]] = {}
-    for path in sorted(chosen):
-        if TS_TEST.search(path):
-            app = "/".join(path.split("/")[:2])
-            vitest.setdefault(app, []).append(path.removeprefix(f"{app}/"))
-    minutes = DOCKER_MINUTES if docker else DEFAULT_MINUTES
-    commands = []
-    if pytest_files:
-        commands.append(
-            "uv run --frozen pytest -q -p no:cacheprovider " + " ".join(pytest_files)
-        )
-    for app, files in vitest.items():
-        commands.append(f"pnpm --dir {app} exec vitest run " + " ".join(files))
+    whole_stack = any(path.startswith(("stack/e2e/", "stack/tests/")) for path in floor)
+    minutes = WHOLE_STACK_MINUTES if whole_stack else DEFAULT_MINUTES
+    if docker and minutes < DOCKER_MINUTES:
+        minutes = DOCKER_MINUTES
     return dict(
         sha=sha,
         base=base,
         changed=len(changed),
         files={path: chosen[path] for path in sorted(chosen)},
-        security=sorted(path for path in chosen if SECURITY.search(path)),
+        areas="all" if areas is None else sorted(areas),
+        security_floor=floor,
         unmapped=unmapped,
         docs_only=len(skipped),
         needs_docker=sorted(docker),
         minutes=minutes,
-        commands=commands,
+        command=proof_command(sha, minutes, areas, sorted(chosen)),
     )
+
+
+def proof_command(
+    sha: str, minutes: int, areas: set[str] | None, files: list[str]
+) -> str | None:
+    if not files and areas is not None and not areas:
+        return None
+    start = f"stack/dev/test-vm.sh proof --minutes {minutes} --tests {sha}"
+    scope = "all" if areas is None else ",".join(sorted(areas))
+    given = f" --areas {scope}" if scope else ""
+    return f"{start}{given} {' '.join(files)}".rstrip()
 
 
 def render(result: dict[str, object]) -> str:
     files = result["files"]
     assert isinstance(files, dict)
-    commands = result["commands"]
-    assert isinstance(commands, list)
+    floor = result["security_floor"]
+    assert isinstance(floor, list)
     unmapped = result["unmapped"]
     assert isinstance(unmapped, list)
+    areas = result["areas"]
+    assert isinstance(areas, str | list)
     sha = str(result["sha"])
     lines = [
         f"plan for {sha[:12]} against {result['base']}: "
-        f"{result['changed']} files changed, {len(files)} test files to run"
+        f"{result['changed']} files changed, {len(files)} test files for the change"
     ]
     for path, why in files.items():
         lines.append(f"  {path}  ({why})")
-    if result["security"]:
-        count = len(result["security"])  # type: ignore[arg-type]
-        lines.append(f"  {count} of them are security tests: keep them in the run")
+    if floor:
+        scope = "every area" if areas == "all" else ", ".join(areas)
+        lines.append(
+            f"plus {len(floor)} more security test files of the changed areas "
+            f"({scope}), by release.py's rule; the proof adds them and never drops one"
+        )
     if unmapped:
         lines.append("no test found for these changed files; decide what proves them:")
         lines.extend(f"  {path}" for path in unmapped)
@@ -253,15 +293,15 @@ def render(result: dict[str, object]) -> str:
         lines.append(
             f"a wide change ({len(files)} files): split it by area, one proof each"
         )
-    if commands:
+    command = result["command"]
+    if command:
         lines.append(
-            f"minutes: {result['minutes']}, a rule of thumb"
+            f"minutes: {result['minutes']}, a rule of thumb, not a measurement"
             + (" (a chosen file needs Docker)" if result["needs_docker"] else "")
-            + "; the merge gate runs the rest, and never run mb check on a server"
+            + "; the merge gate and the release run decide the rest, and never run"
+            " mb check on a server"
         )
-        for command in commands:
-            start = f"stack/dev/test-vm.sh proof --minutes {result['minutes']}"
-            lines.append(f"{start} {sha} -- {command}")
+        lines.append(str(command))
     else:
         lines.append("nothing to run on a server for this diff")
     return "\n".join(lines)
