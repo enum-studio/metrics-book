@@ -7,12 +7,14 @@
     acquisition_marketing_efficiency_ratio, customer_acquisition_cost_excl_vat }
     filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
   expected:
-    - [
-        "5450.04",
-        "4.727420881314632",
-        "1.0250700178347314",
-        "155.71542857142856",
-      ]
+    [
+      [
+        "5263.14",
+        "4.747157989337164",
+        "1.3887168686373532",
+        "90.74379310344828",
+      ],
+    ]
   tolerance: 0.000001
 - question: Over the whole history, what did marketing cost, how much did each euro sell, and what did a new customer cost?
   dataset: ecommerce_marketing
@@ -20,12 +22,14 @@
     explore { measures { total_marketing_spend_excl_vat, marketing_efficiency_ratio,
     acquisition_marketing_efficiency_ratio, customer_acquisition_cost_excl_vat } }
   expected:
-    - [
-        "237729.89",
-        "4.48522708398174",
-        "1.2697007818411055",
-        "99.71891359060403",
-      ]
+    [
+      [
+        "240674.81",
+        "4.20400752035496",
+        "1.2697663876830316",
+        "98.1945369237046",
+      ],
+    ]
   tolerance: 0.000001
 - question: How did paid ads do in September 2026 by the shop's last-click count and by what the platforms claim, and what did clicks and views cost?
   dataset: ecommerce_marketing
@@ -36,15 +40,17 @@
     cost_per_thousand_impressions_excl_vat }
     filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
   expected:
-    - [
-        "0.8002995757377966",
-        "0.39154323278474523",
-        "1.3549890437782648",
-        "1.4146341463414633",
-        "0.5900363116197183",
-        "0.014293533308588072",
-        "8.433703673412897",
-      ]
+    [
+      [
+        "1.0400657460801142",
+        "0.5181233148830302",
+        "1.6438757208154133",
+        "1.5",
+        "0.590356370260731",
+        "0.014283158784882587",
+        "8.432153776100956",
+      ],
+    ]
   tolerance: 0.000001
 - question: Over the whole history, how did paid ads do by last click and by what the platforms claim, and what did clicks and views cost?
   dataset: ecommerce_marketing
@@ -54,15 +60,17 @@
     average_cost_per_click_excl_vat, click_through_rate,
     cost_per_thousand_impressions_excl_vat } }
   expected:
-    - [
-        "1.067298022558413",
-        "0.5608659791007597",
-        "1.545791321687373",
-        "1.2749873160832066",
-        "0.5334361355587423",
-        "0.01664039797834721",
-        "8.876589591729044",
-      ]
+    [
+      [
+        "1.027845253438608",
+        "0.5378807664468829",
+        "1.524612433018757",
+        "1.3340174448435096",
+        "0.5608375124304901",
+        "0.01540587241319825",
+        "8.640191161039619",
+      ],
+    ]
   tolerance: 0.000001
 - question: How far does Meta overclaim against the orders that landed from its campaigns in September 2026?
   dataset: ecommerce_marketing
@@ -72,7 +80,14 @@
     filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01,
     fct_marketing_base__ad_spend.platform == 'meta_ads' } }
   expected:
-    - ["2000.02", "0.3940022599774002", "0.8238717612823871", "1.8"]
+    [
+      [
+        "1966.23",
+        "0.8087793391414025",
+        "1.6697792221662777",
+        "1.8888888888888888",
+      ],
+    ]
   tolerance: 0.000001
 - question: Did the customers won in September 2025 pay back what they cost, and how soon?
   dataset: ecommerce_marketing
@@ -81,8 +96,7 @@
     measures { customer_lifetime_value_to_acquisition_cost_ratio,
     acquisition_cost_payback_period_in_months }
     filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2025-09-01 } }
-  expected:
-    - ["2025-09-01", "3.7160789366853693", "1"]
+  expected: [["2025-09-01", "2.5299574268846863", "0"]]
   tolerance: 0.000001
 - question: Have the customers won in September 2026 paid back what they cost?
   dataset: ecommerce_marketing
@@ -90,23 +104,21 @@
     explore { measures { customer_lifetime_value_to_acquisition_cost_ratio,
     acquisition_cost_payback_period_in_months }
     filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }
-  expected:
-    - [null, null]
+  expected: [[null, "1"]]
 - question: Over every cohort that has finished its first year, how many times do customers pay back their cost and how long does it take?
   dataset: ecommerce_marketing
   aql: >-
     explore { measures { customer_lifetime_value_to_acquisition_cost_ratio,
     acquisition_cost_payback_period_in_months } }
-  expected:
-    - ["2.2466955553085017", "1.8350604490500864"]
+  expected: [["2.260117603611544", "2.283557731538148"]]
   tolerance: 0.000001
 - question: "What did we plan for marketing spend in September 2026?"
   dataset: ecommerce_marketing
   aql: "explore { measures { plan_total_marketing_spend_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
-  expected: [["6279.0400"]]
+  expected: [["5904.8300"]]
   tolerance: 0.005
 - question: "What is the gap between marketing spend and plan in September 2026, as a share of the plan?"
   dataset: ecommerce_marketing
   aql: "explore { measures { plan_variance_of_total_marketing_spend_excl_vat } filters { dim_ecommerce_high_level__dates.calendar_date | month() == @2026-09-01 } }"
-  expected: [["-0.13202655"]]
+  expected: [["-0.10867205"]]
   tolerance: 0.000001

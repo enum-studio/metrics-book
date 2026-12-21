@@ -4,25 +4,32 @@ import random
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from .history import (
     COUNTRIES,
     COUNTRY_WEIGHTS,
-    SPEND_OFFSET,
+    ONLINE_CHANNEL_WEIGHTS,
     SPEND_RAMP_DAYS,
+    SPEND_SHIFT,
+    TRACKING_CHANGE,
+    TRACKING_CHANGE_RAMP_DAYS,
     History,
     money,
+    season,
+    stream,
 )
 
-TRACKING_CHANGE_OFFSET = -200
-TRACKING_CHANGE_RAMP_DAYS = 60
+# Web and app orders' share of online orders, the ones sessions convert to.
+WEB_SHARE = sum(ONLINE_CHANNEL_WEIGHTS[:2]) / sum(ONLINE_CHANNEL_WEIGHTS)
+# Sessions split a day's expected orders by the channel mix of the last 28 days.
+MIX_DAYS = 28
 
 # Paid media at scale 1, cents excl VAT a day, before seasonality. Spend follows
 # the season more steeply than orders: at the peak everyone bids for the same buyers.
 PAID_BUDGET = 220_000
-SPEND_SEASON_POWER = 1.3
+SPEND_SEASON_POWER = 1.5
 NEWSLETTER_FEE = 1_500
 AFFILIATE_COMMISSION = 0.10
 
@@ -131,21 +138,23 @@ DELIVERY = {
 }
 
 
-def social_share(offset: int) -> float:
-    """Paid social's share of paid spend: 25%, climbing to 50% from day -180."""
-    progress = (offset - SPEND_OFFSET) / SPEND_RAMP_DAYS
+def social_share(day: date) -> float:
+    """Paid social's share of paid spend: 25%, climbing to 50% over 90 days from
+    1 June, until January's budget sets it back to 25%."""
+    shift = date(day.year, *SPEND_SHIFT)
+    progress = (day - shift).days / SPEND_RAMP_DAYS
     return 0.25 + 0.25 * min(1.0, max(0.0, progress))
 
 
 def landing(
-    rng: random.Random, offset: int, is_new: bool, country: str
+    rng: random.Random, day: date, is_new: bool, country: str
 ) -> tuple[str | None, str | None, str | None]:
     """The landing UTM source, medium and campaign id of a web or app order."""
     kind = rng.choices(list(LANDING), [w[0 if is_new else 1] for w in LANDING.values()])
     match kind[0]:
         case "paid":
-            share = social_share(offset) * 0.85
-            if rng.random() < share / (share + 1 - social_share(offset)):
+            share = social_share(day) * 0.85
+            if rng.random() < share / (share + 1 - social_share(day)):
                 pool = [c for c in SOCIAL if c.country in (None, country)]
                 weights = [
                     c.weight
@@ -169,30 +178,27 @@ def landing(
 
 
 def web_sessions(
-    history: History,
-    rng: random.Random,
-    web_orders: Mapping[tuple[int, str], int],
-    expected_web_orders: Sequence[float],
-    devices: random.Random,
+    history: History, seed: int, web_orders: Mapping[tuple[date, str], int]
 ) -> list[dict[str, Any]]:
     """Sessions per day, channel and device; checkouts never fall below orders.
     The devices' own generator splits a day's counts, so it shifts nothing else."""
-    monthly: dict[tuple[int, int], dict[str, int]] = defaultdict(
-        lambda: defaultdict(int)
-    )
-    for (day, channel), count in web_orders.items():
-        d = history.dates[day]
-        monthly[d.year, d.month][channel] += count
     rows = []
-    for day, d in enumerate(history.dates):
-        month = monthly[d.year, d.month]
-        month_total = sum(month.values()) or 1
-        for channel, (conversion, cart, checkout) in FUNNEL.items():
-            expected = expected_web_orders[day] * month[channel] / month_total
-            sessions = round(expected / conversion * rng.uniform(0.92, 1.08))
-            checkouts = max(
-                round(sessions * checkout), web_orders.get((day, channel), 0)
+    for d in history.dates:
+        rng = stream(seed, "sessions", d)
+        devices = stream(seed, "devices", d)
+        mix = {
+            channel: sum(
+                web_orders.get((d - timedelta(days=n), channel), 0)
+                for n in range(MIX_DAYS)
             )
+            for channel in FUNNEL
+        }
+        mix_total = sum(mix.values()) or 1
+        day_rows = []
+        for channel, (conversion, cart, checkout) in FUNNEL.items():
+            expected = history.online_expected(d) * WEB_SHARE * mix[channel] / mix_total
+            sessions = round(expected / conversion * rng.uniform(0.92, 1.08))
+            checkouts = max(round(sessions * checkout), web_orders.get((d, channel), 0))
             carts = max(round(sessions * cart), checkouts)
             draw = devices.random()
             split = zip(
@@ -202,7 +208,7 @@ def web_sessions(
                 strict=True,
             )
             for device, (s, c, k) in zip(DEVICE_SESSIONS, split, strict=True):
-                rows.append(
+                day_rows.append(
                     {
                         "date": d,
                         "channel": channel,
@@ -212,18 +218,18 @@ def web_sessions(
                         "sessions_with_checkout_started": k,
                     }
                 )
+        _purchases_and_engagement(stream(seed, "engagement", d), day_rows, web_orders)
+        rows += day_rows
     return rows
 
 
-def purchases_and_engagement(
-    history: History,
+def _purchases_and_engagement(
     rng: random.Random,
     sessions: Sequence[dict[str, Any]],
-    web_orders: Mapping[tuple[int, str], int],
+    web_orders: Mapping[tuple[date, str], int],
 ) -> None:
     """Adds sessions with a purchase, the day's web and app orders of the channel
     spread over devices by sessions, and engaged sessions to each row."""
-    day_of = {d: day for day, d in enumerate(history.dates)}
     by_channel: dict[tuple[date, str], list[dict[str, Any]]] = defaultdict(list)
     for row in sessions:
         by_channel[row["date"], row["channel"]].append(row)
@@ -232,8 +238,8 @@ def purchases_and_engagement(
         row["engaged_sessions"] = min(
             row["sessions"], max(engaged, row["sessions_with_add_to_cart"])
         )
-    for (d, channel), rows in by_channel.items():
-        orders = web_orders.get((day_of[d], channel), 0)
+    for key, rows in by_channel.items():
+        orders = web_orders.get(key, 0)
         visits = sum(row["sessions"] for row in rows) or 1
         shares = [orders * row["sessions"] / visits for row in rows]
         caps = [row["sessions_with_checkout_started"] for row in rows]
@@ -245,11 +251,11 @@ def purchases_and_engagement(
             row["sessions_with_purchase"] = part
 
 
-def platform_factor(rng: random.Random, platform: str, offset: int) -> float:
+def platform_factor(rng: random.Random, platform: str, day: date) -> float:
     """How many conversions a platform claims per last-click order."""
     match platform:
         case "meta_ads":
-            progress = (offset - TRACKING_CHANGE_OFFSET) / TRACKING_CHANGE_RAMP_DAYS
+            progress = (day - TRACKING_CHANGE).days / TRACKING_CHANGE_RAMP_DAYS
             return 1.45 + 0.4 * min(1.0, max(0.0, progress)) + rng.uniform(-0.05, 0.05)
         case "tiktok_ads":
             return rng.uniform(1.5, 1.8)
@@ -261,16 +267,20 @@ def platform_factor(rng: random.Random, platform: str, offset: int) -> float:
 
 
 def platform_conversions(
-    history: History,
-    rng: random.Random,
+    seed: int,
     spend: Sequence[dict[str, Any]],
     last_click: Mapping[tuple[date, str], tuple[int, int]],
 ) -> None:
     """Adds the orders and value last-clicked to the campaign, times its factor."""
+    rng: random.Random | None = None
+    day: date | None = None
     for row in spend:
+        if row["date"] != day:
+            day = row["date"]
+            rng = stream(seed, "attribution", day)
+        assert rng is not None
         orders, value = last_click.get((row["date"], row["campaign_id"]), (0, 0))
-        offset = history.offset((row["date"] - history.start).days)
-        factor = platform_factor(rng, row["platform"], offset)
+        factor = platform_factor(rng, row["platform"], row["date"])
         claimed = orders * factor
         whole = int(claimed)
         row["platform_conversions"] = whole + (rng.random() < claimed - whole)
@@ -294,8 +304,8 @@ def _split(total: int, shares: Mapping[str, float], draw: float) -> list[int]:
 
 def ad_spend(
     history: History,
-    rng: random.Random,
-    affiliate_sales: Sequence[int],
+    seed: int,
+    affiliate_sales: Mapping[date, int],
     sessions: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     clicks_by_channel: dict[tuple[date, str], int] = defaultdict(int)
@@ -306,10 +316,10 @@ def ad_spend(
         "paid_social": sum(c.weight for c in SOCIAL),
     }
     rows = []
-    for day, d in enumerate(history.dates):
-        season = history.season[day] ** SPEND_SEASON_POWER
-        budget = PAID_BUDGET * history.scale * season
-        social = social_share(history.offset(day))
+    for d in history.dates:
+        rng = stream(seed, "spend", d)
+        budget = PAID_BUDGET * history.scale * season(d) ** SPEND_SEASON_POWER
+        social = social_share(d)
         for campaign in CAMPAIGNS:
             medium = campaign.utm_medium
             if medium in group_weight:
@@ -327,7 +337,8 @@ def ad_spend(
                 spend, impressions = NEWSLETTER_FEE * history.scale, 0
                 clicks = round(clicks_by_channel[d, "email"] * 1.05)
             else:
-                spend, impressions = affiliate_sales[day] * AFFILIATE_COMMISSION, 0
+                spend = affiliate_sales.get(d, 0) * AFFILIATE_COMMISSION
+                impressions = 0
                 clicks = round(clicks_by_channel[d, "affiliate"] * 1.1)
             rows.append(
                 {

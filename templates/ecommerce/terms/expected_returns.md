@@ -19,7 +19,7 @@ The net sales of recent orders that the shop expects to see come back, counted o
 
 **Expected against realised:** `total_expected_returns_excl_vat` is a forecast. `total_refunds_excl_vat` is money already paid back, dated to the order's day. A recent month shows both. The profit metrics take off the forecast's loss (`total_expected_return_losses_excl_vat`: the expected returns, less the cost of the goods that go back on the shelf).
 
-**Why a closed month stops moving:** after the window, the forecast is gone and only what happened is left. On the dev build, June 2026 expects 0.00 and carries 348.74 of return costs that were really paid. September 2026 is still open: 2,289.17 of its net sales is expected back, which takes 1,413.29 off its profit.
+**Why a closed month stops moving:** after the window, the forecast is gone and only what happened is left. On the dev build, June 2026 expects 0.00 and carries 127.51 of return costs that were really paid. September 2026 is still open: 2,069.24 of its net sales is expected back, which takes 1,277.92 off its profit.
 
 **Read an open month with care.** Its contribution profit moves as returns arrive, toward the realised figure.
 
