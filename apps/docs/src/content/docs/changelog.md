@@ -31,7 +31,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
   splits by city move. The city is drawn last, so every other column of every sample table is unchanged.
 - A point without a value on a street map is grey, where it was the accent colour.
 - A street map writes amounts of 10,000 and up short on the map, such as €731.3K, and whole in the list.
-- On a phone, a street map keeps the land in view smaller as its list rises, so the list holds every place the map showed, not only those above the list.
+- On a phone, a street map keeps the land in view smaller as its list rises, so the list holds every place the map showed, not only those above the list. An opened place stands clear of the choices over the map, such as the types, which take two rows on a phone.
 - Back from an opened point, a street map returns to where it stood, so the list shows every place it did
   before. A map the reader moved in between stays.
 - An entity page that only a `map` links to takes its name from the map's `label`, where it showed the key.

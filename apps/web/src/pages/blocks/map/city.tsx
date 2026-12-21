@@ -260,9 +260,18 @@ export function City({
     const measure = () => {
       setWide(element.clientWidth >= BESIDE);
       setHeight(element.clientHeight);
-      const choices = element.querySelector<HTMLElement>("[data-choices]");
+      // Whatever floats over the top of the map: the metric's choice and the
+      // types, which wrap to a second row on a phone.
+      const over = element.querySelectorAll<HTMLElement>("[data-choices]");
       setCovered(
-        choices === null ? 0 : choices.offsetTop + choices.offsetHeight,
+        Math.max(
+          0,
+          ...[...over].map(
+            (each) =>
+              each.getBoundingClientRect().bottom -
+              element.getBoundingClientRect().top,
+          ),
+        ),
       );
     };
     measure();
@@ -537,7 +546,7 @@ export function City({
       {/* The heat's switch comes before the types, so a narrow bar shows it. */}
       {heatSwitch}
       {kinds.length > 1 && (
-        <div className="city-chips" role="group" aria-label="Type">
+        <div className="city-chips" role="group" aria-label="Type" data-choices>
           {kinds.map((name) => {
             const on = only.includes(name);
             return (
