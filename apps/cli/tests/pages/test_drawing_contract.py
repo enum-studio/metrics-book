@@ -15,9 +15,7 @@ REPO = Path(__file__).resolve().parents[4]
 def blocks() -> dict[str, dict]:
     result = CliRunner().invoke(app, ["blocks", "list", "--json"])
     assert result.exit_code == 0, result.output
-    return {
-        each["name"]: each for each in json.loads(result.output)["details"]["blocks"]
-    }
+    return {each["name"]: each for each in json.loads(result.output)["blocks"]}
 
 
 def test_a_table_lists_what_its_drawing_reads() -> None:

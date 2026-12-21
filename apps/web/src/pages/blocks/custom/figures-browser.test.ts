@@ -75,7 +75,7 @@ it("writes numbers and names in the frame as the block does", async () => {
       .toBe(
         JSON.stringify([
           "1,234.5",
-          "1.3M",
+          "1.3m",
           "25.6%",
           "No value",
           "7",

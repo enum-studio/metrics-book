@@ -496,9 +496,9 @@ it("hands a drawing its rows in the order the table shows them: the default, the
   });
   drawn.given.length = 0;
   close();
-  // The page's own sort, ascending: rows with no figure last.
+  // The page's own sort, ascending, as the table writes it: Norway has no figure now.
   await open("", { ...TABLE, ...draw, sort: "net_sales", direction: "asc" });
-  expect(countries()).toEqual(["Malta", "Sweden", "Denmark", "Norway"]);
+  expect(countries()).toEqual(["Norway", "Malta", "Sweden", "Denmark"]);
   drawn.given.length = 0;
   close();
   // The reader's chosen sort beats the page's.

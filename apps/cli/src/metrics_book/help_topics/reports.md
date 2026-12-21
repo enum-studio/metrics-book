@@ -170,7 +170,7 @@ a title, a switch, a search box or a CSV button.
   states these fields under the table's `drawing`.
 - `mb.format(value, name)` writes a number as the table does, by the metric
   column's `name`: `mb.format(row.net_sales, "net_sales")`. `mb.format(value,
-  name, true)` writes it short (`1.2M`). It runs in the frame, so hovering costs
+  name, true)` writes it short (`1.2m`). It runs in the frame, so hovering costs
   no message to the host. A name with no format shows the plain number, a null
   shows "No value". `mb.meaning(name)` gives `{name, text}`, the governed name
   and first sentence the table shows on hover, or undefined for a name that has

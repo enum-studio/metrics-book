@@ -43,7 +43,7 @@ it("writes a short number, a missing one and a name with no format plainly", () 
     bare: null,
   };
   const write = formatterOf(specs, DEFAULT_NUMBER_BRAND);
-  expect(write(1_250_000, "sales", true)).toBe("1M");
+  expect(write(1_250_000, "sales", true)).toBe("1m");
   expect(write(null, "sales")).toBe("No value");
   expect(write(1234.5678, "bare")).toBe("1,234.57");
   expect(write(1234.5678, "constructor")).toBe("1,234.57");
