@@ -13,7 +13,7 @@ templates:
       actions/save_reorder_decision.yml: 915df22992910a8afde74c36373f4f1b9ecabc0252aaf1d2910c6eb5c9c91d7d
       actions/set_budget.yml: 3361fada3f0e8252480de169bc8ae803af818b978cca0aed82a4b2bb7d5c5e37
       alerts/net_sales_down.yml: db0d5250fc885f05b5b67f41e70f48c9f99ed6445bd3e213781e5cc0427e93f6
-      blocks/bullet.js: d8084e9a00d15438ff09e30ce0a3f97ce64b28dce43cef6cb3be64be3c49d39f
+      blocks/bullet.js: 37674d23d913510aca3787abc3eaeefd0879892668d5ec21bf78cf3be0d99604
       blocks/net_sales_walk.js: fb7f2b4ca2f830026b7c5071687731f09ceb11b724dc0813756df44ff6a72dec
       blocks/reorder_planner.js: 691043208b40c35e2859c5b43f64724ee47310b63025296a2cfd8b07538abefe
       blocks/step_chart.js: f8fdacf3103b9f244392b37b2fb47697139bbec560633eaa6a7a0e13e27bdcb6

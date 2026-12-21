@@ -48,7 +48,11 @@ figure.style.cssText =
 const picker = document.createElement("select");
 picker.setAttribute("aria-label", "Metric");
 picker.style.cssText =
-  "margin:var(--mb-space-2) var(--mb-space-3) 0;max-width:calc(100% - 2 * var(--mb-space-3))";
+  "margin:var(--mb-space-2) var(--mb-space-3) 0;align-self:flex-start;" +
+  "max-width:calc(100% - 2 * var(--mb-space-3));min-height:36px;" +
+  "padding:0 var(--mb-space-3);border:1px solid var(--mb-input);" +
+  "border-radius:var(--mb-radius-control);background:var(--mb-surface);" +
+  "color:var(--mb-ink);font:inherit";
 pairs.forEach(({ actual }, index) =>
   picker.add(new Option(actual.label, index)),
 );
