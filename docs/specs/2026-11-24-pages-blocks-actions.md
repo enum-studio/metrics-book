@@ -213,7 +213,7 @@ screens and the reading page:
 | `metrics` | an area's metrics, the first N shown, then "Show all" |
 | `metric_card` | one metric up close |
 | `naming`, `glossary`, `metric_list` | how to read a name, the terms by group, every metric searchable |
-| `statement` | a printable page for one entity, for PDF |
+| `statement` | a printable page for one entity, for PDF; its page leaves out sections with nothing to show |
 
 Ranked bars, heatmap and map follow. A block not in the list is a level 2 or
 3 block until enough projects need it.

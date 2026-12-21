@@ -422,6 +422,9 @@ function PlainMap(
         inputs.compare === true && filters.comparison !== null && !answer.dated,
     }),
     heat?.note ?? "",
+    answer.points.length === 0 && (heat?.answer?.points.length ?? 0) > 0
+      ? "The heat is not shown: there are no points to lay it under."
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -433,6 +436,9 @@ function PlainMap(
       ? heat.answer.points
       : undefined;
   const heatName = heat?.answer?.label;
+  // Its heat may still have places, or a note that says why it has none.
+  const noHeat =
+    heat === null || (heat.answer?.points.length === 0 && heat.note === "");
   const wide = props.width === "full";
   return (
     <div className="flex min-w-0 flex-col gap-3" data-map>
@@ -521,7 +527,14 @@ function PlainMap(
         </PictureChoice>
       )}
       {answer.points.length === 0 ? (
-        <BlockEmpty filtered>No points in this period.</BlockEmpty>
+        <BlockEmpty
+          filtered
+          nothing={
+            choices.length === 1 && answer.data.rows.length === 0 && noHeat
+          }
+        >
+          No points in this period.
+        </BlockEmpty>
       ) : (
         <div
           className={
