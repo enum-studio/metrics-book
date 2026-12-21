@@ -319,6 +319,7 @@ def test_a_look_taken_before_plain_tile_labels_is_told_the_one_key_to_set(
     brand = next(f for f in check_root(sample_project) if f["field"] == "brand")
     assert brand["code"] == "anonymous_not_sample_project"
     assert "label: plain under components.kpi_tiles" in brand["suggestion"]
+    assert brand["suggestion"].endswith("or remove access/anonymous.yml.")
     stack["brand"]["name"] = "Another product"
     path.write_text(yaml.safe_dump(stack))
     brand = next(f for f in check_root(sample_project) if f["field"] == "brand")

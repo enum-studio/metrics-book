@@ -371,6 +371,21 @@ it("keeps a heading's own height and gap, and gives the tiles the rest", async (
   }
 }, 90_000);
 
+/** Every opened breakdown stands at its full height: none is still unfolding. */
+const UNFOLDED = () => {
+  const open = [
+    ...document.querySelectorAll("[data-kpi-breakdown][data-open]"),
+  ];
+  return (
+    open.length > 0 &&
+    open.every(
+      (each) =>
+        each.getBoundingClientRect().height > 0 &&
+        !each.getAnimations().some((one) => one instanceof CSSTransition),
+    )
+  );
+};
+
 /** Per tile: where its figures, line and breakdown lie. */
 const UNFOLDED_TILES = () =>
   [...document.querySelectorAll(".mb-kpi")].map((tile) => {
@@ -397,7 +412,7 @@ it("pushes nothing to the foot of a tile whose breakdown is open", async () => {
       .locator("[data-kpi-breakdown][data-open] .kpi-parts")
       .first()
       .waitFor();
-    await page.waitForTimeout(600);
+    await page.waitForFunction(UNFOLDED);
     const tiles = await page.evaluate(UNFOLDED_TILES);
     await sheets(page, true);
     const plain = await page.evaluate(UNFOLDED_TILES);
@@ -721,7 +736,7 @@ it("keeps the line of a tile with no breakdown level with its unfolded neighbour
       .locator("[data-kpi-breakdown][data-open] .kpi-parts")
       .first()
       .waitFor();
-    await page.waitForTimeout(600);
+    await page.waitForFunction(UNFOLDED);
     const tiles = await page.evaluate(UNFOLDED_TILES);
     await sheets(page, true);
     const plain = await page.evaluate(UNFOLDED_TILES);

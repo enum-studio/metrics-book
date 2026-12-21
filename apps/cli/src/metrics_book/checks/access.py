@@ -51,7 +51,7 @@ from metrics_book.templates.evaluator_exceptions import (
 from metrics_book.templates.fills import FILLS, add_fills, render_fills
 from metrics_book.templates.library import Template, installed_templates
 from metrics_book.templates.lock import read_lock, sha256
-from metrics_book.templates.look import load_look
+from metrics_book.templates.look import TILE_LABEL_FIX, load_look
 from metrics_book.templates.policy_tags import TAGS, installed_tags
 from metrics_book.templates.shell import SHELL, installed_shell
 from metrics_book.templates.template_labels import (
@@ -408,9 +408,8 @@ def check_root(root: Path) -> list[dict[str, object]]:
                 "Anonymous projects require the default brand "
                 "or the installed sample template's exact look",
                 (
-                    "Set label: plain under components.kpi_tiles in the brand "
-                    "of stack.yml, or run mb brand reset, then "
-                    "mb templates look ecommerce."
+                    TILE_LABEL_FIX.format(template="ecommerce").removesuffix(".")
+                    + ", or remove access/anonymous.yml."
                     if any(look.differs_only_in_tile_label(stack) for look in looks)
                     else "Run mb brand reset, then mb templates look ecommerce "
                     "for the sample's look, or remove access/anonymous.yml."

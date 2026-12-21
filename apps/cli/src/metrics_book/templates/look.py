@@ -44,16 +44,23 @@ class Look:
 
     def differs_only_in_tile_label(self, stack: dict[str, object]) -> bool:
         """Whether a stack.yml wears this look except for the tile label style,
-        which is what a project that took the look before 0.5.27 has."""
+        which is what a project that took the look in 0.5.28 or before has."""
         brand = stack.get("brand")
         mine = self.brand.get("components")
         if not isinstance(brand, dict) or not isinstance(mine, dict):
             return False
         components = brand.get("components")
-        tiles = mine.get("kpi_tiles")
-        if not isinstance(components, dict) or not isinstance(tiles, dict):
+        if not isinstance(components, dict):
             return False
-        wanted = {**components, "kpi_tiles": tiles}
+        tiles, look_tiles = components.get("kpi_tiles"), mine.get("kpi_tiles")
+        if not isinstance(tiles, dict) or not isinstance(look_tiles, dict):
+            return False
+        if "label" not in look_tiles:
+            return False
+        # Only the label is swapped: a tile layout of the project's own is
+        # another difference, which this fix would not mend.
+        relabelled = {**tiles, "label": look_tiles["label"]}
+        wanted = {**components, "kpi_tiles": relabelled}
         return (
             not self.worn_by(stack)
             and stack.get("palette") == self.palette

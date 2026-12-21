@@ -1,9 +1,8 @@
 """The city each order ships to, drawn after the parcels so no other number moves."""
 
-import random
-
+from .history import stream
 from .orders import Order
-from .service import Fulfillment
+from .service import Fulfillment, by_day
 
 # Each country's cities: the centre's latitude and longitude, and the share of
 # the country's orders, before the slow cities take more of the late ones.
@@ -55,24 +54,24 @@ SLOW_CITY_WEIGHT = 4
 
 
 def destinations(
-    rng: random.Random,
-    orders: list[Order],
-    shipped: dict[Order, list[Fulfillment]],
+    seed: int, orders: list[Order], shipped: dict[Order, list[Fulfillment]]
 ) -> None:
     """A store order's city is its store's. Late orders lean to the slow cities."""
     late_orders = {
         order for order, parts in shipped.items() if any(p.late for p in parts)
     }
-    for order in orders:
-        cities = CITIES[order.country]
-        if order.location_id is not None:
-            order.city = STORE_CITIES[order.location_id]
-        else:
-            late = order in late_orders
-            weights = [
-                weight * (SLOW_CITY_WEIGHT if late and city in SLOW_CITIES else 1)
-                for city, (_, _, weight) in cities.items()
-            ]
-            order.city = rng.choices(list(cities), weights)[0]
-        latitude, longitude, _ = cities[order.city]
-        order.city_centre = latitude, longitude
+    for day, placed in by_day(orders).items():
+        rng = stream(seed, "cities", day)
+        for order in placed:
+            cities = CITIES[order.country]
+            if order.location_id is not None:
+                order.city = STORE_CITIES[order.location_id]
+            else:
+                late = order in late_orders
+                weights = [
+                    weight * (SLOW_CITY_WEIGHT if late and city in SLOW_CITIES else 1)
+                    for city, (_, _, weight) in cities.items()
+                ]
+                order.city = rng.choices(list(cities), weights)[0]
+            latitude, longitude, _ = cities[order.city]
+            order.city_centre = latitude, longitude

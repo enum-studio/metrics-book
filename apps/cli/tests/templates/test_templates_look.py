@@ -66,6 +66,23 @@ def test_a_look_taken_before_plain_tile_labels_is_told_the_one_key_to_set(
     assert "label: plain under components.kpi_tiles" in json.dumps(refused)
 
 
+@pytest.mark.parametrize("label", ["plain", "dotted"])
+def test_a_tile_layout_of_the_projects_own_is_no_old_label(
+    project: Path, label: str
+) -> None:
+    assert look(project)[0] == 0
+    stack = project / "stack.yml"
+    text = stack.read_text()
+    own = "layout: joined, change: inline, label: " + label
+    assert "layout: cards, change: inline, label: plain" in text
+    stack.write_text(text.replace("layout: cards, change: inline, label: plain", own))
+
+    code, refused = look(project)
+
+    assert code != 0 and refused["ok"] is False, refused
+    assert "label: plain" not in json.dumps(refused)
+
+
 @pytest.mark.parametrize("own", ["name", "palette", "logo", "file"])
 def test_a_brand_of_the_projects_own_is_never_replaced(project: Path, own: str) -> None:
     stack = project / "stack.yml"

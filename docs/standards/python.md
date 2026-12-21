@@ -140,7 +140,7 @@ except CronError as error:
   code. A wrong test is changed on purpose, with the reason in the commit.
 - While working, run the one test file you are touching
   (`uv run pytest apps/cli/tests/test_cli.py -q`), then `mb check --area` for
-  the areas you changed. The tiers are in the root `AGENTS.md`.
+  the areas you changed. The tiers are in the core's `docs/agents/checking.md`.
 
 ## Done
 

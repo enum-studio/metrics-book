@@ -2092,7 +2092,7 @@
           "minimum": 160,
           "maximum": 2000,
           "default": 320,
-          "description": "The drawing's height in pixels, on screen and in an export; on a page with layout: fill, only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
+          "description": "The drawing's height in pixels. On a screen 1024 px wide or more it is the least height: beside a taller block in the same row the drawing grows to the row's height. A narrower screen, a PDF and a print keep it as it is; on a page with layout: fill it counts only in an export. On a page whose title takes one line and that holds nothing else, 1008 fills one A4 page of the PDF.",
           "examples": [1008]
         },
         "period": {
