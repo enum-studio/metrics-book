@@ -310,29 +310,48 @@ def test_release_stops_at_the_first_failed_step(tmp_path, failure):
 class ChecksRunner:
     """Answers `git rev-parse` and `gh run list` the way release-checks would."""
 
-    def __init__(self, runs):
+    def __init__(self, runs, *, gh_output=None):
         self.runs, self.calls = runs, []
+        self.gh_output = json.dumps(runs) if gh_output is None else gh_output
 
     def __call__(self, argv, cwd, *, env=None, stream=False):
         self.calls.append(argv)
-        return "abc123\n" if argv[0] == "git" else json.dumps(self.runs)
+        return "abc123\n" if argv[0] == "git" else self.gh_output
 
 
-GREEN = dict(status="completed", conclusion="success", url="https://x/runs/1")
+GREEN = dict(
+    status="completed",
+    conclusion="success",
+    url="https://x/runs/2",
+    headSha="abc123",
+    createdAt="2026-12-21T10:00:00Z",
+)
+EARLIER = dict(GREEN, url="https://x/runs/1", createdAt="2026-12-21T09:00:00Z")
+LATER = dict(GREEN, url="https://x/runs/3", createdAt="2026-12-21T11:00:00Z")
 
 
 @pytest.mark.parametrize(
     "runs,green",
     [
         ([GREEN], True),
-        ([dict(GREEN, conclusion="failure"), GREEN], True),
+        # The newest run on the commit decides, whatever order gh lists them in.
+        ([GREEN, dict(EARLIER, conclusion="failure")], True),
+        ([dict(EARLIER, conclusion="failure"), GREEN], True),
+        ([dict(LATER, conclusion="failure"), GREEN], False),
+        ([GREEN, dict(LATER, conclusion="failure")], False),
+        ([GREEN, dict(LATER, status="in_progress", conclusion="")], False),
         ([], False),
         ([dict(GREEN, conclusion="failure")], False),
         ([dict(GREEN, status="in_progress", conclusion="")], False),
         ([dict(GREEN, conclusion="cancelled")], False),
+        ([dict(GREEN, conclusion="skipped")], False),
+        # A run of another commit never counts, even when gh lists it.
+        ([dict(GREEN, headSha="def456")], False),
     ],
 )
-def test_checks_run_needs_a_finished_green_run_of_this_commit(tmp_path, runs, green):
+def test_checks_run_needs_the_newest_run_of_this_commit_to_be_green(
+    tmp_path, runs, green
+):
     root, runner = checkout(tmp_path), ChecksRunner(runs)
     if green:
         result = release.checks_run(root, "1.2.3", run=runner)
@@ -341,10 +360,40 @@ def test_checks_run_needs_a_finished_green_run_of_this_commit(tmp_path, runs, gr
         with pytest.raises(release.RefusedError) as error:
             release.checks_run(root, "1.2.3", run=runner)
         assert error.value.result["code"] == release.CHECKS_NOT_GREEN
-        assert error.value.result["value"] == dict(commit="abc123", runs=runs)
+        assert error.value.result["value"]["commit"] == "abc123"
+        assert all(
+            r["headSha"] == "abc123" for r in error.value.result["value"]["runs"]
+        )
     gh = next(call for call in runner.calls if call[0] == "gh")
     assert gh[gh.index("--commit") + 1] == "abc123"
     assert gh[gh.index("--workflow") + 1] == "release-checks.yml"
+    # The repository is named, so GH_REPO in the environment cannot swap it.
+    assert gh[gh.index("--repo") + 1] == "enum-studio/metrics-book"
+    assert "headSha" in gh[gh.index("--json") + 1]
+
+
+@pytest.mark.parametrize("answer", ["not json", "{}", '[{"status": "completed"}]'])
+def test_checks_run_refuses_an_answer_it_cannot_read_without_a_traceback(
+    tmp_path, answer
+):
+    root = checkout(tmp_path)
+    runner = ChecksRunner([], gh_output=answer)
+    with pytest.raises(release.RefusedError) as error:
+        release.checks_run(root, "1.2.3", run=runner)
+    assert error.value.result["code"] == release.CHECKS_NOT_GREEN
+    assert "reason" in error.value.result["value"]
+
+
+def test_checks_run_reports_a_gh_failure_as_a_refusal(tmp_path, capsys):
+    root = checkout(tmp_path)
+
+    def failing(argv, cwd, *, env=None, stream=False):
+        if argv[0] == "git":
+            return "abc123\n"
+        raise subprocess.CalledProcessError(1, argv)
+
+    assert release.main(["checks-run", "1.2.3"], root=root, run=failing) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
 
 
 def test_checks_run_is_a_command_and_refuses_a_bad_version(tmp_path, capsys):
