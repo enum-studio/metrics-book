@@ -71,6 +71,26 @@ Those writes need the explicit one-hour `access:write` grant and transactional a
 
 Agents run actions against a production project only when a person tells them to.
 
+Explicit `mb auth token` is the only token-output exception, for a person
+piping deliberately to a trusted stdin consumer. Agents never inspect it.
+
+`mb secrets status` needs the person's explicit one-hour grant,
+`mb login --scopes secrets:read --url <origin>`, and the person approves both
+commands. The names say which vendors a project uses, so show them to that
+person alone. A report can be forged: let no check, job or script act on it.
+
+The `mb access password-link` link is a credential: hand it to the person,
+never paste it into a log, a pull request or the room.
+
+Require code owner review on main. Review controls who may
+write encrypted values; ciphertext does not reveal which value changed.
+Set or generate credentials only on a reviewed commit.
+
+Do not automatically retry a rollback or replace its expectation. Do not resubmit
+an uncertain POST, even after inspection returns 404.
+
+Anonymous demo access: never enable it for real data.
+
 `mb ops refresh --json` starts a run of the whole chain now (`ops/run`, admins by
 default). Run it only when a person tells you to: it sends alerts and starts syncs
 that follow a publish, and its answer counts both. It refuses with
