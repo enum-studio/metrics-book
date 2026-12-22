@@ -110,6 +110,7 @@ import {
   columnsOf,
   partFilters,
   partsFailure,
+  maskedColumns,
   tableBreakdownQuery,
   tableCsv,
   tableQuery,
@@ -1725,13 +1726,24 @@ function SplitTable({
               ),
             ),
             // Columns whose values came masked: named, never the mask.
-            masked: (answer.data.masked ?? []).flatMap((name) => {
-              const index = declared.findIndex((each) => each.name === name);
-              const column = declared[index];
-              return column === undefined || away.has(name)
-                ? []
-                : [{ name, heading: heading(column, index) }];
-            }),
+            // A masked label reaches the drawing as hashes, and so do masked
+            // fields of the open rows' parts: all are named.
+            masked: maskedColumns(
+              [
+                ...(answer.data.masked ?? []),
+                ...(parts === undefined || readParts === undefined
+                  ? []
+                  : readParts.masked),
+              ],
+              {
+                declared,
+                away,
+                label: shownLabel,
+                by: breakdown?.by,
+                headingOf: heading,
+                partWords,
+              },
+            ),
             // Each row's change on the comparison, worked out as the change
             // column shows it, so a drawing never judges a cell by itself.
             changes: byRecord.map((row) =>
