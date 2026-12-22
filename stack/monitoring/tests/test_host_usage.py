@@ -62,6 +62,7 @@ def test_host_usage(
         assert usage.read_text() == (
             'metrics_book_container_cpu_percent{service="api"} 125.50\n'
             'metrics_book_container_memory_bytes{service="api"} 13107200\n'
+            'metrics_book_container_memory_limit_bytes{service="api"} 1073741824\n'
         )
     else:
         assert usage.read_text() == ""
@@ -148,6 +149,9 @@ def test_a_service_with_several_containers_is_reported_once_from_all_of_them(
         'metrics_book_container_cpu_percent{service="api"} 1.00',
         'metrics_book_container_memory_bytes{service="anfra"} 1612185600',
         'metrics_book_container_memory_bytes{service="api"} 12582912',
+        # Three anfra processes of 2 GiB each: the service's limit is their sum.
+        'metrics_book_container_memory_limit_bytes{service="anfra"} 6442450944',
+        'metrics_book_container_memory_limit_bytes{service="api"} 1073741824',
     ]
     # One series each: node_exporter refuses a textfile that repeats one.
     names = [line.rsplit(" ", 1)[0] for line in [*host_samples, *usage]]

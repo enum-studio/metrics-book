@@ -8,6 +8,7 @@ import contextlib
 import errno
 import os
 import platform
+import re
 import signal
 import stat
 import sys
@@ -18,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
-from metrics_book import __version__
+from metrics_book import __version__, sizing
 from metrics_book.assets import ASSETS
 from metrics_book.dev import DevError
 from metrics_book.dev.process import Executor
@@ -111,13 +112,21 @@ def _replace(shipped: str, replacements: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_service(shipped: str, project: str, textfiles: Path) -> str:
+def render_service(
+    shipped: str, project: str, textfiles: Path, sized_file: Path | None = None
+) -> str:
     old, new = "/opt/metrics-book/stack/monitoring", "/opt/metrics-book/host-metrics"
     start = "ExecStart=/usr/bin/python3 -I -S"
     environment = "Environment=NODE_TEXTFILE_DIRECTORY"
+    pattern = "LoadCredential=kernel.core_pattern:/proc/sys/kernel/core_pattern"
+    # systemd reads the sized file as root before the sandbox starts; the
+    # collector reads only its header lines, to report what the stack was
+    # sized from beside the host it runs on.
+    sized = {pattern: f"{pattern}\nLoadCredential=sizing.env:{sized_file}"}
     return _replace(
         shipped,
         {
+            **(sized if sized_file is not None else {}),
             f"WorkingDirectory={old}": f"WorkingDirectory={new}",
             f"{environment}=./textfiles": f"{environment}={textfiles}",
             f"{start} {old}/host_metrics.py --project metrics_book": (
@@ -168,6 +177,44 @@ def _textfiles(paths: HostPaths, project: str, textfiles: Path) -> None:
             value=str(textfiles),
             suggestion=f"Use --textfiles {fixed}",
         )
+
+
+SIZED_FILE = re.compile(r"/[A-Za-z0-9._/-]{1,250}\.sizing\.env")
+
+
+def _sized_file(sized_file: Path, *, dry_run: bool) -> None:
+    """The sized file systemd hands the collector: an absolute path of plain
+    characters, written by mb sizing apply, owned by root and writable by no
+    one else, so no other user decides what the collector reads."""
+    text = str(sized_file)
+    refusal = refuse(
+        codes.HOST_METRICS_PATH_INVALID,
+        "The sized file is an absolute path ending in .sizing.env, of letters, "
+        "digits, dots, dashes and slashes, written by mb sizing apply, owned by "
+        "root and writable by root alone",
+        field="--sized-file",
+        value=text,
+        suggestion=(
+            "Run mb sizing apply --to /etc/metrics-book/<project>.sizing.env as "
+            "root, then pass that path"
+        ),
+    )
+    if not SIZED_FILE.fullmatch(text) or ".." in sized_file.parts:
+        raise refusal
+    if dry_run:
+        return
+    try:
+        status = sized_file.lstat()
+        own = sizing.read_sized_file(sized_file) is not None
+    except (OSError, sizing.SizingError):
+        raise refusal from None
+    if (
+        not own
+        or not stat.S_ISREG(status.st_mode)
+        or status.st_uid != 0
+        or status.st_mode & 0o022
+    ):
+        raise refusal
 
 
 def _host(euid: Callable[[], int], system: Callable[[], str], run_as_root: str) -> None:
@@ -696,9 +743,12 @@ def install(
     euid: Callable[[], int] = os.geteuid,
     system: Callable[[], str] = platform.system,
     dry_run: bool = False,
+    sized_file: Path | None = None,
 ) -> InstallOutcome:
     _project(project)
     _textfiles(paths, project, textfiles)
+    if sized_file is not None:
+        _sized_file(sized_file, dry_run=dry_run)
     if not dry_run:
         _host(
             euid,
@@ -712,7 +762,7 @@ def install(
         for name in _collector_names()
     }
     files[_relative(paths, service)] = render_service(
-        (SOURCE / "host_metrics.service").read_text(), project, textfiles
+        (SOURCE / "host_metrics.service").read_text(), project, textfiles, sized_file
     ).encode()
     files[_relative(paths, timer)] = render_timer(
         (SOURCE / "host_metrics.timer").read_text(), project

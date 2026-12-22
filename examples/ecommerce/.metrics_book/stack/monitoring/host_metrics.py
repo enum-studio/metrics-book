@@ -24,6 +24,14 @@ MAX_ITEMS = 4096
 MAX_OUTPUT = 1024 * 1024
 STATS_FORMAT = "{{.ID}} {{.CPUPerc}} {{.MemUsage}}"
 PROC_SYS = Path("/proc/sys")
+CGROUP = Path("/sys/fs/cgroup")
+UNITS = ("B", "KiB", "MiB", "GiB", "TiB", "PiB")
+# mb sizing apply's own first line, and the line that says what it sized from.
+SIZED_HEADER = "# Written by mb sizing apply.\n"
+SIZED_FROM = re.compile(
+    r"^# Sized from ([0-9]{1,9}) MiB and ([0-9]{1,5}) CPUs \(docker info\) ",
+    re.MULTILINE,
+)
 
 
 class InventoryError(Exception):
@@ -77,6 +85,59 @@ def crash_dump_samples(sysctl: Path) -> list[str]:
         f"metrics_book_host_suid_dumpable {dumpable}",
         f"metrics_book_host_core_handler {int(handler)}",
     ]
+
+
+def host_samples(sized: Path | None) -> list[str]:
+    """The host's memory and CPUs, and what mb sizing apply sized the stack
+    from, so an alert and mb verify can say when the two no longer match.
+
+    The memory is the kernel's total (sysinfo), the figure docker info reports
+    as MemTotal; the CPUs are the online ones, docker info's NCPU. The sized
+    file arrives as a systemd credential when the unit names one. Only its
+    first line and its "Sized from" line are read, and only a file sized from
+    docker info: one sized by hand for another host says nothing about this one.
+    """
+    samples = [
+        "metrics_book_host_memory_bytes "
+        f"{os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')}",
+        f"metrics_book_host_cpus {os.cpu_count()}",
+    ]
+    if sized is None:
+        credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+        sized = Path(credentials) / "sizing.env" if credentials else None
+    if sized is None or not sized.is_file():
+        return samples
+    with sized.open() as file:
+        text = file.read(4096)
+    if not text.startswith(SIZED_HEADER):
+        raise InventoryError("The sized file was not written by mb sizing apply")
+    found = SIZED_FROM.search(text)
+    if found is not None:
+        samples += [
+            f"metrics_book_host_sized_from_memory_bytes {int(found[1]) * 2**20}",
+            f"metrics_book_host_sized_from_cpus {int(found[2])}",
+        ]
+    return samples
+
+
+def oom_kills(cgroup: Path, container: str) -> int | None:
+    """How many processes the kernel killed for memory in this container's
+    cgroup, from memory.events, or None when it cannot be read: an unknown
+    count never becomes a healthy zero."""
+    for path in (
+        cgroup / "system.slice" / f"docker-{container}.scope" / "memory.events",
+        cgroup / "docker" / container / "memory.events",
+    ):
+        try:
+            with path.open() as file:
+                text = file.read(4096)
+        except OSError:
+            continue
+        found = re.search(r"^oom_kill ([0-9]{1,16})$", text, re.MULTILINE)
+        if found is None:
+            raise InventoryError("The kernel returned invalid memory events")
+        return int(found[1])
+    return None
 
 
 def docker(argv: list[str]) -> str:
@@ -153,6 +214,8 @@ def collect(
     *,
     now: int | None = None,
     sysctl: Path | None = None,
+    cgroup: Path = CGROUP,
+    sized: Path | None = None,
 ) -> bool:
     status = directory / "metrics_book_host_status.prom"
     atomic_write(status, "metrics_book_host_inventory_failed 1\n")
@@ -263,6 +326,7 @@ def collect(
             )
         cpu_used: dict[str, Decimal] = {}
         memory_used: dict[str, int] = {}
+        memory_limit: dict[str, int] = {}
         # One stats call per batch, not per container: each call samples for a
         # second or more, and the total stays inside the deadline.
         for row in inspect_batches(
@@ -272,18 +336,29 @@ def collect(
             sample = re.fullmatch(
                 r"([0-9a-f]{64}) ([0-9]{1,6}(?:\.[0-9]{1,6})?)% "
                 r"([0-9]{1,16}(?:\.[0-9]{1,6})?)(B|KiB|MiB|GiB|TiB|PiB) / "
-                r"[0-9]+(?:\.[0-9]+)?(?:B|KiB|MiB|GiB|TiB|PiB)",
+                r"([0-9]{1,16}(?:\.[0-9]{1,6})?)(B|KiB|MiB|GiB|TiB|PiB)",
                 " ".join(row),
             )
             if sample is None:
                 raise InventoryError("Docker returned invalid utilization")
             service = service_of[sample[1]]
-            memory = int(
-                Decimal(sample[3])
-                * 1024 ** ("B", "KiB", "MiB", "GiB", "TiB", "PiB").index(sample[4])
-            )
+            memory = int(Decimal(sample[3]) * 1024 ** UNITS.index(sample[4]))
+            # The limit docker stats reports: the container's memory limit, or
+            # the host's memory when it has none. Summed like the use, so a
+            # service's share of its limit holds for several containers.
+            limit = int(Decimal(sample[5]) * 1024 ** UNITS.index(sample[6]))
             cpu_used[service] = cpu_used.get(service, Decimal()) + Decimal(sample[2])
             memory_used[service] = memory_used.get(service, 0) + memory
+            memory_limit[service] = memory_limit.get(service, 0) + limit
+        # A service's count is reported only when every one of its containers'
+        # cgroups could be read.
+        killed: dict[str, int | None] = {}
+        for container, service in sorted(service_of.items()):
+            count = oom_kills(cgroup, container)
+            before = killed.get(service, 0)
+            killed[service] = (
+                None if count is None or before is None else before + count
+            )
         utilization = [
             line
             for service, percent in cpu_used.items()
@@ -291,9 +366,16 @@ def collect(
                 f'metrics_book_container_cpu_percent{{service="{service}"}} {percent}',
                 "metrics_book_container_memory_bytes"
                 f'{{service="{service}"}} {memory_used[service]}',
+                "metrics_book_container_memory_limit_bytes"
+                f'{{service="{service}"}} {memory_limit[service]}',
             )
+        ] + [
+            f'metrics_book_container_oom_kills{{service="{service}"}} {count}'
+            for service, count in killed.items()
+            if count is not None
         ]
         samples.extend(crash_dump_samples(sysctl or PROC_SYS))
+        samples.extend(host_samples(sized))
         samples.extend(
             [
                 f"metrics_book_images_logical_bytes {total}",
