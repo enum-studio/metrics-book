@@ -15,6 +15,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A block's picture is no longer cut off at the bottom when it is nearly as tall as the renderer's window, about 730 to 800 px on a phone.
+- A list of metrics in a PDF, a PowerPoint or a picture says how much of it is shown, such as 3 of 13 metrics. It no longer draws a "Show all" button nobody can press.
 
 ## 0.5.34 (2026-12-22)
 
