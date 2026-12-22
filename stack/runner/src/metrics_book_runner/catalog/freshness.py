@@ -1,5 +1,6 @@
 """Load and transform evidence for the generation behind a catalog graph."""
 
+import sys
 from datetime import UTC, datetime
 
 from metrics_book_runner.catalog.graph import Graph
@@ -54,17 +55,21 @@ group by 1
 def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str]]:
     """Find timestamps that can be traced to the current served publication,
     whichever commit built it: a deploy's own catalog job runs before any chain
-    at its commit, and changes neither what is served nor when it was loaded."""
+    at its commit, and changes neither what is served nor when it was loaded.
+
+    A read that finds none leaves every input without a load date, which each
+    page then warns of, so the run's log says why."""
     if not any(node.kind == "dbt_model" for node in graph.nodes.values()):
         return {}
     try:
         publication = context.warehouse.current_run()
         history = replay_publications(context.connection) if publication else []
-    except (WarehouseError, OSError, TimeoutError):
+    except (WarehouseError, OSError, TimeoutError) as error:
+        return _unread(f"the served run could not be read ({type(error).__name__})")
+    if publication is None or (history and history[0].empty):
         return {}
-    if not history or history[0].run_id != publication or history[0].empty:
-        return {}
-    assert publication is not None
+    if not history or history[0].run_id != publication:
+        return _unread("the warehouse serves a run the publish history does not end in")
     boundary = context.connection.execute(
         "select s.started_at from run_step s join run r on r.id=s.run_id "
         "where s.run_id=%s and r.trigger<>'bench' "
@@ -73,12 +78,18 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
         (publication, BUILD_STEP),
     ).fetchone()
     if boundary is None:
-        return {}
+        return _unread("the served run has no passed build on record")
     started_at = boundary[0]
     return {
         **_transforms(context.connection, [run.run_id for run in history], graph),
         **_ingestions(context.connection, publication, started_at, graph),
     }
+
+
+def _unread(reason: str) -> dict[str, dict[str, str]]:
+    # Fixed text only: a warehouse's own message can hold a path or a login.
+    print(f"mbr: catalog.freshness_unread: {reason}", file=sys.stderr)
+    return {}
 
 
 def _transforms(

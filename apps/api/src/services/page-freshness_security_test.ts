@@ -229,6 +229,37 @@ it("keeps the warning while a newer publish has no catalog job yet", async () =>
   ]);
 });
 
+it("keeps the last recorded dates when a rebuild fails or stops halfway", async () => {
+  await publish(hours(INPUT_BEHIND_HOURS + 1));
+  const { pageService } = services();
+  const viewer = caller(["viewer"]);
+  const before = (await pageService.getPage(viewer, "fresh")).data_freshness;
+  expect(before?.inputs[0]?.behind).toBe(true);
+  // One loaded and failed its build, one failed as it published, and one was
+  // stopped with nothing after its load on record.
+  for (const [status, ...steps] of [
+    ["failed", ["dbt build", "dbt_build", "failed"]],
+    ["failed", ["publish", "publish", "failed"]],
+    ["running"],
+  ] as const) {
+    const { rows } = await fixture.db.query<{ id: string }>(
+      "insert into run (job, trigger, git_sha, status) values ('chain', 'manual', $1, $2) returning id",
+      [fixture.gitSha, status],
+    );
+    for (const [name, kind, outcome] of [
+      ["shop", "dlt_pipeline", "passed"],
+      ...steps,
+    ])
+      await fixture.db.query(
+        "insert into run_step (run_id, name, kind, started_at, wall_ms, status, detail) values ($1::uuid,$2,$3,'2096-01-02T00:00:00Z',1,$4,jsonb_build_object('run_id',$1::uuid))",
+        [rows[0]?.id, name, kind, outcome],
+      );
+    expect((await pageService.getPage(viewer, "fresh")).data_freshness).toEqual(
+      before,
+    );
+  }
+});
+
 it("warns with no load record, never with a newer build's dates, after a rollback", async () => {
   const older = await fixture.db.query<{ id: string }>(
     "insert into run (job, trigger, git_sha, status) values ('chain', 'manual', $1, 'passed') returning id",

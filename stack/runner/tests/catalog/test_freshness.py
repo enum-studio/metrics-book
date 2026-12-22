@@ -8,6 +8,7 @@ from metrics_book_runner.catalog.freshness import read_freshness
 from metrics_book_runner.catalog.graph import Graph, Node
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.records import insert_step, start_run
+from metrics_book_runner.warehouses import WarehouseError
 
 
 def test_freshness_uses_the_served_build_and_its_last_verified_inputs(
@@ -199,6 +200,52 @@ def test_a_deploys_own_catalog_job_keeps_the_load_times(
 
     monkeypatch.setattr(context, "git_sha", "f" * 40)
     assert read_freshness(context, graph) == expected
+
+    # A chain that brought new rows and then stopped in its build serves
+    # nothing, so its load is not what a page shows.
+    stopped = start_run(
+        connection, job="chain", trigger="schedule", git_sha=context.git_sha
+    )
+    for name, kind, status, detail in (
+        ("shop", "dlt_pipeline", "passed", None),
+        ("shop.orders", "dlt_resource", "passed", {"tables": {"orders": 40}}),
+        (model, "dbt_model", "passed", None),
+        ("dbt build", "dbt_build", "failed", None),
+    ):
+        insert_step(
+            connection,
+            run_id=stopped,
+            name=name,
+            kind=kind,
+            started_at=datetime(2026, 12, 23, 1, tzinfo=UTC),
+            wall_ms=1000,
+            status=status,
+            detail=detail,
+        )
+    assert read_freshness(context, graph) == expected
+
+
+def test_a_failed_freshness_read_says_so_in_the_log(
+    context: JobContext,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    graph = Graph([Node("dbt_model:orders", "dbt_model", "mart", "orders")])
+
+    def unreadable(warehouse: object) -> str:
+        raise WarehouseError("marker at /srv/private: login refused")
+
+    monkeypatch.setattr(type(context.warehouse), "current_run", unreadable)
+    assert read_freshness(context, graph) == {}
+    said = capsys.readouterr().err
+    assert "mbr: catalog.freshness_unread: " in said
+    assert "WarehouseError" in said
+    assert "private" not in said
+
+    # Nothing published yet is no failure, and says nothing.
+    monkeypatch.setattr(type(context.warehouse), "current_run", lambda warehouse: None)
+    assert read_freshness(context, graph) == {}
+    assert capsys.readouterr().err == ""
 
 
 def test_a_model_a_partial_build_skipped_keeps_the_time_it_was_last_built(
