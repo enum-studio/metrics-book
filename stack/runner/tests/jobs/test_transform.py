@@ -300,6 +300,17 @@ def test_a_benchmark_refuses_a_state_selector() -> None:
     assert transform.find_baseline(context, {"select": "fct_orders+"}) is None
 
 
+def test_a_refusal_with_a_long_list_names_the_selector_that_holds_all_of_it() -> None:
+    views = [f"model.runner_fixture.stg_{n:02}" for n in range(11)]
+
+    def advice(names: list[str]) -> str:
+        refused = transform.skipped_views({"select": "fct_people"}, names, None)
+        return refused.refusals[0].suggestion or ""
+
+    assert advice(views[:10]).endswith(" stg_08 stg_09.")
+    assert advice(views).endswith("add to select: state:modified+.")
+
+
 @pytest.mark.parametrize("job_project", ["postgres"], indirect=True)
 def test_a_warehouse_that_takes_no_partial_build_saves_nothing_to_compare_with(
     runs: Runs,
