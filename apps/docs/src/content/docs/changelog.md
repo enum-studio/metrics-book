@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+
+- `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
 
 ## 0.5.34 (2026-12-22)
 
@@ -44,7 +46,6 @@ reach, sub pages that start folded in the sidebar, and guides that export with t
 - A guide's PDF no longer shows a folded "On this page" box, which nobody can open in a file ([#1003](https://github.com/enum-studio/metrics-book/pull/1003)).
 - A guide whose `areas` or `metrics` list reads a dataset no other block of the Page reads exports to PDF and PowerPoint. The export failed. One is refused with `metric_values.not_offered` where the list holds metrics of one dataset with different dates in `semantic/metric_values.yml` ([#1001](https://github.com/enum-studio/metrics-book/pull/1001)).
 - A `bridge` or `drivers` on a Page narrowed by a filter, or on an entity's Page, says "Page filters not applied" beside its period, on screen as in a file. It reads the whole metric, which nothing said ([#1001](https://github.com/enum-studio/metrics-book/pull/1001)).
-- `mb dev clean` brings the build cache of a Docker daemon that serves only tests down to its cap. Over the cap it removes images that `mb build` and `mb dev up` made and no container uses, then the longest unused cache, and measures after each step. `build_cache_left` in the JSON says what holds a cache that is still over its cap ([#1004](https://github.com/enum-studio/metrics-book/pull/1004)).
 
 ## 0.5.33 (2026-12-22)
 
