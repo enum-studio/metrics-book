@@ -1987,7 +1987,7 @@ class DuckdbWarehouse(PruningWarehouse):
             context,
             threads=self.threads,
             memory_limit=str(self.dbt_memory_limit()),
-            build_bytes=self._build_bytes() if self.raw_lake.exists() else 0,
+            build_bytes=self._build_bytes,
         )
         if not copied:
             self._settle_raw_lake()
@@ -3113,7 +3113,14 @@ class DuckdbWarehouse(PruningWarehouse):
                     and error.field
                     and error.suggestion
                 ):
-                    raise WarehouseError(
+                    # An unknown outcome stays one: it keeps its intent pending
+                    # (jobs/publish.abandon_unless_switched).
+                    kind = (
+                        type(error)
+                        if isinstance(error, SwitchOutcomeUnknownError)
+                        else WarehouseError
+                    )
+                    raise kind(
                         f"{error}: {error.field}; {error.suggestion}",
                         field=error.field,
                         value=error.value,

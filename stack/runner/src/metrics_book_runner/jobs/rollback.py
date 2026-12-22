@@ -110,9 +110,10 @@ def run(context: JobContext) -> None:
         try:
             served = context.warehouse.rollback(expected=(current, target))
         except WarehouseRefusal as error:
-            abandon_unless_switched(context, target, started_at, actual, error)
             # The warehouse refused before switching: say why, never that the
-            # switch may have landed.
+            # switch may have landed, also when the lock is lost below.
+            if abandon_unless_switched(context, target, started_at, actual, error):
+                switch_started = False
             if error.code not in {EXPORT_UNSEALED_GENERATION, ROLLBACK_BEFORE_UPGRADE}:
                 raise
             record_result(
