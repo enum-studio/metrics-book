@@ -660,6 +660,77 @@ it("serves inferred edge and figure names only when the reader may see their wor
   }
 });
 
+it("names a hidden metric's figures by its short name as a listed one's, and a restricted hidden one not at all", async () => {
+  // AML's `hidden` keeps a metric out of the catalog's lists, not off a page:
+  // it is a display flag, never an access rule.
+  const shown = { dataset: SALES, metric: "total_net_sales_excl_vat" };
+  const restricted = {
+    dataset: PROFIT,
+    metric: "total_cost_of_goods_sold_excl_vat",
+  };
+  for (const [id, short] of [
+    [ROOT, "Takings"],
+    [HIDDEN, "Goods cost"],
+  ] as const)
+    await fixture.db.query(
+      `update catalog_node set attrs = attrs || jsonb_build_object('short_name', $1::text, 'hidden', true) where id = $2`,
+      [short, `metric:${id}`],
+    );
+  const { catalog } = governed();
+  const [guide] = pages.pages;
+  if (!guide) throw new Error("Missing guide fixture");
+  const dashboard: PageCatalog["pages"][number] = {
+    ...guide,
+    sections: [
+      {
+        blocks: [
+          { kpi_tiles: { metrics: [shown] } },
+          { kpi_tiles: { metrics: [restricted] } },
+          { table: { columns: [shown] } },
+        ],
+      },
+    ],
+  };
+  const service = createPageService({
+    pool: { ...fixture.pool, query: api.query.bind(api) } as PageDeps["pool"],
+    pages: {
+      ...pages,
+      pages: [dashboard],
+      figure_name_metrics: { [dashboard.path]: [ROOT, HIDDEN] },
+    },
+    authorizer: cerbos,
+    catalog: datasets,
+    catalogService: catalog,
+    audit,
+  });
+  const admin = await service.getPage(
+    person(["admin"], "explain-security-"),
+    dashboard.path,
+    undefined,
+    "plan",
+  );
+  expect(admin.sections[0]?.blocks).toEqual([
+    { kpi_tiles: { metrics: [{ ...shown, label: "Takings" }] } },
+    { kpi_tiles: { metrics: [{ ...restricted, label: "Goods cost" }] } },
+    { table: { columns: [{ ...shown, label: "Takings" }] } },
+  ]);
+  // The viewer may not see the profit dataset: its hidden metric stays as
+  // plain as before, with nothing that says what it is called.
+  const viewer = person(["viewer"], "explain-security-");
+  const page = await service.getPage(viewer, dashboard.path, undefined, "plan");
+  const blocks = page.sections[0]?.blocks;
+  expect(blocks).toContainEqual({
+    kpi_tiles: { metrics: [{ ...shown, label: "Takings" }] },
+  });
+  expect(blocks).toContainEqual({
+    table: { columns: [{ ...shown, label: "Takings" }] },
+  });
+  expect(JSON.stringify(page)).not.toContain("Goods cost");
+  const [listed] = await service.linkPages(viewer);
+  expect(listed?.sections).toEqual(page.sections);
+  expect(JSON.stringify(listed)).not.toContain("Goods cost");
+});
+
 it("ranks and resolves only aliases the reader may see, including compiled short names", async () => {
   const key = "restricted_cost";
   const short = `Lark ${key}`;

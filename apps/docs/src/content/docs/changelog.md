@@ -12,6 +12,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
 - A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
 
+**Fixed**
+
+- A page shows a hidden metric's short name on its tiles, charts and table headings, with the full name on hover, as it does for a listed metric. A metric the reader may not see stays as plain as before ([#905](https://github.com/enum-studio/metrics-book/issues/905))
+
 ## 0.5.31 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.31`.
