@@ -18,6 +18,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Fixed**
 
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
 - The raw lake's load sets dlt's JSON library to simplejson before it imports dlt, as every other module of the core does. 0.5.31 imported dlt there first. The JSON guard was already loaded through another import, so dlt still used simplejson, but the security test that requires the order failed.
 
 ## 0.5.31 (2026-12-22)

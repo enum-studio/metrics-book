@@ -1077,6 +1077,14 @@ def font_refused(path: str, response: Any) -> bool:
     return kind.strip().lower() != FONT_TYPES[path.rsplit(".", 1)[-1]]
 
 
+def wait_for_fonts(page: Page, timeout: float) -> None:
+    """Waits until the page's fonts have loaded. The predicate is a function,
+    which Playwright calls as one. A string predicate it runs through eval in
+    the page, and while a font still loads it polls, so a page whose policy
+    allows no script, the sign-in page among them, refuses it (#320)."""
+    page.wait_for_function("() => document.fonts.status === 'loaded'", timeout=timeout)
+
+
 # The kit specimen's pages (jobs/kit_preview): the kit sheet and the sign-in.
 SPECIMEN_KINDS = frozenset({"kit", "sign_in"})
 # The pages opened at PUBLIC_BASE_URL, the origin their content policies name:
@@ -2003,9 +2011,7 @@ def render_page(
                 # The api's page runs no script; it is drawn once it and its
                 # fonts have loaded.
                 page.wait_for_load_state("load", timeout=remaining(60000))
-                page.wait_for_function(
-                    "document.fonts.status === 'loaded'", timeout=remaining(30000)
-                )
+                wait_for_fonts(page, remaining(30000))
             else:
                 drawn = kind in {"page", "kit"}
                 marker = (
