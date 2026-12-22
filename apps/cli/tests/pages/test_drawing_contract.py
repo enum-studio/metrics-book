@@ -78,8 +78,9 @@ def test_a_table_lists_what_its_drawing_reads() -> None:
     offered = between(bridge, "context.window.mb = Object.freeze({", "})")
     calls = set(re.findall(r"(?:^|, )(\w+)(?=,|$| )", offered)) - {"actions"}
     listed = {re.split(r"[.(]", call)[1] for call in drawing["frame_calls"]}
-    assert listed == calls | {"valueName"}
-    assert "valueName" in web("apps/web/src/reports/value-names.ts")
+    named = {"valueName", "valueOrder", "valueTone"}
+    assert listed == calls | named
+    assert all(call in web("apps/web/src/reports/value-names.ts") for call in named)
 
 
 def test_a_block_without_draw_lists_no_drawing() -> None:
