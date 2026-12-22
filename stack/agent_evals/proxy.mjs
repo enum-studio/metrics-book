@@ -23,7 +23,9 @@ const MAX_OUTPUT_TOKENS = 128_000;
 // Admission reserves this for every open request, so a run ends below cap + this.
 const MAX_REQUEST_TOKENS =
   (anthropic ? 1_000_000 : 1_050_000) + MAX_OUTPUT_TOKENS;
-// Exactly what the pinned Claude Code sends; a beta can turn on billed features.
+// What the pinned Claude Code sends on every turn; a beta can turn on billed features.
+// It adds fallback-credit-2026-06-01 to the retry after a safety refusal and to
+// its own compaction request. That one stays refused (docs/security/threat_model.md).
 const BETAS = new Set([
   "claude-code-20250219",
   "context-management-2025-06-27",

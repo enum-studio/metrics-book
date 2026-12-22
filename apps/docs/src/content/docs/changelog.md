@@ -22,6 +22,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens.
 - With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation.
 - Switching team in the sidebar opens that team's pages. The page you are reading stays open when it belongs to the team, is for every team or is a Metrics Book page. Otherwise the team's home opens, or its first page when it has no home. All teams keeps the open page, and Back returns to the page before.
+- `mb agents eval --agent claude` runs Claude Opus 5.6 through Claude Code 2.1.354, the first release with that default. It ran Claude Opus 5.5 through 2.1.312, so earlier pass rates and costs are of the other model. The model needs 30-day data retention: a key under zero data retention gets a 400 error, unless Anthropic has cleared its organization or its workspace keeps data for 30 days.
 
 **Fixed**
 
