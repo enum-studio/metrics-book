@@ -29,7 +29,12 @@ const lookups = (more: Partial<UnappliedLookups> = {}): UnappliedLookups => ({
       metrics
         .filter((metric) => metric === partners.metric)
         .flatMap((metric) =>
-          fields.map((field) => ({ metric, field, named: true })),
+          fields.map((field) => ({
+            metric,
+            field,
+            named: true,
+            hidden: false,
+          })),
         ),
     ),
   ...more,
@@ -157,6 +162,38 @@ describe("unappliedFigures", () => {
     expect(asked).toEqual([orders.metric, orders.metric]);
   });
 
+  it("leaves out a hidden metric only where a script lists it", async () => {
+    const found = await unappliedFigures(
+      page([
+        { custom: { metrics: [partners, orders] } },
+        { kpi_tiles: { metrics: [partners] } },
+        { table: { rows: MARKET, columns: [partners], draw: "bars" } },
+      ]),
+      lookups({
+        missed: (_dataset, metrics, fields) =>
+          Promise.resolve(
+            metrics.flatMap((metric) =>
+              fields.map((field) => ({
+                metric,
+                field,
+                named: true,
+                hidden: metric === partners.metric,
+              })),
+            ),
+          ),
+      }),
+    );
+    expect(
+      found
+        .filter(({ kind }) => kind === "filter")
+        .map(({ block, metric }) => [block, metric]),
+    ).toEqual([
+      ["0.0", orders.metric],
+      ["0.1", partners.metric],
+      ["0.2", partners.metric],
+    ]);
+  });
+
   it("says once that something is missed where the reader sees its fields masked", async () => {
     const found = await unappliedFigures(
       page([{ table: { rows: MARKET, columns: [partners], period: false } }], {
@@ -170,7 +207,12 @@ describe("unappliedFigures", () => {
         missed: (_dataset, metrics, fields) =>
           Promise.resolve(
             metrics.flatMap((metric) =>
-              fields.map((field) => ({ metric, field, named: false })),
+              fields.map((field) => ({
+                metric,
+                field,
+                named: false,
+                hidden: false,
+              })),
             ),
           ),
       }),
