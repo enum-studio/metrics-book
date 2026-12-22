@@ -32,6 +32,7 @@ from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Project
 from metrics_book_runner import dbt_select
 from metrics_book_runner.artifacts import MAX_BYTES, ArtifactError
+from metrics_book_runner.context import StepFailed
 from metrics_book_runner.jobs import chain, policy_tag_lineage, publish, transform
 from metrics_book_runner.warehouses import Warehouse, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
@@ -308,6 +309,39 @@ def test_a_view_that_is_only_behind_may_be_left_out_until_its_sql_changes(
     assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
     # What the refused runs left is still what a state: run compares with.
     assert chained(runs, dict(CHANGED)) == {STG_PEOPLE, FCT_PEOPLE}
+
+
+def test_a_view_that_failed_whole_builds_skipped_may_still_be_left_out(
+    runs: Runs,
+) -> None:
+    """Its SQL is as it was, and each failed run says so for the next: the refresh
+    after a saved record does not have to wait for a build that passes."""
+    add_viewed_people(runs.project)
+    chained(runs, {})
+    broken = f"select error('no source') || '{EMAIL}' as email"
+    write_model(runs.project, "staging/raw_people", broken)
+    for _ in range(2):
+        context = runs.start("chain")
+        with pytest.raises(StepFailed) as failed:
+            transform.run(context)
+        ended(context, str(failed.value))
+
+    write_model(runs.project, "staging/raw_people", f"select '{EMAIL}' as email")
+    assert chained(runs, {"select": "raw_people"}) == {RAW_PEOPLE}
+    # Changed after that, it is refused as any other.
+    hash_in_its_own_file(runs.project)
+    assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
+
+
+def test_a_refusal_with_a_long_list_names_the_selector_that_holds_all_of_it() -> None:
+    views = [f"model.runner_fixture.stg_{n:02}" for n in range(11)]
+
+    def advice(names: list[str]) -> str:
+        refused = transform.skipped_views({"select": "fct_people"}, names, None)
+        return refused.refusals[0].suggestion or ""
+
+    assert advice(views[:10]).endswith(" stg_08 stg_09.")
+    assert advice(views).endswith("add to select: state:modified+.")
 
 
 def test_a_view_nothing_on_record_explains_is_refused_until_it_is_built(
