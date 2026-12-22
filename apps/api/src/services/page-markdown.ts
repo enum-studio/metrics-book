@@ -2022,7 +2022,7 @@ export function createPageMarkdown(deps: Deps) {
                     label: trendComparisonName(
                       grain,
                       applied.compare,
-                      trendGrain(inputs.grain, applied.range),
+                      trendGrain(inputs, applied),
                     ),
                     range: trend.comparison,
                   },

@@ -279,7 +279,13 @@ it.each([
         { period: "month_to_date", compare },
         { today: "2026-11-25", weekStarts: "monday" },
       ),
-      inputs: { block: "trend", metrics: [ref], grain, annotations: false },
+      inputs: {
+        block: "trend",
+        draw: "own_chart",
+        metrics: [ref],
+        grain,
+        annotations: false,
+      },
     };
     const ranges = trendRanges(chart.inputs, chart.filters);
     client.setQueryData(

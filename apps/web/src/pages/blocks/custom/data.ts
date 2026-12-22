@@ -330,7 +330,7 @@ export const customDataQuery = (
                     name: trendComparisonName(
                       ranges.grain,
                       props.filters.compare,
-                      trendGrain(inputs.grain, props.filters.range),
+                      trendGrain(inputs, props.filters),
                     ),
                   },
           };
