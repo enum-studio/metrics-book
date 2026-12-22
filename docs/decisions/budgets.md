@@ -290,6 +290,44 @@ Stops being right when a target may be shown to people who may not see the
 value, such as a public goal on a private number. That is then a setting of the
 record type.
 
+## A saved target is served within a minute
+
+**A save of a `publish: true` record starts one small run, `records_refresh`,
+that serves that type.** Anyone who sets a target expects to see it in the plan
+right away, and a chain run can be a day away.
+
+A trigger on `record_version`, in the writer's transaction, raises the type's
+version in `record_publish_change`. A batch of 400 targets is one transaction,
+so it raises the version once, and nothing is visible before it commits. The
+idle worker asks for a run of the type that waited longest, once it has had no
+write for two seconds, and only while no other `records_refresh` waits or runs.
+A save during a run raises the version again, which asks for exactly one run
+after it. A failed run is not asked for again until the next save.
+
+The run loads only that type's `raw_records` table, builds what reads it
+(`source:records.<type>+`, which takes in every synced mart too) without loading
+a pipeline, and publishes as a chain does. It asks, as a chain's `skip_load`
+does, that the last load ended. It is not a `chain`: `manual_runs_per_day` does
+not count it, and it checks no alert rule and starts no sync; the next chain
+does both. It reports to monitoring like any job, without a heartbeat, since
+nothing schedules it, so operators see a failed run.
+
+The worker inserts the request with `jobs_rw`, which may only read
+`record_publish_change` and set `requested_version`; the trigger owns every
+other column. The api inserts nothing new and gets no grant.
+
+A warehouse that serves only marts a run built (`postgres`, BigQuery,
+Snowflake) refuses a partial build, so there the run builds the whole project
+from loaded rows, and takes as long as a build.
+
+We chose this over letting anfra read the app database live, which would give
+it a Postgres login and functions, and over writing rows into the served
+generation from the jobs lane, which would serve marts no build made.
+
+Stops being right when saving must show in the plan in under a second, or when
+a project's whole build takes minutes on a warehouse that cannot build part of
+it. Then the plan's targets need a served table the app database writes to.
+
 ## The template budgets five metrics
 
 **`records/budget.yml` lists the five metrics that have `plan_<metric>`:

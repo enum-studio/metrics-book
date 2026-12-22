@@ -900,7 +900,7 @@ def worker(
                 }
             }
             with scheduled_requests(path, database_url, jobs):
-                from metrics_book_runner.jobs import serving_tables
+                from metrics_book_runner.jobs import records_refresh, serving_tables
                 from metrics_book_runner.jobs.map_tiles import due_check
                 from metrics_book_runner.jobs.model_profiles import enqueue_due
                 from metrics_book_runner.manual_runs import due_upkeep
@@ -915,6 +915,9 @@ def worker(
                 upkeep_due(connection)
                 while True:
                     if not take_and_run(connection, project, git_sha):
+                        # A saved target first: someone is waiting to see it.
+                        if records_refresh.request_due(connection):
+                            continue
                         upkeep_due(connection)
                         # A manifest this cannot read is the observer's to report.
                         with suppress(

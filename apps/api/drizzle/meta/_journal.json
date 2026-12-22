@@ -1079,6 +1079,13 @@
       "when": 1797769805799,
       "tag": "0153_page_export_png",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1797927829365,
+      "tag": "0154_record_publish_change",
+      "breakpoints": true
     }
   ]
 }

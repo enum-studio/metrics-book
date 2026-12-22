@@ -39,6 +39,7 @@ TABLES = frozenset(
         "record_type",
         "record",
         "record_version",
+        "record_publish_change",
         "alert_check",
         "alert_follow_up",
         "notification",
@@ -346,6 +347,7 @@ FUNCTIONS = frozenset(
         "request_chain",
         "connector_grant_live",
         "page_export_note_masking",
+        "record_publish_change_note",
     ]
 )
 # Like function bodies, these known view definitions are skipped, never run

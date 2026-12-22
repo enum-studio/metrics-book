@@ -6085,6 +6085,20 @@ It projects only the project's declared fields into typed columns and
 replaces each type's `raw_records` table. A type with no records gets an
 empty table. No published type means no read and no load step.
 
+A save of a published type queues a `records_refresh` run. The trigger
+`record_publish_change_note` on `record_version` runs, security invoker, in
+the writer's transaction. Every record write is a security-definer function of
+the migrator, so it runs as the migrator, and a role that cannot write a
+version cannot fire it. It upserts one row per type into
+`record_publish_change`: type, version and change time, no record content.
+`jobs_rw` may select that table and update only `requested_version`; `api_rw`
+and `public` get nothing. The idle worker, as `jobs_rw`, inserts
+`job_request('records_refresh', {"type": <type>}, 'schedule')`. The job refuses
+a type the project does not publish. It reads `record_published` like the
+chain's load, only for that type, and changes no grant, Cerbos decision or
+serving boundary. A hostile writer can at most make the worker build once per
+quiet period, as a chain the operator starts would.
+
 After publish, `Warehouse.orphaned_keys` anti-joins each published type's keys
 against its declared stable key dimension in that run's mart generation,
 never its entity display name. The

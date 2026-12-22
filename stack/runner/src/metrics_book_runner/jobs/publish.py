@@ -40,7 +40,9 @@ class PublishError(RuntimeError):
     pass
 
 
-def run(context: JobContext) -> None:
+def run(context: JobContext, *, alerts: bool = True) -> None:
+    """Serves the run's build. alerts=False, for a records_refresh, checks no
+    alert rule against the new generation: the next chain does."""
     refuse_unless_built(context)
     # Before reading or switching: a run that lost its locks may already have
     # been failed by the next runner.
@@ -75,11 +77,18 @@ def run(context: JobContext) -> None:
                 raise ArtifactError("model enabled flag is incomplete")
             if node.get("package_name") == metadata["project_name"]:
                 empty = False
-    publish_built(context, context.run_id, empty=empty, manifest=manifest)
+    publish_built(
+        context, context.run_id, empty=empty, manifest=manifest, alerts=alerts
+    )
 
 
 def publish_built(
-    context: JobContext, run_id: str, *, empty: bool, manifest: Mapping[str, object]
+    context: JobContext,
+    run_id: str,
+    *,
+    empty: bool,
+    manifest: Mapping[str, object],
+    alerts: bool = True,
 ) -> None:
     try:
         marts = list(() if empty else manifest_marts(manifest))
@@ -168,7 +177,8 @@ def publish_built(
             "select alert_check_enqueue(%s,%s::text[])", (run_id, datasets)
         )
 
-    record_cleanup(context, "alert_check", run_id, enqueue_alerts)
+    if alerts:
+        record_cleanup(context, "alert_check", run_id, enqueue_alerts)
     if isinstance(warehouse, ReplayPublication):
         record_cleanup(context, "retention", run_id, lambda: warehouse.retain(run_id))
     if read_question_ids(context.project.root):
