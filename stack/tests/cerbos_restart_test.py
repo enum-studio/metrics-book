@@ -16,25 +16,18 @@ last test upgrades each old layout the way mb dev up does.
 
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 import testkit
 import yaml
-from testkit.postgres import container_name
+from dind_support import WAIT_SECONDS, Daemon, Docker, own_daemon
 
 from metrics_book.dev.stack import RETIRE_OLD_CERBOS, old_cerbos
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "stack/compose.yml"
-# The daemon the stack runs in. Privileged, as Docker in Docker needs, and
-# limited in processes; it runs nothing but this file's Cerbos.
-DIND = (
-    "docker:29.10.0-dind@sha256:"
-    "4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c"
-)
 POLICY = """\
 apiVersion: api.cerbos.dev/v1
 resourcePolicy:
@@ -45,7 +38,6 @@ resourcePolicy:
       effect: EFFECT_ALLOW
       roles: [{role}]
 """
-WAIT_SECONDS = 90
 ROLES = ("before", "after")
 # The cerbos service, image and config as main had them before the policies
 # moved into the image's root, with this file's three changes (see stack()).
@@ -101,8 +93,6 @@ COPY .metrics_book/stack/cerbos/config.yaml /config/config.yaml
 CMD ["server", "--config=/config/config.yaml"]
 """
 
-Docker = Callable[..., str]
-
 
 def old_config() -> str:
     """stack/cerbos/config.yaml as main had it: the policies in /policies."""
@@ -138,56 +128,10 @@ def policy_image(tmp_path: Path, role: str, *, old: bool = False) -> str:
     )
 
 
-class Daemon:
-    def __init__(self, docker: Docker, name: str) -> None:
-        self.docker = docker
-        self.name = name
-
-    def run(self, *command: str) -> str:
-        return self.docker("exec", self.name, *command)
-
-    def wait(self) -> None:
-        deadline = time.monotonic() + WAIT_SECONDS
-        while True:
-            try:
-                self.run("docker", "info", "--format", "{{.ServerVersion}}")
-                return
-            except AssertionError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(1)
-
-    def restart(self) -> None:
-        """Restarts the daemon and everything it ran, as a host reboot does."""
-        self.docker("restart", self.name)
-        self.wait()
-
-
 @pytest.fixture
 def daemon(docker: Docker) -> Iterator[Daemon]:
-    name = f"{container_name()}_dind_{uuid4().hex[:8]}"
-    docker("volume", "create", name)
-    try:
-        docker(
-            "run",
-            "--detach",
-            "--name",
-            name,
-            "--privileged",
-            "--init",
-            "--pids-limit=2048",
-            "--env",
-            "DOCKER_TLS_CERTDIR=",
-            "--mount",
-            f"type=volume,source={name},target=/var/lib/docker",
-            DIND,
-        )
-        engine = Daemon(docker, name)
-        engine.wait()
+    with own_daemon(docker) as engine:
         yield engine
-    finally:
-        docker("rm", "--force", "--volumes", name)
-        docker("volume", "rm", "--force", name)
 
 
 def cerbos_service() -> dict[str, object]:
