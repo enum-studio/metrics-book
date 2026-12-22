@@ -53,6 +53,7 @@ from metrics_book_runner.catalog.graph import (
     raw_table_id,
 )
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.dbt_parse import KEPT_PARSE
 from metrics_book_runner.jobs.transform import DBT, TARGET_NAME, attached_model
 from metrics_book_runner.warehouses import manifest_mart_nodes, model_layer
 
@@ -247,6 +248,9 @@ def generate_artifacts(
     if failed and "--no-compile" not in argv:
         raise ArtifactError("the SQL the failed build ran is unavailable")
     context.warehouse.refuse_unsafe_build_file()
+    if run_id is not None:
+        # This run's own build, parsed as the build parsed it (dbt_parse.py).
+        KEPT_PARSE.seed(context, out_dir)
     context.run_step(DOCS_STEP, "lineage", argv, environment)
 
 

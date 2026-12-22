@@ -529,6 +529,14 @@ and add a line under Changes. Do not delete the row.
 | `pages.hidden_dimension` | current |
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
+| `pages.link_self` | current |
+| `pages.link_draw` | current |
+| `pages.link_period_differs` | current |
+| `pages.link_period_missing` | current |
+| `pages.link_filter_missing` | current |
+| `pages.link_field_repeated` | current |
+| `pages.link_needed_one` | current |
+| `pages.link_needed_open` | current |
 | `pages.map_dataset` | current |
 | `pages.map_heat_dataset` | current |
 | `pages.map_heat_views` | current |
@@ -1234,6 +1242,20 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.link_self`, `pages.link_draw`,
+  `pages.link_period_missing`, `pages.link_period_differs`,
+  `pages.link_filter_missing`,
+  `pages.link_field_repeated`, `pages.link_needed_one` and
+  `pages.link_needed_open` added for a tile's `link`, the page its number opens
+  with the same group as the number. `mb check` refuses a link to the tile's own
+  page, one beside `draw`, and a page
+  that lists no period for a dated metric. Tiles with `period: false` count
+  every date, so the page must have a block with `period: false` too. The page
+  must list one filter on each `where` field, and on an entity page's parameter, never two on one field; a
+  filter it needs must get one value where it takes one, and must get a value
+  at all. `pages.unknown_page`, `pages.reserved_path` and `pages.link_parameter`
+  also cover the link: a page of the project, not the app's own, with no entity
+  parameter.
 - 2026-12-22: `entity_keys.unknown_field`, `entity_keys.unknown_page`,
   `entity_keys.worked_out`, `entity_keys.untested` and
   `policy_tags.entity_key_tagged` added. `entity_keys` in

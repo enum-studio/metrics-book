@@ -67,7 +67,11 @@ it.each([2, 4])(
             values: null,
           },
         }}
-        meanings={{ metric: () => undefined, dimension: () => undefined }}
+        meanings={{
+          metric: () => undefined,
+          dimension: () => undefined,
+          label: () => undefined,
+        }}
       />,
     );
     expect(html).toContain(">Revenue<");

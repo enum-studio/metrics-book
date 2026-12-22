@@ -411,7 +411,9 @@ export function KitSpecimen({
               <thead>
                 <tr>
                   <th>Channel</th>
-                  <th className="mb-table-num">Net sales</th>
+                  <th className="mb-table-num">
+                    <span className="mb-metric-name">Net sales</span>
+                  </th>
                   <th className="mb-table-num">Orders</th>
                 </tr>
               </thead>

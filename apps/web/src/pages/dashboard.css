@@ -246,7 +246,10 @@
   }
 }
 
-.dashboard-section [data-block="trend"] {
+/* A drawing over tiles is one figure, not a row of cards: it stands in a
+   card of its own, as a drawn trend does. */
+.dashboard-section [data-block="trend"],
+.dashboard-section [data-block="kpi_tiles"][data-drawing] {
   padding: var(--density-pad);
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-card);
@@ -455,7 +458,10 @@
 }
 
 /* A chart's own height, so nothing below it moves when a step is chosen. */
-.dashboard-section [data-block="trend"] [data-loading]:not(dialog *) {
+.dashboard-section [data-block="trend"] [data-loading]:not(dialog *),
+.dashboard-section
+  [data-block="kpi_tiles"][data-drawing]
+  [data-loading]:not(dialog *) {
   min-block-size: calc(var(--space-8) * 9);
   border-radius: var(--radius-card);
 }

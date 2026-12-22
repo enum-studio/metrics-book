@@ -6,6 +6,7 @@ import { metricQuery } from "../catalog/values/queries";
 import { badgeQuery, pageQuery, shellQuery, type Shell } from "./data";
 import { meQuery } from "../shell/theme";
 import { pageFilters } from "./filters";
+import { teamDestination } from "./rail";
 import { close, openAt, PAGE, SHELL, TODAY } from "./test-open";
 import { SAVED, seedSaved } from "../saved/test-saved";
 
@@ -174,7 +175,7 @@ it("shows no chip and no reason when the badge's read was refused", async () => 
   expect(rail().textContent).toContain("Sales overview");
 });
 
-it("lists the person's teams and opens the chosen team's home", async () => {
+it("lists the person's teams and keeps a page for every team open", async () => {
   const { router } = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(ownHomeQuery.queryKey, {
       fallback: false,
@@ -227,8 +228,9 @@ it("lists the person's teams and opens the chosen team's home", async () => {
     select.dispatchEvent(new Event("change", { bubbles: true }));
     await router.invalidate();
   });
-  expect(router.state.location.pathname).toBe("/");
-  expect(router.state.location.search).toEqual({ team: "ops" });
+  // The page's group names no team, so it is Ops' page too.
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
+  expect(select.value).toBe("ops");
 });
 
 it("shows no team switcher without curated teams", async () => {
@@ -338,10 +340,13 @@ it("persists the anonymous report team while keeping shared and multi-team links
     "finance",
     "marketing",
   ]);
-  act(() => {
+  // Finance's page is not Marketing's: its first page opens, and Back
+  // returns to the page before.
+  await act(async () => {
     selectTeam("marketing");
+    await router.invalidate();
   });
-  expect(router.state.location.pathname).toBe("/pages/sales/overview");
+  expect(router.state.location.pathname).toBe("/pages/sales/acquisition");
   expect(teamPageNames()).toEqual([
     "Acquisition",
     "Planning report",
@@ -349,28 +354,37 @@ it("persists the anonymous report team while keeping shared and multi-team links
   ]);
   expect(client.getQueryState(ownHomeQuery.queryKey)?.fetchStatus).toBe("idle");
   await act(async () => {
-    await router.navigate({
-      to: "/pages/$",
-      params: { _splat: "sales/acquisition" },
-    });
+    router.history.back();
+    await router.load();
   });
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
+  await act(async () => {
+    router.history.forward();
+    await router.load();
+  });
+  expect(router.state.location.pathname).toBe("/pages/sales/acquisition");
   expect(teamSelect().value).toBe("marketing");
   expect(teamPageNames()).toEqual([
     "Acquisition",
     "Planning report",
     "How it works",
   ]);
-  act(() => {
+  await act(async () => {
     selectTeam("finance");
+    await router.invalidate();
   });
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
   expect(teamPageNames()).toEqual([
     "Sales overview",
     "Planning report",
     "How it works",
   ]);
-  act(() => {
+  // All teams keeps the open page.
+  await act(async () => {
     selectTeam("");
+    await router.invalidate();
   });
+  expect(router.state.location.pathname).toBe("/pages/sales/overview");
   expect(teamPageNames()).toEqual([
     "Sales overview",
     "Acquisition",
@@ -425,7 +439,8 @@ it("keeps a person's curated home available alongside page-only team choices", a
     selectTeam("marketing");
     await router.invalidate();
   });
-  expect(router.state.location.pathname).toBe("/");
+  // Marketing has no home: its first group's first page opens.
+  expect(router.state.location.pathname).toBe("/pages/sales/acquisition");
   expect(router.state.location.search).toEqual({});
   expect(teamSelect().value).toBe("marketing");
   expect(teamPageNames()).toEqual([
@@ -468,8 +483,9 @@ it("puts a person's own space first, with the pages for everyone, and keeps team
     space?.querySelector("button[aria-haspopup=dialog]")?.textContent,
   ).toBe("New section");
   expect(teamPageNames()).toEqual(["How it works"]);
-  act(() => {
+  await act(async () => {
     selectTeam("marketing");
+    await router.invalidate();
   });
   expect(rail().querySelector('nav[aria-label="Your space"]')).toBeNull();
   expect(teamPageNames()).toEqual([
@@ -502,9 +518,15 @@ it("shows a person without teams their space with no switcher", async () => {
 });
 
 it("keeps a fold made in the drawer, while the compact rail shows every page", async () => {
-  await openAt("/pages/sales/overview", (cache) => {
+  // A page Finance and Marketing share stays open when the team changes.
+  await openAt("/pages/sales/planning", (cache) => {
     cache.setQueryData(meQuery.queryKey, demoViewer);
     cache.setQueryData(shellQuery.queryKey, teamShell);
+    cache.setQueryData(pageQuery("sales/planning").queryKey, {
+      ...PAGE,
+      path: "sales/planning",
+      title: "Planning report",
+    });
   });
   const open = document.querySelector<HTMLButtonElement>(
     'button[aria-label="Open the navigation"]',
@@ -655,4 +677,130 @@ it("draws the icon a project names, and the guessed one when it names none", asy
   expect(icon("/pages/sales/overview")).not.toContain(
     "lucide-layout-dashboard",
   );
+});
+
+const page = (path: string, subpages: string[] = []) => ({
+  path,
+  title: path,
+  kind: "dashboard" as const,
+  subpages: subpages.map((sub) => ({ path: sub, title: sub, tab: sub })),
+  badge: null,
+  icon: null,
+});
+const switchGroups: Shell["groups"] = [
+  {
+    name: "Finance",
+    teams: ["finance"],
+    pages: [page("finance/overview", ["finance/overview/cash"])],
+  },
+  {
+    name: "Marketing",
+    teams: ["marketing"],
+    pages: [page("marketing/funnel"), page("marketing/[campaign]")],
+  },
+  { name: "Everyone", pages: [page("shared/overview")] },
+  { name: "Metrics Book", book: true, pages: [page("book/finance")] },
+];
+const switchTo = (
+  team: string,
+  address: string,
+  more: Partial<Parameters<typeof teamDestination>[0]> = {},
+) =>
+  teamDestination({
+    team,
+    groups: switchGroups,
+    curated: [{ role: "finance" }],
+    homeTeams: [],
+    space: false,
+    address,
+    openPath: undefined,
+    search: {},
+    ...more,
+  });
+
+it("opens the home of a team that has one", () => {
+  expect(switchTo("finance", "/pages/marketing/funnel")).toEqual({
+    to: "/",
+    search: { team: "finance" },
+  });
+  expect(switchTo("finance", "/", { search: { team: "marketing" } })).toEqual({
+    to: "/",
+    search: { team: "finance" },
+  });
+});
+
+it("opens the home of a team with key numbers of its own", () => {
+  expect(
+    switchTo("marketing", "/pages/finance/overview", {
+      homeTeams: [{ team: "marketing" }],
+    }),
+  ).toEqual({ to: "/", search: { team: "marketing" } });
+});
+
+it("opens the first page of a team without a home", () => {
+  expect(switchTo("marketing", "/pages/finance/overview")).toEqual({
+    to: "/pages/$",
+    params: { _splat: "marketing/funnel" },
+    search: {},
+  });
+  // A team's own page beats its home.
+  expect(switchTo("finance", "/pages/finance/overview/cash")).toBeUndefined();
+});
+
+it("keeps a page for every team, a Metrics Book page and the team's own entity page", () => {
+  expect(switchTo("marketing", "/pages/shared/overview")).toBeUndefined();
+  expect(switchTo("marketing", "/pages/book/finance")).toBeUndefined();
+  expect(
+    switchTo("marketing", "/pages/marketing/acme", {
+      openPath: "marketing/[campaign]",
+    }),
+  ).toBeUndefined();
+});
+
+it("leaves an entity page that no group lists for the new team's default", () => {
+  // Opened by a click on a row: it belongs to no team's pages.
+  expect(
+    switchTo("marketing", "/pages/venues/v-1", { openPath: "venues/[venue]" }),
+  ).toEqual({
+    to: "/pages/$",
+    params: { _splat: "marketing/funnel" },
+    search: {},
+  });
+  expect(
+    switchTo("finance", "/pages/venues/v-1", { openPath: "venues/[venue]" }),
+  ).toEqual({ to: "/", search: { team: "finance" } });
+});
+
+it("keeps the open page under All teams, and opens a person's own space", () => {
+  expect(switchTo("", "/pages/finance/overview")).toBeUndefined();
+  expect(switchTo("", "/", { search: { team: "finance" } })).toEqual({
+    to: "/",
+    search: {},
+  });
+  expect(switchTo("", "/pages/finance/overview", { space: true })).toEqual({
+    to: "/saved",
+  });
+});
+
+it("carries the page filters to a page and none to the home", () => {
+  const search = {
+    period: "last_month",
+    country: ["DK", "SE"],
+    "trend.net_sales.grain": "week",
+  };
+  expect(switchTo("marketing", "/pages/finance/overview", { search })).toEqual({
+    to: "/pages/$",
+    params: { _splat: "marketing/funnel" },
+    search: { period: "last_month", country: ["DK", "SE"] },
+  });
+  expect(switchTo("finance", "/pages/marketing/funnel", { search })).toEqual({
+    to: "/",
+    search: { team: "finance" },
+  });
+  // The home's own team is no page filter.
+  expect(switchTo("marketing", "/", { search: { team: "finance" } })).toEqual({
+    to: "/pages/$",
+    params: { _splat: "marketing/funnel" },
+    search: {},
+  });
 });

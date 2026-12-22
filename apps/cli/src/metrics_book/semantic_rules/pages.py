@@ -58,8 +58,10 @@ from metrics_book.project.pages import (
     page_parameter,
     pages_of,
     parent_page,
+    reserved_path,
 )
 from metrics_book.project.table_splits import split_tables, table_splits
+from metrics_book.project.tile_links import Where, tile_link
 from metrics_book.project.ui import ui_problems
 from metrics_book.semantic_rules.aml import AmlBlock
 from metrics_book.semantic_rules.apps import ReportHead, entity_record_types
@@ -76,10 +78,8 @@ from metrics_book.semantic_rules.table_breakdowns import FAN_OUT, TableBreakdown
 from metrics_book.semantic_rules.terms import Document, invalid_yaml, read_document
 from metrics_book.templates.library import MANIFEST
 
-# The paths the API answers from the book itself (apps/api/src/services/book.ts).
 COLUMN_LABEL_MAX = 60
 HINT_MAX = 400
-BOOK_AREA_PATH = re.compile(r"book/areas/[a-z][a-z0-9_]*")
 
 
 def free_path(leaf: str, taken: Iterable[str]) -> str:
@@ -910,6 +910,54 @@ def check_pages(
                 + f"{name} under datasets.{dataset}.breakdowns and to "
                 f"metrics.{dataset}.{bare}.breakdowns",
             )
+
+    def check_tile_links(
+        document: Document,
+        where: tuple[str | int, ...],
+        inputs: dict[str, Any],
+        parameter: str | None,
+    ) -> None:
+        """A tile's number opens a page that shows the same group: what
+        tile_links.py refuses, at the entry that says it."""
+        values = planner_facts().values
+        source = document.path.relative_to(home / "pages").with_suffix("").as_posix()
+        owned = [f"{f.owner}.{f.name}" for f in dimensions if f.name == parameter]
+        if parameter is not None and len(owned) != 1:
+            return  # pages.entity_parameter already refuses the page.
+        for k, entry in enumerate(inputs["metrics"]):
+            if not isinstance(entry, dict) or "link" not in entry:
+                continue
+            metric = entry["metric"]
+            dataset, _, bare = metric.rpartition(".")
+            holders = metric_datasets.get(bare, set())
+            if dataset not in holders if dataset else not holders:
+                continue
+            dataset = dataset or min(holders)
+            limits = [
+                Where(name, field, where_values(given))
+                for name, given in entry.get("where", {}).items()
+                if (field := breakdown_field(values, dataset, bare, name))
+            ]
+            found = tile_link(
+                str(entry["link"]),
+                source=source,
+                pages=page_documents,
+                shell_filters=declared_filters,
+                where=limits,
+                dated=metric_date(values, dataset, bare) is not None,
+                every_date=inputs.get("period") is False,
+                entity_field=owned[0] if owned else None,
+                drawn="draw" in inputs,
+            )
+            for problem in found if isinstance(found, list) else []:
+                refuse_at(
+                    document,
+                    (*where, "metrics", k, *problem.at),
+                    problem.code,
+                    problem.value,
+                    problem.rule,
+                    problem.suggestion,
+                )
 
     def check_figure_label(
         document: Document, at: tuple[str | int, ...], key: str, heading: str, noun: str
@@ -2509,11 +2557,7 @@ def check_pages(
                             )
         if path != shell_path:
             page_path = path.relative_to(home / "pages").with_suffix("").as_posix()
-            if (
-                page_path in ("book", "help", "guides")
-                or page_path.startswith("help/")
-                or BOOK_AREA_PATH.fullmatch(page_path)
-            ):
+            if reserved_path(page_path):
                 refuse_at(
                     document,
                     ("page",),
@@ -2529,6 +2573,12 @@ def check_pages(
         if not problems:
             documents.append(document)
     shell = next((d for d in documents if d.path == shell_path), None)
+    # The pages a tile's link may open, as their files say.
+    page_documents = {
+        d.path.relative_to(home / "pages").with_suffix("").as_posix(): d.value
+        for d in documents
+        if d.path != shell_path
+    }
     declared_filters = list(shell.value.get("filters", [])) if shell else []
     if (home / MANIFEST).is_file() and not (home / STACK_FILE).is_file():
         # A template contribution is checked in the project mb init supplies.
@@ -3206,6 +3256,7 @@ def check_pages(
                             )
                 if name == "kpi_tiles":
                     check_breakdowns(document, where, inputs)
+                    check_tile_links(document, where, inputs, parameter)
                     if inputs.get("period") is False and inputs.get("sparkline"):
                         refuse_at(
                             document,

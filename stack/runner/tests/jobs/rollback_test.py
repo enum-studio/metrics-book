@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 import psycopg
 import pytest
@@ -19,6 +20,7 @@ from testkit.postgres import Database
 from metrics_book_runner import records
 from metrics_book_runner.artifacts import read_run_manifest
 from metrics_book_runner.cli import take_and_run
+from metrics_book_runner.context import JobContext, LockLost
 from metrics_book_runner.jobs import rollback
 from metrics_book_runner.lock import take_build_lock
 from metrics_book_runner.warehouses import (
@@ -899,3 +901,46 @@ def test_a_rollback_that_failed_part_way_through_its_switch_keeps_its_intent(
     assert runs.warehouse.current_run() == current
     assert intents_of(database, target) == 1
     assert pending(database) == [target]
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_rollback_refused_before_its_switch_never_says_it_may_have_landed(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, target, current = three_runs(runs)
+
+    def refuse(warehouse: Warehouse, **kwargs: object) -> str:
+        raise VIEW_TIMED_OUT
+
+    monkeypatch.setattr(type(runs.warehouse), "rollback", refuse)
+    status, _, _ = attempt(runs, current)
+    assert status == "RollbackError: rollback_failed", status
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0
+
+
+@pytest.mark.usefixtures("rollback_runs")
+@pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
+def test_a_lock_lost_after_a_cleared_refusal_is_reported_as_a_lost_lock(
+    runs: Runs, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal's result confirms the locks again. The intent is cleared by
+    then, so nothing switched and nothing may have landed."""
+    _, target, current = three_runs(runs)
+    assert isinstance(runs.warehouse, DuckdbWarehouse)
+    (runs.warehouse.marts / target).chmod(0o2770)
+    abandon = rollback.abandon_unless_switched
+    cleared: list[bool] = []
+
+    def then_lose_the_lock(context: JobContext, *rest: Any) -> bool:
+        cleared.append(abandon(context, *rest))
+        context.connection.execute("select pg_advisory_unlock_all()")
+        return cleared[-1]
+
+    monkeypatch.setattr(rollback, "abandon_unless_switched", then_lose_the_lock)
+    status, _, _ = attempt(runs, current)
+    assert cleared == [True]
+    assert status == str(LockLost("result")), status
+    assert runs.warehouse.current_run() == current
+    assert intents_of(database, target) == 0

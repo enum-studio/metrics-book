@@ -14,7 +14,9 @@ import { meQuery } from "../../shell/theme";
 import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
 import { pageFilters } from "../filters";
+import { breakdownRead } from "./breakdown/data";
 import { tileQuery, trendQuery } from "./data";
+import { metricRefs } from "./types";
 import "../../styles.css";
 import { STANDARD_LAYOUT } from "../test-layouts";
 
@@ -56,10 +58,27 @@ const FILTERS = pageFilters(
   { today: TODAY, weekStarts: "monday" },
 );
 const SALES = { metric: "net_sales", dataset: "shop" };
+// Its number opens a page, beside a tile that is one link.
+const ORDERS = {
+  metric: "orders",
+  dataset: "shop",
+  link: {
+    page: "sales/orders",
+    title: "Orders list",
+    filters: { period: [], compare: [] },
+  },
+};
+// Its number opens a page too, and it unfolds into its parts.
+const RETURNS = {
+  metric: "return_rate",
+  dataset: "shop",
+  breakdown: { by: "orders.channel", order: ["app", "web"] },
+  link: { ...ORDERS.link, title: "Returns list" },
+};
 const TILES = [
   SALES,
-  { metric: "orders", dataset: "shop" },
-  { metric: "return_rate", dataset: "shop" },
+  ORDERS,
+  RETURNS,
   { metric: "stock_risk", dataset: "shop" },
   { metric: "late_orders", dataset: "shop" },
 ] as const;
@@ -135,8 +154,11 @@ function seed(client: QueryClient) {
     [TILES[2], "Return rate", "0.0%", 0.001],
     [TILES[3], "Stock risk", STATUS, 1],
     [TILES[4], "Late orders", PART_STATUS, 1],
-  ] as const)
-    client.setQueryData(tileQuery(metric, FILTERS, null, true).queryKey, {
+  ] as const) {
+    // A tile's number is read by its metric and link, whatever it unfolds into.
+    const [ref] = metricRefs([metric]);
+    if (ref === undefined) throw new Error("No metric");
+    client.setQueryData(tileQuery(ref, FILTERS, null, true).queryKey, {
       label,
       format,
       direction: "higher",
@@ -155,6 +177,29 @@ function seed(client: QueryClient) {
           : weeks("2026-06-08", scale * 0.94),
       data: { ...data, comparison: null, spark: null },
     } as never);
+  }
+  client.setQueryData(
+    breakdownRead(
+      { metrics: [RETURNS], sparkline: true },
+      { dataset: "shop", by: RETURNS.breakdown.by },
+      FILTERS,
+      null,
+      "person:viewer",
+    ).queryKey,
+    new Map([
+      [
+        0,
+        {
+          values: new Map([
+            ["app", 0.04],
+            ["web", 0.07],
+          ]),
+          splits: true,
+          cut: false,
+        },
+      ],
+    ]),
+  );
   client.setQueryData(trendQuery(SALES, FILTERS, null, "week", true).queryKey, {
     data: { ...data, previous: null },
     label: "Net sales",

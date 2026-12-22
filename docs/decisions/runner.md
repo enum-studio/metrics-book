@@ -432,7 +432,8 @@ What a package sets in `pipelines/<name>/pipeline.yml`
 (docs/standards/pipelines.md): `timeout_minutes` (default 360, so a hung
 source no longer blocks every later run), `buffer_max_items`,
 `file_max_bytes`, `extract_workers`, `store` (the build file or the raw lake),
-and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
+`frozen` (why the source brings no new rows: the freshness of its inputs reads
+it, and a load warns when such a source brings rows again), and the columns to drop or pseudonymize before the load. These depend on the source: how wide its records are, how
 long its first load takes, whether its resources run in parallel. Everything
 else refuses with `pipelines.settings_invalid`, because a project that tunes
 normalize workers or load workers can push the container past its memory.
@@ -717,8 +718,10 @@ What the run found:
   cores and still missed by more there. Postgres sat at its fixed 1 GiB at both
   sizes while each export stored its rows in it (#527). The run did not
   separate the export from the chain; #963 measures them apart.
-- **anfra ran out of memory once at the 8 GiB size** under the export, and
-  exports failed for the rest of the chain (#962).
+- **anfra ran out of memory four times at the 8 GiB size** under the export.
+  Exports failed for 65 to 86 seconds until anfra was back (the fourth outage
+  was still on when the chain ended), 277 of 823 seconds in all, and 47 exports
+  passed (#962).
 - **jobs reached its 2,560 MiB limit at the 8 GiB size** without being killed,
   with a 703 MB DuckDB spill file. The dbt build took 213 s under reads, against
   142 s without.
@@ -902,6 +905,31 @@ memory DuckDB does not count. Without a limit, the Phase 6b scale 1 build was
 killed with exit -9 in both the full end-to-end run and an isolated retry. At
 the default 2560 MiB, dev and runtime profiles use the same 1,536 MiB; "dbt's
 memory on duckdb" below has the rule.
+
+## dbt starts from the last build's parse
+
+**The worker keeps the `partial_parse.msgpack` of the last build that passed
+and writes it into the next run's dbt target folders before dbt starts:
+transform's workspace and the lineage step's folder.** Each run's workspace is a
+new folder, so each dbt call parsed the whole project again. On the example, on
+a test server, a cold parse took 16.5 s, and a parse seeded with the last
+build's file 5.9 s, most of it dbt starting up. A saved target's refresh runs
+three dbt calls, two of them cold before this.
+
+dbt decides what of the file it may use. It compares each file's hash, the
+profile, the variables and the environment variables the project read, and
+parses again what changed. It cannot check that the file is what dbt wrote, so
+the worker keeps it only from a build of the same commit in the same project
+folder, where the step that wrote it ran that commit's own project code, and
+drops it when the core's build, dbt, the adapter or their versions differ, or
+when the run's secret values do: dbt keeps the value of each environment
+variable the project read. It
+lives in the worker's memory (`dbt_parse.py`): no other process writes it, a new
+worker starts cold, and a benchmark neither keeps nor uses it.
+
+This stops being right when dbt keeps its parse across runs itself, or when a
+file dbt reads at parse can differ between two runs of one commit in ways dbt
+does not compare.
 
 ## The postgres server's memory
 

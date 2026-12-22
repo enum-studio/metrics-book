@@ -1,6 +1,11 @@
 import { DEFAULT_UI } from "../services/ui.js";
 import { DEFAULT_NUMBER_BRAND } from "@metrics-book/charts";
-import { GUIDE_FIGURES, GUIDE_WORDS } from "@metrics-book/charts/block-view";
+import {
+  drawnAlone,
+  GUIDE_FIGURES,
+  GUIDE_WORDS,
+} from "@metrics-book/charts/block-view";
+import { guideRanges } from "@metrics-book/charts/page-filters";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { ANONYMOUS_LIMITS } from "../config.js";
@@ -803,8 +808,54 @@ it("refuses a picture without a theme, and a theme that is neither light nor dar
   expect(await sepia.json()).toMatchObject({ error: "invalid_input" });
 });
 
-// One list, whatever page the block stands on: a guide's figures and words.
-it.each([...GUIDE_FIGURES, ...GUIDE_WORDS])(
+it("pins a guide's bridge to its own route, its datasets and the guide's period", async () => {
+  const page = pages.pages.find(({ path }) => path === "sales/pictures");
+  if (page === undefined) throw new Error("Missing test page");
+  const { sections } = page;
+  page.sections = [{ blocks: [{ bridge: { metric: RULE.metric } }] }];
+  try {
+    const { app } = application();
+    const queued = await picture(app, {
+      format: "png",
+      block: "0.0",
+      width: 900,
+      theme: "light",
+    });
+    expect(queued.status).toBe(202);
+    const { export_id } = z
+      .object({ export_id: z.uuid() })
+      .parse(await queued.json());
+    const { rows } = await migrator.query<{
+      datasets: string[];
+      required_filters: {
+        explained_metrics?: string[];
+        condition?: string;
+      }[];
+    }>("select datasets,required_filters from page_export where id=$1", [
+      export_id,
+    ]);
+    const { dataset, metric } = RULE.metric;
+    expect(rows[0]?.datasets).toEqual([dataset]);
+    const scopes = rows[0]?.required_filters ?? [];
+    expect(scopes.flatMap((scope) => scope.explained_metrics ?? [])).toEqual([
+      `${dataset}.${metric}/bridge`,
+    ]);
+    const { range, comparison } = guideRanges(
+      new Date().toISOString().slice(0, 10),
+    );
+    const pinned = scopes.flatMap(({ condition }) => condition ?? []);
+    expect(pinned).toHaveLength(1);
+    for (const { start, end } of [range, comparison])
+      expect(pinned[0]).toMatch(
+        new RegExp(`>= @${start} and \\S+ <= @${end}\\)`, "u"),
+      );
+  } finally {
+    page.sections = sections;
+  }
+});
+
+// One list, whatever page the block stands on: a guide's words and lists.
+it.each([...GUIDE_FIGURES, ...GUIDE_WORDS].filter((kind) => !drawnAlone(kind)))(
   "refuses a picture of a %s block, and audits the denial",
   async (kind) => {
     const page = pages.pages.find(({ path }) => path === "sales/pictures");

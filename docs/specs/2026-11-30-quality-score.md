@@ -83,7 +83,8 @@ points in proportion, such as the share of columns described.
 
 "Within its freshness target" uses the same 36-hour rule as page freshness
 (`apps/api/src/services/page-freshness.ts`), or the source's own declared
-target where it has one.
+target where it has one. A source that says it is frozen (`frozen:` in its
+`pipeline.yml`) is within it once its load is on record.
 
 Every check says who fixes it:
 

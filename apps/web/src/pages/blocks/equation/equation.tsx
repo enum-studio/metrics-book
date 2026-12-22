@@ -14,6 +14,7 @@ import {
   isHidden,
   NotVisible,
   PeriodCaption,
+  useGuideDay,
 } from "../guide/value";
 import type { CardMetric } from "../metric-card/metric-card";
 import { usePageViewer, usePageMetricReads } from "../../viewer";
@@ -134,6 +135,11 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
   // Every term's value is read here too, from the cache GuideFigure shares, so
   // no figure is drawn until the answers are in and the terms known to be visible.
   const terms = detail.data?.where_it_sits?.children ?? [];
+  const figures = figureFilters(
+    props.filters,
+    props.filtered === true,
+    useGuideDay(),
+  );
   const viewer = usePageViewer(true);
   const read = useBlockRead();
   const reads = usePageMetricReads(
@@ -151,7 +157,7 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
       };
       const query = tileQuery(
         target,
-        figureFilters(props.filters, props.filtered === true),
+        figures,
         props.parameter,
         false,
         reads[index] ?? undefined,
@@ -167,10 +173,7 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
   if (error) return <BlockFailure error={error} />;
   if (detail.data === undefined || tree.data === undefined)
     return <Loading what="the metric equation" />;
-  const { range, comparison } = figureFilters(
-    props.filters,
-    props.filtered === true,
-  );
+  const { range, comparison } = figures;
   const anyHidden = answers.some((answer) => isHidden(answer.error));
   // Wait only for a term's first answer. Once one has failed, each card shows
   // its own state: a card mounting on a failed read refetches it, and going
