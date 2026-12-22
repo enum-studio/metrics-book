@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import type { Principal } from "../access/principal.js";
+import { ANONYMOUS_LIMITS } from "../config.js";
 import type { QueryInput, QueryService } from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import {
@@ -60,11 +61,21 @@ function search(
   lists: Record<string, Reply>,
   pages: CatalogPage[] = [PARTNER, VENUE],
   menu = shell("partners/[partner]", "venues/[venue]"),
-  { allowed = true, lost }: { allowed?: boolean; lost?: Error } = {},
+  {
+    allowed = true,
+    lost,
+    who = reader,
+    before = () => Promise.resolve(),
+  }: {
+    allowed?: boolean;
+    lost?: Error;
+    who?: Principal;
+    before?: () => Promise<void>;
+  } = {},
 ) {
   const asked: string[] = [];
   const handed: Row[][] = [];
-  const queryPageDataset = (
+  const queryPageDataset = async (
     _: Principal,
     input: QueryInput,
     options: {
@@ -75,11 +86,12 @@ function search(
     },
   ) => {
     asked.push(input.aql);
+    await before();
     const reply = Object.entries(lists).find(([field]) =>
       input.aql.includes(field),
     )?.[1];
     if (reply === undefined) throw new Error(`not asked for: ${input.aql}`);
-    if (reply instanceof Error) return Promise.reject(reply);
+    if (reply instanceof Error) throw reply;
     const {
       rows,
       unmasked = [],
@@ -90,7 +102,7 @@ function search(
       masked,
     });
     handed.push(rows.filter((row) => keep(row)));
-    return Promise.resolve({});
+    return {};
   };
   const find = createNameSearch(
     menu,
@@ -108,7 +120,7 @@ function search(
     asked,
     handed,
     find: (query: string, limit = 10) =>
-      find(reader, {
+      find(who, {
         query,
         visible: pages,
         queryable: new Set(["network"]),
@@ -283,6 +295,59 @@ it("asks no list for a reader out of tokens, and says what it left", async () =>
     unsearched: ["Partner", "Venue"],
   });
   expect(asked).toEqual([]);
+});
+
+it("asks a visitor's lists one after the other and starts none past the demo's deadline", async () => {
+  const kinds = "a b c d e f g h i j".split(" ");
+  const pages = kinds.map((kind) =>
+    page(`${kind}s/[${kind}]`, `lists.${kind}`),
+  );
+  const lists = Object.fromEntries(
+    kinds.map((kind) => [`lists.${kind},`, [[kind, `Palm ${kind}`]]]),
+  );
+  let now = 0;
+  let running = 0;
+  let peak = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  const seconds = (each: number) => async () => {
+    running += 1;
+    peak = Math.max(peak, running);
+    now += each * 1000;
+    await Promise.resolve();
+    running -= 1;
+  };
+  const visitor = { ...reader, kind: "anonymous" } as const;
+  const asked = (who: Principal, each: number) =>
+    search(lists, pages, shell(...pages.map(({ path }) => path)), {
+      who,
+      before: seconds(each),
+    });
+  try {
+    expect(ANONYMOUS_LIMITS.deadlineMs).toBe(5000);
+    // Ten quick lists all answer, one at a time.
+    const quick = await asked(visitor, 0.4).find("palm");
+    expect(quick.anchors).toHaveLength(10);
+    expect(quick.unsearched).toEqual([]);
+    expect(peak).toBe(1);
+    // Three slow ones pass the deadline: what they found, and what was left.
+    now = 0;
+    const slow = asked(visitor, 2);
+    const found = await slow.find("palm");
+    expect(slow.asked).toHaveLength(3);
+    expect(found.anchors.map(({ name }) => name)).toEqual([
+      "Palm a",
+      "Palm b",
+      "Palm c",
+    ]);
+    expect(found.unsearched).toEqual(["D", "E", "F", "G", "H", "I", "J"]);
+    expect(peak).toBe(1);
+    // A signed-in reader's go together, however long they take.
+    now = 0;
+    expect((await asked(reader, 2).find("palm")).unsearched).toEqual([]);
+    expect(peak).toBe(10);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("refuses the search where a list's audit row was lost, whatever the list answered", async () => {

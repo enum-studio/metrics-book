@@ -288,14 +288,6 @@
 .mb-pl tbody tr:last-child > * {
   border-bottom-width: 0;
 }
-/* The hover tint lies over each cell's own fill, so a held column stays
-   opaque and the months never show through it. */
-.mb-pl tbody tr:hover > * {
-  background-image: linear-gradient(
-    var(--mb-state-hover),
-    var(--mb-state-hover)
-  );
-}
 .mb-pl-sr {
   position: absolute;
   width: 1px;

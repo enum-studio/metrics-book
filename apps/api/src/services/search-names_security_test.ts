@@ -41,6 +41,7 @@ import {
 } from "./answer-warm-up.js";
 import { queryAnswerCache } from "./query-answers.js";
 import { createLogger } from "../log.js";
+import { LISTS_MAX } from "./search-names.js";
 import { createSearchService } from "./search.js";
 import { DEFAULT_UI } from "./ui.js";
 
@@ -520,16 +521,28 @@ it("refuses the search where a list's own audit row cannot be written", async ()
   expect(lost).toHaveBeenCalled();
 });
 
-it("searches every list for a visitor of a public demo, one after the other", async () => {
-  const city = "dim_orders_base__shipping_cities.shipping_city";
+it("searches the most lists there are for a visitor of a public demo, inside its limits", async () => {
+  const orders = "fct_orders_base__orders";
   const { find, runs } = application([
     product(),
-    product({
-      path: "cities/[city]",
-      parameter: "city",
-      dimension: city,
-      entity_label: { dimension: city, dataset: SALES, datasets: [SALES] },
-    }),
+    ...[
+      `${PRODUCTS}.product_title`,
+      `${PRODUCTS}.product_category`,
+      `${PRODUCTS}.brand`,
+      "dim_orders_base__shipping_cities.shipping_city",
+      `${orders}.order_id`,
+      `${orders}.customer_id`,
+      `${orders}.sales_channel`,
+      `${orders}.customer_type`,
+      `${orders}.delivery_status`,
+    ].map((dimension, place) =>
+      product({
+        path: `list-${String(place)}/[entity]`,
+        parameter: "entity",
+        dimension,
+        entity_label: { dimension, dataset: SALES, datasets: [SALES] },
+      }),
+    ),
   ]);
   const visitor = caller(["viewer"], {}, "anonymous");
   const limits = createAnonymousLimits(ANONYMOUS_LIMITS, () =>
@@ -545,5 +558,5 @@ it("searches every list for a visitor of a public demo, one after the other", as
       limits.close();
     });
   expect(found.unsearched).toBeUndefined();
-  expect(runs()).toBe(2);
+  expect(runs()).toBe(LISTS_MAX);
 });

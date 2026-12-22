@@ -318,7 +318,8 @@ def test_a_view_that_failed_whole_builds_skipped_may_still_be_left_out(
     after a saved record does not have to wait for a build that passes."""
     add_viewed_people(runs.project)
     chained(runs, {})
-    broken = f"select error('no source') || '{EMAIL}' as email"
+    # The cast matters: DuckDB makes error('no source') || 'text' an empty value.
+    broken = "select cast(error('no source') as varchar) as email"
     write_model(runs.project, "staging/raw_people", broken)
     for _ in range(2):
         context = runs.start("chain")

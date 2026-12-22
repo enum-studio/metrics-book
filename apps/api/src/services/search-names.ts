@@ -1,7 +1,7 @@
 import { sentence, valueName, type ValueNames } from "@metrics-book/charts";
 import { keySegment } from "@metrics-book/charts/page-filters";
 import { entitiesAql } from "@metrics-book/charts/page-queries";
-import { anonymousLanes } from "../http/anonymous-limits.js";
+import { ANONYMOUS_LIMITS } from "../config.js";
 import {
   type CatalogPage,
   type PageCatalog,
@@ -247,35 +247,49 @@ export function createNameSearch(
       };
     }
     const tier = tierFor(sought);
-    // A signed-in reader's lists together, and a visitor's on as many lanes as
-    // the public demo's limits give one request.
-    const found = await anonymousLanes(
-      principal,
-      searched.map((each, place) => async () => {
-        try {
-          const names = await read(principal, each, {
-            tier,
-            text,
-            valueNames,
-            prepaid,
-            requestId,
-          });
-          if (names === undefined) unsearched.add(each);
-          return (names ?? []).map((hit) => ({ ...hit, ...each, place }));
-        } catch (error) {
-          if (!(error instanceof ServiceError)) throw error;
-          // Refused is the reader's answer, the same as no such name; a
-          // failure that passes says nothing about the names, so it is told.
-          if (
-            error.status >= 500 ||
-            error.status === 429 ||
-            error.code === "demo_result_too_large"
-          )
-            unsearched.add(each);
-          return [];
-        }
-      }),
-    );
+    const look = async (each: Listed, place: number) => {
+      try {
+        const names = await read(principal, each, {
+          tier,
+          text,
+          valueNames,
+          prepaid,
+          requestId,
+        });
+        if (names === undefined) unsearched.add(each);
+        return (names ?? []).map((hit) => ({ ...hit, ...each, place }));
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        // Refused is the reader's answer, the same as no such name; a
+        // failure that passes says nothing about the names, so it is told.
+        if (
+          error.status >= 500 ||
+          error.status === 429 ||
+          error.code === "demo_result_too_large"
+        )
+          unsearched.add(each);
+        return [];
+      }
+    };
+    const found: Awaited<ReturnType<typeof look>>[] = [];
+    if (principal.kind === "anonymous") {
+      // A visitor's lists one after the other, on the request's own admission
+      // slot. None starts once the search has run as long as one demo query
+      // may, so ten slow lists do not hold the slot for ten deadlines.
+      const started = performance.now();
+      for (const [place, each] of searched.entries())
+        if (performance.now() - started < ANONYMOUS_LIMITS.deadlineMs)
+          found.push(await look(each, place));
+        else unsearched.add(each);
+    } else {
+      // A signed-in reader's lists together; every one settles before the
+      // search answers or fails.
+      const settled = await Promise.allSettled(searched.map(look));
+      for (const outcome of settled) {
+        if (outcome.status === "rejected") throw outcome.reason;
+        found.push(outcome.value);
+      }
+    }
     // A list whose audit row was lost refuses the search, as it does a page.
     const lost = queries().readAuditFailure?.(prepaid);
     if (lost !== undefined) throw lost;

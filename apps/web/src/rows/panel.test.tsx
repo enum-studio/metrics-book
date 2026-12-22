@@ -11,6 +11,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { brandQuery, parseBrand } from "../shell/brand";
 import { DEFAULT_LOOK } from "../shell/brand-look.fixture";
+import { pageQuery, type Page } from "../pages/data";
+import { entityQuery } from "../pages/entity";
 import { useDialogs } from "../shell/dialog-test";
 import type { RowsAnswer, RowsTarget } from "./open";
 import RowsPanel from "./panel";
@@ -107,7 +109,19 @@ afterEach(() => {
 });
 
 /** The panel over a stand-in for the API, and the bodies it was sent. */
-async function panel(answer: (body: { part?: string }) => RowsAnswer) {
+async function panel(
+  answer: (body: { part?: string }) => RowsAnswer,
+  /** What the tab holds, and the address it is at. */
+  {
+    at = "/",
+    seed,
+    target = TARGET,
+  }: {
+    at?: string;
+    seed?: (client: QueryClient) => void;
+    target?: RowsTarget;
+  } = {},
+) {
   const sent: { url: string; body: { part?: string } }[] = [];
   served.answer = async (request) => {
     const body = (await request.json()) as { part?: string };
@@ -124,13 +138,15 @@ async function panel(answer: (body: { part?: string }) => RowsAnswer) {
       ...DEFAULT_LOOK,
     }),
   );
+  seed?.(client);
   const router = createRouter({
     routeTree: createRootRoute({
+      notFoundComponent: () => null,
       component: () => (
-        <RowsPanel target={TARGET} opener={null} close={() => undefined} />
+        <RowsPanel target={target} opener={null} close={() => undefined} />
       ),
     }),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({ initialEntries: [at] }),
   });
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -170,6 +186,37 @@ it("asks for the number's own period and filters, and shows its count and CSV", 
   expect(shown()?.querySelector("a[download]")?.getAttribute("href")).toBe(
     ROWS.csv_url,
   );
+});
+
+it("names the entity its page is for, never its key, and asks by the key", async () => {
+  const parameter = {
+    name: "customer",
+    dimension: "customers.customer_id",
+    value: "C-17",
+    choices: { dataset: "shop", label: "customers.name" },
+  };
+  const filters: RowsTarget["filters"] = [
+    { field: "customers.customer_id", operator: "is", values: ["C-17"] },
+    ...TARGET.filters,
+  ];
+  const { sent, text } = await panel(() => ANSWER, {
+    at: "/pages/shop/C-17",
+    target: { ...TARGET, filters },
+    seed: (client) => {
+      client.setQueryData(pageQuery("shop/C-17").queryKey, {
+        parameter,
+      } as Page);
+      client.setQueryData(entityQuery(parameter, "C-17").queryKey, {
+        entities: [{ key: "C-17", name: "Nordlys" }],
+        cut: false,
+        masked: false,
+        by: [],
+      });
+    },
+  });
+  expect(sent[0]?.body).toMatchObject({ filters });
+  expect(text()).toContain("Customer: Nordlys · Channel: Web");
+  expect(text()).not.toContain("C-17");
 });
 
 it("says so above the rows when they do not come to the number", async () => {
