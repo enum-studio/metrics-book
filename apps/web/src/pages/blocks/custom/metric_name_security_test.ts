@@ -221,7 +221,11 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       .poll(() => keys.page.evaluate(() => document.activeElement?.className))
       .toBe("explained-open");
     await keys.page.keyboard.press("Escape");
-    await expect.poll(() => card(keys.page).count()).toBe(0);
+    // The card is gone and the focus is back on the name, whose words show as
+    // they do for the keyboard on it.
+    await expect
+      .poll(() => card(keys.page).getAttribute("data-explained"))
+      .toBe("pointed");
     await expect
       .poll(() =>
         keys.name.evaluate((el) => el.ownerDocument.activeElement === el),
