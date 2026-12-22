@@ -566,6 +566,29 @@ export const rangeValueAql = (ref: Ref, range: Range) =>
     : `explore { measures { value: ${ref.metric} } filters { ${rangeFilter(ref.date, range)} } }`;
 
 /**
+ * A metric's edges as a page export may read them: a term in a dataset the
+ * export does not query is hidden, as from a reader who may not see it.
+ */
+export function withinExport(
+  principal: Principal,
+  root: MetricEdges,
+): MetricEdges {
+  const queried = principal.page_export?.query_datasets;
+  if (queried === undefined) return root;
+  return {
+    ...root,
+    edges: root.edges.map((edge) => ({
+      ...edge,
+      children: edge.children.map((term) =>
+        term.visible && !queried.includes(term.dataset)
+          ? { visible: false as const }
+          : term,
+      ),
+    })),
+  };
+}
+
+/**
  * The bridge and drivers routes. Every term's edges are read through the
  * catalog service and every value through the query service, so Cerbos
  * decides each read and audit_event records it.
@@ -584,7 +607,11 @@ export function createMetricExplain(deps: {
     options: { requestId?: string; responseSignal?: AbortSignal },
   ): ExplainReaders {
     return {
-      edges: (ref) => deps.catalog.metricEdges(principal, { name: keyOf(ref) }),
+      edges: async (ref) =>
+        withinExport(
+          principal,
+          await deps.catalog.metricEdges(principal, { name: keyOf(ref) }),
+        ),
       movesWith: async (ref) =>
         (await deps.catalog.getMetric(principal, { name: keyOf(ref) }))
           .moves_with ?? [],

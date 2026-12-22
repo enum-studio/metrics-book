@@ -5545,7 +5545,10 @@ the route in `apps/api/src/rest/pages.ts`.
   is hidden from the renderer as from any reader who may not see it. Its bearer
   reaches the bridge and drivers routes only for the exact metric and route a
   block of the export draws (`explained_metrics`), and those routes read
-  through the catalog and query services with the export's own bounds.
+  through the catalog and query services: the export's datasets, pinned dates,
+  row rules and masks apply. The page's filters and entity do not, on screen
+  either, so a file of these figures alone names none and says
+  "Page filters not applied".
   The body is checked only under a JSON Content-Type, the one the route
   reads; any other is refused, since the route would read it as no filters.
 - **Accepted: the plan shows the page's queries.** `"plan": true` and

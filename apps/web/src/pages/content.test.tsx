@@ -230,3 +230,29 @@ it.each([
   const dates = document.querySelector("[data-export-filters]")?.textContent;
   expect(dates?.startsWith("Last 90 days against last year")).toBe(own);
 });
+
+it.each([
+  ["bridge", true],
+  ["equation", false],
+])(
+  "names a page's filter above a picture of its %s only where it holds",
+  async (kind, whole) => {
+    await openAt("/pages/sales/overview?export=pptx&country=DK", (client) => {
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        filters: ["period", "country"],
+        exports: ["pdf", "pptx"],
+        sections: [
+          {
+            blocks: [
+              { [kind]: { metric: { dataset: "shop", metric: "sales" } } },
+            ],
+          },
+        ],
+      });
+    });
+    const words = document.querySelector("[data-export-filters]")?.textContent;
+    expect(words?.includes("Page filters not applied")).toBe(whole);
+    expect(words?.includes("Country: DK")).toBe(!whole);
+  },
+);

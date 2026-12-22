@@ -47,18 +47,27 @@ export const readsGuidePeriod = (kind: string, filtered: boolean) =>
   EXPLAINED.some((name) => name === kind) ||
   (!filtered && GUIDE_FIGURES.includes(kind));
 
-/** Whether every figure of these blocks reads the guide's period, and there is one. */
-export const onlyGuidePeriod = (
+const everyFigure = (
   blocks: readonly Inputs[],
-  filtered: boolean,
+  holds: (kind: string) => boolean,
 ) => {
   const kinds = blocks
     .flatMap((block) => Object.keys(block))
     .filter((kind) => !GUIDE_WORDS.includes(kind));
-  return (
-    kinds.length > 0 && kinds.every((kind) => readsGuidePeriod(kind, filtered))
-  );
+  return kinds.length > 0 && kinds.every(holds);
 };
+
+/** Whether every figure of these blocks reads the guide's period, and there is one. */
+export const onlyGuidePeriod = (blocks: readonly Inputs[], filtered: boolean) =>
+  everyFigure(blocks, (kind) => readsGuidePeriod(kind, filtered));
+
+/**
+ * Whether these blocks are explained figures alone. Those read the whole
+ * metric: no page filter and no entity narrows them, so nothing may name one
+ * above their numbers.
+ */
+export const onlyExplained = (blocks: readonly Inputs[]) =>
+  everyFigure(blocks, (kind) => EXPLAINED.some((name) => name === kind));
 
 /**
  * A block's picture, as the web asks for it and the api takes it: drawn at the

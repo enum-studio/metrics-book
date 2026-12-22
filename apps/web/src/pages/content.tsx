@@ -2,6 +2,7 @@ import { valueName } from "@metrics-book/charts";
 import {
   GUIDE_FIGURES,
   GUIDE_WORDS,
+  onlyExplained,
   onlyGuidePeriod,
 } from "@metrics-book/charts/block-view";
 import { useQuery } from "@tanstack/react-query";
@@ -784,6 +785,17 @@ function PageBody({
   });
   const dateWords = (start: string, end: string) =>
     periodText(start, end, brand?.locale ?? "en-GB", "short");
+  const narrowed = [
+    ...Object.entries(filters.dimensions)
+      .filter(([, values]) => values.length > 0)
+      .map(
+        ([name, values]) =>
+          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
+      ),
+  ];
+  // A bridge and drivers read the whole metric, so a file of them alone names
+  // no market or partner its numbers do not keep to.
+  const whole = onlyExplained(shownBlocks);
   const filterWords = [
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
@@ -791,12 +803,11 @@ function PageBody({
         ? "No comparison"
         : `${sentence(filters.compare)}: ${dateWords(filters.comparison.start, filters.comparison.end)}`,
     ]),
-    ...Object.entries(filters.dimensions)
-      .filter(([, values]) => values.length > 0)
-      .map(
-        ([name, values]) =>
-          `${sentence(name)}: ${values.map((value) => valueName(value, dimensionOf(name), names)).join(", ")}`,
-      ),
+    ...(whole
+      ? narrowed.length > 0 || parameter !== null
+        ? ["Page filters not applied"]
+        : []
+      : narrowed),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
   const picture =
@@ -807,7 +818,7 @@ function PageBody({
           width: pictureWidth,
           // An entity page's picture says which entity, as its title does.
           entity:
-            parameter === null ? undefined : (
+            parameter === null || whole ? undefined : (
               <PictureEntity page={page} filters={filters} />
             ),
         };
