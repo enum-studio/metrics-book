@@ -3840,9 +3840,11 @@ export function createQueryService(deps: QueryDeps): QueryService {
                     : compileNow()),
                 );
               // Answers a row rule shaped are kept in memory only, as their
-              // compiled SQL is.
+              // compiled SQL is. So is a read whose rows its caller keeps, such
+              // as search's list of names.
               const keptStore =
                 rowScope === null &&
+                keepRows === undefined &&
                 answerKey !== null &&
                 keptAnswers?.enabled === true
                   ? keptAnswers

@@ -200,10 +200,10 @@ it("hands on only the rows that match, so a long list is never stored", async ()
   );
   expect((await find("harbour")).anchors).toHaveLength(1);
   expect(handed).toEqual([[["4321", "Harbour"]]]);
-  // More than an unstored answer holds: the best is found all the same.
+  // However many match, the best is found.
   expect((await find("club 4999")).anchors[0]?.name).toBe("Club 4999");
   await find("club");
-  expect(handed.at(-1)).toHaveLength(1000);
+  expect(handed.at(-1)).toHaveLength(4999);
 });
 
 it("opens the first page of an entity in the menu, and asks its list once", async () => {
