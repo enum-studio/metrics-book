@@ -29,13 +29,16 @@ const FIELD_KINDS: readonly Hit["kind"][] = [
 ];
 const route = getRouteApi("/shell/notree/search");
 const TYPES = [
+  { type: "name", label: "By name", kinds: "entity" },
+  { type: "report", label: "Reports", kinds: "page,report" },
   { type: "metric", label: "Metrics", kinds: "metric" },
   { type: "term", label: "Terms", kinds: "term" },
   { type: "dataset", label: "Datasets", kinds: "dataset" },
   { type: "field", label: "Fields", kinds: "dimension,column" },
   { type: "model", label: "Tables", kinds: "model" },
-  { type: "report", label: "Reports", kinds: "page,report" },
 ] as const;
+/** What the data is made of: under More, for whoever looks for it. */
+const MORE: readonly string[] = ["dataset", "field", "model"];
 
 const searchQuery = (q: string, type?: SearchState["type"]) =>
   queryOptions({
@@ -81,7 +84,7 @@ function destination(hit: Hit, term: boolean) {
     return linkOptions({ to: "/catalog/datasets/$name", params: { name } });
   if (hit.kind === "report")
     return linkOptions({ to: "/reports/$", params: { _splat: name } });
-  if (hit.kind === "page")
+  if (hit.kind === "page" || hit.kind === "entity")
     return linkOptions({ to: "/pages/$", params: { _splat: name } });
   return linkOptions({
     to: "/catalog/lineage/$node",
@@ -106,6 +109,7 @@ function linkOf(
   if (hit.kind === "dataset") return { kind: "dataset", values: { name } };
   if (hit.kind === "report" || hit.kind === "page")
     return { kind: hit.kind, values: { path: name } };
+  if (hit.kind === "entity") return { kind: "page", values: { path: name } };
   return { kind: "model", values: { name: hit.id } };
 }
 
@@ -263,15 +267,18 @@ export default function SearchPage() {
           ? "model"
           : hit.kind === "page"
             ? "report"
-            : hit.kind;
+            : hit.kind === "entity"
+              ? "name"
+              : hit.kind;
   const metrics = tree.data?.domains.flatMap((domain) => domain.metrics);
   const titleOf = (hit: Hit) => {
     if (hit.kind === "metric") {
       const metric = metrics?.find((each) => each.name === hit.name);
       return metric?.label ?? sentence(words(hit.name));
     }
-    // A report's title is written for readers, not made from a key.
-    if (hit.kind === "page") return hit.name;
+    // A report's title is written for readers, not made from a key, and a
+    // partner or a store is called what it is called.
+    if (hit.kind === "page" || hit.kind === "entity") return hit.name;
     if (hit.kind === "term") return sentence(hit.name);
     if (hit.kind === "dataset")
       return (
@@ -282,12 +289,37 @@ export default function SearchPage() {
   };
   const hits = result.data?.anchors;
   const first = hits?.[0];
-  const best = first !== undefined && first.score >= 0.5 ? first : undefined;
+  const named = hits?.some((hit) => hit.kind === "entity") === true;
+  // Names stand first in a group of their own.
+  const best =
+    first !== undefined && !named && first.score >= 0.5 ? first : undefined;
   // A question finds its report by what the report is for, not by name.
   const weak =
     first !== undefined &&
     best === undefined &&
+    !named &&
     hits?.some((hit) => hit.kind === "page") !== true;
+  const others = hits?.filter((hit) => hit.id !== best?.id) ?? [];
+  const more = others.filter((hit) => MORE.includes(groupType(hit)));
+  // Nothing is folded away from a reader who picked its type, or who has
+  // nothing else to read.
+  const folds =
+    type === undefined &&
+    more.length > 0 &&
+    (more.length < others.length ||
+      (best !== undefined && !MORE.includes(groupType(best))));
+  const groupsOf = (shown: (group: string) => boolean) =>
+    TYPES.filter(({ type: group }) => shown(group)).map(
+      ({ type: group, label }) => (
+        <Group
+          key={`${query}:${type ?? "all"}:${group}`}
+          label={label}
+          hits={others.filter((hit) => groupType(hit) === group)}
+          isTerm={isTerm}
+          titleOf={titleOf}
+        />
+      ),
+    );
   return (
     <div className="max-w-3xl">
       <h1 className="page-title">Search</h1>
@@ -300,7 +332,7 @@ export default function SearchPage() {
           // Search is a page of its own: arriving here means typing next.
           autoFocus
           aria-label="Search query"
-          placeholder="Search metrics, terms, datasets, fields, tables and reports"
+          placeholder="Search by name, or for a report, metric or term"
           value={fieldValue}
           className="min-w-0 flex-1 bg-transparent text-body text-ink outline-none placeholder:text-ui placeholder:text-ink-muted"
           onChange={(event) => {
@@ -328,8 +360,8 @@ export default function SearchPage() {
       </nav>
       <div className="mt-5 space-y-6">
         {q.trim() === "" ? (
-          <EmptyState title="Search the catalog">
-            Find metrics, terms, datasets, fields, tables and reports.
+          <EmptyState title="Search">
+            Find something by its name, a report, a metric or a term.
           </EmptyState>
         ) : query !== q.trim() || result.isPending ? (
           <Loading what="search results" />
@@ -365,17 +397,22 @@ export default function SearchPage() {
                 {type === undefined ? "." : ", or search in All."}
               </EmptyState>
             ) : (
-              TYPES.map(({ type: group, label }) => (
-                <Group
-                  key={`${query}:${type ?? "all"}:${group}`}
-                  label={label}
-                  hits={result.data.anchors.filter(
-                    (hit) => groupType(hit) === group && hit.id !== best?.id,
-                  )}
-                  isTerm={isTerm}
-                  titleOf={titleOf}
-                />
-              ))
+              <>
+                {groupsOf((group) => !folds || !MORE.includes(group))}
+                {folds && (
+                  <details key={query}>
+                    <summary className="section-title cursor-pointer">
+                      More{" "}
+                      <span className="text-meta font-normal text-ink-muted">
+                        {more.length}
+                      </span>
+                    </summary>
+                    <div className="mt-4 space-y-6">
+                      {groupsOf((group) => MORE.includes(group))}
+                    </div>
+                  </details>
+                )}
+              </>
             )}
             {result.data.truncated && (
               <p className="text-ink-muted">
@@ -383,8 +420,11 @@ export default function SearchPage() {
                 a type.
               </p>
             )}
-            {result.data.notice && (
-              <p className="text-meta text-ink-muted">{result.data.notice}</p>
+            {!named && result.data.unsearched !== undefined && (
+              <p className="text-ink-muted">
+                Not searched by name: {result.data.unsearched.join(", ")}. Open
+                the page to find one there.
+              </p>
             )}
           </>
         )}

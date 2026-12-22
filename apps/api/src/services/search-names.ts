@@ -1,0 +1,332 @@
+import { sentence, valueName, type ValueNames } from "@metrics-book/charts";
+import { keySegment } from "@metrics-book/charts/page-filters";
+import { entitiesAql } from "@metrics-book/charts/page-queries";
+import {
+  type CatalogPage,
+  type PageCatalog,
+  validPagePath,
+} from "../access/page-catalog.js";
+import type { Principal } from "../access/principal.js";
+import { type EntityParameter, entityParameter } from "./entity-parameter.js";
+import {
+  openPrepaidRead,
+  type PrepaidRead,
+  type QueryService,
+} from "./query.js";
+import type { RateLimiter } from "./rate-limit.js";
+import type { SearchAnchor } from "./search-shapes.js";
+import { ServiceError } from "./service-error.js";
+
+// Finds the entities of a project's entity pages by name: a partner, a store,
+// a client. No copy of the names is kept here. Every search lists them as the
+// page's own switcher does, through the query service: Cerbos decides it, the
+// audit records it, the reader's row rules and masks apply, and the rows come
+// from the kept answers, so typing asks the engine nothing
+// (docs/decisions/catalog.md, "Search by name").
+
+/** A list this long is not searched by name: anfra's largest JSON page. */
+export const NAMES_MAX = 10_000;
+/** At most this many kinds of entity are searched, the first in the menu. */
+export const LISTS_MAX = 10;
+/** The largest answer the query service hands over without storing it. */
+const KEPT_ROWS = 1000;
+
+/** How well a name answers the text, best first. */
+const TIERS = ["exact", "starts", "word", "words", "inside"] as const;
+
+/** Case, accents and punctuation tell no two names apart. */
+export const plain = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** The tier of one name for a text already `plain`, or -1 where it does not hold it. */
+export function tierOf(sought: string, name: string): number {
+  const held = plain(name);
+  if (sought === "" || held === "") return -1;
+  if (held === sought) return TIERS.indexOf("exact");
+  if (held.startsWith(sought)) return TIERS.indexOf("starts");
+  if (held.includes(` ${sought}`)) return TIERS.indexOf("word");
+  const words = held.split(" ");
+  if (
+    sought.includes(" ") &&
+    sought
+      .split(" ")
+      .every((part) => words.some((word) => word.startsWith(part)))
+  )
+    return TIERS.indexOf("words");
+  return held.includes(sought) ? TIERS.indexOf("inside") : -1;
+}
+
+type Found = { key: string; name: string; tier: number };
+type Listed = { page: CatalogPage; entity: EntityParameter };
+
+/**
+ * One page per kind of entity, the first in the menu of those the reader may
+ * open, and the pages in no menu last. A page that says `search: false` is
+ * left out, as are the tabs, which are their page's.
+ */
+export function namedPages(
+  pages: Pick<PageCatalog, "shell" | "record_types">,
+  visible: readonly CatalogPage[],
+  queryable: ReadonlySet<string>,
+  labels?: readonly string[],
+): Listed[] {
+  const menu = pages.shell.groups.flatMap((group) =>
+    group.pages.flatMap((entry) =>
+      typeof entry === "string" ? [entry] : "page" in entry ? [entry.page] : [],
+    ),
+  );
+  const place = ({ path }: CatalogPage) => {
+    const at = menu.indexOf(path);
+    return at < 0 ? menu.length : at;
+  };
+  const chosen = new Map<string, Listed>();
+  for (const page of visible
+    .filter(
+      (each) =>
+        each.parent === null &&
+        each.kind !== "guide" &&
+        each.search !== false &&
+        (labels === undefined ||
+          labels.some((label) => each.labels?.includes(label) === true)),
+    )
+    .sort((one, other) => place(one) - place(other))) {
+    const entity = entityParameter(page, pages.record_types, queryable);
+    if (entity?.choices !== undefined && !chosen.has(entity.dimension))
+      chosen.set(entity.dimension, { page, entity });
+  }
+  return [...chosen.values()];
+}
+
+export type NameHits = {
+  anchors: SearchAnchor[];
+  truncated: boolean;
+  /** What could not be searched by name: too many, or not read just now. */
+  unsearched: string[];
+};
+
+export type NameSearch = (
+  principal: Principal,
+  input: {
+    query: string;
+    /** The pages the reader may open. */
+    visible: readonly CatalogPage[];
+    /** The datasets the reader may query. */
+    queryable: ReadonlySet<string>;
+    names: ValueNames;
+    labels?: readonly string[] | undefined;
+    limit: number;
+    requestId: string;
+  },
+) => Promise<NameHits>;
+
+export function createNameSearch(
+  pages: Pick<PageCatalog, "shell" | "record_types">,
+  /** Asked for on each search: the query service is built after this one. */
+  queries: () => Pick<QueryService, "queryDataset" | "queryPageDataset">,
+  limiter: RateLimiter,
+): NameSearch {
+  /**
+   * The entities of one page whose name or key holds the text; undefined where
+   * the list is too long to search. None where a policy tag is on anything the
+   * list reads, whoever asks and whatever they may see: a tag marks what points
+   * to a person, and no search finds a person by name.
+   */
+  async function read(
+    principal: Principal,
+    { entity }: Listed,
+    sought: string,
+    text: string,
+    names: ValueNames,
+    prepaid: PrepaidRead,
+    requestId: string,
+  ): Promise<Found[] | undefined> {
+    const { dataset, label } = entity.choices ?? { dataset: "", label: null };
+    const service = queries();
+    const found = new Map<string, Found>();
+    // Written as the rows arrive, and read once they are all in.
+    const seen = { rows: 0, kept: 0, tagged: false };
+    const input = {
+      dataset,
+      // The switcher's own query of the entities.
+      aql: entitiesAql(entity.dimension, label),
+      limit: NAMES_MAX,
+      page_size: KEPT_ROWS,
+      input: { filters: [], conditions: [], sorts: [], dateDrills: [] },
+    };
+    const options = {
+      prepaid,
+      requestId,
+      keepRows: (
+        fields: readonly string[],
+        decided: { unmasked: string[]; masked: string[] } | null,
+      ) => {
+        seen.tagged =
+          decided !== null &&
+          decided.unmasked.length + decided.masked.length > 0;
+        const keyAt = fields.indexOf("entity_key");
+        const nameAt = fields.indexOf("entity_name");
+        return (row: readonly (string | boolean | null)[]) => {
+          seen.rows += 1;
+          const key = row[keyAt];
+          if (seen.tagged || typeof key !== "string" || key === "")
+            return false;
+          const stored = nameAt < 0 ? null : row[nameAt];
+          const named = typeof stored === "string" && stored !== "";
+          const shown = valueName(
+            named ? stored : key,
+            named && label !== null ? label : entity.dimension,
+            names,
+          );
+          const tier =
+            key.toLowerCase() === text.toLowerCase()
+              ? TIERS.indexOf("exact")
+              : tierOf(sought, shown);
+          const held = found.get(key);
+          if (tier < 0 || (held !== undefined && held.tier <= tier))
+            return false;
+          found.set(key, { key, name: shown, tier });
+          // The matches are the answer's rows, as far as it goes unstored.
+          seen.kept += 1;
+          return seen.kept <= KEPT_ROWS;
+        };
+      },
+    };
+    await (service.queryPageDataset === undefined
+      ? service.queryDataset(principal, input, options)
+      : service.queryPageDataset(principal, input, options));
+    if (seen.tagged) return [];
+    return seen.rows >= NAMES_MAX ? undefined : [...found.values()];
+  }
+
+  return async (
+    principal,
+    { query, visible, queryable, names, labels, limit, requestId },
+  ) => {
+    const text = query.trim();
+    const sought = plain(text);
+    const listed = namedPages(pages, visible, queryable, labels);
+    const searched = sought === "" ? [] : listed.slice(0, LISTS_MAX);
+    if (searched.length === 0)
+      return { anchors: [], truncated: false, unsearched: [] };
+    const unsearched = listed.slice(LISTS_MAX);
+    let prepaid: PrepaidRead;
+    try {
+      prepaid = await openPrepaidRead(limiter, principal, true);
+    } catch (error) {
+      // The search has its own token; the rest of it still answers.
+      if (!(error instanceof ServiceError)) throw error;
+      return {
+        anchors: [],
+        truncated: false,
+        unsearched: listed.map(({ entity }) => sentence(entity.name)),
+      };
+    }
+    const hits = (
+      await Promise.all(
+        searched.map(async (each, place) => {
+          try {
+            const found = await read(
+              principal,
+              each,
+              sought,
+              text,
+              names,
+              prepaid,
+              requestId,
+            );
+            if (found === undefined) unsearched.push(each);
+            return (found ?? []).map((hit) => ({ ...hit, ...each, place }));
+          } catch (error) {
+            if (!(error instanceof ServiceError)) throw error;
+            // Refused is the reader's answer, the same as no such name; a
+            // failure that passes says nothing about the names, so it is told.
+            if (
+              error.status >= 500 ||
+              error.status === 429 ||
+              error.code === "demo_result_too_large"
+            )
+              unsearched.push(each);
+            return [];
+          }
+        }),
+      )
+    )
+      .flat()
+      .map((hit) => ({
+        ...hit,
+        path: hit.page.path.replace(`[${hit.entity.name}]`, () =>
+          keySegment(hit.key),
+        ),
+      }))
+      // A key that is no part of an address opens no page.
+      .filter(({ path }) => validPagePath(path))
+      .sort(
+        (one, other) =>
+          one.tier - other.tier ||
+          one.place - other.place ||
+          one.name.localeCompare(other.name) ||
+          (one.key < other.key ? -1 : 1),
+      );
+    // Two entities may share a name; their keys tell them apart.
+    const alike = Map.groupBy(
+      hits,
+      ({ name, place }) => `${String(place)}:${name}`,
+    );
+    return {
+      truncated: hits.length > limit,
+      unsearched: unsearched.map(({ entity }) => sentence(entity.name)),
+      anchors: hits.slice(0, limit).map((hit) => ({
+        kind: "entity" as const,
+        id: `entity:${hit.path}`,
+        name: hit.name,
+        summary: [
+          sentence(hit.entity.name),
+          ...((alike.get(`${String(hit.place)}:${hit.name}`)?.length ?? 0) > 1
+            ? [hit.key]
+            : []),
+        ]
+          .join(" · ")
+          .slice(0, 240),
+        aliases: [],
+        labels: hit.page.labels ?? [],
+        // Above any other hit, whose best is just over 1.
+        score: 3 - hit.tier / 10,
+        from_template: false,
+      })),
+    };
+  };
+}
+
+/**
+ * Names first, then the rest. The names take at most half the list while other
+ * hits wait, so "a" still finds a metric. A library template is offered only
+ * when nothing of the project matches, and a name is the project's.
+ */
+export function namesFirst(
+  named: Pick<NameHits, "anchors" | "truncated">,
+  rest: { anchors: SearchAnchor[]; truncated: boolean },
+  { limit, templates }: { limit: number; templates: boolean },
+): { anchors: SearchAnchor[]; truncated: boolean } {
+  const own =
+    templates || named.anchors.length === 0
+      ? rest.anchors
+      : rest.anchors.filter(({ id }) => !id.startsWith("template:"));
+  const first = named.anchors.slice(
+    0,
+    Math.max(Math.ceil(limit / 2), limit - own.length),
+  );
+  const others = own.slice(0, limit - first.length);
+  return {
+    anchors: [...first, ...others],
+    truncated:
+      named.truncated ||
+      rest.truncated ||
+      first.length < named.anchors.length ||
+      others.length < own.length,
+  };
+}

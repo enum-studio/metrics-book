@@ -139,6 +139,28 @@ def test_search_preview_preserves_complete_wire_data() -> None:
     )
 
 
+def test_search_shows_what_carries_a_name_and_what_it_could_not_search() -> None:
+    found: JsonObject = {
+        **ANCHOR,
+        "kind": "entity",
+        "id": "entity:partners/P-1",
+        "name": "Harbour Club",
+        "summary": "Partner",
+        "score": 3,
+    }
+    text = search_text(
+        {
+            "anchors": [found],
+            "mode": "words",
+            "unsearched": ["Order", "Customer"],
+            "truncated": False,
+        }
+    )
+    assert "Not searched by name: Order, Customer" in text
+    assert "entity:partners/P-1" in text
+    assert "Harbour Club" in text
+
+
 def test_a_dataset_shows_what_tells_its_fields_apart() -> None:
     dataset = copy.deepcopy(DATASET)
     metric, dimension = (

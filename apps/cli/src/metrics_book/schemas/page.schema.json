@@ -203,6 +203,11 @@
       "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
       "examples": [["by-market", "margin-bridge"]]
     },
+    "search": {
+      "description": "Keeps the page out of search with false. On an entity page its entities are not found by name either. Leave it out otherwise: a page whose key or name field carries a policy tag is never searched by name.",
+      "const": false,
+      "examples": [false]
+    },
     "audience": {
       "description": "Who sees the page: the string everyone, or the role names that may.",
       "oneOf": [

@@ -55803,7 +55803,8 @@
                               "relationship",
                               "term",
                               "report",
-                              "page"
+                              "page",
+                              "entity"
                             ],
                             "type": "string"
                           },
@@ -55856,6 +55857,13 @@
                     },
                     "truncated": {
                       "type": "boolean"
+                    },
+                    "unsearched": {
+                      "description": "What this search could not look for by name, such as Customer: there are too many, or the list could not be read just now. A name missing from the answer may still exist.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": ["anchors", "mode", "truncated"],

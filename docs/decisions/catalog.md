@@ -347,11 +347,44 @@ spec's "reuse before building" for a metric nobody has installed yet.
 
 Search, the `get_*` tools and lineage never reach anfra, so they write one
 audit row per request (the decision and the row count), not the two that
-bracket an anfra call. `query` still writes two.
+bracket an anfra call. `query` still writes two. A search by name is the
+exception (below): each list of names it reads is a query, with a query's rows.
 
 Stops being right: if search-as-you-type ever makes the audit table grow
 faster than its retention can handle; then sample, and say so in the threat
 model.
+
+## Search by name
+
+Search finds the entities of a project's entity pages, such as a partner, a
+store or a client, by the name the page's own switcher shows
+(`apps/api/src/services/search-names.ts`). Decided 22 December 2026.
+
+- **No copy of the names.** Each search lists them with the switcher's query,
+  through the query service as the reader. So Cerbos, the row rules, the masks
+  and the audit are those of a query, and a name is as fresh as a page. The rows
+  come from the kept answers: a letter asks anfra nothing unless the list has
+  left memory. An index in Postgres would be a second place that has to know who
+  may see which row.
+- **Only the matches leave the query service.** `keepRows` drops the other rows
+  after the row rules and the masks, before a row is staged or stored. An answer
+  over 1,000 rows is stored in Postgres, so without it a list of 1,001 names
+  would be written on every letter.
+- **A policy tag keeps a list out**, on the key, the name or anything the query
+  reads, and for the readers who see it in the clear too. A tag marks what points
+  to a person, and finding people by name is not a side effect of having a page.
+  `search: false` keeps any other page out.
+- **Hidden is missing.** A page the reader may not open, a dataset they may not
+  query, a row a rule hides and a tagged list answer as a name nobody has.
+  `unsearched` names only lists the reader may read: one over 10,000 names, one
+  that failed just now, and those past the first ten.
+- **One page per kind of entity:** the first in the menu of those the reader may
+  open.
+- **Two tokens.** The names cost one beside the search's own.
+
+Stops being right: if projects need names among more than 10,000, or the audit
+rows of typing outgrow their retention. Then keep the names in Postgres, with
+the row rules' columns beside them, under a security review.
 
 ## Search shares the query limit
 

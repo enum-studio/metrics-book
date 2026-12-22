@@ -718,6 +718,7 @@ def page_catalog_json(project_root: Path) -> str:
                 "exports": exports,
                 "csv": csv,
                 "audience": document.get("audience", "everyone"),
+                **({"search": False} if document.get("search") is False else {}),
                 "labels": document.get("labels", []),
                 **({"screens": screens[page.path]} if page.path in screens else {}),
                 "sections": sections,

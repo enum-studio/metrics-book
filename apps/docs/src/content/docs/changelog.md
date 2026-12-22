@@ -7,7 +7,13 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- Search finds things by their name: a partner, a store or a client, whatever a project has an entity Page for. ⌘K and the Search screen list them first, and MCP's `search` and `mb search` return them as the kind `entity`. A reader finds only what they may open. A list whose key or name carries a policy tag is never searched by name, and `search: false` keeps any other Page out. An installed `mb` from before this release does not know the kind `entity`, so upgrade `mb` together with the deployment.
+
 **Changed**
+
+- The Search screen puts datasets, fields and tables under More, and no longer tells a reader whether it searched by words or by meaning.
 
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.
 - `mb python-packages-lock` takes a stable release the day it comes out. It no longer waits a day before it locks a new version. It takes a pre-release only when a requirement names one or a package has no stable release, whatever `UV_PRERELEASE` says ([dependencies.md](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dependencies.md)).

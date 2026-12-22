@@ -22,8 +22,15 @@ import {
 } from "./reports.js";
 import { visibleDatasets, visiblePages } from "./visibility.js";
 import { mergeHits, searchPages } from "./search-pages.js";
+import { createNameSearch, namesFirst } from "./search-names.js";
+import { readableValueNames } from "./value-names.js";
 import type { PageCatalog } from "../access/page-catalog.js";
-import { type DatasetCatalog, ServiceError, unavailable } from "./query.js";
+import {
+  type DatasetCatalog,
+  type QueryService,
+  ServiceError,
+  unavailable,
+} from "./query.js";
 import type { RateLimiter } from "./rate-limit.js";
 import { searchAnswer, type SearchAnswer } from "./search-shapes.js";
 import { verifiedAnswersMatching } from "./question-visibility.js";
@@ -38,6 +45,8 @@ const KIND_MAP: Record<string, string[]> = {
   report: ["report"],
   // Reports of the build catalog, which searchPages finds: no catalog node.
   page: [],
+  // The entities of entity pages, which createNameSearch finds by name.
+  entity: [],
   model: ["dbt_model", "model"],
   column: ["dbt_column", "raw_column"],
   source: ["source", "resource", "raw_table"],
@@ -57,7 +66,12 @@ export type SearchDeps = {
   catalog: DatasetCatalog;
   reports: SearchReportCatalog | ReportVisibility;
   /** The project's pages; without them a search finds no page. */
-  pages?: Pick<PageCatalog, "shell" | "pages">;
+  pages?: Pick<PageCatalog, "shell" | "pages" | "record_types" | "value_names">;
+  /**
+   * The query service, built after this one; without it a search finds no
+   * partner, store or client by name.
+   */
+  queries?: () => Pick<QueryService, "queryDataset" | "queryPageDataset">;
   audit: AuditLog;
   limiter: RateLimiter;
   embedder: QueryEmbedder | null;
@@ -215,6 +229,11 @@ export interface SearchService {
 }
 export function createSearchService(deps: SearchDeps): SearchService {
   const { pool, authorizer, catalog, reports, audit, limiter, embedder } = deps;
+  const { pages, queries } = deps;
+  const searchNames =
+    pages === undefined || queries === undefined
+      ? undefined
+      : createNameSearch(pages, queries, limiter);
 
   async function search(
     principal: Principal,
@@ -313,11 +332,33 @@ export function createSearchService(deps: SearchDeps): SearchService {
           taken.retryAfter,
         );
       // After the limits: a refused search costs no decision per page.
+      const wants = (kind: string) =>
+        input.kinds === undefined || input.kinds.includes(kind);
       const openPages =
-        deps.pages !== undefined &&
-        (input.kinds === undefined || input.kinds.includes("page"))
-          ? await visiblePages(authorizer, deps.pages, principal)
+        pages !== undefined && (wants("page") || wants("entity"))
+          ? await visiblePages(authorizer, pages, principal)
           : [];
+      const query = input.query.trim();
+      // Before a connection is held: each list is a query of its own.
+      let named: Awaited<ReturnType<NonNullable<typeof searchNames>>> = {
+        anchors: [],
+        truncated: false,
+        unsearched: [],
+      };
+      if (searchNames !== undefined && pages !== undefined && wants("entity")) {
+        const queryable = new Set(
+          await visibleDatasets(authorizer, catalog, principal, "query"),
+        );
+        named = await searchNames(principal, {
+          query,
+          visible: openPages,
+          queryable,
+          names: readableValueNames(pages, catalog, queryable),
+          labels,
+          limit,
+          requestId,
+        });
+      }
       const kinds = [
         ...new Set(
           input.kinds === undefined
@@ -471,7 +512,7 @@ export function createSearchService(deps: SearchDeps): SearchService {
         );
         const found = mergeHits(
           { anchors: catalogHits, truncated: result.truncated },
-          await searchPages(client, openPages, {
+          await searchPages(client, wants("page") ? openPages : [], {
             query: input.query.trim(),
             labels,
             limit,
@@ -481,8 +522,14 @@ export function createSearchService(deps: SearchDeps): SearchService {
         );
         answer = searchAnswer.parse({
           answers,
-          ...found,
+          ...namesFirst(named, found, {
+            limit,
+            templates: input.include_templates === true,
+          }),
           mode,
+          ...(named.unsearched.length > 0 && {
+            unsearched: named.unsearched,
+          }),
           ...(notice !== undefined && { notice }),
         });
       } finally {

@@ -634,6 +634,18 @@ def test_an_entity_page_takes_the_label_a_block_already_gives_its_entities(
     assert entity_labels(catalog_project) == {"[order]": order, "[order]/items": order}
 
 
+def test_a_page_says_that_it_stays_out_of_search(catalog_project: Path) -> None:
+    table = {"table": {"rows": "orders.order", "columns": ["country"]}}
+    for keys, search in (({}, None), ({"search": False}, False)):
+        write_page(catalog_project, "[order]", table, **keys)
+        (page,) = (
+            page
+            for page in json.loads(page_catalog_json(catalog_project))["pages"]
+            if page["path"] == "[order]"
+        )
+        assert page.get("search") is search
+
+
 def test_table_selects_its_metric_dataset_when_the_row_model_is_shared(
     catalog_project: Path,
 ) -> None:
