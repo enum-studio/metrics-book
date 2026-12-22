@@ -169,7 +169,7 @@ function draw(block) {
   document.body.dataset.roles = JSON.stringify(data.roles);
   document.body.dataset.changes = JSON.stringify(data.changes);
   document.body.dataset.masked = JSON.stringify(data.masked);
-  document.body.dataset.columnRoles = data.columns.map((column) => column.role ?? "-").join();
+  document.body.dataset.columnRoles = data.columns.filter((column) => column.role).map((column) => column.name + ":" + column.role).join();
   document.body.dataset.rows = String(data.rows.length);
 }
 draw(Anfra.block);

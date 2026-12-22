@@ -240,7 +240,9 @@ it("gives a drawing each column's role, each row's change ready and the columns 
     count: "orders",
     group: "shop.city",
   });
-  expect(await noted(page, "columnRoles")).toBe("-,own,-,-,count,group");
+  expect(await noted(page, "columnRoles")).toBe(
+    "sales:own,orders:count,shop.city:group",
+  );
   // A change as mb.change writes it: sales up 10% is better; the return rate,
   // a rate where lower is better, up by 5 points is worse.
   const changes = JSON.parse((await noted(page, "changes")) ?? "[]") as Record<
