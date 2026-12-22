@@ -562,12 +562,14 @@ def test_data_without_its_catalog_is_kept_and_its_source_is_not_read_again(
 ) -> None:
     warehouse = duckdb_warehouse
     place = warehouse.raw_lake
-    night(10)
+    # More than DuckLake keeps in the catalog (10 rows), so the data is in files.
+    night(100)
     files, moved = data_files(warehouse), tmp_path / "moved.ducklake"
+    assert files
     place.catalog.rename(moved)
 
     with pytest.raises(WarehouseRefusal, match=str(place.catalog)) as refused:
-        night(20)
+        night(200)
     assert refused.value.code == codes.LAKE_CATALOG_MISSING
     # A build reads the lake as well, and the load child may be the one to find out.
     for refuses in (warehouse.refuse_unsafe_build_file, warehouse.dlt_lake_destination):
@@ -581,13 +583,13 @@ def test_data_without_its_catalog_is_kept_and_its_source_is_not_read_again(
     # Refused before the first package, so the other one did not load either.
     with duckdb.connect(str(warehouse.build_path), read_only=True) as connection:
         assert connection.execute(ASKED.format("raw_till.visits")).fetchall() == [
-            (0, 10, 10)
+            (0, 100, 100)
         ]
     moved.rename(place.catalog)
-    night(20)
+    night(200)
     assert lake_rows(warehouse, ASKED.format("raw_lake.raw_shop.visits")) == [
-        (0, 10, 10),
-        (10, 10, 20),
+        (0, 100, 100),
+        (100, 100, 200),
     ]
 
 
@@ -654,7 +656,9 @@ def test_a_load_clears_a_stopped_copy_before_it_asks_for_room(
 ) -> None:
     """The runner was stopped with the copy, so nothing cleared what it wrote."""
     warehouse = duckdb_warehouse
-    night(10)
+    # More than DuckLake keeps in the catalog (10 rows), so both lakes hold files.
+    night(100)
+    assert data_files(warehouse)
     with pytest.raises(StepFailedError, match="exited -9"):
         Step().run_step(
             "copy", "dbt_build", broken_step(warehouse, "step.keep_on_disk = kill")
@@ -663,12 +667,12 @@ def test_a_load_clears_a_stopped_copy_before_it_asks_for_room(
     with pytest.raises(StepRefusal):
         disk_floor.refuse_if_below(warehouse.raw_lake.folder, 1)
 
-    night(20)
+    night(200)
 
     assert len(data_folders(warehouse)) == 1
     assert lake_rows(warehouse, ASKED.format("raw_lake.raw_shop.visits")) == [
-        (0, 10, 10),
-        (10, 10, 20),
+        (0, 100, 100),
+        (100, 100, 200),
     ]
 
 
@@ -679,7 +683,10 @@ from pathlib import Path
 from metrics_book_runner.warehouses import raw_lake_step as step
 connection = step.connect(sys.argv[2], {})
 step.attach(connection, Path(sys.argv[1]), step.ALIAS)
-insert = "insert into raw_lake.raw_shop.documents by name select 'k' || n as id from "
+insert = (
+    "insert into raw_lake.raw_shop.documents by name select 'k' || n as id, "
+    "'k' || n as _dlt_id, 'k' as _dlt_load_id from "
+)
 connection.execute(insert + "range(500) as r(n)")
 connection.execute("begin")
 connection.execute(insert + "range(500, 900) as r(n)")
