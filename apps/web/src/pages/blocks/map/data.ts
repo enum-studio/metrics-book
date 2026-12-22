@@ -1,3 +1,4 @@
+import { percentFormat } from "@metrics-book/charts";
 import { pageCsv, type PageCsv } from "../../page-csv";
 import {
   mapDataset,
@@ -44,6 +45,8 @@ export type MapAnswer = {
   format: string | null;
   /** Whether more or less of the metric is better, which colours a point's change. */
   direction: Direction;
+  /** The metric is an amount or a count, so a larger point means more of it; a rate or an average is not. */
+  amount: boolean;
   /** The metric has a values date, so the map can read a period and its comparison. */
   dated: boolean;
   csv: PageCsv | null;
@@ -146,6 +149,18 @@ export function mapPoints(
   return { points, missing };
 }
 
+/** The `rollup:` tags of a rate, an average or a median: a larger one is not more. */
+const COMPARED = ["rollup:ratio", "rollup:average", "rollup:median"];
+
+/** Whether a metric is an amount or a count, which a larger mark may stand for. */
+export const amountOf = ({
+  format,
+  tags,
+}: {
+  format: string | null;
+  tags: readonly string[];
+}) => !percentFormat(format) && !tags.some((tag) => COMPARED.includes(tag));
+
 /**
  * One map metric over one period, through the query service; from the page
  * read's `map:<index>` part when `source` names it. A comparison of a metric
@@ -190,6 +205,7 @@ export const mapQuery = (
         label: ref.heading ?? metric.label ?? ref.metric,
         format: metric.format,
         direction: tileDefinition(metric, ref).direction,
+        amount: amountOf(metric),
         dated: date !== null,
       };
       const range: Range | null =

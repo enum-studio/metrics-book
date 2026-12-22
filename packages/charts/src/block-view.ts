@@ -3,6 +3,7 @@ import {
   figureAql,
   figureOf,
   mapHeatOf,
+  mapMixOf,
   mapViews,
   tableLabel,
   tableSortName,
@@ -94,6 +95,8 @@ const VIEWS = {
       values: [
         ...metricsOf(inputs),
         ...(typeof inputs.category === "string" ? ["category"] : []),
+        // What each place has more of, where the map compares its parts.
+        ...(mapMixOf(inputs) === null ? [] : ["mix"]),
       ],
     }),
     view: (inputs) => ({ values: mapViews(inputs) }),

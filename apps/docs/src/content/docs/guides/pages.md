@@ -373,7 +373,7 @@ groups:
 
 The sidebar shows the page's title and keeps it marked on every product. Opened there, the page offers a searchable list of products. Pick one and it opens at `/pages/products/<key>`. The browser remembers the product each reader opened last and opens it directly next time, while it is still there and they may read it. Signing out forgets it. On the page, the button beside the title opens the same list. Switching keeps the period, the other page filters and the open tab.
 
-The list shows each product's display name, with its key behind it. It takes the name from the block that already gives one: the `label` of a `statement` on the page or its tabs, else the `label` of a table of products there, else the `label` of the table that links to the page. Without one it shows keys. `mb page list --json` gives the dimension as `entity_label`. The list is an ordinary governed query, so dataset access, row rules and masking apply. A masked name shows the key, and a masked key offers nothing. The list is read when it opens. An entity opened from a link has its name read once the page is idle. A list of more than 1,000 shows 1,000 of them and searches the rest by name or exact key. A key of only dots, or one that holds a backslash or a control character, has no address, so it is not offered and gets no link.
+The list shows each product's display name, with its key behind it. It takes the name from the block that already gives one: the `label` of a `statement` on the page or its tabs, else the `label` of a table of products there, else the `label` of the table or map that links to the page. Without one it shows keys. `mb page list --json` gives the dimension as `entity_label`. The list is an ordinary governed query, so dataset access, row rules and masking apply. A masked name shows the key, and a masked key offers nothing. The list is read when it opens. An entity opened from a link has its name read once the page is idle. A list of more than 1,000 shows 1,000 of them and searches the rest by name or exact key. A key of only dots, or one that holds a backslash or a control character, has no address, so it is not offered and gets no link.
 
 Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise.
 
@@ -555,6 +555,35 @@ The reader picks a metric, or the category to colour points by it, and a view. P
 Set `dataset` when several datasets hold the points and metrics. `mb check` refuses a map that no one dataset can answer with `pages.map_dataset`, and suggests the dataset to use. Markdown exports and the MCP tool `get_page` show the map as a table of its top 50 points by its first metric, with a link to the CSV of every point the query read when the page allows CSV.
 
 ### Lay a heat under the points
+
+A map with `places` can also show what each point is made of, such as what each city buys more of than the others:
+
+```yaml
+- map:
+    points: cities.city_id
+    latitude: cities.latitude
+    longitude: cities.longitude
+    label: cities.city
+    metrics: [total_net_sales, average_order_value, number_of_orders]
+    mix:
+      by: products.category
+      label: Buys more of
+      at_least: 5
+    count: { metric: number_of_orders, label: orders, at_least: 30 }
+    places:
+      - name: Copenhagen
+        bounds: { west: 12.48, south: 55.61, east: 12.66, north: 55.73 }
+```
+
+`mix.by` is a dimension of the map's dataset, and the first metric is split by it, so that metric must add up: it carries `rollup:sum`, or `mb check` refuses with `pages.map_mix`. The reader picks the label beside the metrics. Each point then takes the colour and icon of the value whose share there is furthest above its share of all points together, and shows by how much, in points. A value that is 30% of one city's sales and 20% of all cities' is `+10.0 pp` there. Shares compare a small city and a large one alike, where a map of totals would only show which is bigger. An open point lists every value with its share and a bar to the right or left of all points together.
+
+A point where no value stands `at_least` points above all points together (3 unless you set it) is grey and reads "Close to average".
+
+The average or the mix of a handful of orders looks like a finding and is mostly chance. `count` names one of the map's own metrics that says how much each point rests on. It shows beside every point in the list, as `536 orders`, so it gets no button of its own; it stays under Filters. As the first metric it is a choice like any other. A point with fewer than `at_least` (30 unless you set it) turns grey, goes last in the list and reads "Too few to compare" where a rate, an average or the mix would stand. Amounts and counts always show. `mb check` refuses a count that is not among the map's metrics with `pages.map_count`.
+
+On a map without a `category`, two to four choices stand as buttons on the map, or as a menu on a phone; more of them, or a map with types, are chosen under Sort by.
+
+The mix is one query of its own, read after the map has opened and up to 10,000 rows (2,000 in the public demo), so it does not slow the page down. It has no comparison period. The map without stored streets leaves it out, and so do the page's PDF, PowerPoint, Markdown and `get_page`. A block's own Download image and CSV show it as the reader has it.
 
 A map can show where one thing gathers and where another stands: where customers live as heat, and the stores as points on top. Add `heat:` with its own places and one metric:
 

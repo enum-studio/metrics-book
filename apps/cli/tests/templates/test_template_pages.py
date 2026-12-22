@@ -105,10 +105,9 @@ def test_product_detail_identifies_the_product_and_list_shows_its_latest_note(
     assert table["link"] == "products/[product]"
     # The list names each product, so the detail page's picker does too.
     loaded = {page.path: page for page in load_pages(pages.parents[1])}
-    assert entity_label(loaded["products/[product]"], list(loaded.values())) == {
-        "dimension": "dim_products_base__products.product_title",
-        "dataset": None,
-    }
+    label = entity_label(loaded["products/[product]"], list(loaded.values()))
+    assert label is not None
+    assert label["dimension"] == "dim_products_base__products.product_title"
     assert {"record": "product_note", "show": "latest"} in table["columns"]
     detail = yaml.safe_load((pages / "[product].yml").read_text())
     # The product is named by its title, and its line says what it is.

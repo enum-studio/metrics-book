@@ -129,6 +129,8 @@ def test_example_pages_keep_their_paths_and_documents(tmp_path: Path) -> None:
         "guides/how-we-work-here",
         "guides/reading-a-metric-name",
         "management/acquisition",
+        "management/area/[city]",
+        "management/areas",
         "management/funnel",
         "management/overview",
         "management/profit",

@@ -245,6 +245,14 @@ const viewed: PageAnswer["sections"] = [
       },
       { kpi_tiles: { metrics } },
       { waterfall: {} },
+      {
+        map: {
+          metrics,
+          mix: { by: "products.category", label: "Buys more of" },
+        },
+      },
+      { map: { metrics } },
+      { map: { metrics, mix: { by: "products.category; drop" } } },
     ],
   },
 ];
@@ -268,6 +276,8 @@ it.each<Record<string, string | string[]>>([
     "table.0.1.search": "den",
   },
   { "waterfall.0.3.scale": "zero" },
+  // What each place has more of, on a map that compares its parts.
+  { "map.0.4.metric": "mix" },
   // Other choices have their own refusals.
   { "trend.net_sales.grain": "nope", "table.0.1.open": "DK", period: "x" },
 ])("lets a picture show its block as %j", (search) => {
@@ -291,6 +301,10 @@ it.each<[string, string | string[]]>([
   ["table.0.1.segment", "mine"],
   // Tiles without a breakdown unfold nothing.
   ["kpi_tiles.0.2.unfolded", "1"],
+  // A map that compares no parts has no mix to show.
+  ["map.0.5.metric", "mix"],
+  // Nor one whose mix the map could not read.
+  ["map.0.6.metric", "mix"],
   ["constructor.0.0.name", "x"],
   ["trend.0.0.constructor", "x"],
 ])("refuses a picture %s as %j", (key, value) => {

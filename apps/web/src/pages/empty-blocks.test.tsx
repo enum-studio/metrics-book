@@ -113,6 +113,7 @@ const POINTS: MapAnswer = {
   label: "Net sales",
   format: null,
   direction: null,
+  amount: true,
   dated: true,
   csv: null,
   data: { columns: [], rows: [] },

@@ -1,6 +1,5 @@
 import {
   addProtocol,
-  LngLatBounds,
   Map as StreetMap,
   setWorkerUrl,
   type GeoJSONSource,
@@ -48,7 +47,13 @@ import {
   type PointData,
   type Side,
 } from "./points";
-import { loadTile, TILE_SCHEME, tileUrl, type MapTiles } from "./tiles";
+import {
+  closeUp,
+  loadTile,
+  TILE_SCHEME,
+  tileUrl,
+  type MapTiles,
+} from "./tiles";
 
 setWorkerUrl(workerUrl);
 
@@ -59,18 +64,23 @@ addProtocol(
   loadTile((version) => extracts.get(version) ?? []),
 );
 
-export type Padding = {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-};
+import {
+  boxOf,
+  followRoom,
+  shownBounds,
+  type Padding,
+  type RoomState,
+} from "./room";
+
+export type { Padding } from "./room";
 
 export type CityMapHandle = {
   /** Moves to a box of land. */
   show: (bounds: Bounds) => void;
   /** Brings one point to the middle, close enough to read the street. */
   reveal: (point: MapPoint) => void;
+  /** Goes back to where the map stood before `reveal`, unless the reader moved it. */
+  leave: () => void;
 };
 
 export type CityMapProps = {
@@ -85,6 +95,8 @@ export type CityMapProps = {
   /** The colour of each category; a point without one takes the accent. */
   categories: ReadonlyMap<string, string>;
   text: (value: MapPoint["value"]) => string;
+  /** The values are amounts, so the larger one has the larger disc. */
+  sized?: boolean;
   /** Where the map opens. */
   start: Bounds;
   /** What lies over the map's edges, in px, so a place is shown beside it. */
@@ -103,17 +115,6 @@ export type CityMapProps = {
   /** This browser cannot draw the map. */
   onUnable: () => void;
 };
-
-const boxOf = ({ west, south, east, north }: Bounds) =>
-  new LngLatBounds([west, south], [east, north]);
-
-/** The land between the paddings, in degrees. */
-function shownBounds(map: StreetMap, padding: Padding): Bounds {
-  const { clientWidth: width, clientHeight: height } = map.getContainer();
-  const low = map.unproject([padding.left, height - padding.bottom]);
-  const high = map.unproject([width - padding.right, padding.top]);
-  return { west: low.lng, south: low.lat, east: high.lng, north: high.lat };
-}
 
 /** What numbers are chosen for: the view and as much again around it. */
 type Seen = { view: Bounds; zoom: number; width: number; height: number };
@@ -267,6 +268,7 @@ export default function CityMap({
   lowest,
   categories,
   text,
+  sized = false,
   start,
   padding,
   open,
@@ -283,6 +285,11 @@ export default function CityMap({
   const shown = useShownTheme();
   const [map, setMap] = useState<StreetMap | null>(null);
   const [drawn, setDrawn] = useState(false);
+  // Where the map stood when a point opened.
+  const before = useRef<{ center: [number, number]; zoom: number } | null>(
+    null,
+  );
+  const room = useRef<RoomState>({ now: padding, from: null, leaving: false });
   const openId = open === null ? null : pointId(open);
   const hotId = hot === null ? null : pointId(hot);
   const [seen, setSeen] = useState<Seen | null>(null);
@@ -302,10 +309,11 @@ export default function CityMap({
         colours: cityColours(read),
         categories,
         text,
+        sized,
         numberFont: read.font,
       } satisfies Looks,
     };
-  }, [shown, categories, text]);
+  }, [shown, categories, text, sized]);
   const features = useMemo(
     () => pointFeatures(points, looks, lowest, pilled),
     [points, looks, lowest, pilled],
@@ -421,6 +429,13 @@ export default function CityMap({
       made.refreshTiles(STREETS);
     };
     made.on("moveend", tell);
+    // A reader who moves the map themselves stays where they went.
+    made.on("movestart", (event) => {
+      if (event.originalEvent !== undefined) {
+        before.current = null;
+        room.current.leaving = false;
+      }
+    });
     // A number no longer shown gives its image back.
     made.on("idle", () => {
       for (const id of made.listImages())
@@ -548,24 +563,19 @@ export default function CityMap({
   useEffect(() => {
     map?.getCanvas().setAttribute("aria-label", label);
   }, [map, label]);
-  // A list that opens or folds covers or frees land; the streets stay put.
+  // A list that opens or folds covers or frees land; the streets stay put,
+  // but under a list that rises on a phone the land in view does.
   useEffect(() => {
     if (map === null) return;
-    const { clientWidth: width, clientHeight: height } = map.getContainer();
-    const { top, right, bottom, left } = padding;
-    map.jumpTo({
-      center: map.unproject([
-        (left + width - right) / 2,
-        (top + height - bottom) / 2,
-      ]),
-      padding,
-    });
+    return followRoom(map, room.current, padding);
   }, [map, padding]);
 
   useImperativeHandle(
     ref,
     () => ({
       show: (bounds) => {
+        before.current = null;
+        room.current.leaving = false;
         // The block may have grown since the last frame.
         map?.resize();
         map?.fitBounds(boxOf(bounds), {
@@ -573,14 +583,25 @@ export default function CityMap({
         });
       },
       reveal: (point) => {
-        map?.easeTo({
+        if (map === null) return;
+        room.current.leaving = false;
+        const { lng, lat } = map.getCenter();
+        before.current ??= { center: [lng, lat], zoom: map.getZoom() };
+        map.easeTo({
           center: [point.longitude, point.latitude],
-          zoom: Math.max(14.5, map.getZoom()),
+          zoom: Math.max(closeUp(point, points, tiles.areas), map.getZoom()),
           duration: 700,
         });
       },
+      leave: () => {
+        if (before.current === null) return;
+        // The way back keeps its end, whatever room the list leaves it.
+        room.current.leaving = true;
+        map?.easeTo({ ...before.current, duration: 700 });
+        before.current = null;
+      },
     }),
-    [map],
+    [map, points, tiles.areas],
   );
 
   return (
@@ -597,6 +618,8 @@ export default function CityMap({
           aria-label="Zoom in"
           title="Zoom in"
           onClick={() => {
+            before.current = null;
+            room.current.leaving = false;
             map?.zoomIn();
           }}
         >
@@ -607,6 +630,8 @@ export default function CityMap({
           aria-label="Zoom out"
           title="Zoom out"
           onClick={() => {
+            before.current = null;
+            room.current.leaving = false;
             map?.zoomOut();
           }}
         >

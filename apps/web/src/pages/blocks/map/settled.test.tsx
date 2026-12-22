@@ -77,6 +77,7 @@ it("keeps a page unsettled while its map's chunk loads, so an export never print
         format: "#,##0",
         direction: null,
         dated: true,
+        amount: true,
         csv: "/api/v1/query-results/map.csv",
         data: { columns: [], rows: [] },
       },

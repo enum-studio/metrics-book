@@ -3,6 +3,7 @@ groups:
   - name: Overview
     pages:
       - management/overview
+      - { page: management/areas, icon: map }
       - { app: goals }
   - name: Finance
     teams: [finance]
@@ -19,7 +20,7 @@ groups:
       - operations/orders
       - { page: operations/follow-ups, icon: clipboard-list }
       - operations/performance
-      - { page: operations/deliveries, icon: map-pin }
+      - { page: operations/deliveries, icon: clock }
       - products/overview
       - { page: "products/[product]", icon: package }
       - products/inventory

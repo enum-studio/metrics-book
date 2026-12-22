@@ -437,8 +437,15 @@ window, and Meta's tracking change of 1 November 2025 up to one of 29 October
   sales they add stay small against the best seller's stock-out.
 - **Slow cities**: four cities far from the sorting centres (Rønne, Umeå,
   Luleå and Maastricht) get about three times the late parcels of the rest,
-  so a map of on-time delivery shows where to look. The cities are drawn
-  after the parcels, so they move no other number.
+  so a table of on-time delivery by city shows where to look. The cities are
+  drawn after the parcels, so they move no other number.
+- **City tastes**: 17 cities have a product category they buy more of than all
+  cities together, by 5 points of net sales or more over a year to date, and
+  12 have a basket larger or smaller than usual: Amsterdam, Stockholm and
+  Munich spend the most per order, Odense, Rotterdam and Cologne the least. The
+  other cities buy the usual mix. An order's country is drawn first and its
+  city last, from what is in it, so a taste only moves splits by city. Under
+  about 30 orders a city's mix is chance.
 - **Stock**: over the last 365 days, at scale 0.1 and at scale 1 alike, the
   month-end weeks of cover (units on hand over the last 28 days' sales) are
   12 to 26 on average, the yearly sell-through (units sold and kept over

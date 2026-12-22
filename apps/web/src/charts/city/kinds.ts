@@ -51,6 +51,17 @@ const WORDS: readonly (readonly [RegExp, IconName])[] = [
     /\b(?:offices?|buildings?|towers?|residences?|headquarters)\b/u,
     "building-2",
   ],
+  // What a place buys, for a map coloured by what stands out in each.
+  [
+    /\b(?:footwear|shoes?|sneakers?|boots?|sandals?|trainers?)\b/u,
+    "footprints",
+  ],
+  [
+    /\b(?:apparel|cloth(?:es|ing)|fashion|shirts?|dresses|menswear|womenswear|kidswear)\b/u,
+    "shirt",
+  ],
+  [/\b(?:accessor(?:y|ies)|bags?|jewell?ery)\b/u, "handbag"],
+  [/\b(?:home|furniture|interiors?|living|decor)\b/u, "sofa"],
 ];
 
 export function categoryIcon(category: string | null): IconName {

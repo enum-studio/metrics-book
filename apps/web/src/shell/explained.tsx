@@ -24,12 +24,15 @@ export type Meaning = { name: string; text: string };
  * Inside a button or a link, such as a heading that sorts, the click stays
  * the control's: the text opens on hover, on keyboard focus and, on a button,
  * while a finger holds it. A label's control is its input. With `alone` the name is a button of its own, and
- * a click or a tap opens the text. Either way the control is described by it.
+ * a click or a tap opens the text. So it does with `opens`, for a button that
+ * has nothing left to do, such as the choice that is on. Either way the control
+ * is described by it.
  */
 export function Explained({
   meaning,
   note,
   alone = false,
+  opens = false,
   focus = true,
   over = false,
   children,
@@ -38,6 +41,8 @@ export function Explained({
   /** One line more, such as what a limited figure is limited to. */
   note?: string;
   alone?: boolean;
+  /** The button around the name does nothing now, so its click opens the text. */
+  opens?: boolean;
   /** Off where the control says the text itself when the keyboard reaches it. */
   focus?: boolean;
   /** Opens over the name, where the number under it has to stay in view. */
@@ -46,7 +51,14 @@ export function Explained({
 }) {
   if (meaning === undefined) return children;
   return (
-    <Name meaning={meaning} note={note} alone={alone} focus={focus} over={over}>
+    <Name
+      meaning={meaning}
+      note={note}
+      alone={alone}
+      opens={opens}
+      focus={focus}
+      over={over}
+    >
       {children}
     </Name>
   );
@@ -56,6 +68,7 @@ function Name({
   meaning,
   note,
   alone,
+  opens,
   focus,
   over,
   children,
@@ -63,6 +76,7 @@ function Name({
   meaning: Meaning;
   note?: string;
   alone: boolean;
+  opens: boolean;
   focus: boolean;
   over: boolean;
   children: ReactNode;
@@ -145,7 +159,12 @@ function Name({
     };
     // The finger that held the name lets go: that is no tap.
     const click = (event: MouseEvent) => {
-      if (!held) return;
+      if (!held) {
+        if (!opens) return;
+        if (kept.current) close();
+        else keep();
+        return;
+      }
       held = false;
       event.preventDefault();
       event.stopPropagation();
@@ -174,7 +193,7 @@ function Name({
       control.removeEventListener("click", click, true);
       control.removeEventListener("contextmenu", menu);
     };
-  }, [alone, focus, said, keep, close]);
+  }, [alone, opens, focus, said, keep, close]);
 
   return (
     <span
