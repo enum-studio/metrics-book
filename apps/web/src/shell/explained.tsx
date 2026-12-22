@@ -296,6 +296,7 @@ function ExplainedBox({
   note,
   close,
   host,
+  swap,
 }: {
   panel: RefObject<HTMLSpanElement | null>;
   state: "pointed" | "kept";
@@ -308,6 +309,12 @@ function ExplainedBox({
    * name is in (the large view), which makes everything outside it inert.
    */
   host: Element;
+  /**
+   * What the card is about and where: a card that is swapped for another while
+   * it stays open (the same state, other words or another spot) is a new card,
+   * which is held and takes the focus as a first one does.
+   */
+  swap?: string;
 }) {
   const card = state === "kept";
   /**
@@ -318,12 +325,12 @@ function ExplainedBox({
   const opened = useRef(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     if (card) opened.current = performance.now();
-  }, [card]);
+  }, [card, swap]);
   // The focus goes in once the card is in the top layer (useTopLayer shows it
   // in a layout effect of its owner, which runs after this component's own).
   useEffect(() => {
     if (card) panel.current?.focus({ preventScroll: true });
-  }, [card, panel]);
+  }, [card, panel, swap]);
   const words = (
     <>
       <span className="explained-title">{meaning.name}</span>
@@ -501,6 +508,9 @@ export function ExplainedAt({
         meaning={meaning}
         close={close}
         host={host}
+        swap={[meaning.name, box.left, box.top, box.width, box.height].join(
+          "|",
+        )}
       />
     </span>
   );
