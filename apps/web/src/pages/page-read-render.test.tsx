@@ -43,6 +43,9 @@ vi.mock("../charts/map", () => ({
     />
   ),
 }));
+// So is the line chart: without the page's palette.css the real one throws,
+// and takes its block down, as soon as its code has loaded.
+vi.mock("../charts/line", () => ({ LineView: () => <div data-line /> }));
 afterEach(() => {
   close();
   served.answer = undefined;

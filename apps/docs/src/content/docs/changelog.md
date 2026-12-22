@@ -14,6 +14,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 **Fixed**
 
 - A metric that reads a dbt seed no longer says "Known data through" for that alone. A seed changes with a commit and is never behind, so it counts as a known input. The next catalog job after the upgrade corrects it.
+- `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
 
 ## 0.5.34 (2026-12-22)
 
