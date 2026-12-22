@@ -334,13 +334,22 @@ def test_page_preview_binds_a_guide_explanation_to_declared_datasets(
     )
     calls: list[str] = []
     dataset = path.split("/")[0]
-    shown = [{"visible": True, "dataset": d, "metric": "m"} for d in named]
+    shown = [
+        {"visible": True, "dataset": d, "metric": "m", "short_name": "M"} for d in named
+    ]
+    # A metric with a short name carries it beside its label.
     answer = (
-        {"dataset": dataset, "metric": "m", "lines": [*shown, {"visible": False}]}
+        {
+            "dataset": dataset,
+            "metric": "m",
+            "short_name": "M",
+            "lines": [*shown, {"visible": False}],
+        }
         if path.endswith("/bridge")
         else {
             "dataset": dataset,
             "metric": "m",
+            "short_name": "M",
             "terms": shown[:1],
             "influences": [*shown[1:], {"visible": False}],
         }
