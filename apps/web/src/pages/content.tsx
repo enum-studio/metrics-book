@@ -46,6 +46,7 @@ import {
   PictureSheet,
   picturable,
 } from "./blocks/block-image";
+import { BlockBoundary } from "./blocks/block-boundary";
 import { ReportRenderer } from "./blocks/deferred";
 import { BreakdownToggle, SectionBreakdowns } from "./blocks/breakdown";
 import { DashboardTiles } from "./blocks/kpi-tiles";
@@ -335,7 +336,11 @@ function PageBlock({
     [inputs, name],
   );
   const width = widthOf(inputs);
-  const { place } = shared;
+  const { place, filters, parameter } = shared;
+  const asked = useMemo(
+    () => [filters, parameter, inputs],
+    [filters, parameter, inputs],
+  );
   const { hint, title, draw } = inputsOf(inputs);
   // Titled tiles draw the (?) beside their title themselves.
   const ownHint =
@@ -396,33 +401,35 @@ function PageBlock({
           The {readable(name)} block is not drawn yet.
         </p>
       ) : (
-        <BlockIdContext.Provider value={id}>
-          <BlockSays.Provider value={says}>
-            <ReportRenderer what={readable(name)}>
-              <BlockCsv
-                name={typeof title === "string" ? title : readable(name)}
-                inputs={blockInputs}
-                picture={
-                  id !== undefined && picturable(page, name, inputs)
-                    ? {
-                        place: id,
-                        name:
-                          typeof title === "string" ? title : readable(name),
-                      }
-                    : undefined
-                }
-              >
-                <ToolsHint.Provider
-                  value={inTools ? { about, hint } : undefined}
+        <BlockBoundary asked={asked}>
+          <BlockIdContext.Provider value={id}>
+            <BlockSays.Provider value={says}>
+              <ReportRenderer what={readable(name)}>
+                <BlockCsv
+                  name={typeof title === "string" ? title : readable(name)}
+                  inputs={blockInputs}
+                  picture={
+                    id !== undefined && picturable(page, name, inputs)
+                      ? {
+                          place: id,
+                          name:
+                            typeof title === "string" ? title : readable(name),
+                        }
+                      : undefined
+                  }
                 >
-                  <BlockReachScope inputs={inputs}>
-                    <Block {...shared} inputs={blockInputs} width={width} />
-                  </BlockReachScope>
-                </ToolsHint.Provider>
-              </BlockCsv>
-            </ReportRenderer>
-          </BlockSays.Provider>
-        </BlockIdContext.Provider>
+                  <ToolsHint.Provider
+                    value={inTools ? { about, hint } : undefined}
+                  >
+                    <BlockReachScope inputs={inputs}>
+                      <Block {...shared} inputs={blockInputs} width={width} />
+                    </BlockReachScope>
+                  </ToolsHint.Provider>
+                </BlockCsv>
+              </ReportRenderer>
+            </BlockSays.Provider>
+          </BlockIdContext.Provider>
+        </BlockBoundary>
       )}
     </div>
   );

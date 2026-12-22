@@ -185,6 +185,19 @@ it("says honestly when freshness is incomplete", async () => {
   );
 });
 
+it("says that a live input is not shown, without a name or a date", async () => {
+  await openWith({
+    complete: false,
+    transformed_at: null,
+    inputs: [ORDERS],
+    live_input_withheld: true,
+  });
+  const panel = openList();
+  expect(rows(panel)).toHaveLength(1);
+  expect(panel.textContent).toContain("A live input is not shown");
+  expect(panel.textContent).not.toContain("only part of the upstream data");
+});
+
 it("says the load time is unknown when no input has a load record", async () => {
   await openWith({
     complete: false,

@@ -362,6 +362,7 @@ and add a line under Changes. Do not delete the row.
 | `build.dbt_path_outside` | current |
 | `build.target_requires_env` | current |
 | `build.target_requires_postgres` | current |
+| `build.uncommitted_files` | current |
 | `check.test_image` | current |
 | `check.deadline` | current |
 | `check.duration_exceeded` | current |
@@ -1208,6 +1209,12 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   warehouse, or was made from other `transform/` files than the commit's. Field: the
   first file that differs. Value: how many differ. Suggestion: run `mb build` again;
   if it refuses again, build once with an empty Docker build cache.
+- `build.uncommitted_files`: `mb build` stamps the images with the project's commit,
+  and a file that goes into one is not as that commit has it: changed, deleted, new,
+  or ignored by git. Field: the first such file. Value: how many. The rule names up
+  to ten and `details.files` names all. Suggestion: commit them, or restore or remove
+  them, then run `mb build` again. The core checkout of `--core` is not compared, and
+  `mb dev up` builds the files as they are.
 - `build.dbt_path_outside`: a `*-paths` key of `transform/dbt_project.yml` or of a
   package, or a link in `transform/`, leads out of `transform/`, or the path is
   written with Jinja or `..`. The jobs image keeps dbt's work until a file in
@@ -1249,6 +1256,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `build.uncommitted_files` added. `mb build` built uncommitted files into
+  images stamped with the commit, and the worker takes that stamp for the same code.
+  It now refuses them before any image is built.
 - 2026-12-22: `pages.link_parameter`, `pages.hidden_dimension` and `pages.link_draw`
   also cover a table column's `link`: its key is named like the linked page's
   parameter or declared under `entity_keys`, is not hidden, and the table is not

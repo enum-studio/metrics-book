@@ -162,6 +162,7 @@ build.disk_floor
 build.duckdb_headroom
 build.target_requires_env
 build.target_requires_postgres
+build.uncommitted_files
 chain_argument_unknown
 chain_load_incomplete
 chain_skip_load_invalid

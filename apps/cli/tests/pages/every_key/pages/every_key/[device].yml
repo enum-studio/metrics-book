@@ -1,0 +1,26 @@
+page: Every key of an entity page
+filters: [period, compare, delivery]
+header:
+  dataset: ecommerce_site
+  status: fct_web_analytics_base__daily_sessions.device
+  facts:
+    - fct_web_analytics_base__daily_sessions.device
+    - {
+        dimension: fct_web_analytics_base__daily_sessions.device,
+        label: Used on,
+      }
+    - { metric: number_of_sessions, label: Sessions }
+  ignores: { number_of_sessions: [delivery] }
+sections:
+  - blocks:
+      - statement:
+          width: half
+          size: letter
+          label: fct_web_analytics_base__daily_sessions.device
+          dataset: ecommerce_site
+          facts: [fct_web_analytics_base__daily_sessions.device]
+          exports: [present]
+      - statement:
+          draw: every_key
+          label: fct_web_analytics_base__daily_sessions.device
+          dataset: ecommerce_site

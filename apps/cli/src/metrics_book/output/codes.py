@@ -347,6 +347,7 @@ BUILD_TARGET_REQUIRES_ENV: Final = "build.target_requires_env"
 BUILD_CORE_VERSION_MISMATCH: Final = "build.core_version_mismatch"
 BUILD_CORE_IMAGE_UNAVAILABLE: Final = "build.core_image_unavailable"
 BUILD_DBT_PATH_OUTSIDE: Final = "build.dbt_path_outside"
+BUILD_UNCOMMITTED_FILES: Final = "build.uncommitted_files"
 
 # Host metrics installation requires a supported host and valid unit paths.
 HOST_METRICS_NOT_ROOT: Final = "host_metrics.not_root"

@@ -23746,6 +23746,10 @@
                           },
                           "type": "array"
                         },
+                        "live_input_withheld": {
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "transformed_at": {
                           "anyOf": [
                             {
@@ -25721,6 +25725,10 @@
                                     },
                                     "type": "array"
                                   },
+                                  "live_input_withheld": {
+                                    "const": true,
+                                    "type": "boolean"
+                                  },
                                   "transformed_at": {
                                     "anyOf": [
                                       {
@@ -26240,6 +26248,10 @@
                                           },
                                           "type": "array"
                                         },
+                                        "live_input_withheld": {
+                                          "const": true,
+                                          "type": "boolean"
+                                        },
                                         "transformed_at": {
                                           "anyOf": [
                                             {
@@ -26757,6 +26769,10 @@
                                 "type": "object"
                               },
                               "type": "array"
+                            },
+                            "live_input_withheld": {
+                              "const": true,
+                              "type": "boolean"
                             },
                             "transformed_at": {
                               "anyOf": [
@@ -39381,6 +39397,10 @@
                           },
                           "type": "array"
                         },
+                        "live_input_withheld": {
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "transformed_at": {
                           "anyOf": [
                             {
@@ -46649,6 +46669,10 @@
                             "type": "object"
                           },
                           "type": "array"
+                        },
+                        "live_input_withheld": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "transformed_at": {
                           "anyOf": [

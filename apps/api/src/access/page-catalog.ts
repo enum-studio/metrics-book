@@ -78,8 +78,9 @@ const where = z
 /**
  * The page a tile's number opens, as mb build resolved it: its title, and every
  * filter it lists with the values the tile's `where` promises it (none for the
- * others), plus the filter that takes an entity page's key. The api leaves it
- * out for a reader who may not open the page (`readableFigures`).
+ * others), plus the filter that takes an entity page's key. The api leaves
+ * every block's link out for a reader who may not open the page
+ * (`readableFigures`).
  */
 const tileLink = z.strictObject({
   page: name.refine(
@@ -287,6 +288,7 @@ const inputs = z
           button: heading.optional(),
           label: name.optional(),
           link: z.string().optional(),
+          filter: name.optional(),
           dataset: name.optional(),
           dates: z.enum(["all", "rows"]).optional(),
           breakdown: z
@@ -316,6 +318,9 @@ const inputs = z
               dimension: name,
               label: heading.optional(),
               role: columnRole.optional(),
+              /** The entity page its value opens, by `key` or itself. */
+              link: name.optional(),
+              key: name.optional(),
             }),
             z.strictObject({ record: name, show: z.enum(["latest", "count"]) }),
           ]),
