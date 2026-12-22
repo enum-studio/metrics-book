@@ -2158,6 +2158,10 @@
           "default": true,
           "description": "Add each line's change on the page's comparison period, coloured by whether it helps the bottom line."
         },
+        "amounts": {
+          "const": "short",
+          "description": "Write the statement's amounts short: a million with two decimals and a thousand with one, such as AED 13.58M and AED 56.7K, where the brand's language has a short form for the size (English K, M and B). Below a thousand stays whole. The exact amount is the cell's title, and the CSV, the exports of the data and get_page keep exact amounts. Left out, amounts are whole units."
+        },
         "expanded": {
           "type": "boolean",
           "default": true,
