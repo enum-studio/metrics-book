@@ -1987,7 +1987,7 @@ class DuckdbWarehouse(PruningWarehouse):
             context,
             threads=self.threads,
             memory_limit=str(self.dbt_memory_limit()),
-            build_bytes=self._build_bytes() if self.raw_lake.exists() else 0,
+            build_bytes=self._build_bytes,
         )
         if not copied:
             self._settle_raw_lake()
