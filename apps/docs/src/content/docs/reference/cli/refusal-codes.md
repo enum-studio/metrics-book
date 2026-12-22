@@ -1249,7 +1249,6 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   the figure is then the total of everything. `ignores: {<metric>: [<name>]}` on
   the block says it is meant to, and is refused where the name does reach the
   metric or the block does not have it.
-- 2026-12-22: `pages.link_self`, `pages.link_draw`, `pages.link_breakdown`,
 - 2026-12-22: `pages.link_self`, `pages.link_draw`,
   `pages.link_period_missing`, `pages.link_period_differs`,
   `pages.link_filter_missing`,
