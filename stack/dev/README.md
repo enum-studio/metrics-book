@@ -82,8 +82,9 @@ own data was 0.4 GB. Nothing here needs a person to clean up:
   only cache six hours idle left 79 GB on a busy 1 TB VM.
 - Over the cap on this daemon, the images `mb build` and `mb dev up` made more
   than six hours ago go first, if no container uses them. They carry no test
-  label, and their layers are cache no prune can take: on 22 December 2026 they
-  held 68 of 81 GB. A later build makes such an image again.
+  label, and an image's layers are cache no prune can take: on 22 December
+  2026 images held 68 of one server's 81 GB of cache, and 120 of its 157
+  images were such builds. A later build makes such an image again.
 - The clean measures the cache after each prune, and reports the bytes that
   went. Where the cache is still over its cap, `build_cache_left` in the JSON
   says what holds it: images that stay, a running build, cache used within the
