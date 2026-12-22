@@ -197,6 +197,11 @@ def _block(
         strip = min(0.3, height / 4)
         _text(slide, block.title, (x, y, width, strip), look, 11)
         y, height = y + strip, height - strip
+    if block.note and (block.cells or block.tiles):
+        # A picture of a block holds its note already.
+        strip = min(0.25 * len(block.note.splitlines()), height / 4)
+        height -= strip
+        _text(slide, block.note, (x, y + height, width, strip), look, 11)
     if _native_table(block):
         # A cut table keeps its Total and the line on the parts it leaves out.
         own = len(block.cells) - block.closing
