@@ -240,7 +240,7 @@ it("gives a drawing each column's role, each row's change ready and the columns 
     count: "orders",
     group: "shop.city",
   });
-  expect(await noted(page, "columnRoles")).toBe(
+  expect(await noted(page, "columnroles")).toBe(
     "sales:own,orders:count,shop.city:group",
   );
   // A change as mb.change writes it: sales up 10% is better; the return rate,
