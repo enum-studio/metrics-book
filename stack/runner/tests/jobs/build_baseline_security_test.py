@@ -324,8 +324,69 @@ def test_a_view_nothing_on_record_explains_is_refused_until_it_is_built(
     served = runs.start("chain")
     served.run_id = served_run(warehouse)
     rewrite_bundle(served, stale_list)
-    assert refused_views(runs, {"select": "raw_people"})[0] == STG_PEOPLE
-    chained(runs, {"select": "raw_people config.materialized:view"})
+    left_out, advice = refused_views(runs, {"select": "raw_people"})
+    assert left_out == STG_PEOPLE
+    # Only a whole build gives the next run something to compare with.
+    assert advice.startswith("Build everything once: mbr run chain")
+
+
+HASHED_TABLE = """version: 2
+models:
+  - name: raw_people
+    columns: [{name: email, meta: {policy_tags: [pii]}}]
+  - name: stg_people
+    columns: [{name: email, meta: {declassify: {pii: Hashed}}}]
+"""
+
+
+@pytest.mark.parametrize("unknown_to", ["the baseline", "every manifest"])
+def test_a_view_the_warehouse_kept_in_place_of_a_table_clears_no_tag(
+    runs: Runs, unknown_to: str
+) -> None:
+    """The project hashes the email in a table now, and the warehouse still has the
+    view that passes it on. No saved manifest says so."""
+    add_viewed_people(runs.project)
+    chained(runs, {})
+    if unknown_to == "the baseline":
+        settings = runs.project.root / "transform" / "dbt_project.yml"
+        settings.write_text(settings.read_text() + "quoting: {identifier: true}\n")
+    else:
+        # dbt leaves the view where it is.
+        write_model(
+            runs.project,
+            "staging/stg_people",
+            "{{ config(materialized='ephemeral') }} "
+            "select email from {{ ref('raw_people') }}",
+        )
+        chained(runs, dict(CHANGED))
+    hash_as_a_table(runs.project)
+    (runs.project.root / "access").mkdir(exist_ok=True)
+    (runs.project.root / "access" / "policy_tags.yml").write_text(TAGS)
+    people = runs.project.root / "transform" / "models" / "staging" / "people.yml"
+    people.write_text(HASHED_TABLE)
+
+    context = transformed(runs, {"select": "raw_people fct_people"})
+    flags = policy_tag_lineage.judge(context).flags
+    assert "pii" in flags["dbt_column:fct_people.email"]
+
+
+def test_a_selection_dbt_could_not_list_is_never_published(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dbt build then passes, and nothing said which views it left out."""
+    chained(runs, {})
+    ask = transform.ask_dbt
+
+    def no_answer(*arguments: Any) -> dict[str, Any]:
+        answered = ask(*arguments)
+        return {**answered, "nodes": dict.fromkeys(answered["nodes"])}
+
+    monkeypatch.setattr(transform, "ask_dbt", no_answer)
+    with pytest.raises(RefusalError) as refused:
+        transformed(runs, {"select": "stg_orders"})
+    (refusal,) = refused.value.refusals
+    assert refusal.code == "partial_build_view_skipped"
+    assert (refusal.suggestion or "").startswith("Build everything once: mbr run")
 
 
 def no_macro_sql(bundle: dict[str, Any]) -> None:

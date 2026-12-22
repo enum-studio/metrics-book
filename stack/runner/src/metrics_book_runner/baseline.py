@@ -641,24 +641,32 @@ def left_out_views(
     building: Collection[str],
     changed_sql: Collection[str] | None,
 ) -> list[str]:
-    """The models this build leaves out that are, or may still be, a view with
-    other SQL than this manifest gives them. The warehouse runs a view's old SQL
-    over the parents this build makes, while the policy tag check traces the new
-    SQL. A model that was a view and is a table now is still that view until it is
-    built. changed_sql None is no answer, which leaves every view in doubt."""
+    """The models, seeds and snapshots this build leaves out that are, or may
+    still be, a view with other SQL than this manifest gives them. The warehouse
+    runs a view's old SQL over the parents this build makes, while the policy tag
+    check traces the new SQL. What was a view and is a table now is still that view
+    until it is built, and so is what takes a view's name. changed_sql None is no
+    answer, which leaves every view in doubt.
+
+    A bundle says what the project made, not what the warehouse has. A view no
+    bundle names any more is for earlier_tags (jobs/policy_tag_lineage.py)."""
     manifests = [manifest]
     if start is not None:
         manifests += [start.marts.manifest, start.latest.manifest]
     stored = {
-        unique_id
+        name
         for each in manifests
         for unique_id, node in built_nodes(each)
         if materialized(node) == "view"
+        for name in (unique_id, node.get("relation_name"))
+        if name
     }
     return sorted(
         unique_id
         for unique_id, node in built_nodes(manifest)
-        if unique_id in stored
+        # A unit test's name is free text, and it leaves no view.
+        if unique_id.split(".", 1)[0] in ("model", "seed", "snapshot")
+        and (unique_id in stored or node.get("relation_name") in stored)
         and unique_id not in building
         # Nothing reads its relation any more.
         and materialized(node) != "ephemeral"

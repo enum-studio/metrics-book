@@ -8014,9 +8014,14 @@ guard in Phase 7.
   carries. The worker takes dbt's comparison and adds the nodes that inline a
   changed ephemeral model or read a parent under another name
   (`baseline.with_changed_sql`). A view with no record of the SQL it was made with
-  is refused too. As for every other answer of the select step, a project that lies
-  there can hide its own view. SQL that depends on an environment variable or on
-  what a macro reads from the warehouse at compile is not compared.
+  is refused too, and so is a run whose select step got no answer from dbt. The
+  saved manifests say what the project made, not what the warehouse has, so the
+  policy tag check looks there: a model left out that is a table in the project and
+  still a view in the warehouse may hold every tag (`earlier_tags`). As for every
+  other answer of the select step, a project that lies there can hide its own view.
+  SQL that depends on an environment variable, on when or how dbt runs or on what a
+  macro reads from the warehouse at compile, and a source's `external_location`,
+  are not compared.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never

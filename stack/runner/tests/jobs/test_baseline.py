@@ -909,6 +909,18 @@ def test_only_a_view_the_warehouse_may_still_have_is_left_out_with_other_sql(
     assert baseline.left_out_views(start, now, set(), EVERY) == [STG_ITEMS, STG_ORDERS]
     assert baseline.left_out_views(start, now, {STG_ITEMS}, EVERY) == [STG_ORDERS]
     assert baseline.left_out_views(start, now, set(), {STG_ITEMS}) == [STG_ITEMS]
+    # A seed that takes the name of a view reads as that view until it is built.
+    # A unit test's name is free text, and it is no view.
+    seeded = copy.deepcopy(now)
+    seed = seeded["nodes"].pop(STG_ITEMS)
+    seed["config"]["materialized"] = "seed"
+    seeded["nodes"]["seed.shop.stg_items"] = seed
+    seeded["unit_tests"] = {
+        "unit_test.shop.stg_items.any text": {"config": {"materialized": "view"}}
+    }
+    assert baseline.left_out_views(start, seeded, {STG_ORDERS}, None) == [
+        "seed.shop.stg_items"
+    ]
     # Without an answer or a baseline every view is in doubt.
     assert baseline.left_out_views(None, now, set(), None) == [STG_ORDERS]
 

@@ -329,7 +329,7 @@ def state_manifest(
     for built in state["halves"]:
         comparison = Comparison(built, parsed)
         hooks_changed = hooks_changed or not comparison.same_hooks()
-        if built["nodes"]:
+        if built["nodes"] or built["views"]:
             overrides_changed |= set(comparison.overrides_changed)
         for unique_id, node in built["nodes"].items():
             section = section_of(unique_id)

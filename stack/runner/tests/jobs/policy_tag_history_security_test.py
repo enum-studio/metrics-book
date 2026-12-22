@@ -763,6 +763,18 @@ def test_an_unbuilt_model_holds_what_its_last_build_recorded(
     assert history.unbuilt("b" * 40) == {MART: held, STAGING: held}
 
 
+def test_a_view_left_in_place_of_a_table_may_hold_every_tag(history: History) -> None:
+    """The view shows what older SQL makes of tables built since, whatever its last
+    build recorded."""
+    history.build({"id": []}, kept=())
+    views = dict.fromkeys((MART, STAGING), "VIEW")
+    assert history.unbuilt("b" * 40, views) == {MART: EVERY, STAGING: EVERY}
+    # A model that is a view is traced, and an external one reads its own file.
+    for kind in ("view", "external"):
+        project = manifest(materialized=kind)
+        assert history.unbuilt("c" * 40, views, project) == {}
+
+
 def test_runs_that_left_a_model_out_never_stand_for_its_build(
     history: History,
 ) -> None:

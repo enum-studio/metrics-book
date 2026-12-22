@@ -478,7 +478,12 @@ def plan(
         if compares(context) and (before is not None or built_before(context)):
             left = baseline.left_out_views(before, manifest, building, changed_sql)
             if views := node_ids(context, manifest, left):
-                raise refuse_step(context, SELECT_STEP, skipped_views(chosen, views))
+                # Without a comparison only a whole build gives the next run one.
+                unknown = changed_sql is None
+                whole = baseline.whole_command(context) if unknown else None
+                raise refuse_step(
+                    context, SELECT_STEP, skipped_views(chosen, views, whole)
+                )
     if added := sorted(known - set(found["asked"] or ())):
         record["synced_marts_added"] = added
         print(f"transform: also building what a sync sends: {', '.join(added)}")
@@ -704,6 +709,9 @@ def run(context: JobContext) -> None:
         record_tests(context, run_dir)
         if chosen:
             refuse_skipped_marts(context, run_dir)
+            if planned.building is None and compares(context):
+                # dbt built what it could not list, so no view was checked.
+                raise skipped_views(chosen, (), baseline.whole_command(context))
         save_manifest(
             context,
             run_dir / "target" / "manifest.json",
@@ -794,8 +802,11 @@ def built_before(context: JobContext) -> bool:
     return row != (False,)
 
 
-def skipped_views(chosen: Mapping[str, str], views: Sequence[str]) -> RefusalError:
-    """The refusal of a selection that leaves out a view whose SQL changed."""
+def skipped_views(
+    chosen: Mapping[str, str], views: Sequence[str], whole: str | None
+) -> RefusalError:
+    """The refusal of a selection that leaves out a view whose SQL changed, or, with
+    the command that builds everything, one where nothing shows whether it did."""
     names = [unique_id.split(".", 2)[2] for unique_id in views]
     # Every view, where a list of them is too long to copy.
     adding = (
@@ -804,8 +815,12 @@ def skipped_views(chosen: Mapping[str, str], views: Sequence[str]) -> RefusalErr
     ways = [f"add to select: {adding}"] if "select" in chosen else []
     if "exclude" in chosen:
         ways.append("leave them out of exclude")
-    suggestion = f"Build these views in the same run: {', and '.join(ways)}."
-    shown = " ".join(names[:NAMED_VIEWS])
+    suggestion = (
+        f"Build these views in the same run: {', and '.join(ways)}."
+        if whole is None
+        else f"Build everything once: {whole}"
+    )
+    shown = " ".join(names[:NAMED_VIEWS]) or "dbt did not list what it would build"
     if len(names) > NAMED_VIEWS:
         shown += f" and {len(names) - NAMED_VIEWS} more"
     return RefusalError(
@@ -813,7 +828,7 @@ def skipped_views(chosen: Mapping[str, str], views: Sequence[str]) -> RefusalErr
             Refusal(
                 PARTIAL_BUILD_VIEW_SKIPPED,
                 "args.select" if "select" in chosen else "args.exclude",
-                " ".join(views)[:256],
+                (" ".join(views) or shown)[:256],
                 "A view keeps the SQL of its last build, while the policy tag check "
                 "reads the SQL the project has now. So a run builds every view "
                 "whose SQL changed, or whose last SQL is not on record.",
