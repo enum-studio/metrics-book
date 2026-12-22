@@ -350,7 +350,7 @@ pages, and the `build-data-app` skill documents the calls named below.
 | split a number another way | break down | a control that swaps the query's dimension |
 | change a trend from months to days | date drill | `app.createDateDrill`, mapped to the field itself |
 | see the rows behind a number | underlying data | your own second query, see below |
-| narrow the rest of the report | cross-filter | `app.mapCrossFilter`, with the selection shown and removable |
+| narrow the rest of the report | cross-filter | on a Page: `filter:` on a table; in an HTML report: `app.mapCrossFilter`, with the selection shown and removable |
 | compare a group with everyone else | selection cohort | one query for the group, one for all, side by side |
 | study one customer, product or place | drill-through | an entity page, linked from a `table` or `map` block |
 

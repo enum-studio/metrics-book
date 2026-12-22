@@ -132,6 +132,19 @@ the biggest one: the largest group always leads on size alone. `change_min: 1000
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
 
+`filter: market` on a table narrows the whole page from a row: a press on a row's
+name sets the page filter `market` to the row's value (the stored value, not its
+label), and a second press takes it off. It is the filter bar's own value, so the
+chip shows it, every block reads it, a link carries it and Back undoes it. The
+page must list the filter (`pages.click_filter_unknown`) and `rows` must be its
+dimension (`pages.click_filter_dimension`). With a list of `rows`, write it in
+the entry it belongs to. It does not go beside `link`, which opens a page
+instead (`pages.click_filter_with_link`). A press only narrows to a row the
+reader already sees; a row with no value or a masked one has no button, and the
+rows behind its numbers still open. A drawn table (`draw`) does not offer it
+yet. One that listens and has `link` opens a row's page with `mb.open(key)`
+(`Anfra.block.open(key)` in the SDK) on the reader's own press.
+
 `breakdown: orders.city` lets a reader open a row and see its values of a finer
 dimension under it, with the same columns. In a list of `rows` it goes in the
 entry it belongs to. The row keeps its own number, and each part is the metric
