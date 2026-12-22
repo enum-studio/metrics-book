@@ -263,7 +263,12 @@ it("opens a metric's words under a drawn name, a card on a press, and as a sheet
       { ready: "scripted done" },
     );
     await scripted.page.waitForTimeout(500);
-    expect(await card(scripted.page).count()).toBe(0);
+    // A script's click opens no card; a script's focus may show the words, as
+    // the keyboard's would, and never the card.
+    expect(await scripted.page.locator('[data-explained="kept"]').count()).toBe(
+      0,
+    );
+    expect(await scripted.page.locator(".hint-panel a").count()).toBe(0);
 
     // A phone: a tap opens the card as a sheet at the foot of the screen.
     const phone = await open({ script: "names" }, { phone: true });
