@@ -399,7 +399,7 @@ def test_a_mart_a_rollback_brought_back_keeps_the_tags_of_that_build(
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 @pytest.mark.parametrize("kind", ["table", "view", "incremental"])
 def test_a_rebuilt_mart_takes_the_tags_of_an_upstream_model_that_was_not(
-    chained: Project, files: Files, runs: Runs, kind: str
+    chained: Project, files: Files, runs: Runs, warehouse: Warehouse, kind: str
 ) -> None:
     both = {STAGED_ID: ["pii"], ORDER_ID: ["pii"]}
 
@@ -418,8 +418,23 @@ def test_a_rebuilt_mart_takes_the_tags_of_an_upstream_model_that_was_not(
 
     # The staging model hashes the id now, and no file names a tag any more.
     hashed = raw.replace("'o1' as", "md5('o1') as")
-    files.commit(hashed, MART_SQL, "{}", "{}")
-    assert ids(chain(chained, select="fct_orders")) == both
+    if kind == "view":
+        # Its SQL as it was: the mart may be built alone, and takes the tag.
+        files.commit(raw, MART_SQL, "{}", "{}")
+        assert ids(chain(chained, select="fct_orders")) == both
+        # Its SQL changed: the mart would read the old one, so nothing is built.
+        files.commit(hashed, MART_SQL, "{}", "{}")
+        served = warehouse.current_run()
+        refused = execute(
+            chained, "chain", trigger="manual", arguments={"select": "fct_orders"}
+        )
+        assert refused.status == "failed"
+        assert "partial_build_view_skipped: stg_orders" in str(refused.error)
+        assert "dbt_model" not in {step.kind for step in steps(refused.run_id)}
+        assert warehouse.current_run() == served
+    else:
+        files.commit(hashed, MART_SQL, "{}", "{}")
+        assert ids(chain(chained, select="fct_orders")) == both
     if kind == "incremental":
         # Built again, it still keeps the rows.
         assert ids(chain(chained, select="stg_orders")) == both

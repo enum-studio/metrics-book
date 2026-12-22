@@ -8029,6 +8029,21 @@ guard in Phase 7.
   A selected run builds the marts a sync sends, and one whose `exclude` names
   such a mart is refused (`partial_build_synced_mart_skipped`), so a sync's
   evidence is always its mart's own build and tests.
+  A selected run that leaves out a view whose compiled SQL changed is refused
+  before dbt builds (`partial_build_view_skipped`). The warehouse would run the
+  view's old SQL over the parents the run builds, while the policy tag check
+  traces the SQL this commit compiles, so it could clear a tag the old view still
+  carries. The worker takes dbt's comparison and adds the nodes that inline a
+  changed ephemeral model or read a parent under another name
+  (`baseline.with_changed_sql`). A view with no record of the SQL it was made with
+  is refused too, and so is a run whose select step got no answer from dbt. The
+  saved manifests say what the project made, not what the warehouse has, so the
+  policy tag check looks there: a model left out that is a table in the project and
+  still a view in the warehouse may hold every tag (`earlier_tags`). As for every
+  other answer of the select step, a project that lies there can hide its own view.
+  SQL that depends on an environment variable, on when or how dbt runs or on what a
+  macro reads from the warehouse at compile, and a source's `external_location`,
+  are not compared.
 Selectors reach dbt only from `mbr run --args`inside the jobs container, as
 one argv element each in dbt's selector syntax.
 The worker still opens catalogs it authored in protected config. It never
