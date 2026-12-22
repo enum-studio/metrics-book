@@ -782,38 +782,39 @@ it("cancels a query retry timer when the report closes", async () => {
       };
     });
     await fillQueryLimit(report.pool);
-    const refused = report.page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/v1/query" &&
-        response.status() === 429,
-    );
+    // Each refusal counts its own seconds, so one batch can name two waits when
+    // the clock passes a full second. The first one here always names another.
+    const waits: number[] = [];
+    await report.page.route("**/api/v1/query", async (route) => {
+      const response = await route.fetch();
+      const headers = response.headers();
+      if (response.status() === 429) {
+        const seconds = Number(headers["retry-after"]);
+        headers["retry-after"] = String(waits.length ? seconds : seconds - 5);
+        waits.push(Number(headers["retry-after"]) * 1000);
+      }
+      await route.fulfill({ response, headers });
+    });
+    const retries = () =>
+      report.page.evaluate(
+        (delays) =>
+          (window.reportTimers ?? []).filter((timer) =>
+            delays.includes(timer.delay),
+          ),
+        waits,
+      );
     await report.frame
       .getByRole("button", { name: "Last month", exact: true })
       .click();
-    const wait = Number((await refused).headers()["retry-after"]) * 1000;
     await browserExpect
-      .poll(() =>
-        report.page.evaluate(
-          (delay) =>
-            window.reportTimers?.filter((timer) => timer.delay === delay)
-              .length,
-          wait,
-        ),
-      )
+      .poll(async () => (await retries()).length, { timeout: 15_000 })
       .toBe(FLASH_DATED);
+    expect(new Set(waits).size).toBeGreaterThan(1);
     await report.page.getByRole("link", { name: "Home", exact: true }).click();
     await browserExpect(
       report.page.locator('iframe[title="Report host"]'),
     ).toHaveCount(0);
-    expect(
-      await report.page.evaluate(
-        (delay) =>
-          window.reportTimers?.filter(
-            (timer) => timer.delay === delay && timer.pending,
-          ).length,
-        wait,
-      ),
-    ).toBe(0);
+    expect((await retries()).filter((timer) => timer.pending)).toEqual([]);
   } finally {
     await report.close();
   }
