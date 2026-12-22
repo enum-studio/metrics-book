@@ -285,6 +285,7 @@ and add a line under Changes. Do not delete the row.
 | `policy_tags.upstream_untagged` | current |
 | `policy_tags.value_descriptions_tagged` | current |
 | `policy_tags.value_names_tagged` | current |
+| `policy_tags.entity_key_tagged` | current |
 | `policy_tags.value_order_tagged` | current |
 | `metric_values.rows_unknown_model` | current |
 | `metric_values.rows_no_key` | current |
@@ -820,6 +821,10 @@ and add a line under Changes. Do not delete the row.
 | `usage.root_option` | current |
 | `usage.unknown_help_topic` | current |
 | `usage` | current |
+| `entity_keys.unknown_field` | current |
+| `entity_keys.unknown_page` | current |
+| `entity_keys.untested` | current |
+| `entity_keys.worked_out` | current |
 | `value_descriptions.hidden` | current |
 | `value_descriptions.key_collision` | current |
 | `value_descriptions.not_text` | current |
@@ -1229,6 +1234,16 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `entity_keys.unknown_field`, `entity_keys.unknown_page`,
+  `entity_keys.worked_out`, `entity_keys.untested` and
+  `policy_tags.entity_key_tagged` added. `entity_keys` in
+  `semantic/metric_values.yml` declares that a dimension holds an entity page's
+  key under another name, so a table's rows or a map's points may link to the
+  page. `mb check` refuses one that names no dimension or no entity page, one
+  that is not a dbt column shown as it is stored, one without a dbt
+  `relationships` test to the page's column (severity error; no `where`, `limit`
+  or `error_if`), and one whose column carries a policy tag.
+  `pages.link_parameter` accepts a declared key.
 - 2026-12-22: `pages.click_filter_unknown`, `pages.click_filter_dimension` and
   `pages.click_filter_with_link` added. A table's `filter: <name>` (also in an
   entry of a list of `rows`) makes a press on a row's name set that page filter
