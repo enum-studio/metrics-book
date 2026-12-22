@@ -153,10 +153,11 @@ A drawn table's script text and its `metrics` list go to every reader of the
 block, so name no metric there that only some readers may see; write no secret in
 either, as for a `custom` block's `settings`.
 
-A drawn table has one Sort by control, above the drawing; the Total row's
-headings below it name the columns and sort nothing. `sortable: false` takes the
-control away, for a table whose rows are few or in one meaningful order: they
-come in the order of `sort` and `direction`. A metric with no total reads `–` in
+A drawn table shows no Sort by control and no row count: its rows come in the
+order of `sort` and `direction`, and the Total row's headings sort nothing.
+`sortable: true` puts one Sort by control above the drawing of a script that
+listens, for a long list a reader reorders; `sortable: false` also refuses a sort
+the script asks for with `mb.choose`. A search says how many rows match. A metric with no total reads `–` in
 that row.
 
 `screen: collapsed` keeps a table out of the way on screen: it sits behind a

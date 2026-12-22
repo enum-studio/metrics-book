@@ -217,7 +217,7 @@ it.each([
   120_000,
 );
 
-it("stands around a script that listens, with its Total and its count", async () => {
+it("stands around a script that listens, with its Total and no count of the rows it draws", async () => {
   for (const width of [1280, 375]) {
     const page = await open(width, "#listens+totals");
     await drawn(page);
@@ -225,7 +225,7 @@ it("stands around a script that listens, with its Total and its count", async ()
     const found = await surroundings(page);
     expect(found.controls).toEqual(expect.arrayContaining(LISTENING));
     expect(found.tables).toBe(1);
-    expect(found.text).toContain("6 rows");
+    expect(found.text).not.toContain("6 rows");
     expect(found.text).toContain("€748,950");
     await page.close();
   }
