@@ -313,7 +313,11 @@ no other `records_refresh` and no chain waits or works, at most once every five
 seconds. It asks nothing unless the served generation is a publish by the
 worker's own code: not before the first publish, not over a rollback a person
 chose, and not between a deploy and the chain that builds the new code, which
-would mix two versions of the models in one generation.
+would mix two versions of the models in one generation. A rollback whose worker
+died after the switch and before its record counts too: its `publish_intent` is
+later than the last recorded switch, so the worker asks nothing, and a run that
+was already asked for also refuses when the warehouse serves another run than
+the last recorded one. The next chain then serves the save.
 
 Every records load, a chain's or a refresh's, keeps the versions it read before
 the rows, and once its publish passes they are served. So a save the chain

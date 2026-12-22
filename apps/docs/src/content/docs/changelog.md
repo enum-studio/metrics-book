@@ -20,6 +20,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - A `custom` block no longer carries the mark for a hidden metric its script only lists, such as the last day with data. The drawing's own figures follow the filter, so the mark warned of nothing. A hidden metric in any other block is still marked, and `mb check` still asks for `ignores`.
 - A wide pivot no longer makes the whole page scroll sideways. A pivot or statement that writes its numbers short keeps each full number as a hidden text for a screen reader, and those of the columns out of sight lay outside the card's own scroll box.
 - `mb dev clean` no longer stops at an image without labels. On a Docker daemon that serves only tests, with its build cache over the cap, it removed nothing in 0.5.34 ([#1011](https://github.com/enum-studio/metrics-book/pull/1011)).
+- A saved target no longer publishes over a rollback that landed without being recorded, as when the worker died in between. The save waits for the next chain, as it does after any rollback.
 - A block's picture is no longer cut off at the bottom when it is nearly as tall as the renderer's window, about 730 to 800 px on a phone.
 - A metric that reads a dbt seed no longer says "Known data through" for that alone. A seed changes with a commit and is never behind, so it counts as a known input. The next catalog job after the upgrade corrects it.
 - A list of metrics in a PDF, a PowerPoint or a picture says how much of it is shown, such as 3 of 13 metrics. It no longer draws a "Show all" button nobody can press.
