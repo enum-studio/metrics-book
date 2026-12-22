@@ -1,5 +1,6 @@
 """proof_plan.py: the test files a diff needs, from git alone."""
 
+import ast
 import importlib.util
 import os
 import subprocess
@@ -531,6 +532,7 @@ FOLDERS = {
     "stack/tests/test_names.py": 'NAMED = "app/checks/access.py"\n',
     "apps/cli/src/metrics_book/checks/guard.py": "H = 1\n",
     "apps/cli/src/metrics_book/checks/multi.py": "M = 1\n",
+    "apps/cli/src/metrics_book/checks/__init__.py": '"""Checks."""\n',
     "apps/cli/tests/dev/test_multi.py": (
         "from metrics_book.checks import (\n    lint,\n    multi,\n)\n"
     ),
@@ -630,6 +632,13 @@ def planned_security(result: dict[str, object]) -> set[str]:
         # of that name, so it is not reached.
         (
             "apps/cli/src/metrics_book/checks/access.py",
+            ["apps/cli"],
+            {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
+            0,
+        ),
+        # A package's __init__.py runs for every import of a module in it.
+        (
+            "apps/cli/src/metrics_book/checks/__init__.py",
             ["apps/cli"],
             {"checks/a", "dev/b", "slow/c", "slow/d", "root"},
             0,
@@ -752,41 +761,6 @@ def test_a_module_many_tests_import_plans_every_cli_folder(
     assert result["areas"] == areas
 
 
-@pytest.mark.parametrize(
-    ("direct", "inside", "areas"),
-    [
-        # FOLDERS already holds two tests that import a module of checks
-        # (slow/d_security_test.py, dev/test_multi.py): they run its
-        # __init__.py too, so they count.
-        (0, proof_plan.SHARED_MODULE - 3, ["apps/cli/tests/checks"]),
-        (1, proof_plan.SHARED_MODULE - 4, ["apps/cli/tests/checks"]),
-        (1, proof_plan.SHARED_MODULE - 3, ["apps/cli"]),
-    ],
-)
-def test_a_package_counts_every_test_that_imports_a_module_in_it(
-    tmp_path: Path, direct: int, inside: int, areas: list[str]
-) -> None:
-    package = "apps/cli/src/metrics_book/checks/__init__.py"
-    base = {
-        **FOLDERS,
-        package: '"""Checks."""\n',
-        **{
-            f"apps/cli/tests/dev/test_direct_{n}.py": "import metrics_book.checks\n"
-            for n in range(direct)
-        },
-        **{
-            f"apps/cli/tests/dev/test_inside_{n}.py": (
-                "from metrics_book.checks.lint import A\n"
-            )
-            for n in range(inside)
-        },
-    }
-
-    result = make(tmp_path, base, {package: '"""Checks, changed."""\n'})
-
-    assert result["areas"] == areas
-
-
 def test_a_cli_change_beside_an_unplaced_file_still_plans_every_area(
     tmp_path: Path,
 ) -> None:
@@ -802,3 +776,60 @@ def test_a_cli_change_beside_an_unplaced_file_still_plans_every_area(
     assert result["areas"] == "all"
     assert result["left_to_release"] == 0
     assert len(planned_security(result)) == 5
+
+
+def imported_modules(text: str) -> set[str]:
+    """Every dotted name a test imports, in any form, or names in a string."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module)
+            names |= {f"{node.module}.{alias.name}" for alias in node.names}
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names.add(node.value)
+    return names
+
+
+def test_a_narrowed_plan_holds_every_cli_test_that_imports_the_module() -> None:
+    """On the real tree: a change to any module of apps/cli plans each apps/cli
+    test that imports it directly, or plans all of apps/cli."""
+    root = Path(__file__).resolve().parents[4]
+    sha = proof_plan.git(root, "rev-parse", "HEAD").strip()
+    tree = proof_plan.Tree(root, sha)
+    release = proof_plan.load("release")
+    proof_tests = proof_plan.load("proof_tests")
+    imports = {
+        test: imported_modules(tree.read(test))
+        for test in tree.tests
+        if test.startswith(proof_plan.CLI_TESTS) and test.endswith(".py")
+    }
+    modules = [
+        path
+        for path in tree.files
+        if path.startswith(proof_plan.CLI_SOURCE) and path.endswith(".py")
+    ]
+    assert len(modules) > 100
+    missed: dict[str, list[str]] = {}
+    for path in modules:
+        picked = proof_plan.select(tree, release, proof_tests, [path])
+        areas = picked["areas"]
+        if areas is None or "apps/cli" in areas:
+            continue
+        location = proof_plan.python_location(path)
+        assert location is not None
+        dotted = location[1]
+        readers = {
+            test
+            for test, names in imports.items()
+            if any(name == dotted or name.startswith(f"{dotted}.") for name in names)
+        }
+        planned = set(picked["chosen"]) | set(picked["floor"])
+        if readers - planned:
+            missed[path] = sorted(readers - planned)
+    assert not missed

@@ -93,6 +93,7 @@ class Tree:
         self.tests = [path for path in self.files if is_test(path)]
         self.names = Counter(path.rpartition("/")[2] for path in self.files)
         self.text: dict[str, str] = {}
+        self.security: list[str] | None = None
 
     def read(self, path: str) -> str:
         if not self.text:
@@ -246,6 +247,12 @@ def conftest_tests(tree: Tree, path: str) -> dict[str, str]:
 
 def security_files(tree: Tree, release: Any) -> list[str]:
     """Every security test file at the commit, by release.py's own pathspecs."""
+    if tree.security is None:
+        tree.security = found_security(tree, release)
+    return tree.security
+
+
+def found_security(tree: Tree, release: Any) -> list[str]:
     specs = release.SECURITY_PATHSPECS
     return sorted(
         path
@@ -259,27 +266,10 @@ CLI_SCRIPTS = "apps/cli/scripts/"
 CLI_TESTS = "apps/cli/tests/"
 # Source folders of data that code reads at run time, not by import.
 CLI_DATA = ("assets", "schemas")
-# A module this many apps/cli test files import is read all over the app. A
-# package's __init__.py counts every test that imports the package or any module
-# in it. Only direct importers count otherwise: a test that reaches a module
-# through another module is not seen, which is one more reason the limit is low.
+# A module this many apps/cli test files import directly is read all over the
+# app. A test that reaches a module through another module is not seen, which is
+# one more reason the limit is low.
 SHARED_MODULE = 25
-
-
-def package_importers(tree: Tree, path: str) -> set[str]:
-    """The apps/cli tests that run a package's __init__.py: every import of the
-    package or of any module in it runs it first."""
-    location = python_location(path)
-    if location is None:
-        return set()
-    inside = re.compile(rf"\b{re.escape(location[1])}(?![\w])")
-    return {
-        test
-        for test in tree.tests
-        if test.startswith(CLI_TESTS)
-        and test.endswith(".py")
-        and inside.search(tree.read(test))
-    }
 
 
 def cli_folders(
@@ -302,9 +292,14 @@ def cli_folders(
     whose package and name no test folder carries (commands/query.py), a file
     outside apps/cli that the release counts as apps/cli (templates/,
     examples/, secrets/), a data file of the source, a module directly in
-    src/metrics_book, a module SHARED_MODULE test files import, a helper
+    src/metrics_book, a package's __init__.py, a module SHARED_MODULE test
+    files import, a helper
     directly in tests/ and a file that sets up the whole app (its
-    pyproject.toml). Markdown at the top of apps/cli (README.md, the PyPI
+    pyproject.toml). A test that imports a package and reaches the module as an
+    attribute (import metrics_book, then metrics_book.checks.lint.run, is seen;
+    from metrics_book import checks, then checks.lint.run, is not) is not counted,
+    so its folder is planned only when the module's own names match. Markdown at
+    the top of apps/cli (README.md, the PyPI
     readme) plans nothing here: its own tests are named above."""
     known = {
         path.split("/")[3]
@@ -353,9 +348,10 @@ def cli_folders(
             or not path.endswith(".py")
         ):
             return None
-        importers = {test for test, why in found.items() if why.startswith("imports")}
-        if path.endswith("/__init__.py"):
-            importers |= package_importers(tree, path)
+        if parts[-1] == "__init__.py":
+            # Every import of a module in the package runs it first.
+            return None
+        importers = [why for why in found.values() if why.startswith("imports")]
         if not importers or len(importers) >= SHARED_MODULE:
             return None
         names = known & {parts[0], parts[-1].removesuffix(".py")}
@@ -365,12 +361,11 @@ def cli_folders(
     return {f"{CLI_TESTS}{name}" for name in touched}
 
 
-def plan(root: Path, base: str, sha: str) -> dict[str, object]:
-    release = load("release")
-    proof_tests = load("proof_tests")
+def select(
+    tree: Tree, release: Any, proof_tests: Any, changed: list[str]
+) -> dict[str, Any]:
+    """The tests and areas for a list of changed files; plan() reports them."""
     needs_built_site = proof_tests.needs_built_site
-    changed = changed_files(root, base, sha)
-    tree = Tree(root, sha)
     chosen: dict[str, str] = {}
     unmapped: list[str] = []
     reached: dict[str, dict[str, str]] = {}
@@ -425,6 +420,29 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
     floor = proof_tests.security_files_in(release, security, areas)
     left = sorted(whole - set(floor) - set(chosen))
     floor = [path for path in floor if path not in chosen]
+    return dict(
+        chosen=chosen,
+        unmapped=unmapped,
+        skipped=skipped,
+        deleted_tests=deleted_tests,
+        site=site,
+        own=own,
+        areas=areas,
+        optional=optional,
+        floor=floor,
+        left=left,
+    )
+
+
+def plan(root: Path, base: str, sha: str) -> dict[str, object]:
+    release = load("release")
+    proof_tests = load("proof_tests")
+    changed = changed_files(root, base, sha)
+    tree = Tree(root, sha)
+    picked = select(tree, release, proof_tests, changed)
+    chosen: dict[str, str] = picked["chosen"]
+    areas: set[str] | None = picked["areas"]
+    floor: list[str] = picked["floor"]
     docker = [
         path
         for path in chosen
@@ -442,16 +460,16 @@ def plan(root: Path, base: str, sha: str) -> dict[str, object]:
         changed=len(changed),
         files={path: chosen[path] for path in sorted(chosen)},
         areas="all" if areas is None else sorted(areas),
-        own_areas=own,
-        optional_areas=optional,
-        deleted_tests=deleted_tests,
+        own_areas=picked["own"],
+        optional_areas=picked["optional"],
+        deleted_tests=picked["deleted_tests"],
         uncommitted=len(git(root, "status", "--porcelain").splitlines()),
         security_floor=floor,
-        left_to_release=len(left),
-        left_to_release_files=left,
-        unmapped=unmapped,
-        site_tests=sorted(site),
-        docs_only=len(skipped),
+        left_to_release=len(picked["left"]),
+        left_to_release_files=picked["left"],
+        unmapped=picked["unmapped"],
+        site_tests=sorted(picked["site"]),
+        docs_only=len(picked["skipped"]),
         needs_docker=sorted(docker),
         minutes=minutes,
         command=proof_command(sha, minutes, areas, sorted(chosen)),
