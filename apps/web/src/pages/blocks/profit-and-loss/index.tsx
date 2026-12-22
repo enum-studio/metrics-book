@@ -27,6 +27,7 @@ import { BlockToolsHint } from "../../hint";
 import { statementCsv } from "../csv";
 import { DownloadText, useCsvOffered } from "../download-csv";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
+import { NO_VALUE_MARK, NoValue } from "../no-value";
 import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { statementQuery, type LineView, type StatementData } from "./data";
@@ -161,19 +162,14 @@ function Amount({
   format: string | null;
   brand: NumberBrand;
 }) {
-  if (value === null)
-    return (
-      <span className="mb-pl-none" aria-label="No value">
-        <span aria-hidden="true">-</span>
-      </span>
-    );
+  if (value === null) return <NoValue className="mb-pl-none" />;
   const { text, exact } = amount(value, format, brand);
   // An amount that rounds to nothing prints as nil, as a statement writes it,
   // never as "-€0.00".
   if (!/[1-9]/.test(text))
     return (
       <span className="mb-pl-none" aria-label="Nil">
-        <span aria-hidden="true">-</span>
+        <span aria-hidden="true">{NO_VALUE_MARK}</span>
       </span>
     );
   return <span title={text === exact ? undefined : exact}>{text}</span>;
@@ -515,9 +511,7 @@ function Row({
       {share !== undefined && (
         <td role="cell" data-share>
           {ratio ? null : share === null ? (
-            <span className="mb-pl-none" aria-label="No value">
-              <span aria-hidden="true">-</span>
-            </span>
+            <NoValue className="mb-pl-none" />
           ) : (
             percent(share, brand)
           )}
