@@ -231,6 +231,7 @@
     "header": {
       "dataset": "ecommerce_site",
       "status": "fct_web_analytics_base__daily_sessions.device",
+      "image": "fct_web_analytics_base__daily_sessions.device",
       "facts": [
         {
           "label": "Device",
@@ -262,6 +263,7 @@
     ],
     "csv": true,
     "audience": "everyone",
+    "search": false,
     "labels": [],
     "sections": [
       {
