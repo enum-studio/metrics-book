@@ -52,7 +52,9 @@ group by 1
 
 
 def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str]]:
-    """Find timestamps that can be traced to the current served publication."""
+    """Find timestamps that can be traced to the current served publication,
+    whichever commit built it: a deploy's own catalog job runs before any chain
+    at its commit, and changes neither what is served nor when it was loaded."""
     if not any(node.kind == "dbt_model" for node in graph.nodes.values()):
         return {}
     try:
@@ -65,10 +67,10 @@ def read_freshness(context: JobContext, graph: Graph) -> dict[str, dict[str, str
     assert publication is not None
     boundary = context.connection.execute(
         "select s.started_at from run_step s join run r on r.id=s.run_id "
-        "where s.run_id=%s and r.git_sha=%s and r.trigger<>'bench' "
+        "where s.run_id=%s and r.trigger<>'bench' "
         "and s.kind='dbt_build' and s.name=%s and s.status='passed' "
         "order by s.id desc limit 1",
-        (publication, context.git_sha, BUILD_STEP),
+        (publication, BUILD_STEP),
     ).fetchone()
     if boundary is None:
         return {}

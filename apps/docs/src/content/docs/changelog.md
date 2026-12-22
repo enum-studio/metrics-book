@@ -11,6 +11,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before.
 
+**Fixed**
+
+- A Page keeps its freshness warning until new rows arrive. After a deploy of a new commit, between a chain's publish and its catalog job, after a `records_refresh` or after a rollback, the Page showed no freshness icon at all, so old data looked fine. A deploy now keeps every load date, and a newer publish keeps the last recorded dates until the catalog catches up. When no load date is on record, the Page shows the warning icon with "Load time unknown" and lists each input as "No load record". The same holds for `data_freshness` in `get_metric`, `get_dataset` and lineage: it lists the inputs with a null `loaded_at`, where it was left out before. A load of 0 rows still does not count as new data.
+
 ## 0.5.32 (2026-12-22)
 
 Project format 4. To upgrade: `mb upgrade 0.5.32`.

@@ -194,6 +194,27 @@ it("says the load time is unknown when no input has a load record", async () => 
   expect(pill()?.getAttribute("aria-label")).toBe("Load time unknown");
 });
 
+it("warns, and never looks fresh, when no input has a load record", async () => {
+  await openWith({
+    complete: false,
+    transformed_at: null,
+    inputs: [
+      { ...ORDERS, loaded_at: null, source_updated_at: null, behind: true },
+      {
+        ...ORDERS,
+        node_id: "dlt_source:klaviyo",
+        label: "Klaviyo",
+        loaded_at: null,
+        source_updated_at: null,
+        behind: true,
+      },
+    ],
+  });
+  expect(pill()?.dataset.fresh).toBe("behind");
+  expect(pill()?.getAttribute("aria-label")).toBe("Load time unknown");
+  expect(openList().textContent).toContain("No load record");
+});
+
 it.each([
   ["no freshness data", undefined],
   ["no traced inputs", { complete: false, transformed_at: null, inputs: [] }],
