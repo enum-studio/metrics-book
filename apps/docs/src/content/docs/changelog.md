@@ -13,6 +13,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
    `build.uncommitted_files`. Commit them first, or remove them. Files git ignores count when an image
    would hold them.
 
+**Added**
+
+- A guide's text can link to a page: `[Which products sell?](/pages/products/overview)`. `mb check` refuses a path that is not a page of the project and suggests the nearest one. A reader who may not open the page reads the words without the link.
+
 **Changed**
 
 - `mb build` refuses project files that go into an image and are not as the commit has them, and names them (`build.uncommitted_files`). It built them into images stamped with that commit, which the worker trusts for the same code, policy tags included. `mb dev up` still runs the files as they are ([#951](https://github.com/enum-studio/metrics-book/issues/951)).

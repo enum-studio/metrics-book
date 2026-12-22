@@ -1389,10 +1389,12 @@ file and grants no read or write operation.
   click in the app. The pages are the project's own, write nothing by opening
   and make their own access decision. The api also leaves a link out of what it
   sends a reader who may not open the page it names, on a tile, a table with its
-  splits and columns, a map, a script's block and an HTML app alike, so an open
-  page never names a closed one that way
-  (`services/page-links_security_test.ts`). The words of a page file or a script
-  are the project's own and are sent as written. The key, which a script may take from a row it read, then
+  splits and columns, a map, a prose text, a script's block and an HTML app alike,
+  so an open page never names a closed one that way
+  (`services/page-links_security_test.ts`). In a text the words of the link stay.
+  The api finds it by one spelling, `[words](/pages/<path>)`, and `mb check`
+  refuses every other (`pages.link_spelling`). The words of a page file or a script
+  are the project's own and are sent as written, a full web address among them. The key, which a script may take from a row it read, then
   stands in the reader's browser history and in the page request
   (`pages/blocks/custom/open_security_test.ts`).
   `block.choose` and, once a drawing has settled, `block.fit` need more than the
