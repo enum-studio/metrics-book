@@ -61,6 +61,7 @@ import { usePageFilters } from "./use-filters";
 import { personViewer } from "./viewer";
 import { SpaceGroups, useOwnSpace } from "../space/rail";
 import { SPACE_TITLE } from "../space/title";
+import { otherPageSearch } from "../url-state";
 
 // Use familiar destination symbols when a project's route describes that subject.
 const routeIcons = new Map([
@@ -370,6 +371,81 @@ export function teamChoice(
   return { groups, curated, choices, selected };
 }
 
+/** Where a team switch takes the reader, or undefined to stay where they are. */
+export type TeamDestination =
+  | { to: "/"; search: { team?: string } }
+  | { to: "/saved" }
+  | { to: "/goals" }
+  | {
+      to: "/pages/$";
+      params: { _splat: string };
+      search: Record<string, string | string[]>;
+    };
+
+/**
+ * Where switching to `team` takes the reader. The open page stays when it is
+ * one of the team's pages, a page for every team or a Metrics Book page.
+ * Otherwise the team's home opens where it has one, else the first page of its
+ * first group. All teams keeps the open page, and a person's own space opens
+ * it. A page carries the open page's filters, which it reads where it declares
+ * them; the home takes none.
+ */
+export function teamDestination({
+  team,
+  groups,
+  curated,
+  space,
+  address,
+  openPath,
+  search,
+}: {
+  team: string;
+  /** The groups `teamChoice` gives: only pages the reader may open. */
+  groups: readonly ShellGroup[];
+  curated: readonly { role: string }[];
+  /** Whether the first choice is the person's own space. */
+  space: boolean;
+  /** The open address, as `useOpenAddress` writes it. */
+  address: string;
+  /** The definition of the open page, which names an entity page's path. */
+  openPath: string | undefined;
+  search: Record<string, unknown>;
+}): TeamDestination | undefined {
+  const home = address === "/";
+  if (team === "") {
+    if (space) return { to: "/saved" };
+    // A team the home's address names would outlast the switch.
+    return home && search["team"] !== undefined
+      ? { to: "/", search: {} }
+      : undefined;
+  }
+  const here = (path: string) =>
+    pageAddress(path) === address || path === openPath;
+  const belongs = groups.some(
+    (group) =>
+      (group.book === true ||
+        group.teams === undefined ||
+        group.teams.includes(team)) &&
+      group.pages.some((page) =>
+        page.app === "goals"
+          ? address === "/goals"
+          : here(page.path) ||
+            page.subpages.some((subpage) => here(subpage.path)),
+      ),
+  );
+  if (belongs) return undefined;
+  if (curated.some(({ role }) => role === team))
+    return { to: "/", search: { team } };
+  const first = groups.find((group) => group.teams?.includes(team))?.pages[0];
+  if (first === undefined) return undefined;
+  if (first.app === "goals") return { to: "/goals" };
+  return {
+    to: "/pages/$",
+    params: { _splat: first.path },
+    search: address.startsWith("/pages/") ? otherPageSearch(search) : {},
+  };
+}
+
 /**
  * The team the Team switcher shows. The home's Your team, the sidebar's Pages
  * and the Metrics Book all follow it.
@@ -409,9 +485,11 @@ export function useTeamChoice() {
  */
 export function TeamMenu({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate();
-  const { me, curated, choices, selected, homeTeam, saveTeam } =
-    useTeamChoice();
+  const { me, groups, curated, choices, selected, saveTeam } = useTeamChoice();
   const space = useOwnSpace();
+  const address = useOpenAddress();
+  const open = useOpenPage();
+  const search = useLocation({ select: (location) => location.search });
   if (me === undefined || choices.size === 0) return null;
   return (
     <TeamSwitcher
@@ -424,13 +502,17 @@ export function TeamMenu({ compact = false }: { compact?: boolean }) {
       first={space ? SPACE_TITLE : "All teams"}
       onChange={(team) => {
         saveTeam(team);
-        const curatedChoice = curated.some(({ role }) => role === team);
-        if (space && !team) void navigate({ to: "/saved" });
-        else if (curatedChoice || homeTeam || (!team && curated.length > 0))
-          void navigate({
-            to: "/",
-            search: { team: curatedChoice ? team : undefined },
-          });
+        const destination = teamDestination({
+          team,
+          groups,
+          curated,
+          space,
+          address,
+          openPath: open?.path,
+          search,
+        });
+        // A new history entry, so Back returns to the page before.
+        if (destination !== undefined) void navigate(destination);
       }}
     />
   );
