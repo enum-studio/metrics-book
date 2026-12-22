@@ -262,6 +262,12 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownLabel"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "breakdownUnsplit"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesBreakDown"],
+    // Tiles read without the page's period: whether a block says so, and its
+    // AQL text. Neither awaits or fetches.
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "tilesUndated"],
+    ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "undatedScalarAql"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "tilesUndated"],
+    ["@metrics-book/charts/page-queries", "services/page-asks.ts", "undatedScalarAql"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapDataset"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapQuery"],
     ["@metrics-book/charts/page-queries", "services/page-markdown.ts", "mapHeatOf"],

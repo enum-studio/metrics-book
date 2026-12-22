@@ -420,6 +420,10 @@
         "sparkline": {
           "type": "boolean"
         },
+        "period": {
+          "const": false,
+          "description": "Read the tiles without the page's period, such as figures that sum up a list of how things stand now: each figure and breakdown covers every date, so a snapshot metric reads its latest loaded day and a count or amount its total, as the Total row of a table with period: false does. Every other filter still narrows them. The tiles say Latest and show no change. Not with sparkline, which draws the period's weeks."
+        },
         "exports": {
           "$ref": "#/properties/exports"
         }
