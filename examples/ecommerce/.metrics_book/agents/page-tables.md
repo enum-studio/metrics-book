@@ -102,7 +102,11 @@ stored (`entity_keys.worked_out`), the column has a dbt `relationships` test to
 the page's column with severity error and no `where`, `limit` or `error_if`
 (`entity_keys.untested`), and it carries no policy tag
 (`policy_tags.entity_key_tagged`). It gives nobody access: the page decides who
-may open it. `sort: net_sales` with `direction: asc` or `desc` sets the order the
+may open it.
+A dimension column is headed with the `label:` its model field has in the
+semantic model (a column's own `label:` on the page comes first), else with the
+field's name in words; the same words head it in `get_page`. The CSV keeps
+names. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. A table or pivot column that reaches 10,000 shows its amounts
