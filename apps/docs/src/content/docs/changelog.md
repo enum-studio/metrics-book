@@ -7,6 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Fixed**
+
+- `mb check` refuses a table whose `rows` name a dimension marked `hidden: true` (`pages.hidden_dimension`), naming the page, the block and the field. A page reads no hidden dimension, so such a table showed "Part of this page can't be shown" to every reader. Remove `hidden: true` from the dimension or name another one in `rows`. The refusal on the page now says the row dimension may be hidden ([#913](https://github.com/enum-studio/metrics-book/issues/913)).
 **Added**
 
 - `kpi_tiles` take `period: false`, as a table and a `custom` block do: each figure and breakdown reads every date, so tiles above a list of how things stand now agree with it. A snapshot metric reads its latest loaded day, and a count or amount equals the Total row of a `period: false` table of the same metric. The tiles say "Latest" and show no change, on the screen, in `get_page`, `mb pages plan` and every export; the page's other filters still narrow them. `mb check` refuses `sparkline` beside it (`pages.tiles_period`) ([#917](https://github.com/enum-studio/metrics-book/issues/917)).
@@ -15,6 +18,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 - A drawn table has one sort control, not two: the headings of its Total row no longer sort, and a metric with no total reads `–` there. `sortable: false` on a drawn table takes the Sort by control away, for rows in one meaningful order.
 - A drawn table can list metrics of any dataset in `metrics:`, not only its own, so its script can show their governed name and open their definition. They are told of by name and meaning only: the table's rows are never joined to them. A reader who may not open a listed metric's dataset is not told of it, neither its name nor its definition, and the drawing shows the plain text. `mb check` still refuses a metric the dataset does not have, and a table that lists metrics must name its own dataset.
+
+**Fixed**
+
+- The raw lake's load sets dlt's JSON library to simplejson before it imports dlt, as every other module of the core does. 0.5.31 imported dlt there first. The JSON guard was already loaded through another import, so dlt still used simplejson, but the security test that requires the order failed.
 
 ## 0.5.31 (2026-12-22)
 

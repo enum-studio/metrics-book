@@ -1050,12 +1050,13 @@ export async function pageAsks(
     throw new ServiceError(
       400,
       "invalid_query",
-      "The table's row dimension is not in an available dataset.",
+      "The table's row dimension is hidden (hidden: true) or not in a dataset you may read.",
       undefined,
       {
         field: "rows",
-        rule: "A table's rows name a dimension of a dataset you may read.",
-        suggestion: "Name a dimension of the table's metric's dataset.",
+        rule: "A table's rows name a shown dimension of a dataset you may read.",
+        suggestion:
+          "Name a dimension of the table's metric's dataset that is not hidden, and run mb check.",
       },
     );
   }

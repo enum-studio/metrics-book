@@ -520,6 +520,7 @@ and add a line under Changes. Do not delete the row.
 | `pages.figure_label` | current |
 | `pages.figure_repeated` | current |
 | `pages.hint_needs_title` | current |
+| `pages.hidden_dimension` | current |
 | `pages.hint_too_long` | current |
 | `pages.link_parameter` | current |
 | `pages.map_dataset` | current |
@@ -1219,6 +1220,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-22: `pages.hidden_dimension` added. A table's `rows` that name only a
+  dimension marked `hidden: true` are refused: a page reads the catalog's shown
+  dimensions, so such a table could not be read. Remove `hidden: true` or name
+  another dimension.
 - 2026-12-22: `pages.tiles_period` added. `kpi_tiles` may say `period: false`
   and read every date; `mb check` refuses `sparkline` beside it, because a
   sparkline draws the weeks of the page's period.
