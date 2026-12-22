@@ -48,7 +48,52 @@ it("accepts page export filters and format without widening report parameters", 
   }
 });
 
-it.each(["pdf", "pptx"] as const)(
+it("takes a picture's one block, and a block only with a picture", () => {
+  expect(
+    previewParameters(
+      "path=sales&theme=dark&export=png&filters=%7B%7D&block=0.1&width=560",
+      "page",
+    ),
+  ).toEqual({
+    path: "sales",
+    theme: "dark",
+    exportFormat: "png",
+    filters: {},
+    block: "0.1",
+    width: 560,
+  });
+  for (const width of [160, 2000])
+    expect(
+      previewParameters(
+        `path=sales&theme=light&export=png&block=0.1&width=${String(width)}`,
+        "page",
+      ).width,
+    ).toBe(width);
+  for (const suffix of [
+    "export=png",
+    "export=png&block=0.1",
+    "export=png&width=560",
+    "export=pdf&width=560",
+    "export=pdf&block=0.1&width=560",
+    "block=0.1&width=560",
+    "export=png&block=1&width=560",
+    "export=png&block=0.01&width=560",
+    "export=png&block=0.1&block=0.2&width=560",
+    'export=png&block=0.1"]&width=560',
+    "export=png&block=0.1&width=159",
+    "export=png&block=0.1&width=2001",
+    "export=png&block=0.1&width=1e3",
+    "export=png&block=0.1&width=560&width=561",
+  ])
+    expect(() =>
+      previewParameters(`path=sales&theme=light&${suffix}`, "page"),
+    ).toThrow();
+  expect(() =>
+    previewParameters("path=a.html&theme=light&export=png&block=0.1&width=560"),
+  ).toThrow();
+});
+
+it.each(["pdf", "pptx", "png"] as const)(
   "uses the queued UTC day for %s filters after midnight",
   (format) => {
     vi.useFakeTimers();

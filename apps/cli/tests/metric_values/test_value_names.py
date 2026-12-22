@@ -114,3 +114,28 @@ def test_an_order_travels_with_its_field_whatever_the_type(tmp_path: Path) -> No
         ("products.category", ["tv"]),
         ("products.launched", ["2026"]),
     ]
+
+
+def test_a_dimension_over_the_keys_column_is_a_key_too(tmp_path: Path) -> None:
+    """An order number stays as it is stored under the dimension's other name."""
+    (tmp_path / "orders.model.aml").write_text("""
+Model orders {
+  type: 'table'
+  data_source_name: 'serve'
+  table_name: 'orders'
+  dimension order {
+    label: 'Order' type: 'text' definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension order_id {
+    label: 'Order ID' type: 'text' primary_key: true
+    definition: @sql {{ #SOURCE.order_id }};;
+  }
+  dimension channel {
+    label: 'Channel' type: 'text' definition: @sql {{ #SOURCE.channel }};;
+  }
+}
+""")
+
+    fields = named_fields({}, read_repo(tmp_path))
+
+    assert [(each["field"], each["key"]) for each in fields] == [("orders.order", True)]

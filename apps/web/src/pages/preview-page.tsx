@@ -83,8 +83,15 @@ export function PagePreview({
     () => ({
       chosen: blockChoices(parameters.filters ?? {}),
       openRows: parameters.filters ?? {},
+      pictured:
+        parameters.block === undefined ? undefined : (parameters.filters ?? {}),
     }),
-    [parameters.filters],
+    [parameters.filters, parameters.block],
+  );
+  const only = useMemo(
+    () =>
+      parameters.block === undefined ? undefined : new Set([parameters.block]),
+    [parameters.block],
   );
   if (content.data === undefined)
     return (
@@ -112,12 +119,20 @@ export function PagePreview({
         }
       >
         <PreviewProse.Provider value={names}>
-          <main className="preview-sheet min-h-screen bg-surface p-6 text-ink">
+          <main
+            className={`preview-sheet min-h-screen bg-surface text-ink ${
+              // A block's picture has its margin in its own frame (print.css).
+              parameters.block === undefined ? "p-6" : ""
+            }`}
+          >
             <PageReadContext.Provider value={readOptions}>
               <BlockChoicesContext.Provider value={choices}>
                 <PageContent
                   blocks={blocks}
                   exportFormat={parameters.exportFormat}
+                  // A picture draws its one block alone.
+                  only={only}
+                  pictureWidth={parameters.width}
                   page={page}
                   filters={filters}
                   theme={parameters.theme}

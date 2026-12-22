@@ -1,6 +1,7 @@
+import { PictureChoice } from "../block-image";
 import { DownloadCsv } from "../download-csv";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { figureId } from "@metrics-book/charts/block-view";
 import {
   partNames,
   pivotDataset,
@@ -25,10 +26,13 @@ import {
   type RowsFilter,
   type RowsTarget,
 } from "../../../rows/open";
+import { useBlockView } from "../../block-choices";
 import { partSource, useBlockRead, useWithheldParts } from "../../page-read";
 import { usePageDefinition } from "../records/data";
 import type { PageMetricDescriptors } from "../../data";
 import { BlockToolsHint } from "../../hint";
+import { gridValue } from "../../../charts/compact-value";
+import { Figure } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { MetricSelect } from "../metric-select";
 import { useMeanings, type Meanings } from "../../meanings";
@@ -60,7 +64,7 @@ export default function PivotBlock(props: BlockProps) {
   const read = useBlockRead();
   const brand = useQuery(brandQuery);
   const large = useLargeView();
-  const [chosen, setChosen] = useState<number>();
+  const [chosen, setChosen] = useBlockView("pivot", "metric");
   const meanings = useMeanings(viewer);
   const metrics = pivot?.metrics ?? [];
   const parts = metrics.map((_, at) => partNames.pivot(at, "cells"));
@@ -71,8 +75,8 @@ export default function PivotBlock(props: BlockProps) {
   // A metric withheld from this reader is left out of the picker; when every
   // one is, the first one's refusal shows.
   const open = metrics.flatMap((_, at) => (withheld.has(at) ? [] : [at]));
-  const index =
-    chosen !== undefined && open.includes(chosen) ? chosen : (open[0] ?? 0);
+  const picked = metrics.findIndex((each) => figureId(each) === chosen);
+  const index = open.includes(picked) ? picked : (open[0] ?? 0);
   // The page read answers the metric the pivot opens on; a picked one reads
   // its own, as a trend's other tabs do.
   const planned = open.length === 0 || pivotMetricPlanned(index, withheld);
@@ -123,7 +127,10 @@ export default function PivotBlock(props: BlockProps) {
       pivot={pivot}
       open={open}
       index={index}
-      choose={setChosen}
+      choose={(next) => {
+        const metric = metrics[next];
+        setChosen(metric && figureId(metric));
+      }}
       descriptors={descriptors}
       meanings={meanings}
     />
@@ -131,27 +138,34 @@ export default function PivotBlock(props: BlockProps) {
   // The picker stays while a picked metric reads, and when it fails.
   const view = (whole: boolean) => (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
+      <div data-tools className="flex flex-wrap items-center gap-3">
         {picker}
-        {csv && ready && cells.cells.length > 0 && (
-          <DownloadCsv csv={cells.csv} />
-        )}
-        {!whole && (
-          <div className="ml-auto flex items-center gap-2">
-            <BlockToolsHint />
-            <LargeViewButton
-              large={large}
-              disabled={!ready || cells.cells.length === 0}
-            />
-          </div>
-        )}
+        <div className="ml-auto flex items-center gap-2 empty:hidden">
+          {ready && cells.cells.length > 0 && (
+            <DownloadCsv csv={csv ? cells.csv : undefined} />
+          )}
+          {!whole && (
+            <>
+              <BlockToolsHint />
+              <LargeViewButton
+                large={large}
+                disabled={!ready || cells.cells.length === 0}
+              />
+            </>
+          )}
+        </div>
       </div>
+      {open.length > 1 && (
+        <PictureChoice>{pivotName(pivot.metrics[index])}</PictureChoice>
+      )}
       {error ? (
         <BlockFailure error={error} />
       ) : !ready ? (
         <Loading what="the pivot" />
       ) : cells.cells.length === 0 ? (
-        <BlockEmpty filtered>No values in this period.</BlockEmpty>
+        <BlockEmpty filtered nothing={metrics.length === 1}>
+          No values in this period.
+        </BlockEmpty>
       ) : (
         <PivotGrid
           pivot={pivot}
@@ -173,6 +187,9 @@ export default function PivotBlock(props: BlockProps) {
               : null
           }
           format={(value) => pivotText(value, cells.format, numbers)}
+          short={(value) =>
+            cells.short ? gridValue(value, cells.format, numbers) : null
+          }
           rowsOf={(groups) => {
             const ref = pivot.metrics[index];
             const dataset = pivotDataset(pivot);
@@ -310,6 +327,7 @@ export function PivotGrid({
   capped = false,
   totals,
   format,
+  short = () => null,
   rowsOf = () => null,
   meanings,
 }: {
@@ -331,6 +349,8 @@ export function PivotGrid({
     grand: readonly PivotCell[];
   } | null;
   format: (value: unknown) => string;
+  /** The short form of a large number, null for one that stands in full. */
+  short?: (value: number) => string | null;
   /** The number of some groups as one that opens its rows. */
   rowsOf?: (groups: readonly RowsFilter[]) => RowsTarget | null;
   meanings?: Meanings;
@@ -341,7 +361,8 @@ export function PivotGrid({
   /** A cell's number, opening its rows when its labels can find them. */
   const number = (cell: PivotCell | undefined, by: PivotPart) => {
     const text = format(cell?.v);
-    if (cell === undefined || pivotNumber(cell.v) === null) return text;
+    const value = cell === undefined ? null : pivotNumber(cell.v);
+    if (cell === undefined || value === null) return text;
     const groups = [
       ...(by === "cells" || by === "rows"
         ? [groupFilter(pivot.rows, cell.r)]
@@ -355,7 +376,7 @@ export function PivotGrid({
       <RowsNumber
         target={known.length === groups.length ? rowsOf(known) : null}
       >
-        {text}
+        <Figure full={text} short={short(value)} />
       </RowsNumber>
     );
   };

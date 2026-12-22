@@ -338,12 +338,15 @@ Both reach each surface the way the palette already does:
   every project, and `mb upgrade` runs `mb fmt` to bring it level. The
   template lock
   hashes a report with all three blocks taken out, so a project that changes
-  its look still passes `mb templates install --check`. Budget: 13.5 KB
+  its look still passes `mb templates install --check`. Budget: 14 KB
   minified for the kit block; a test refuses more. It was 12 KB until kit
   0.4.0, whose Status chip needed about 160 bytes more than the 36 left
   (conditional formats, 9 December 2026), and 12.5 KB until kit 0.6.0, whose
   four classes for a chart's text need about 450 bytes more than the 21 left
-  (16 December 2026).
+  (16 December 2026), and 13.5 KB until kit 0.8.0, whose drawing-name class
+  needed about 250 bytes more than the 10 left (21 December 2026). Every
+  class in the sheet was checked first and each is drawn by something, so the
+  room came from raising the budget once, by half a kilobyte, not from cutting a component.
 - **Custom blocks** get them from the host. The host already writes the
   frame's document (`blockDefinition`), so it writes the palette, font, look
   and kit blocks into it. anfra writes that document into a nested sandboxed

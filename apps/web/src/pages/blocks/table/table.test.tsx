@@ -4,7 +4,7 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageQuery, type Page } from "../../data";
 import { pageFilters } from "../../filters";
-import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
+import { close, csvLink, openAt, PAGE, SHELL, TODAY } from "../../test-open";
 import { tableQuery } from "./data";
 import { record } from "../records/fixtures";
 import { recordsQuery } from "../records/data";
@@ -174,9 +174,7 @@ it("keeps anonymous table rows and links without private notes, history or actio
   });
   expect(titles()).toEqual(["Birch", "Amber"]);
   expect(document.querySelector("a[href='/pages/sales/b']")).not.toBeNull();
-  expect(document.querySelector("a[download]")?.getAttribute("href")).toBe(
-    "/api/v1/query-results/public-result.csv",
-  );
+  expect(csvLink()).toBe("/api/v1/query-results/public-result.csv");
   const body = document.querySelector("main");
   expect(body?.textContent).not.toMatch(
     /Private row|Private note|Notes and history|Actions|Record:note|Mine/,
@@ -220,9 +218,7 @@ it("pages rows, links by their key, scales bars, joins records by key and downlo
   expect(document.querySelectorAll(".data-row")[1]?.textContent).not.toContain(
     "Call again",
   );
-  expect(document.querySelector("a[download]")?.getAttribute("href")).toBe(
-    "/api/v1/query-results/result.csv",
-  );
+  expect(csvLink()).toBe("/api/v1/query-results/result.csv");
   await click("Next");
   expect(titles()).toEqual(["Cedar"]);
 });
@@ -269,7 +265,7 @@ it("sorts any column, searches dimensions and counts segments before paging", as
 it("turns CSV off at the page", async () => {
   await show(false);
   expect(titles()).toEqual(["Birch", "Amber"]);
-  expect(document.querySelector("a[download]")).toBeNull();
+  expect(document.querySelector("[data-download]")).toBeNull();
 });
 
 it("formats currency cells and aligns the metric header and values", async () => {
@@ -556,6 +552,11 @@ it("writes a date that is a fact about the row as a whole date, a month's first 
             "shop.opened_on": "2026-07-01",
             sales: "10",
           },
+          {
+            "shop.store": "West",
+            "shop.opened_on": "2023-10-26",
+            sales: "5",
+          },
         ],
         { "shop.store": "text", "shop.opened_on": "date" },
       ),
@@ -565,6 +566,8 @@ it("writes a date that is a fact about the row as a whole date, a month's first 
   );
   expect(cells(0)).toEqual(["North", "1 Jun 2026", "20"]);
   expect(cells(1)).toEqual(["South", "1 Jul 2026", "10"]);
+  // Longer than the ten characters of a stored day.
+  expect(cells(2)).toEqual(["West", "26 Oct 2023", "5"]);
 });
 
 it("starts the bars and their amounts on one line, the total's amount included", async () => {
@@ -638,8 +641,10 @@ it("ends with the total of every metric column, which a search does not change",
     document.querySelector("tbody")?.lastElementChild?.className,
   ).toContain("table-total");
   // One file for the joined rows, written here: no stored result to link.
-  expect(document.querySelector("a[download]")).toBeNull();
-  expect(document.body.textContent).toContain("CSV");
+  expect(csvLink()).toBeUndefined();
+  expect(
+    document.querySelector("button[data-download]")?.getAttribute("aria-label"),
+  ).toBe("Download");
 });
 
 it("heads a total of the shown rows with their count, and says why when there is none", async () => {
@@ -1189,8 +1194,8 @@ it("explains the field the first column shows, and names a field as the catalog 
     },
   );
   expect(
-    [...document.querySelectorAll("thead th button")].map((each) =>
-      each.getAttribute("aria-description"),
+    [...document.querySelectorAll("thead th button:not(.data-sort)")].map(
+      (each) => each.getAttribute("aria-description"),
     ),
   ).toEqual([
     "Trading name: The name over the door.",
@@ -1236,7 +1241,9 @@ it("says a short name's full one in the box once, with what the metric means", a
       dimensions: {},
     },
   );
-  const heading = [...document.querySelectorAll("thead th button")].at(-1);
+  const heading = [
+    ...document.querySelectorAll("thead th button:not(.data-sort)"),
+  ].at(-1);
   expect(heading?.textContent).toBe("Turnover");
   expect(heading?.getAttribute("title")).toBeNull();
   expect(heading?.getAttribute("aria-description")).toBe(

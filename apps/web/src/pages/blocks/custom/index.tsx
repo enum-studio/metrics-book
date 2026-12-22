@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,19 +21,41 @@ import {
 import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
+import { ExplainedAt } from "../../../shell/explained";
+import { Loading, NothingDrawn } from "../../../shell/states";
+import { groupFilter, pageTarget, useRowsOpener } from "../../../rows/open";
 import { BlockFailure } from "../state";
 import {
+  usePageDrawnMetrics,
   usePageMetricDescriptors,
   usePageViewer,
   type PageViewer,
 } from "../../viewer";
 import { scopedInput, type BlockProps } from "../types";
+import { BlockToolsHint } from "../../hint";
+import { DownloadText, useCsvOffered } from "../download-csv";
+import { fileName } from "../block-image";
+import { DownloadMenu } from "../download-menu";
+import { drawnCsv } from "./csv";
 import { PreviewFrame, PreviewIdentity } from "../../preview-context";
-import { blockPlugin, scriptInputs, type DrawnChoices } from "./bridge";
+import { HintsDrawn } from "../../hint";
+import {
+  blockPlugin,
+  scriptInputs,
+  type DrawnChoices,
+  type RowsDays,
+} from "./bridge";
+import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
+import {
+  changeOf,
+  figuresOfBlock,
+  resolveMetricKey,
+  rowsScopeOf,
+} from "./metric-figures";
 import {
   DrawingStream,
   type DrawnFigures,
+  type NameShown,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
   LISTENS_WITHIN_MS,
@@ -99,11 +122,14 @@ export function CustomFrame({
   pending = false,
   figures,
   onListening,
+  framed = false,
   ...props
 }: BlockProps &
   DrawnChoices & {
     script: string;
     data: unknown;
+    /** The block around the drawing has the download and the (?). */
+    framed?: boolean;
     /** The formats and meanings of the names the data uses. */
     figures?: DrawnFigures;
     /** A newer answer is being read; `data` is the last one. */
@@ -127,6 +153,17 @@ export function CustomFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
+  // What a custom block's script offers with `mb.csv`.
+  const [offering, setOffering] = useState<string>();
+  const offersCsv = useCsvOffered(props.inputs);
+  const file = useMemo(() => {
+    if (!offersCsv) return null;
+    // The host's own file wins; a script's rows fill in where it has none.
+    return (
+      drawnCsv(props.inputs.block, data) ??
+      (offering === undefined ? null : { text: offering })
+    );
+  }, [offersCsv, props.inputs.block, offering, data]);
   const mounted = useRef<ReturnType<typeof mountReport>>(undefined);
   // A script with datasets of its own queries under the page's filters, so a
   // filter or input change starts it again; one that only draws what it is
@@ -150,6 +187,123 @@ export function CustomFrame({
   );
   const names = usePageValueNames();
   const open = useOpenPage();
+  // A metric's name explained under the drawing's own frame, and a number's
+  // rows opened on the reader's click, by the one card and panel the page has.
+  const [named, setNamed] = useState<NameShown | null>(null);
+  const rowsOpener = useRowsOpener();
+  // A card and a panel are for a screen with a reader: not an export, a
+  // printed page, a slide or a preview (as the rows' own opener).
+  const hintsDrawn = useContext(HintsDrawn);
+  const previewed = useContext(PreviewIdentity) !== undefined;
+  const withCards = hintsDrawn && !previewed;
+  const blockKind =
+    typeof props.inputs.block === "string" ? props.inputs.block : "custom";
+  const rowsFrom = useRef({ rowsOpener, props, figures, withCards, blockKind });
+  rowsFrom.current = { rowsOpener, props, figures, withCards, blockKind };
+  // The frame is told when the card closes, and whether the focus goes back.
+  const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
+  const closeName = useCallback(
+    (back = false) => {
+      setNamed(null);
+      nameBus.closed?.(back);
+      if (back) mounted.current?.frame.focus({ preventScroll: true });
+    },
+    [nameBus],
+  );
+  // A modal dialog the drawing is not in: a save to confirm, which is the
+  // reader's to answer first. The large view holds the drawing's own frame (the
+  // block's iframe, not the one the script runs in), so it is no such dialog,
+  // and a card there stands inside it.
+  const foreignDialog = useCallback(
+    () =>
+      [...document.querySelectorAll("dialog[open]")].some(
+        (each) => !each.contains(frame.current),
+      ),
+    [],
+  );
+  const showName = useCallback(
+    (shown: NameShown | null) => {
+      if (shown === null) {
+        setNamed(null);
+        return true;
+      }
+      // Nothing opens over a dialog to answer first, nor in a view that has no reader.
+      if (!rowsFrom.current.withCards || foreignDialog()) {
+        setNamed(null);
+        return false;
+      }
+      setNamed(shown);
+      return true;
+    },
+    [foreignDialog],
+  );
+  // A dialog that opens while a card stands closes it: watched before the card
+  // is shown, and looked at once, as a dialog opened in the same commit has no
+  // change left to tell of.
+  useLayoutEffect(() => {
+    if (named === null) return;
+    const check = () => {
+      if (foreignDialog()) closeName();
+    };
+    const watch = new MutationObserver(check);
+    watch.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["open"],
+      childList: true,
+    });
+    check();
+    return () => {
+      watch.disconnect();
+    };
+  }, [named, closeName, foreignDialog]);
+  const showRows = useCallback(
+    (
+      key: string,
+      groups: { field: string; value: unknown }[],
+      days?: RowsDays,
+    ) => {
+      const {
+        rowsOpener: opener,
+        props: now,
+        figures: given,
+        blockKind: kind,
+      } = rowsFrom.current;
+      const figure = given?.metrics?.[key];
+      const filters = groups.map(({ field, value }) =>
+        groupFilter(field, value),
+      );
+      // Only a number the host can name exactly: the page's own period, or the
+      // days the script gives. Any other opens nothing.
+      const scope = rowsScopeOf(kind, now.inputs, key);
+      if (
+        opener === undefined ||
+        figure === undefined ||
+        scope === undefined ||
+        (!scope.period && days === undefined) ||
+        filters.some((one) => one === null)
+      )
+        return false;
+      opener(
+        pageTarget(
+          {
+            dataset: figure.dataset,
+            metric: key.slice(figure.dataset.length + 1),
+          },
+          {
+            label: figure.short_name ?? figure.name,
+            filters: now.filters,
+            parameter: now.parameter,
+            range: days ?? now.filters.range,
+            groups: filters.filter((one) => one !== null),
+          },
+        ),
+        mounted.current?.frame ?? null,
+      );
+      return true;
+    },
+    [],
+  );
   const readable = useContext(PageDefinition)?.actions;
   const { confirm, dialog } = useActionConfirm(readable ?? NO_ACTIONS);
   // The page's answer holds only the actions this reader may run.
@@ -175,8 +329,35 @@ export function CustomFrame({
         ]),
       ),
       meanings: figures?.meanings ?? {},
+      metrics: figures?.metrics ?? {},
     }),
     [figures, brand],
+  );
+  // A change is written here, from the metrics the page read described and
+  // the same calls as a table's, so the frame needs no request for it.
+  const changing = useMemo(
+    () =>
+      (
+        name: string,
+        value: unknown,
+        base: unknown,
+        as: "percent" | "number",
+      ) => {
+        const key = resolveMetricKey(Object.keys(figures?.metrics ?? {}), name);
+        const figure = key === undefined ? undefined : figures?.metrics?.[key];
+        return figure === undefined
+          ? undefined
+          : changeOf(figure, value, base, as, brand);
+      },
+    [figures, brand],
+  );
+  // The frame mounts once and keeps what it was given then, so it is given a
+  // function that reads the latest figures, never the first.
+  const changingNow = useRef(changing);
+  changingNow.current = changing;
+  const askChange = useCallback<typeof changing>(
+    (name, value, base, as) => changingNow.current(name, value, base, as),
+    [],
   );
   const update = useMemo(
     () => ({
@@ -239,6 +420,7 @@ export function CustomFrame({
   useEffect(() => {
     if (!loaded) return;
     setError(undefined);
+    setOffering(undefined);
     let drawn = false;
     let silent: number | undefined;
     const body = frame.current?.contentDocument?.body;
@@ -277,7 +459,7 @@ export function CustomFrame({
             Object.keys(datasets),
             open,
             confirm,
-            { records, offered },
+            { records, offered, csv: setOffering },
             {
               ...drawnChoices,
               chosen: now.chosen,
@@ -286,6 +468,10 @@ export function CustomFrame({
               stream: line,
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
+              change: askChange,
+              showName,
+              showRows,
+              nameBus,
             },
           ),
         ],
@@ -345,6 +531,8 @@ export function CustomFrame({
       window.clearTimeout(silent);
       window.clearTimeout(settling.current);
       settling.current = undefined;
+      // A card belongs to the drawing that opened it.
+      setNamed(null);
       mounted.current?.unmount();
       mounted.current = undefined;
       stream.current = undefined;
@@ -370,6 +558,9 @@ export function CustomFrame({
     settle,
     settleFitted,
     framePath,
+    showName,
+    showRows,
+    nameBus,
   ]);
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
@@ -378,6 +569,43 @@ export function CustomFrame({
     <>
       {error && <BlockFailure error={error} />}
       {dialog}
+      {named !== null && frame.current !== null && (
+        <ExplainedAt
+          meaning={named.meaning}
+          box={named.box}
+          state={named.state}
+          where={() => drawingRect(frame.current, mounted.current?.frame)}
+          close={closeName}
+          host={frame.current.closest("dialog[open]") ?? document.body}
+          allowed={() => !foreignDialog()}
+        />
+      )}
+      {/* A drawing that is the whole block has no row of controls of its own. */}
+      {!framed && (
+        <div
+          data-block-csv=""
+          data-tools
+          className="flex items-center justify-end gap-2 empty:hidden"
+        >
+          {error === undefined &&
+            (file === null ? (
+              <DownloadMenu />
+            ) : "href" in file ? (
+              <DownloadMenu
+                csv={{
+                  kind: "link",
+                  href: file.href,
+                  name: file.href.startsWith("data:")
+                    ? fileName(`${name}.csv`)
+                    : "",
+                }}
+              />
+            ) : (
+              <DownloadText name={`${name}.csv`} text={() => file.text} />
+            ))}
+          <BlockToolsHint />
+        </div>
+      )}
       <iframe
         ref={frame}
         hidden={error !== undefined}
@@ -393,6 +621,19 @@ export function CustomFrame({
       />
     </>
   );
+}
+
+/** Where the drawing stands on the page: its own frame inside the block's. */
+function drawingRect(
+  outer: HTMLElement | null,
+  inner: HTMLElement | undefined,
+): DOMRect | null {
+  if (outer === null || !outer.isConnected) return null;
+  const at = outer.getBoundingClientRect();
+  const own = inner?.getBoundingClientRect();
+  return own === undefined
+    ? at
+    : new DOMRect(at.left + own.left, at.top + own.top, own.width, own.height);
 }
 
 /** The brand, the kit's look and its fonts a frame draws with. */
@@ -455,6 +696,7 @@ export function DrawnMarks({
     <CustomFrame
       key={viewer ?? "shared"}
       {...props}
+      framed
       script={script}
       data={data}
       datasets={NO_DATASETS}
@@ -486,10 +728,17 @@ export default function CustomBlock(props: BlockProps) {
     block === "map" ||
     block === "pivot" ||
     block === "profit_and_loss";
+  // A drawing that is handed figures waits for who is looking: they are that
+  // reader's, and a frame that began before them would start again. One that
+  // names no metric is handed none and starts at once.
+  const kind = typeof block === "string" ? block : "custom";
+  const figured =
+    !alerts && !records && drawnRefsOf(kind, props.inputs).length > 0;
   const viewer = usePageViewer(
     alerts ||
       records ||
       metrics ||
+      figured ||
       declaredRecords.length > 0 ||
       (props.actions?.length ?? 0) > 0,
   );
@@ -497,6 +746,7 @@ export default function CustomBlock(props: BlockProps) {
   const hideMemberBlock = (alerts || records) && !signedIn;
   const unresolved = viewer === undefined || (metrics && viewer === null);
   const descriptors = usePageMetricDescriptors(viewer);
+  const drawn = usePageDrawnMetrics();
   // A built-in block drawn by a script reads its data from the page read as
   // the block itself would; a custom block reads its own datasets.
   const blockRead = useBlockRead();
@@ -513,7 +763,17 @@ export default function CustomBlock(props: BlockProps) {
       ? { ...query, enabled: false }
       : query,
   );
-  if (hideMemberBlock) return null;
+  // What the semantic layer says of the metrics the block names, handed over
+  // with no line in the page file and no request: the page read described
+  // them for this reader. A block gets the metrics it names itself (a custom
+  // block in its `metrics`) and none that another block named. Kept as it is
+  // between renders, or the drawing would start again each time.
+  const { inputs } = props;
+  const figures = useMemo<DrawnFigures | undefined>(
+    () => (alerts || records ? undefined : figuresOfBlock(kind, inputs, drawn)),
+    [alerts, records, kind, inputs, drawn],
+  );
+  if (hideMemberBlock) return <NothingDrawn />;
   if (unresolved) return <Loading what="the custom block" />;
   const script = scriptText(props.inputs);
   if (script === undefined)
@@ -528,6 +788,7 @@ export default function CustomBlock(props: BlockProps) {
       key={viewer ?? "shared"}
       {...props}
       script={script}
+      figures={figures}
       {...content.data}
       brand={brand}
       look={look}

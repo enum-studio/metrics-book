@@ -17,6 +17,7 @@ import { offeredOpenRows } from "@metrics-book/charts/table-breakdown";
 import { MAP_PLACE } from "./blocks/map/place";
 import { MetricSheetHost, useMetricSheetSearch } from "./blocks/metric-sheet";
 import { BlockControls, PageContent } from "./content";
+import { PictureScope } from "./blocks/block-image";
 import { AddBlock } from "../space/add-block";
 import { useSectionOn } from "../shell/ui";
 import { useViewing } from "../shell/viewing";
@@ -130,9 +131,14 @@ export default function PageScreen() {
   const [stood, setStood] = useState({ readOf, choices });
   if (stood.readOf !== readOf) setStood({ readOf, choices });
   const readChoices = stood.readOf === readOf ? stood.choices : choices;
+  // What the blocks on screen show by the reader's hand, for their pictures.
+  const [shownViews] = useState(
+    () => new Map<string, string | readonly string[]>(),
+  );
   const liveChoices = useMemo<BlockChoices>(
     () => ({
       chosen: choices,
+      shown: shownViews,
       choose: (key, value, clear = []) => {
         void navigate({
           search: (previous) =>
@@ -499,85 +505,98 @@ export default function PageScreen() {
       {bar}
     </div>
   );
+  // A block's picture is made from the page as its reader has it, for a
+  // person signed in on the page on screen.
+  const picture =
+    format === undefined && !waiting && me.data?.kind === "person"
+      ? {
+          path: page.data.path,
+          ...(parameter !== null && { parameter: parameter.value }),
+          filters: exportFilters,
+          theme,
+        }
+      : undefined;
   const body = (
-    <BlockControls.Provider value={fill ? undefined : blockControls}>
-      <PageReadContext.Provider value={reading ? readOptions : undefined}>
-        <ClearFilters.Provider value={clear}>
-          {format !== undefined && controls}
-          <BlockChoicesContext.Provider
-            value={format === undefined ? liveChoices : presentChoices}
-          >
-            <PageContent
-              key={path}
-              blocks={BLOCKS}
-              exportFormat={format}
-              controls={format === undefined ? controls : undefined}
-              waiting={
-                open && (
-                  <ChooseNeeded
-                    key={open.name}
-                    filter={open}
-                    chosen={chosenFilters(
-                      declared,
-                      values.dimensions,
-                      shell.data.filters,
-                    )}
-                  />
-                )
-              }
-              tabs={
-                format === undefined && page.data.family !== null ? (
-                  // The opened address: an entity page's tab paths carry its key.
-                  <PageTabs
-                    family={page.data.family}
-                    open={path}
-                    row={tabsRow}
-                  />
-                ) : undefined
-              }
-              actions={onBar ? undefined : actionsNode}
-              entity={
-                format === undefined && parameter?.choices !== undefined ? (
-                  <EntitySwitcher
-                    page={page.data}
-                    parameter={parameter}
-                    filters={linkFilters}
-                  />
-                ) : undefined
-              }
-              eyebrow={guide?.eyebrow}
-              period={period}
-              page={page.data}
-              filters={values}
-              theme={theme}
-              metricSearch={{
-                value:
-                  typeof search.metric_search === "string"
-                    ? search.metric_search
-                    : "",
-                change: (value) => {
-                  void navigate({
-                    search: (previous) => ({
-                      ...previous,
-                      metric_search: value,
-                    }),
-                    replace: true,
-                    resetScroll: false,
-                  });
-                },
-              }}
-            />
-          </BlockChoicesContext.Provider>
-          {resource && !waiting && placed.questionsBelow && (
-            <QuestionsPart
-              guide={page.data.kind === "guide"}
-              path={path}
-              label={page.data.title}
-            />
-          )}
-        </ClearFilters.Provider>
-      </PageReadContext.Provider>
-    </BlockControls.Provider>
+    <PictureScope.Provider value={picture}>
+      <BlockControls.Provider value={fill ? undefined : blockControls}>
+        <PageReadContext.Provider value={reading ? readOptions : undefined}>
+          <ClearFilters.Provider value={clear}>
+            {format !== undefined && controls}
+            <BlockChoicesContext.Provider
+              value={format === undefined ? liveChoices : presentChoices}
+            >
+              <PageContent
+                key={path}
+                blocks={BLOCKS}
+                exportFormat={format}
+                controls={format === undefined ? controls : undefined}
+                waiting={
+                  open && (
+                    <ChooseNeeded
+                      key={open.name}
+                      filter={open}
+                      chosen={chosenFilters(
+                        declared,
+                        values.dimensions,
+                        shell.data.filters,
+                      )}
+                    />
+                  )
+                }
+                tabs={
+                  format === undefined && page.data.family !== null ? (
+                    // The opened address: an entity page's tab paths carry its key.
+                    <PageTabs
+                      family={page.data.family}
+                      open={path}
+                      row={tabsRow}
+                    />
+                  ) : undefined
+                }
+                actions={onBar ? undefined : actionsNode}
+                entity={
+                  format === undefined && parameter?.choices !== undefined ? (
+                    <EntitySwitcher
+                      page={page.data}
+                      parameter={parameter}
+                      filters={linkFilters}
+                    />
+                  ) : undefined
+                }
+                eyebrow={guide?.eyebrow}
+                period={period}
+                page={page.data}
+                filters={values}
+                theme={theme}
+                metricSearch={{
+                  value:
+                    typeof search.metric_search === "string"
+                      ? search.metric_search
+                      : "",
+                  change: (value) => {
+                    void navigate({
+                      search: (previous) => ({
+                        ...previous,
+                        metric_search: value,
+                      }),
+                      replace: true,
+                      resetScroll: false,
+                    });
+                  },
+                }}
+              />
+            </BlockChoicesContext.Provider>
+            {resource && !waiting && placed.questionsBelow && (
+              <QuestionsPart
+                guide={page.data.kind === "guide"}
+                path={path}
+                label={page.data.title}
+              />
+            )}
+          </ClearFilters.Provider>
+        </PageReadContext.Provider>
+      </BlockControls.Provider>
+    </PictureScope.Provider>
   );
   // A dashboard has no sheet context: its metric links keep the metric's page.
   return isGuidePage(shell.data, path) ? (

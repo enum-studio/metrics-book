@@ -136,8 +136,18 @@ An ambiguous name lists only visible candidates.
 | `ops_write_uncertain` | 503 | The request may be queued. Inspect it with `mb ops request <id> --watch --json`, or `mb ops refresh-status` for a run of the whole chain, and never submit it again. |
 | `page.too_many_queries` | 400 | Move the blocks the suggestion names to a sub page: a page read runs at most 40 queries. |
 | `page_not_found` | 404 | Read the shell for the pages you may open, then use a returned path. |
+| `pages.choice_not_offered` | 400 | A picture names how a reader has its block in `filters`, by the block's kind and place, such as `trend.0.1.metric`. Send a value `suggestion` lists, or leave the key out for the block as the page opens it. |
+| `pages.export_block_left_out` | 403 | That block cannot be drawn as a picture: its `exports`, or else the page's, leave out `png`, or it reads data you may not query. Choose a place `suggestion` lists, or export the page as a PDF. |
+| `pages.export_block_needed` | 400 | Send `block` with `format: png`, the block's place as `<section>.<block>` counted from 0, such as `0.1`. |
+| `pages.export_block_unknown` | 400 | The page you may open has no block at that place. Choose one of the places `suggestion` lists. |
+| `pages.export_block_unused` | 400 | Only `format: png` takes `block`. Leave `block` out for the whole page. |
 | `pages.export_not_yet` | 409 | Reserved: no api route raises it today. Read the refusal's `suggestion`. |
 | `pages.export_off` | 403 | Choose a format in the page's `exports`, which `suggestion` lists. |
+| `pages.export_theme_needed` | 400 | Send `theme` (`light` or `dark`) with `format: png`: the picture is drawn in the theme you read the page in. |
+| `pages.export_too_many` | 429 | Wait for one of your queued downloads to finish (`retry_after` says how long), then ask again: one person may have 3 queued or running. |
+| `pages.export_width_invalid` | 400 | Send the field as a whole number of pixels: `width` from 160 to 2000, `window_width` from 320 to 4000. |
+| `pages.export_width_needed` | 400 | Send `width` with `format: png`: the block's width on your screen in pixels, from 160 to 2000. |
+| `pages.export_width_unused` | 400 | Only `format: png` takes `width` and `window_width`. Leave it out for a PDF, PowerPoint or Markdown. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
 | `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |

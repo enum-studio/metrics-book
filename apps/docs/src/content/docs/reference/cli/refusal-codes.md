@@ -250,6 +250,7 @@ and add a line under Changes. Do not delete the row.
 | `notifications.secret_missing` | current |
 | `pages.export_off` | current |
 | `pages.export_not_yet` | current |
+| `pages.export_too_many` | current |
 | `page.too_many_queries` | current |
 | `page.many_queries` | current |
 | `policy_tags.column_unknown` | current |
@@ -518,6 +519,8 @@ and add a line under Changes. Do not delete the row.
 | `pages.map_dataset` | current |
 | `pages.map_heat_dataset` | current |
 | `pages.map_heat_views` | current |
+| `pages.map_count` | current |
+| `pages.map_mix` | current |
 | `pages.map_places` | current |
 | `pages.notice_value` | current |
 | `pages.pivot_dataset` | current |
@@ -1207,6 +1210,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-21: `pages.export_too_many` added. One person may have 3 page
+  downloads (PDF, PowerPoint or picture) queued or running at once; the api
+  refuses a fourth with 429 and `retry_after` until one finishes, and
+  `mb page export` answers with that code.
 - 2026-12-20: `pages.table_splits`, `pages.table_change` and
   `pages.table_breakdown_unsupported` no longer refuse `draw` on a table: a
   table drawn by a script that listens with `mb.onData` keeps its own switches,
@@ -1264,6 +1271,10 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   <field> in <dataset>` and adds the reason after a colon, and the `suggestion`
   names a form that passes. `pages.table_change` also refuses a `change` on a
   calendar balance whose metric's date is not a date of that calendar.
+- 2026-12-21: `pages.map_mix` added. `mb check` refuses a map's `mix` whose first
+  metric does not add up (`rollup:sum`), since the mix compares shares of it.
+- 2026-12-21: `pages.map_count` added. `mb check` refuses a map's `count` whose
+  metric is not one of the map's metrics.
 - 2026-12-18: `pages.map_heat_dataset` and `pages.map_heat_views` added.
   `mb check` refuses a map's `heat` whose fields no one dataset holds, whose
   named dataset does not hold them, or whose metric that dataset cannot answer,

@@ -56,7 +56,9 @@ function landmark(icon: IconName, fill: string, ink: string, edge: string) {
 
 /** Room around a drawn shape for its shadow, in px. */
 const ROOM = 5;
-const PILL = { height: 26, tail: 5, disc: 10, text: 12.5 } as const;
+const PILL = { height: 26, tail: 5, text: 12.5 } as const;
+/** The largest disc a pill holds, in px. */
+export const PILL_DISC = 10;
 /** How far above its place the middle of a pill sits, in px. */
 export const PILL_RISE = PILL.tail + PILL.height / 2;
 
@@ -78,11 +80,12 @@ export const pillWidth = (text: string, font: string): number =>
     : Math.ceil(PILL.height + 3 + textWidth(text, font) + 9);
 
 /**
- * A point's pill: its pictogram on its colour and its value beside it, with a
- * small tail on the place it marks.
+ * A point's pill: its colour and its value beside it, with a small tail on the
+ * place it marks. The colour's disc holds the type's pictogram, or is as large
+ * as the point's own radius on a point without a type.
  */
 function pill(
-  icon: IconName,
+  icon: IconName | null,
   text: string,
   fill: string,
   ink: string,
@@ -90,6 +93,7 @@ function pill(
   textInk: string,
   edge: string,
   font: string,
+  radius: number,
 ): Drawn {
   const width = pillWidth(text, font);
   const { context, read } = canvas(
@@ -121,10 +125,10 @@ function pill(
   context.stroke(shape);
   context.fill(shape);
   context.beginPath();
-  context.arc(round, round, PILL.disc, 0, Math.PI * 2);
+  context.arc(round, round, radius, 0, Math.PI * 2);
   context.fillStyle = fill;
   context.fill();
-  glyph(context, icon, round, round, 12.5, ink);
+  if (icon !== null) glyph(context, icon, round, round, 12.5, ink);
   context.font = pillFont(font);
   context.fillStyle = textInk;
   context.textBaseline = "middle";
@@ -221,7 +225,7 @@ export function drawImage(id: string): Drawn | null {
       return landmark(known(at(1)), at(2), at(3), at(4));
     case "pill":
       return pill(
-        known(at(1)),
+        at(1) === "" ? null : known(at(1)),
         at(2),
         at(3),
         at(4),
@@ -229,6 +233,7 @@ export function drawImage(id: string): Drawn | null {
         at(6),
         at(7),
         at(8),
+        Number(at(9)),
       );
     case "pin":
       return pin(known(at(1)), at(2), at(3), at(4));

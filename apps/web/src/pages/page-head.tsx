@@ -284,12 +284,13 @@ export function EntityHead(props: HeadProps) {
   );
 }
 
-function HeadWithFacts({
-  header,
-  ...props
-}: HeadProps & { header: PageHeader }) {
-  const { page, filters, exported } = props;
-  const names = page.value_names ?? {};
+/** The open entity's facts, from the page read's header part. */
+function useEntityFacts(
+  header: PageHeader,
+  page: Page,
+  filters: PageFilters,
+  exported: boolean,
+) {
   const block = useBlockRead();
   const parameter = page.parameter ?? { name: "", dimension: "", value: "" };
   const query = entityFactsQuery(
@@ -299,9 +300,64 @@ function HeadWithFacts({
     exported,
     partSource(block ?? undefined, partNames.entity),
   );
-  const { data, error } = useQuery(
-    block === null ? { ...query, enabled: false } : query,
+  return useQuery(block === null ? { ...query, enabled: false } : query);
+}
+
+/** The entity's name as its header reads it, where it reads one name in the clear. */
+const factsName = (data: ReturnType<typeof useEntityFacts>["data"]) =>
+  data?.name == null || data.name.several || data.name.masked.length > 0
+    ? undefined
+    : written(data.name) || undefined;
+
+/**
+ * In a picture of an entity page, which entity it shows, as `Partner: Acme`:
+ * by the name the page's title gives it, from the same part of the page read.
+ */
+export function PictureEntity({
+  page,
+  filters,
+}: {
+  page: Page;
+  filters: PageFilters;
+}) {
+  const header = headerOf(page);
+  return (
+    <BlockIdContext.Provider value={HEADER_BLOCK}>
+      {header === undefined ? (
+        <EntityWords page={page} />
+      ) : (
+        <HeaderEntityWords page={page} filters={filters} header={header} />
+      )}
+    </BlockIdContext.Provider>
   );
+}
+
+function HeaderEntityWords({
+  page,
+  filters,
+  header,
+}: {
+  page: Page;
+  filters: PageFilters;
+  header: PageHeader;
+}) {
+  const { data } = useEntityFacts(header, page, filters, false);
+  return <EntityWords page={page} name={factsName(data)} />;
+}
+
+function EntityWords({ page, name }: { page: Page; name?: string }) {
+  const known = useEntityName(page.parameter, page.value_names ?? {});
+  if (page.parameter === null) return null;
+  return `${sentence(page.parameter.name)}: ${name ?? known ?? page.parameter.value}`;
+}
+
+function HeadWithFacts({
+  header,
+  ...props
+}: HeadProps & { header: PageHeader }) {
+  const { page, filters, exported } = props;
+  const names = page.value_names ?? {};
+  const { data, error } = useEntityFacts(header, page, filters, exported);
   const status =
     header.status === undefined ? undefined : data?.cells.get(header.status);
   const facts = header.facts.filter(
@@ -324,11 +380,7 @@ function HeadWithFacts({
   return (
     <Head
       {...props}
-      name={
-        data?.name == null || data.name.several || data.name.masked.length > 0
-          ? undefined
-          : written(data.name) || undefined
-      }
+      name={factsName(data)}
       status={
         status !== undefined && (written(status) !== "" || status.masked[0]) ? (
           <span

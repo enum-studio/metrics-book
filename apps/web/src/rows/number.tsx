@@ -1,9 +1,12 @@
 import { Rows3 } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 import { useRowsOpener, type RowsTarget } from "./open";
 import "./rows.css";
 
 const SEE_ROWS = "See the rows";
+
+/** What a click on the number does, for a title of the number's own to add. */
+export const RowsTitle = createContext<string | null>(null);
 
 /** A number that opens its rows where it has any, and the plain number elsewhere. */
 export function RowsNumber({
@@ -25,7 +28,7 @@ export function RowsNumber({
         open(target, event.currentTarget);
       }}
     >
-      {children}
+      <RowsTitle value={SEE_ROWS}>{children}</RowsTitle>
     </button>
   );
 }

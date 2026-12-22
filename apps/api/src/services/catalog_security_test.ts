@@ -565,6 +565,11 @@ it.each(["sales_viewer", "finance_viewer"])(
       dimensions: [],
     });
     expect(Object.keys(described.metrics)).toHaveLength(1);
+    // What a drawing is told of the metrics its block uses.
+    const drawn = await service().drawnMetrics(principal, [
+      own.slice("metric:".length),
+    ]);
+    expect(Object.keys(drawn)).toEqual([own.slice("metric:".length)]);
     for (const surface of [
       answer,
       datasetAnswer,
@@ -572,6 +577,7 @@ it.each(["sales_viewer", "finance_viewer"])(
       found.anchors.find((a) => a.id === own),
       term,
       described,
+      drawn,
     ]) {
       const text = JSON.stringify(surface);
       expect(text).toContain("another metric");
@@ -3315,4 +3321,148 @@ it("hides a dataset from viewer in the catalog once its domain is restricted, an
   expect(
     await visibleDatasets(cerbos, catalog, caller(["sales_viewer"])),
   ).toContain(fixture.sales);
+});
+
+describe("what a drawing is told of its metrics", () => {
+  const ids = () => ({
+    sales: fixture.id.netSales.slice("metric:".length),
+    finance: fixture.id.margin.slice("metric:".length),
+  });
+  const FIELDS = ["format", "label", "short_name", "tags", "text"];
+  const REQUIRED = ["format", "label", "tags", "text"];
+
+  it("holds only the metrics the caller may query and the block names, never a definition, with exactly the fields a drawing may read", async () => {
+    const { sales, finance } = ids();
+    const asked = [sales, finance];
+    const seen = await service().drawnMetrics(caller(["sales_viewer"]), asked);
+    expect(Object.keys(seen)).toEqual([sales]);
+    const other = await service().drawnMetrics(
+      caller(["finance_viewer"]),
+      asked,
+    );
+    expect(Object.keys(other)).toEqual([finance]);
+    // A name that is no metric names nothing; one not asked for is not there.
+    const guessed = await service().drawnMetrics(caller(["sales_viewer"]), [
+      `${fixture.sales}.not_a_metric`,
+    ]);
+    expect(guessed).toEqual({});
+    for (const answer of [seen, other])
+      for (const item of Object.values(answer)) {
+        const keys = Object.keys(item);
+        for (const key of REQUIRED) expect(keys).toContain(key);
+        for (const key of keys) expect(FIELDS).toContain(key);
+        // Only the tags that say what kind of number it is.
+        for (const tag of item.tags)
+          expect(tag).toMatch(/^(?:direction|unit|rollup):/u);
+      }
+    const text = JSON.stringify([seen, other]);
+    for (const withheld of ["aql", "formula", "policy_tags", "owner:"])
+      expect(text).not.toContain(withheld);
+  });
+
+  it("leaves out a metric that a policy tag masks, and tells a reader who may unmask it", async () => {
+    const { sales } = ids();
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('policy_tags', jsonb_build_array('pii')) where id = $1",
+      [fixture.id.netSales],
+    );
+    try {
+      expect(
+        await service().drawnMetrics(caller(["sales_viewer"]), [sales]),
+      ).toEqual({});
+      expect(
+        Object.keys(
+          await service().drawnMetrics(caller(["sales_viewer", "pii_reader"]), [
+            sales,
+          ]),
+        ),
+      ).toEqual([sales]);
+    } finally {
+      await fixture.db.query(
+        "update catalog_node set attrs = attrs - 'policy_tags' where id = $1",
+        [fixture.id.netSales],
+      );
+    }
+  });
+
+  it("still describes a metric whose column the catalog locks by lineage, as the catalog does", async () => {
+    // Only a column node carries a lineage lock; its numbers stay refused by
+    // the query service. A name and a first sentence are no number.
+    const { sales } = ids();
+    const reader = caller(["sales_viewer"]);
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || jsonb_build_object('policy_tags_lineage_untagged', jsonb_build_object('tag', 'pii')) where id = $1",
+      [fixture.id.netSales],
+    );
+    try {
+      expect(
+        Object.keys(await service().drawnMetrics(reader, [sales])),
+      ).toEqual([sales]);
+    } finally {
+      await fixture.db.query(
+        "update catalog_node set attrs = attrs - 'policy_tags_lineage_untagged' where id = $1",
+        [fixture.id.netSales],
+      );
+    }
+  });
+
+  it("describes nothing of a dataset with row rules, whoever may query it", async () => {
+    const { sales } = ids();
+    const eu = fixture.id.euSales.slice("metric:".length);
+    const reader = caller(["sales_viewer"]);
+    // The reader may query both; only the ordinary one is described.
+    expect(
+      Object.keys(await service().drawnMetrics(reader, [sales, eu])).sort(),
+    ).toEqual([eu, sales].sort());
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs || '{\"row_scoped\":true}'::jsonb where id = $1",
+      [fixture.id.euDataset],
+    );
+    try {
+      expect(
+        Object.keys(await service().drawnMetrics(reader, [sales, eu])),
+      ).toEqual([sales]);
+      // Not even an administrator is told of it: the rules decide the rows.
+      expect(
+        Object.keys(await service().drawnMetrics(caller(["admin"]), [eu])),
+      ).toEqual([]);
+    } finally {
+      await fixture.db.query(
+        "update catalog_node set attrs = attrs - 'row_scoped' where id = $1",
+        [fixture.id.euDataset],
+      );
+    }
+  });
+
+  it("leaves out a metric that also reads a dataset the caller may not query", async () => {
+    const { sales } = ids();
+    await fixture.db.query(
+      "update catalog_node set datasets = array[$2::text, $3::text] where id = $1",
+      [fixture.id.netSales, fixture.sales, fixture.finance],
+    );
+    try {
+      expect(
+        await service().drawnMetrics(caller(["sales_viewer"]), [sales]),
+      ).toEqual({});
+      expect(
+        Object.keys(
+          await service().drawnMetrics(
+            caller(["sales_viewer", "finance_viewer"]),
+            [sales],
+          ),
+        ),
+      ).toEqual([sales]);
+    } finally {
+      await fixture.db.query(
+        "update catalog_node set datasets = array[$2::text] where id = $1",
+        [fixture.id.netSales, fixture.sales],
+      );
+    }
+  });
+
+  it("answers nothing for no names", async () => {
+    expect(await service().drawnMetrics(caller(["sales_viewer"]), [])).toEqual(
+      {},
+    );
+  });
 });

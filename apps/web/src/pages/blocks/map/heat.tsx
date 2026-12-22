@@ -5,10 +5,11 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { Flame } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { heatRamp } from "../../../charts/map";
 import { useShownTheme } from "../../../shell/theme";
 import type { PageFilters } from "../../filters";
+import { useBlockView } from "../../block-choices";
 import { partSource, useBlockRead } from "../../page-read";
 import type { PageViewer } from "../../viewer";
 import { usePageMetricRead } from "../../viewer";
@@ -60,7 +61,7 @@ export function useHeatLayer({
   const drawn = inputs.draw !== undefined;
   const descriptor = usePageMetricRead(scope, heat?.metric ?? NO_HEAT.metric);
   const read = useBlockRead();
-  const [shown, setShown] = useState(true);
+  const [heatless, setHeatless] = useBlockView("map", "heatless");
   const query = heatQuery(
     heat ?? NO_HEAT,
     filters,
@@ -84,8 +85,10 @@ export function useHeatLayer({
     answer: drawable,
     pending: error === null && (data === undefined || isPlaceholderData),
     note: heatNote(drawable, error, anonymous),
-    shown,
-    onShown: setShown,
+    shown: heatless !== "1",
+    onShown: (shown) => {
+      setHeatless(shown ? undefined : "1");
+    },
   };
 }
 

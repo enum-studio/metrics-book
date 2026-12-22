@@ -4,9 +4,9 @@ mb writes this file and `mb upgrade` rewrites it, so never edit it by hand.
 Read it before you write a `draw` script or a `custom` block, add a page `header`, or link to an entity page.
 
 Add `draw: step_chart` to a block (`mb blocks list --json` names which) to draw its shared data with
-`blocks/step_chart.js`. A drawn `table` keeps Download CSV and the large view. Where its
+`blocks/step_chart.js`. A drawn `table` keeps its download, its (?) and the large view. Where its
 script listens with `mb.onData(draw)`, the table also keeps its switches, sort control,
-search, notes, Total row, row count and (?) around the drawing, and the script draws only
+search, notes, Total row and row count around the drawing, and the script draws only
 the rows: it reads the reader's choices in `Anfra.block.chosen`, makes one from a click with
 `mb.choose(name, value)`, and draws each new answer in place (`mb help reports`). Its rows
 arrive in the order the table shows them. A script that never calls `mb.onData` stands alone, as
@@ -18,9 +18,37 @@ before: it sorts, counts and totals its own rows, gets them in no set order, and
 `heading`, `full_name`, and for a metric `format`, `unit`, `rollup`,
 `direction` and `adds_up` (true for a count or amount whose groups add up,
 false for a rate, share or average, so a script never guesses from a name).
-`mb.format(value, name)` writes a number as the table does and
-`mb.meaning(name)` gives a name's governed sentence; `mb blocks list --json`
-states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
+`mb.format(value, name)` writes a number in full and
+`mb.meaning(name)` gives a name's governed sentence. In every drawn block, whatever
+its kind, `await mb.metric(name)` answers what the semantic layer already says of a metric,
+in the words a table column reads (`name`, `short_name`, `text`, `format`, `unit`,
+`rollup`, `direction`, `adds_up`), for the metrics the block names: its own metrics in a
+tile, trend, pivot, map, notice, table, equation or metric card, and in a `custom` block
+the ones its `metrics: [sales.net_sales, ...]` list (at most 30). A block that names none
+is told of none, and `mb.metric` answers `undefined`. Each name must be a metric of a dataset the block lists in `datasets` (`mb check` refuses another). It asks for nothing: the page
+read described them, for the reader looking. Ask by `dataset.metric`, or by `metric` alone when
+only one of the block's metrics has that name; a name two datasets share is an error that
+says to use `dataset.metric`. A metric of the block that the reader
+may not see answers `undefined`, as does a name the block does not hold. `name`, `short_name` and `text` are text: write them with
+`textContent`. `await mb.change(name, value, base)` writes a change as the table does
+(`{change, text, arrow, tone, flat}`: a share of the comparison, points for a rate,
+`"better"`, `"worse"` or `"neither"` by the metric's direction). Never write a metric's
+format, unit or direction into a page or a script: name the metric. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series.
+`mb.metricName(element, name)` makes an element the metric's name. Pointing at it, or the
+keyboard's focus, shows its governed name and first sentence, and nothing else. A press, a
+tap or Enter opens the page's card: the same words, "Open the metric page" where the project
+serves it, and the focus moved into it; Escape or a press outside closes it and gives the
+focus back to the name. The card opens only on the reader's own press in that drawing, one
+press for one thing: a script's own events open nothing. Call it for every name the
+drawing shows, once per element, on an element with no role of its own (a `span` inside a
+`th`, `td` or `li`, not the cell): on a `th`, `td` or any element with a role it throws a `TypeError`, so wrap a call you are unsure of in `try`/`catch` or the whole drawing stops. It answers true for a metric of the block and false for any other name or one that is not clear. `await
+mb.rows(name, groups, days)` opens the rows behind a number on the reader's press
+(`groups`: up to three `{field, value}`, a field up to 256 and a value up to 300
+characters; `days`: `{from, to}` as dates, for a number that is not the page's period, such
+as one point of a series or a comparison). The host opens rows only for a number it can
+name exactly, and answers false for any other: a figure the block limits with its own
+`where`, a drawing with `period: false` that gives no `days`, and a page that cannot (an
+export, a preview). `mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
 `Anfra.theme` carries the scheme and CSS tokens. `mb.action(name, body)`
@@ -30,7 +58,17 @@ records of a type on an entity that the block lists under `records:`, for up to
 200 keys, as the person looking. `mb.recordList(type, {where, metric, from, to,
 key, pageSize, cursor})` lists a listed type's records by filter, a page at a
 time, most recently updated first; read on with `next_cursor` until it is null. `mb.valueName(value, "orders.channel")` gives
-the name pages show for a stored value; query and filter by the stored one. For a `trend`,
+the name pages show for a stored value; query and filter by the stored one. Every
+block with numbers or rows shows a Download icon, drawn or not. Its menu
+offers Download CSV, and Download image where `exports` holds `png`, and a page
+or project that sets `exports` itself lists `png` too. `csv: false` on the block
+or its page takes out Download CSV alone, as does a block without numbers such
+as a drawing that never calls `mb.csv`: the icon goes only where there is no
+picture either. Text, a block that drew nothing and every block in Present have
+no icon. Tiles that several blocks share in one dashboard row have no picture.
+In a `custom` block, and in a drawn pivot with several metrics,
+`mb.csv(rows)` gives the block that icon: an array of rows, the first the
+headings, up to a million cells and 50 million characters. For a `trend`,
 `Anfra.block.data[i].annotations` holds that trend's notes: id, date (the first
 day), to (the last, or null for one day), text and narrow, and not who wrote it.
 A record from `mb.records` or `mb.recordList` names its writer in `author_name`,

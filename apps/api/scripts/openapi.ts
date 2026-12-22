@@ -63,6 +63,7 @@ function catalogStub(call: () => Promise<never>): CatalogService {
     metricEdges: call,
     pageMetricDescriptors: call,
     pageDescriptions: call,
+    drawnMetrics: call,
     pageDataFreshness: call,
     metricsBehind: call,
     getDataset: call,

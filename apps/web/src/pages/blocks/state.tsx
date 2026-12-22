@@ -1,6 +1,12 @@
 import { useContext, useEffect, useId } from "react";
 import { ApiError } from "../../api/client";
-import { EmptyState, ErrorState, RefusalState } from "../../shell/states";
+import {
+  EmptyState,
+  ErrorState,
+  RefusalState,
+  useVacant,
+  useSays,
+} from "../../shell/states";
 import { PageFailures } from "../failures";
 import { useClearFilters } from "../use-filters";
 
@@ -11,6 +17,7 @@ import { useClearFilters } from "../use-filters";
  * Elsewhere the block says what went wrong itself.
  */
 export function BlockFailure({ error }: { error: unknown }) {
+  useVacant();
   const report = useContext(PageFailures);
   const block = useId();
   const refused = error instanceof ApiError && error.status === 403;
@@ -48,14 +55,22 @@ function ClearFiltersAction({ clear }: { clear: () => void }) {
  * while one of the open page's filters is set the title says "No data for
  * these filters", the line under it says what to change, and Clear filters is
  * offered (spec P3). Otherwise `children` says why there is nothing.
+ *
+ * `nothing` says the whole block read nothing for the page's dates, so a page
+ * with a statement may leave its section out (pages/empty-sections.ts). Leave
+ * it false where another tab or split may hold something, or where a value is
+ * withheld from this reader.
  */
 export function BlockEmpty({
   children,
   filtered = false,
+  nothing = false,
 }: {
   children: string;
   filtered?: boolean;
+  nothing?: boolean;
 }) {
+  useSays(nothing ? "empty" : undefined);
   const clear = useClearFilters();
   const offer = filtered && clear !== undefined;
   return (

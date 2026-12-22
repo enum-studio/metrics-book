@@ -88,6 +88,11 @@ Book's own. `Anfra` is the SDK's name; `mb` is ours.
   page can hold fewer than `pageSize` while it is set. A type attached to a
   metric period (a target, such as a budget) is not listed. The same read is
   `mb records list follow_up --where status=open --json`.
+- `await mb.csv(rows)`, in a `custom` block or a drawn pivot with several
+  metrics, gives the block a Download icon whose Download CSV holds the rows
+  you hand over: an array of rows, the first the headings, each cell
+  text, a number, true, false or null, up to a million cells and 50 million
+  characters. Nothing is saved until the reader presses it.
 - `mb.open(key)` opens the entity page declared in `link`, and
   `mb.open(key, "people/[member]")` one listed in `links`, from a click.
 
@@ -139,19 +144,19 @@ are the same and keep working.
 
 ## A drawn table keeps its table
 
-A `table` with `draw:` keeps Download CSV and the large view. What else stands
-around the drawing depends on its script.
+A `table` with `draw:` keeps its download menu, its (?) and the large view. What
+else stands around the drawing depends on its script.
 
 **A script that listens**, by calling `mb.onData(draw)`, keeps the whole table:
-its split buttons or segments, search, Open all, notes and (?), a "Sort by"
+its split buttons or segments, search, Open all and notes, a "Sort by"
 control above the drawing, and the table's Total row and row count under it, on
 a phone and in a file too. It draws the marks alone: never a title, a switch, a
 search box, a sort control, a Total or a CSV button. Write new scripts this way.
 The controls come when the frame says it listens. Call `mb.onData` as the
 script starts, or within three seconds of its first draw, as after a library has loaded:
 the table keeps their room so long where the script's text names `mb.onData`,
-and the drawing does not move. Later still works, but the script is started
-once more and the drawing moves down.
+and the drawing does not move. Later still works, but the drawing moves down,
+and a script whose text names `mb.onData` has been started once more by then.
 
 **A script that never calls it** stands alone, as every drawn table did before
 `mb.onData` was there: it sorts, counts and totals its own rows and says what
@@ -190,7 +195,7 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   `adds_up: true`, and compare a column with `adds_up: false` on its own scale
   or as a mark's position, never as a share of a total. `mb blocks list --json`
   states these fields under the table's `drawing`.
-- `mb.format(value, name)` writes a number as the table does, by the metric
+- `mb.format(value, name)` writes a number in full, by the metric
   column's `name`: `mb.format(row.net_sales, "net_sales")`. `mb.format(value,
   name, true)` writes it short as a tile without room does: `1.2m` for
   1,234,567, and a number under 10,000 in full. It runs in the frame, so hovering costs
@@ -198,6 +203,37 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   shows "No value". `mb.meaning(name)` gives `{name, text}`, the governed name
   and first sentence the table shows on hover, or undefined for a name that has
   none or that the reader may not see.
+- `await mb.metric(name)` answers what the semantic layer already says of a metric,
+  for every drawn block, with no line in the page file and no request: `{name,
+  short_name, dataset, text, format, unit, rollup, direction, adds_up}`, in the words a
+  table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own
+  metrics; a `custom` block those its `metrics: [sales.net_sales, ...]` key lists (at most
+  30; `mb check` refuses a name the project does not have and gives the nearest), and a
+  block that names none is told of none. Ask as `sales.net_sales`, or
+  as `net_sales` when only one of the block's metrics has that name; a bare name two
+  datasets share is an error that says to use `dataset.metric`. A name that is not a
+  metric of the block, that is not a plain name, or that the reader may not see answers
+  `undefined`, never a reason. The formula, the owners and the policy tags are never
+  given, and a metric a policy tag withholds is not described. `name`, `short_name` and
+  `text` are text: write them with `textContent`. `mb.format(value, name)` and
+  `mb.meaning(name)` work for the same names, and `await mb.change(name, value, base)`
+  writes a change as the table does: `{change, text, arrow, tone, flat}`, a share of the
+  comparison (`as: "number"` gives the difference), points for a rate, and `tone` is
+  `better`, `worse` or `neither` from the metric's direction; colour a change with it,
+  never with a guess from the sign. `mb.change` is one message to the page per call, for a handful of figures: never call it for each row of a table or each point of a series. Each metric a `custom` block names must belong to a dataset it lists in `datasets`. `mb.metricName(element, name)` makes an element the
+  metric's name: pointing at it, or the keyboard's focus, shows its governed name and first
+  sentence in the page's own box, under the name. A press, a tap or
+  Enter opens the page's card with "Open the metric page", where the project serves it, and
+  the focus in it; Escape or a press outside closes it. The card opens only on the reader's
+  own press in that drawing, and a script's own events open nothing. It is true for a metric
+  of the block and false otherwise; call it once for every name a drawing shows, so the
+  reader can always say what each one is. The element must have no role of its own: name a `span` inside a `th`, `td` or `li`, not the cell itself. On a `th`, `td` or any element with a role it throws a `TypeError`, so wrap a call you are unsure of in `try`/`catch` or the whole drawing stops; a name that is not clear answers false. `await mb.rows(name, groups, days)` opens the rows
+  behind a number on the reader's press, as a table's number does: `groups` is up to three
+  `{field, value}` for a number of one group, and `days` is `{from, to}` for a number that
+  is not the page's period (one point of a series, a comparison, or a drawing with
+  `period: false`). The answer is false where the page cannot name exactly that number: a
+  figure the block limits with its own `where`, a `period: false` drawing that gives no
+  `days`, an export, a preview.
 - A number withheld from the reader is left out of `rows`, `columns` and
   `totals`, and named in `withheld` with its `heading`. Say so in the drawing
   rather than reading what is left as the whole.
@@ -215,8 +251,8 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   "orders.campaign")`, `mb.choose("open", key)` to open or close a row,
   `mb.choose("sort", "net_sales")`. Each click, tap or key in the drawing makes at most one
   choice, within a few seconds. A key counts once the reader has clicked in the
-  drawing or moved into it with Tab, never where the script took the focus itself:
-  Tab stops beside the drawing first, and the next Tab goes in. Once the reader
+  drawing or moved into it with Tab, not because the script took the focus: Tab
+  stops beside the drawing first, and the next Tab goes in. Once the reader
   presses or moves to anything else on the page, the drawing makes none until
   they press in it or Tab into it again. The table
   writes the address and draws again with the new answer. A name or value the table does not offer is

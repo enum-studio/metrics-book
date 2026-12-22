@@ -1,8 +1,53 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  type ReactNode,
+} from "react";
 import { accountQueryReference } from "../api/account-reference";
 import { ApiError } from "../api/client";
+
+/**
+ * Told of each state that stands where content would, so what holds it knows
+ * that nothing is drawn, such as a page's block, which then offers no
+ * download. Returns the release.
+ */
+export const Vacant = createContext<(() => () => void) | undefined>(undefined);
+
+/** Says that this stands where content would: a wait, an empty place or a failure. */
+export function useVacant() {
+  const vacant = useContext(Vacant);
+  useLayoutEffect(() => vacant?.(), [vacant]);
+}
+
+/** Nothing at all, where a part has nothing to say to this reader. */
+export function NothingDrawn() {
+  useVacant();
+  return null;
+}
+
+/** What a block says of itself: it still reads, or it read nothing. A block that says neither has something to show. */
+export type Says = "waiting" | "empty";
+
+/**
+ * Takes a block's word and returns how to take it back. A page that leaves out
+ * its empty sections sets it around each block (pages/empty-sections.ts);
+ * undefined everywhere else.
+ */
+export const BlockSays = createContext<
+  ((says: Says) => () => void) | undefined
+>(undefined);
+
+/** Says it for the block this is drawn in, for as long as it is drawn. */
+export function useSays(says: Says | undefined) {
+  const say = useContext(BlockSays);
+  useLayoutEffect(
+    () => (says === undefined ? undefined : say?.(says)),
+    [say, says],
+  );
+}
 
 /** Nothing to show yet: what is missing, then the one thing to do. A dashed outline holds the place of what will appear there. */
 export function EmptyState({
@@ -14,6 +59,7 @@ export function EmptyState({
   children: ReactNode;
   action?: ReactNode;
 }) {
+  useVacant();
   return (
     <section
       data-empty-state
@@ -27,6 +73,8 @@ export function EmptyState({
 }
 
 export function Loading({ what }: { what: string }) {
+  useVacant();
+  useSays("waiting");
   return (
     <p
       data-loading
@@ -107,6 +155,7 @@ function LockedState({ error }: { error: ApiError }) {
 
 /** A refusal: what the rule measured and the one change that would pass, as the api said them. */
 export function RefusalState({ error }: { error: ApiError }) {
+  useVacant();
   const { detail } = error;
   if (isLocked(error)) return <LockedState error={error} />;
   return (
@@ -167,6 +216,7 @@ export function ErrorState({
   error: unknown;
   retry?: () => void;
 }) {
+  useVacant();
   const demoWait = demoLimitWait(error);
   const demoLimit = demoWait !== null;
   const sentence =

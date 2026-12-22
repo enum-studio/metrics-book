@@ -24,17 +24,27 @@ let closeShown: (() => void) | null = null;
  */
 export function useTopLayer(
   open: boolean,
-  close: () => void,
+  close: (back?: boolean) => void,
   {
     wrapper,
     anchor,
     panel,
   }: Record<"wrapper" | "anchor" | "panel", RefObject<HTMLElement | null>>,
   over = false,
+  allowed?: () => boolean,
 ) {
+  // Read when the text is about to be shown, not when the hook is called.
+  const permit = useRef(allowed);
+  permit.current = allowed;
   useLayoutEffect(() => {
     const element = panel.current;
     if (!open || element === null) return;
+    // Where a modal dialog stands that it may not cover, it is not shown at all:
+    // two things in the top layer stand in the order they were shown.
+    if (permit.current !== undefined && !permit.current()) {
+      close();
+      return;
+    }
     if (closeShown !== close) closeShown?.();
     closeShown = close;
     // The top layer keeps the text after its button in the document, so Tab
@@ -48,10 +58,13 @@ export function useTopLayer(
     const resized =
       "ResizeObserver" in window ? new ResizeObserver(follow) : undefined;
     resized?.observe(element);
+    // The text may stand outside its wrapper (a card in the body, away from a
+    // heading's button): a press in it is no press elsewhere.
     const outside = (event: PointerEvent) => {
       if (
         event.target instanceof Node &&
-        wrapper.current?.contains(event.target) !== true
+        wrapper.current?.contains(event.target) !== true &&
+        !element.contains(event.target)
       )
         close();
     };
@@ -61,7 +74,7 @@ export function useTopLayer(
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      close();
+      close(true);
     };
     // A press inside a frame tells this document nothing but that it lost focus.
     const toFrame = () => {

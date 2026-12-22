@@ -7,20 +7,120 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- A drawing can make any metric's name open what it means, as every name in the app does: `mb.metricName(element, name)`. Pointing at the name, or the keyboard's focus, shows the governed name and first sentence under it, on a phone too. A press, a tap or Enter opens a card the page draws, outside any button the name sits in, with "Open the metric page" where the project serves the page or names a link for it, and the focus in it; Escape or a press outside closes it and gives the focus back. The card opens only on the reader's own press in that drawing and never over a dialog of the page's own. `await mb.rows(name, groups, days)` opens the rows behind a number on the reader's press, for a number the page can name exactly: the page's own period, or the `days` (`{from, to}`) the script gives; any other answers false. In a table's headings the name and the sort are two controls: a press on the words opens what they mean, a press on the arrow beside them sorts. The design kit is 0.8.0: it draws the name (`mb-metric-name`) so a drawing writes no style, and its budget is 14 KB minified. Run `mb fmt` to bring a report's kit block level.
+- A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. The download menu, the page's `hint` and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number in full and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
+- A block's Download icon opens a menu with **Download image** and **Download CSV**.
+  The image is a PNG of the block as you see it: in your theme, at the block's own
+  width on your screen with an even margin around it, twice as sharp, and without
+  the controls only a screen can press. A header above the block carries what a
+  reader needs to read it alone: the block's title (or its section's), the filters as
+  the filter chips say them, and the period with its comparison. It is drawn on the
+  server as you, as a PDF is, so a masked value stays masked in the picture.
+  It shows the block as you have it: the metric you chose, the chart or the table, a
+  table's sort, search and page, open breakdowns and closed groups. A table, pivot or
+  statement with more columns than fit is drawn as wide as its columns. A block without
+  numbers, such as a drawing without `mb.csv`, offers the image alone. A guide's blocks,
+  such as `equation` and `bridge`, have no picture.
+- The api takes `format: png` with `block`, `width` (160 to 2000),
+  `theme` and an optional `window_width` (320 to 4000), the window the block is laid
+  out in. How a reader has the block goes in `filters`, such as `trend.0.1.metric` or
+  `table.0.2.sort`; one the block does not offer is `pages.choice_not_offered`. It refuses a missing or misplaced one with `pages.export_block_needed`,
+  `pages.export_block_unused`, `pages.export_block_unknown`,
+  `pages.export_block_left_out`, `pages.export_width_needed`,
+  `pages.export_width_unused`, `pages.export_width_invalid` or
+  `pages.export_theme_needed`. One person may have 3 downloads queued or running
+  at once; a fourth is refused with `pages.export_too_many` until one finishes.
+  A picture too large to draw fails as `too_large` and says what to do.
+- The Download icon is on every block: tiles, trends, waterfalls, statements, alerts,
+  records and a guide's figures, as well as tables, pivots and maps. A drawn block
+  (`draw:` or `custom`) gets it too, from the numbers the host already holds.
+  Present shows no icon on any block.
+- `mb.csv(rows)` gives a drawn block that icon where the host holds no rows of its
+  own: an array of rows, the first the headings, up to a million cells and 50
+  million characters.
+- A `map` with `places` can show what each point is made of: `mix: {by: products.category, label: Buys more of}`
+  colours each city by the category it buys more of than the others, and an open city shows every
+  category's difference. `mb check` refuses a first metric that does not add up with `pages.map_mix`.
+- A `map` with `places` can say how much each point rests on: `count: {metric: number_of_orders, label: orders, at_least: 30}`
+  shows the count beside every point, and a point with fewer reads "Too few to compare" instead of a rate,
+  an average or a mix. The metric is one of the map's own, or `mb check` refuses with `pages.map_count`.
+- The sample shop has a page `Where we sell`: a street map of its cities by net sales and average
+  order value, with what each city buys more of and its number of orders.
+
 **What changes without a choice**
 
-- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
-- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
-  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
-  refuse a longer one and say how to fix it: shorten the title and put the rest in the
-  block's `hint`.
-- A full-width row of joined tiles has round corners all the way round.
-- The sample shop's tile names show plainly, without a dotted underline: its look sets
-  `label: plain` under `components.kpi_tiles`.
+- A table or pivot column of amounts or counts that reaches 10,000 is short, `AED 9.03M`
+  where it was `AED 9,025,535`, so its rows are easier to compare. Rates, durations and
+  averages stand in full. The full number shows on hover, in View large and in Present,
+  and the CSV, PDF, PowerPoint and Markdown keep it. A table drawn by a script keeps full numbers, in
+  the drawing and in the Total row beside it.
+
+**Changed**
+
+- `mb page export` answers a refusal of the api with the api's own code, such as
+  `pages.export_too_many`, instead of a general one.
+- The line of filters under a PowerPoint slide's title writes dates as the filter bar
+  does, such as `1 – 24 Nov 2026`.
+- A project that sets `exports` explicitly in `shell.yml` or on a page gets no
+  picture until it adds `png` to the list. The default list now holds `png`.
+- A block or page with `csv: false` keeps Download image; the menu then offers the
+  image alone.
+- A page with a `statement` block shows only the sections that have something. The others take
+  no room, the numbers have no gap, and one line at the end names them: "Nothing in this
+  period: Day passes, Lane hire". A section that failed, that the reader may not see, or that
+  is empty while a filter other than the dates is set stays with its message, and so does a
+  table that reads all dates. Other pages keep every section.
+- The PDF of such a page leaves out every section with nothing to print, now also one whose
+  `trend`, `pivot`, `map` or `profit_and_loss` has no data. It prints an empty table that has a
+  column withheld from the reader.
+- A map without points says when its heat layer has places and is not shown.
+- A table on such a page shows 0 where a count is missing beside another count in its row.
+  Amounts, rates, balances and rows with no count still say "No value". The CSV, Markdown and
+  `get_page` keep what the query returned. A script that does not listen gets its rows and
+  totals unchanged, and now always gets the metrics' tags in `data.tags`.
+- A street map without a `category` shades its points by the metric, darker for more, and draws a larger
+  dot for a larger amount. Two to four choices of metric stand as buttons on the map, or as a menu where
+  the buttons would be cut. A click on the choice that is on opens what it means. A point that is a whole city opens as far out as a
+  city reads, and no point opens closer than the streets the map holds.
+- The plain map, drawn without stored streets, has smaller points with the highest named, hairline
+  borders and land in its right proportions. A rate's points are all one size, coloured by the rate.
+- The sample shop's cities differ: each has a category it buys more of and a basket size of its own, so
+  splits by city move. The city is drawn last, so every other column of every sample table is unchanged.
+- A point without a value on a street map is grey, where it was the accent colour.
+- A street map writes amounts of 10,000 and up short on the map, such as €731.3K, and whole in the list.
+- On a phone, a street map keeps the land in view smaller as its list rises, so the list holds every place the map showed, not only those above the list. The types stand at the head of the risen list, so the map keeps the room between its choices and the list. An opened place stands clear of the choices over the map.
+- Back from an opened point, a street map returns to where it stood, so the list shows every place it did
+  before. A map the reader moved in between stays.
+- An entity page that only a `map` links to takes its name from the map's `label`, where it showed the key.
+- The list beside a street map leaves out the empty picture of a place with neither a photo nor a type.
+- The sample shop's `Delivery map` page is now `Deliveries`, a table of cities, worst first.
+
+- Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction. The drawing contract is 1.3, additive: a script that ignores it draws as before.
+
+- Every drawn block, whatever its kind, can read what the semantic layer already says of the metrics it uses, with no new line in the page file and no request: `await mb.metric(name)` answers the governed name, short name, first sentence, format, unit, rollup, direction and whether groups add up, in the words a table column reads. A tile, trend, pivot, map, notice, table, equation or metric card has its own metrics, and a `custom` block names its own in a new `metrics: [sales.net_sales, ...]` key (at most 30, each once and each from a dataset the block lists, checked by `mb check` with the nearest name); a block that names none is told of none. They come with the page's own read, for the screen, a PDF, a PowerPoint and a stored preview alike, and a metric the reader may not see, or that a policy tag withholds, is not described: a name for it answers `undefined` (a block that lists a dataset the reader may not open is not shown to them, as before). `mb.change` is one message per call, for a handful of figures. A bare name two datasets share is an error asking for `dataset.metric`. `mb.format` and `mb.meaning` then work in every drawn block, and the new `await mb.change(name, value, base)` writes a change as the table does (a share of the comparison, points for a rate) and says better, worse or neither from the metric's direction. The drawing contract is 1.3, additive: a script that ignores it draws as before.
+
+**Fixed**
+
+- An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
+- An export waits for a drawing whose code is still loading. A page with little else on it could fail with `preview_block_not_drawn`.
+
+## 0.5.29 (2026-12-21)
+
+Project format 4. To upgrade: `mb upgrade 0.5.29`.
+
+Short agent files that point to topic files, blocks of one height in a row, tile titles that fit one line, dates and months that read as dates, and a sample shop whose past holds from one day to the next.
 
 **Added**
 
-- A table drawn by a script (`draw:`) can keep everything its table has. When the script listens with the new `mb.onData(draw)`, the table's switches, a sort control, search, change columns, the Total row, the row count, open rows and notes stand around the drawing, and the script draws only the marks. A script written before this does not listen, and keeps what it had: the same rows in the same order, and none of these controls, on the screen and in a PDF, a PowerPoint or a preview. Download CSV and the large view are new around every drawn table. A script that listens reads every row the table lists, in its order, with the reader's choices. `mb.choose` makes one of the table's choices for each click in the drawing, or for each key once the reader moved into it with Tab, `mb.fit` sizes the drawing to its rows, so a short one leaves no empty space (as `height` does on a `custom` block), and `mb.onData` draws a new answer, choice or filter in place, without reloading; until it is read the last drawing stays, dimmed. An answer the script fails to draw shows an error instead of the older marks. What the table says of open rows' parts, that they overlap or do not add up, stands beside the drawing, with one line for all that overlap. `mb check` no longer refuses `draw` on a table with several `rows`, a `change` or a `breakdown`. A column the reader may not see is named beside the drawing. Each column of a drawn table now says what it is: its `heading` and `full_name`, and for a metric its `format`, `unit`, `rollup`, `direction` and `adds_up` (true for a count or amount whose groups add up, false for a rate, share or average), and a script that listens gets its rows in the order the table shows them, the reader's sort included. `mb.format(value, name)` writes a number as the table does and `mb.meaning(name)` gives a name's governed sentence. `mb blocks list --json` states the contract under each block's `drawing`.
+- The agent files are split into a short main file and topic files, so an agent
+  reads the rules that always apply first and the detail only when its task needs it.
+  `mb init` and `mb upgrade` write the topic files to `.metrics_book/agents/`, one
+  for each topic (pages, tables, drawn blocks, pipelines, the connector, access and
+  more), and the block in `AGENTS.md` is a list of the rules that always apply
+  (secrets, personal data, access, what needs a person's approval, files mb writes)
+  with a table that says when to read each file.
 
 **Changed**
 
@@ -32,14 +132,35 @@ Each release gets an entry here, newest first, with what it adds, what it change
   "2026-09-07". A table's rows and a pivot's rows and columns that stand for months read
   "Jan 2026". Queries, filters, links, addresses, sort
   order and the CSV keep the stored value.
+- `mb init` writes a project's own part of `AGENTS.md` above the managed block, because
+  Codex reads only the first 32 KiB of the combined agent files and cuts the rest.
+- A release is tagged only after a green run of the release checks on the same commit.
+
+**What changes without a choice**
+
+- Blocks side by side on a page now show cards of one height, and a drawing grows with its card.
+- A `kpi_tiles` `title` is at most 32 characters, a few words on one line, and the heading is
+  padded inside the joined tile frame. Earlier tags allowed 60. `mb check` and `mb build`
+  refuse a longer one and say how to fix it: shorten the title and put the rest in the
+  block's `hint`.
+- A full-width row of joined tiles has round corners all the way round.
+- The sample shop's tile names show plainly, without a dotted underline: its look sets
+  `label: plain` under `components.kpi_tiles`.
 
 **Fixed**
 
-- An export waits for a drawing that starts again because a later answer reached it, where it could hold an empty frame.
 - The sample shop's past days now hold from one run day to the next. A sample day's rows depend only on the seed, the scale and that date, and its patterns sit at calendar dates, so the history still reaches yesterday while closed days stay put. Totals by event date (orders placed, refunds paid, spend, sessions, stock) are equal on every day two runs both cover; refunds count only orders inside the window, so in its first 120 days they lack those of orders that have left it, and a customer whose first order has left the window counts as new at their next order, so new-customer counts move in those days too. "Closed" means order-date totals stop changing 120 days after the order: an order on 1 March refunded on 20 April changes 1 March's net sales on 20 April, and from 29 June on they never change again. Seasonal patterns repeat every year: footwear size returns double from 1 July for 60 days, the best seller is out of stock for 21 days from 10 September, and paid social's share of paid spend climbs from 25% to 50% from 1 June until January. Footwear prices rise 8% on 1 March 2025 and Meta's tracking change comes on 1 November 2025, once each. The store opened before the window, so the launch ramp is gone. Ids now come from the day: an order is `ord_` and its number, the day as `yyyymmdd` and its number that day, such as `ord_202611030057`; the four staff accounts that place test orders are `cus_000001` to `cus_000004`. Tables, columns, keys and types are unchanged. `scale` is now at most 10, since an order's number holds 9,999 orders a day.
+- An order's number in a table reads as it is stored, `ord_202310260001`, where it read `Ord 202310260001`: a dimension over the key's column now counts as the key.
 
 **After you upgrade**
 
+- Run `mb upgrade 0.5.29` and commit the result. It writes the shorter block and the
+  files in `.metrics_book/agents/`. Nothing else is required. `mb upgrade` replaces only
+  what lies between the block's markers and keeps every other line of `AGENTS.md`
+  as it is, so a project's own rules stay where they are. A project whose own section
+  sits below the block can move it above `<!-- metrics-book:begin -->`: Codex reads only
+  the first 32 KiB of the combined agent files, and a long section below the block
+  is the part it cuts.
 - A page with a `kpi_tiles` `title` over 32 characters is refused. Shorten it to a few words
   and move the rest to the block's `hint`.
 - A project that took the sample shop's look keeps `label: dotted`, so it no longer matches

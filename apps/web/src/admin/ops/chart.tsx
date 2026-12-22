@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { echarts } from "../../charts/echarts";
 import { useChartTheme } from "../../charts/theme";
+import { CsvLink } from "../../shell/csv-button";
 import { USAGE_MEASURES, USAGE_RANGES } from "../../url-state";
 import { bytes, dateTime } from "./format";
 import {
@@ -260,14 +261,13 @@ export function LoadChart({ usage, graph }: { usage: Usage; graph: Graph }) {
               : "Dashed: the strictest dataset p95 budget in perf/budgets.yml."}
           </p>
         )}
-        <a
-          className="link text-meta"
-          href={csv}
-          download={`${graph}-${usage.range}.csv`}
-          aria-label={`Download ${title} CSV`}
-        >
-          Download CSV
-        </a>
+        {csv !== undefined && (
+          <CsvLink
+            href={csv}
+            name={`${graph}-${usage.range}.csv`}
+            about={`Download ${title} CSV`}
+          />
+        )}
       </div>
       <Below usage={usage} graph={graph} />
     </section>

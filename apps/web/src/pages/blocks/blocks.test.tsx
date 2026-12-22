@@ -10,7 +10,15 @@ import { meQuery } from "../../shell/theme";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { pageQuery, type Page } from "../data";
 import { pageFilters, trendRanges } from "../filters";
-import { close, openAt, PAGE, seedRead, SHELL, TODAY } from "../test-open";
+import {
+  close,
+  openAt,
+  PAGE,
+  seedRead,
+  SHELL,
+  TODAY,
+  csvWritten,
+} from "../test-open";
 import {
   annotationsQuery,
   noticeQuery,
@@ -1808,6 +1816,8 @@ it("unfolds every tile of a section from one toggle, in one order and the form e
     "Gym50%",
     "Beach Club-No value",
   ]);
+  // The file keeps the stored value, as a table's does.
+  expect(await csvWritten()).toContain("Net sales: beach_club,200");
   act(() => {
     toggle.click();
   });

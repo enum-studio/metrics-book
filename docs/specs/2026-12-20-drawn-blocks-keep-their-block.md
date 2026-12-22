@@ -202,6 +202,20 @@ Each step in Delivery therefore moves the core's own drawing of that block onto
 its contract, once the contract carries everything the block's marks need, and
 deletes the old drawing in the same pull request. Never two ways side by side in
 `main`.
+## Where this ends: one way to draw
+
+Decided 20 December 2026: in the end every visual in the core follows this
+structure. A block's marks are always a drawing on the same contract; the
+core's own charts, tables and tiles become templates drawn on it, the same way
+a project's drawing is. A project picks a template or writes its own, and both
+get exactly the same frame, data, choices and guarantees. There is one way of
+doing things in the core, so a template proves the contract every day, and a
+gap in the contract is a gap in the core's own drawing, found at once. Client
+projects (the first is the one that asked for this) adopt the approach once
+the core has moved over.
+
+So each stage below also moves the core's own drawing of that block onto the
+contract, once the contract carries everything the block's marks need.
 
 One contract, two places to run it. A project's script is untrusted and runs in
 the sandboxed frame. The core's own templates are trusted code that ships with
@@ -225,6 +239,7 @@ from, the reader's choices, and a way to change them.
 This holds for a script that listens with `mb.onData`. One that does not was
 written for a frame with nothing around it and keeps exactly that, beside
 Download CSV and the large view (decided 21 December 2026,
+the download menu, the page's hint and the large view (decided 21 December 2026,
 `docs/decisions/pages.md`, "A drawn block keeps its block").
 
 Three things follow:
@@ -294,6 +309,8 @@ needs. The frame provides, each optional:
 - `mb.change(metric, value, base)`: a change as the table writes it (percent, or
   points for a rate) with its words, and better, worse or neither from the metric's
   direction. It replaced `mb.tone` before release.
+- `mb.tone(metric, change)`: better, worse or neither, from the metric's
+  direction, and the token that colours it.
 - `mb.tip(element, read)`: the block's own hover, tap and focus box, so every
   drawing's numbers open the same way and a project keeps no copy of the code.
 - `mb.meaning(name)`: the governed name and first sentence of a metric or
@@ -551,6 +568,43 @@ contract tests drawn with scripts written against each released contract.
 - Every metric a drawing shows can be opened from it: its name opens the metric
   card, its numbers open their rows, and a test fails a drawing that names a
   metric of its block without a way in.
+
+## Delivery (as first written)
+
+Each stage is one pull request that leaves every drawn block working.
+
+1. **The shared piece and tables.** `DrawnMarks` inside a block; `mb.onData`
+   and `pending`; `mb help drawing`, contract fields in `mb blocks list`,
+   the `mb check` contract checks; the contract shape worked out once, in a
+   module the page read's answer can also carry; `chosen`,
+   `mb.choose`, `mb.fit`, `mb.format`, `mb.tone`, `mb.tip`, `mb.meaning`,
+   `mb.rows`, `mb.openMetric`, `Anfra.block.contract`; a theme change reaching
+   listening and non-listening drawings, and `blocks.literal_colour`; the table drawn through
+   it with splits, change, totals, withheld columns, open rows, notices, the
+   (?), CSV, large view and its height; the guide with the table section; the
+   contract tests with the sample shop's table script.
+2. **Trends, tiles, notices.** Step and metric switches, chart or table view,
+   comparison name, covered days, Add note, Show breakdowns, to-date marks,
+   per-part refusal; a notice that hides at 0 hides its drawing.
+3. **Maps, pivots, profit and loss, statements.** Metric, category, view and
+   place pickers, heat, notes; pivot heat and per-metric refusal; signed lines
+   and shares; the statement's print lines.
+4. **Guide and list blocks.** Bridge and drivers data, figures for equation,
+   areas and metrics, links and meanings for the rest; alerts and records with
+   their empty states and the action form.
+5. **The sample shop shows what a drawing can be.** Once the stages above are
+   in, the demo holds, for each block kind, at least one drawing a person would
+   not expect from a BI tool, built only on the contract and the guide, so it
+   doubles as their worked example. Each answers its page's
+   question better than the built-in drawing would, uses the block's switches
+   and its marks' interactions (`mb.choose`, `mb.rows`), and passes the same
+   tests as the built-in. No pie charts.
+
+Every stage: page rule tests, a web test per feature on a drawn block, one
+drawn block of each kind in the sample shop, pictures at 1920 and 375 in light
+and dark, the guide's section for that block, and the contract tests.
+
+## Acceptance (as first written)
 
 - Every feature the inventory lists for a block works on its drawing, or the
   spec names why not.

@@ -12,9 +12,10 @@ import {
   type WaterfallRow,
   type WaterfallSpec,
 } from "@metrics-book/charts/waterfall";
-import { useContext, useId, useState } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
 import { WaterfallChart } from "../../../charts/waterfall";
 import type { Range } from "../../filters";
+import { useBlockView } from "../../block-choices";
 import { PreviewIdentity } from "../../preview-context";
 import "./waterfall.css";
 
@@ -61,6 +62,7 @@ export function WaterfallFigure({
   scale,
   formats,
   brand,
+  tools,
 }: {
   rows: WaterfallRow[];
   ranges: WaterfallRanges;
@@ -69,10 +71,13 @@ export function WaterfallFigure({
   scale: WaterfallSpec["scale"];
   formats: (string | null)[];
   brand: NumberBrand;
+  /** What stands at the end of the caption. */
+  tools?: ReactNode;
 }) {
   const id = useId();
   const interactive = useContext(PreviewIdentity) === undefined;
-  const [selected, setScale] = useState(scale);
+  const [asked, setScale] = useBlockView("waterfall", "scale");
+  const selected = asked === "zoomed" || asked === "zero" ? asked : scale;
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const active = hover ?? focus;
@@ -149,22 +154,29 @@ export function WaterfallFigure({
                 )}
             </div>
           </div>
-          {interactive && zoomed && zoomed.baseline !== 0 && (
-            <div className="mb-segmented" role="group" aria-label="Chart scale">
-              {(["zoomed", "zero"] as const).map((mode) => (
-                <button
-                  type="button"
-                  key={mode}
-                  aria-pressed={selected === mode}
-                  onClick={() => {
-                    setScale(mode);
-                  }}
-                >
-                  {mode === "zoomed" ? "Zoomed" : "From zero"}
-                </button>
-              ))}
-            </div>
-          )}
+          <div data-tools className="flex items-center gap-2">
+            {interactive && zoomed && zoomed.baseline !== 0 && (
+              <div
+                className="mb-segmented"
+                role="group"
+                aria-label="Chart scale"
+              >
+                {(["zoomed", "zero"] as const).map((mode) => (
+                  <button
+                    type="button"
+                    key={mode}
+                    aria-pressed={selected === mode}
+                    onClick={() => {
+                      setScale(mode);
+                    }}
+                  >
+                    {mode === "zoomed" ? "Zoomed" : "From zero"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tools}
+          </div>
         </figcaption>
         <div className="mb-waterfall-layout">
           {domain && (

@@ -53,6 +53,23 @@ export const pageMetricDescriptor = z.object({
 });
 export type PageMetricDescriptor = z.infer<typeof pageMetricDescriptor>;
 
+/**
+ * What a drawing is told of a metric, as a table column is: its name in full,
+ * the short name where there is one, its first sentence in this reader's
+ * words, its number format and the tags that say what kind of number it is.
+ * Never the formula, the AQL, owners or policy tags.
+ */
+export const drawnMetric = z.object({
+  label: z.string().nullable(),
+  short_name: z.string().optional(),
+  text: z.string(),
+  format: z.string().nullable(),
+  tags: z.array(z.string()),
+});
+export type DrawnMetric = z.infer<typeof drawnMetric>;
+/** By `dataset.metric`. */
+export type DrawnMetrics = Record<string, DrawnMetric>;
+
 /** A name a page shows, explained: its governed label and one sentence. */
 const nameDescription = z.object({
   label: z.string().nullable(),

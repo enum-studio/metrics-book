@@ -1,6 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
-import { covered, loadTile, tileUrl } from "./tiles";
+import { closeUp, covered, loadTile, tileUrl } from "./tiles";
 
 const AREAS = [
   { minzoom: 0, maxzoom: 5, bounds: [-180, -85, 180, 85] as const },
@@ -60,5 +60,30 @@ it("tells a tile that does not exist from streets that could not be read", async
   vi.spyOn(api, "GET").mockRejectedValue(new TypeError("Failed to fetch"));
   await expect(ask(11, 971, 785)).rejects.toMatchObject({
     name: "StreetsUnread",
+  });
+});
+
+describe("how close the map goes to a point", () => {
+  const areas = [
+    { minzoom: 0, maxzoom: 5, bounds: [-180, -85, 180, 85] as const },
+    { minzoom: 11, maxzoom: 15, bounds: [12, 55, 13, 56] as const },
+  ];
+  const at = (longitude: number, latitude: number) => ({ longitude, latitude });
+
+  it("reads the street among the venues of one city", () => {
+    const venues = [at(12.5, 55.6), at(12.503, 55.6), at(12.506, 55.602)];
+    expect(closeUp(venues[0] ?? at(0, 0), venues, areas)).toBe(14.5);
+  });
+
+  it("stays as far out as a city reads when the points are cities", () => {
+    const cities = [at(12.5, 55.6), at(10.2, 56.1), at(18.1, 59.3)];
+    const zoom = closeUp(cities[0] ?? at(0, 0), cities, areas);
+    expect(zoom).toBeGreaterThan(8);
+    expect(zoom).toBeLessThan(10.5);
+  });
+
+  it("goes no closer than the land it holds", () => {
+    const venues = [at(2.35, 48.85), at(2.353, 48.85)];
+    expect(closeUp(venues[0] ?? at(0, 0), venues, areas)).toBe(7);
   });
 });

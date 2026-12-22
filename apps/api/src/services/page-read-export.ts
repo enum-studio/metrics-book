@@ -126,11 +126,15 @@ function sameFilter(
 export function exportedSections(
   page: Pick<PageAnswer, "sections"> & Partial<Pick<PageAnswer, "exports">>,
   format: string | undefined,
+  /** A picture's one block, `<section>.<block>`: every other block is left out. */
+  only?: string,
 ): PageAnswer["sections"] {
   if (format === undefined) return page.sections;
-  return page.sections.map((section) => ({
+  return page.sections.map((section, at) => ({
     ...section,
-    blocks: section.blocks.map((block) => {
+    blocks: section.blocks.map((block, index) => {
+      if (only !== undefined && only !== `${String(at)}.${String(index)}`)
+        return {};
       const formats = Object.values(block)[0]?.exports ?? page.exports;
       return formats === undefined ||
         formats.some((each: string) => each === format)

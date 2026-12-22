@@ -94,6 +94,7 @@ is (`heading`, `full_name`, `field`, and for a metric `format`, `unit`,
 `rollup`, `direction`, `tags` and `adds_up`, worked out once by
 `numberKind`); `mb.format` and `mb.meaning` run in the frame. Still open for
 the table: `mb.rows` on a number, `mb.openMetric`, `mb.tone`, `mb.tip`, a
+the table: `mb.rows` on a number, `mb.openMetric`, `mb.tip`, a
 PowerPoint table, a drawn table printed whole.
 
 **notice.** A notice that hides at 0 keeps its frame.

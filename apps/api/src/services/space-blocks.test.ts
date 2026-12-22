@@ -67,3 +67,24 @@ it("keeps a saved block's key when its hint is written or changed", () => {
   };
   expect(blockKey(hinted)).toBe(blockKey(tiles(whole)));
 });
+
+it("keeps a custom block's saved key when its script is told of metrics", () => {
+  const plain = {
+    custom: { script: "split", datasets: ["shop"] },
+  };
+  const told = {
+    custom: {
+      script: "split",
+      datasets: ["shop"],
+      metrics: [
+        { dataset: "shop", metric: "orders" },
+        { dataset: "shop", metric: "returns" },
+      ],
+    },
+  };
+  expect(blockKey(told)).toBe(blockKey(plain));
+  // A block that names metrics as its figures is still told apart by them.
+  expect(blockKey(tiles(whole))).not.toBe(
+    blockKey({ kpi_tiles: { metrics: [] } }),
+  );
+});

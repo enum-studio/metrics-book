@@ -1,0 +1,46 @@
+# template: ecommerce@1
+page: Where we sell
+layout: fill
+about:
+  - question: Where do we sell more, and where is it growing?
+    decision: Which cities get the next local campaign.
+    action: Marketing opens the city and plans its campaign.
+  - question: Where do customers spend the most per order?
+    decision: Where to lead with the pricier products, and where with offers.
+    action: Marketing sets each city's price point in the ads.
+  - question: What does each city buy more of?
+    decision: Which category to lead with in each city.
+    action: Merchandising picks the products for the city's campaign.
+filters:
+  - period
+  - compare
+  - channel
+sections:
+  - blocks:
+      - map:
+          points: dim_orders_base__shipping_cities.city
+          latitude: dim_orders_base__shipping_cities.latitude
+          longitude: dim_orders_base__shipping_cities.longitude
+          label: dim_orders_base__shipping_cities.shipping_city
+          dataset: ecommerce_sales
+          metrics:
+            - total_net_sales_excl_vat
+            - average_order_value_excl_vat
+            - number_of_orders
+          mix:
+            by: dim_products_base__products.product_category
+            label: Buys more of
+            at_least: 5
+          count: { metric: number_of_orders, label: orders, at_least: 30 }
+          compare: true
+          opens: everywhere
+          places:
+            - name: Copenhagen
+              bounds: { west: 12.48, south: 55.61, east: 12.66, north: 55.73 }
+            - name: Stockholm
+              bounds: { west: 17.95, south: 59.28, east: 18.18, north: 59.38 }
+            - name: Berlin
+              bounds: { west: 13.28, south: 52.46, east: 13.52, north: 52.57 }
+            - name: Amsterdam
+              bounds: { west: 4.82, south: 52.33, east: 4.98, north: 52.41 }
+          link: management/area/[city]
