@@ -38,6 +38,8 @@ Stops being right when `main` gets the whole check set before every merge.
 
 **One dry run at a time on a Docker host.** Its registry and builder have fixed names, so a second run refuses with `dry_run.already_running` before it makes anything, and a run removes only a registry or builder its own create made. On 17 December 2026 a second run's cleanup removed the registry of a 0.5.20 dry run in progress.
 
+**The builder's cache outlives the dry run, up to 20 GB.** Its state volume `buildx_buildkit_mb_p10_05_builder0_state` stays so the next dry run on that server starts warm. `mb dev clean` does not remove it, since it carries no test label. BuildKit's own limit is a share of the disk, and by 22 December 2026 the volume held 63 GB on one test server, so the dry run gives its builder a limit of 20 GB. A volume that is already larger shrinks at the next dry run on that server.
+
 Stops being right when a full suite runs before every tag.
 
 ## The incremental sequence before each release

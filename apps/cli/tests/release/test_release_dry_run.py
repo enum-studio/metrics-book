@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -278,6 +279,23 @@ def test_a_second_dry_run_refuses_and_leaves_the_first_ones_alone(
     # Its cleanup removed neither the registry nor the builder.
     assert all(argv[:2] != ["docker", "rm"] for argv in commands)
     assert all(argv[:3] != ["docker", "buildx", "rm"] for argv in commands)
+
+
+def test_the_builder_whose_cache_is_kept_has_a_limit(
+    tmp_path: Path, release_dry_run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits: list[object] = []
+
+    def run(argv: list[str], **_: object) -> str:
+        if argv[:3] == ["docker", "buildx", "create"]:
+            config = Path(argv[argv.index("--buildkitd-config") + 1])
+            limits.append(tomllib.loads(config.read_text())["worker"]["oci"])
+        return '[["driver-type", "io.containerd.snapshotter.v1"]]'
+
+    monkeypatch.setattr(release_dry_run, "run", run)
+    release_dry_run.start_builder(tmp_path, {"builder": False})
+
+    assert limits == [{"gc": True, "maxUsedSpace": "20GB"}]
 
 
 @pytest.mark.parametrize("failing", ["registry", "builder"])
