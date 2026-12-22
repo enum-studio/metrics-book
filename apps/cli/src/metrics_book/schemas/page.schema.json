@@ -350,7 +350,7 @@
         "metrics": {
           "type": "array",
           "items": {
-            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown} with where a breakdown name and one value or a list of 1 to 20 different ones",
+            "errorMessage": "an entry is a metric's name, or {metric, label, where, breakdown, link} with where a breakdown name and one value or a list of 1 to 20 different ones",
             "oneOf": [
               {
                 "type": "string",
@@ -369,6 +369,12 @@
                     "pattern": "^[a-z][a-z0-9_]*$",
                     "description": "This tile's own breakdown, in place of the block's; none keeps the tile as it is.",
                     "examples": ["category"]
+                  },
+                  "link": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The page the tile's number opens, with the same group as the number: its where values, the page's filters and period. The page lists a filter on each where field, and the period for a dated metric. The metric's name still opens its definition. Not on a tile that unfolds by a breakdown, nor with draw.",
+                    "examples": ["retention/at-risk"]
                   },
                   "label": {
                     "type": "string",

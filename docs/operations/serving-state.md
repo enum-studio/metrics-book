@@ -160,7 +160,7 @@ give anfra more memory (`MB_ANFRA_MEMORY`). Run the stack's `up -d` after either
 Compose then replaces `serve_init`, which writes the new limits, and anfra,
 which may still have the run open with the old ones.
 
-**Queries answer `engine_unavailable` for about a minute after several publishes.**
+**Queries answer `engine_unavailable` for about 30 seconds after several publishes.**
 anfra's own code for it is `sidecar_unavailable`. anfra keeps each published run open
 until 72 to 78 minutes after its last query, and its query process ran out of memory.
 Its health check restarts it. On a project whose pages read about 290 MiB of tables, an

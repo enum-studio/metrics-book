@@ -265,7 +265,8 @@ the table above, with nine queries at once on every run in turn:
 - Parquet's file cache is not what views hold: 8.5 MiB of it, and turning it off
   changed nothing.
 
-After the kill, anfra's health check restarts that one process within about a minute.
+After the kill, anfra's health check restarts that one process after about 20 seconds
+of failed checks.
 anfra closing unused files sooner would remove the limit.
 
 Compared with views, as they were served before, in one 1,536 MiB, 2 CPU process
