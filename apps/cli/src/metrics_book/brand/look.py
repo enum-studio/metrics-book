@@ -68,7 +68,7 @@ VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "strip": {"style": ("none", "gradient")},
     "table": {"style": ("lines", "card")},
-    "charts": {"line": ("regular", "bold"), "tooltip": ("raised", "inverse")},
+    "charts": {"line": ("regular", "bold"), "tooltip": ("raised", "inverse", "dark")},
 }
 # Each component's keys that are a whole number of px, with the least and most.
 SIZES = {("rail", "logo_height"): (12, 32)}
