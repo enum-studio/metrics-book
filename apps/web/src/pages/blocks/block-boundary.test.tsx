@@ -55,18 +55,23 @@ const press = () => {
     one("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 };
+const notice = () => one("[data-page-failure]")?.textContent;
 
 it("keeps a fault to its block, says so once, and draws again on Try again", () => {
   broken = ["Denmark"];
-  show(block("Denmark"));
+  show(
+    <div data-block="trend" tabIndex={-1}>
+      {block("Denmark")}
+    </div>,
+  );
   expect(one("[data-other]")).not.toBeNull();
   expect(one("[data-block-unavailable]")?.textContent).toBe(
     "Not available right now",
   );
-  expect(one("[data-page-failure]")?.textContent).toContain(
-    "Part of this page couldn't be drawn",
-  );
+  expect(notice()).toContain("Part of this page couldn't be drawn");
+  // The notice names the button that the block has.
   expect(one("button")?.textContent).toBe("Try again");
+  expect(notice()).toContain('Press "Try again"');
   // The browser's console hears of it, as it did from the router.
   expect(logged).toHaveBeenCalled();
   expect(pageSettled(client)).toBe("failed");
@@ -75,7 +80,9 @@ it("keeps a fault to its block, says so once, and draws again on Try again", () 
   broken = [];
   press();
   expect(one("[data-chart]")?.textContent).toBe("Denmark");
-  expect(one("[data-page-failure]")).toBeNull();
+  expect(notice()).toBeUndefined();
+  // The button is gone, and the keyboard is still at the block.
+  expect(document.activeElement).toBe(one("[data-block]"));
 });
 
 it("draws again once the filters change, and not for an equal answer", () => {
@@ -112,6 +119,7 @@ it("offers a reload where the chart's own code is gone", async () => {
   expect(one("[data-other]")).not.toBeNull();
   expect(one("[data-block-unavailable]")).not.toBeNull();
   expect(one("button")?.textContent).toBe("Reload the page");
+  expect(notice()).toContain("Reload the page");
 });
 
 it.each([
