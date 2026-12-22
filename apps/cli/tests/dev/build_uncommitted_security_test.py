@@ -16,7 +16,12 @@ from dev_support import FakeExecutor
 from typer.testing import CliRunner
 
 from metrics_book.cli import app
-from metrics_book.dev.build_inputs import READ_BY_MB, BuildContext, ignore_lines
+from metrics_book.dev.build_inputs import (
+    READ_BY_MB,
+    BuildContext,
+    ignore_lines,
+    refuse_uncommitted,
+)
 from metrics_book.dev.images import (
     CoreImages,
     base_images,
@@ -27,6 +32,7 @@ from metrics_book.dev.process import SubprocessExecutor
 from metrics_book.dev.workspace import locate
 
 MODEL = "transform/models/orders.sql"
+ANONYMOUS = "version: 1\nroles: [viewer]\n"
 
 
 class RealGit(FakeExecutor):
@@ -158,9 +164,9 @@ def repository_inside(root: Path) -> None:
         (write("transform/models/new.sql"), ["transform/models/new.sql"]),
         (ignored, ["transform/models/tags.local.sql"]),
         (repository_inside, ["transform/models/inner/orders_inner.sql"]),
-        (write("terms/net sales.md"), ["terms/net sales.md"]),
+        (write("terms/net sales.txt"), ["terms/net sales.txt"]),
         # No image's context has these; mb build reads them itself.
-        (write("access/anonymous.yml", "roles: []\n"), ["access/anonymous.yml"]),
+        (write("access/anonymous.yml", ANONYMOUS), ["access/anonymous.yml"]),
         (write("brand/notes.txt"), ["brand/notes.txt"]),
         (write("palettes/acme.txt"), ["palettes/acme.txt"]),
     ],
@@ -233,8 +239,8 @@ def test_a_project_in_a_larger_repository_is_compared_alone(
     assert build()[0] == 0
 
     executor.calls.clear()
-    write("terms/revenue.md")(root)
-    assert refused_files(executor) == ["terms/revenue.md"]
+    write("terms/revenue.txt")(root)
+    assert refused_files(executor) == ["terms/revenue.txt"]
 
 
 def test_the_checkouts_own_index_is_left_as_it_was(
@@ -251,8 +257,8 @@ def test_the_checkouts_own_index_is_left_as_it_was(
 def test_a_long_list_is_cut_in_the_sentence_and_whole_in_the_details(
     project: Path, executor: FakeExecutor
 ) -> None:
-    names = [f"terms/term_{number:02}.md" for number in range(12)]
-    for name in [*names[1:], "terms/a\x1b[2J.md"]:
+    names = [f"transform/models/new_{number:02}.sql" for number in range(12)]
+    for name in names:
         write(name)(project)
 
     code, document = build()
@@ -260,8 +266,16 @@ def test_a_long_list_is_cut_in_the_sentence_and_whole_in_the_details(
     assert code == 1
     refusals, details = document["refusals"], document["details"]
     assert isinstance(refusals, list) and isinstance(details, dict)
-    assert details["files"] == ["terms/a\\x1b[2J.md", *names[1:]]
+    assert details["files"] == names
     assert refusals[0]["rule"].endswith(" and 2 more")
+    assert executor.runs() == []
+
+
+def test_a_name_cannot_write_to_the_terminal() -> None:
+    (refusal,) = refuse_uncommitted(["terms/a\x1b[2J.md"], "c" * 40).refusals
+
+    assert refusal.field == "terms/a\\x1b[2J.md"
+    assert "\x1b" not in refusal.rule
 
 
 def test_mb_dev_up_builds_the_files_as_they_are(
@@ -285,13 +299,12 @@ def _record(event: str, arguments: tuple[object, ...]) -> None:
 
 @pytest.fixture
 def opened() -> Iterator[list[str]]:
-    """The files Python opens while the test runs. A hook cannot be taken off, so
-    one is added once and listens only here."""
+    """The files Python opens once the test sets RECORDING. A hook cannot be taken
+    off, so one is added once and listens only then."""
     if not getattr(sys, "_mb_build_opens", False):
         sys.addaudithook(_record)
         sys._mb_build_opens = True  # type: ignore[attr-defined]
     OPENED.clear()
-    RECORDING[0] = True
     yield OPENED
     RECORDING[0] = False
 
@@ -303,6 +316,7 @@ def test_every_file_a_build_reads_is_compared_with_the_commit(
     root = testkit.example(tmp_path / "example").resolve()
     git(root, "init", "--quiet")
     commit_all(root)
+    RECORDING[0] = True
     workspace = locate(root)
     commands = project_build_commands(
         workspace,

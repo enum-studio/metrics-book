@@ -149,8 +149,10 @@ def uncommitted_inputs(
 ) -> list[str]:
     """The project files the images are made from that are not as commit has them:
     changed, deleted or not in it, the ones git ignores included."""
+    # Without a .dockerignore, Docker takes every file.
     contexts = [
-        BuildContext(ignore_lines(each.read_text(newline=""))) for each in dockerignores
+        BuildContext(ignore_lines(each.read_text(newline="")) if each.is_file() else [])
+        for each in dockerignores
     ]
     roots = sorted({*READ_BY_MB}.union(*(each.roots() for each in contexts)))
     with tempfile.TemporaryDirectory(prefix="mb-build-") as folder:
@@ -202,5 +204,5 @@ def refuse_uncommitted(names: list[str], commit: str) -> RefusalError:
         "A file git ignores is copied too: remove it, or commit it with git add "
         "--force unless it holds a secret. mb dev up builds without a commit",
     )
-    error.details["files"] = names
+    error.details["details"] = {"files": names}
     return error

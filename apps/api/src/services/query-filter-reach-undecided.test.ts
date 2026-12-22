@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ShowDataset, ShowField } from "../semantic/types.js";
 import type { RelationshipAnswer } from "./catalog-shapes.js";
 import { expectLinearCost } from "../../test/linear-cost.js";
-import { filterReaches, metricLeaves } from "./query.js";
+import { filterReaches, metricLeaves, picksDays } from "./query.js";
 
 // filterReaches answers undefined, which settles as warnings_not_checked,
 // wherever its reading of a definition could differ from anfra's compile.
@@ -197,5 +197,89 @@ describe("a ratio of ratios", () => {
     expect(decideAt("orders.channel")).toBe(true);
     expect(decideAt("dates.month")).toBe(true);
     expect(decideAt("rates.rate")).toBe(false);
+  });
+});
+
+describe("a filter that reaches a metric by picking days", () => {
+  const model = (name: string, fields: ShowField[]) => ({
+    fqn: name,
+    name,
+    fields,
+  });
+  const day = { ...field("day", "dimension"), type: "date" };
+  const definition: ShowDataset = {
+    kind: "dataset",
+    fqn: "sales",
+    name: "sales",
+    models: [
+      model("dates", [day, field("weekday", "dimension")]),
+      model("plans", [field("tier", "dimension")]),
+      model("members", [field("plan_id", "dimension"), day]),
+      model("leads", [day, field("raw", "measure", "count(leads.lead_id)")]),
+      model("cohorts", [
+        { ...field("month", "dimension"), type: "date" },
+        field("size", "measure", "sum(cohorts.raw_size)"),
+      ]),
+    ],
+    metrics: [
+      field("leads_count", "metric", "leads.raw"),
+      field("members_count", "metric", "count(members.member_id)"),
+      field("both", "metric", "leads.raw + count(members.member_id)"),
+      field("cohort_size", "metric", "cohorts.size"),
+    ],
+  };
+  const join = (
+    from: string,
+    to: string,
+    direction: RelationshipAnswer["direction"] = "two_way",
+  ): RelationshipAnswer => {
+    const end = (word: string) => {
+      const [name = "", key = ""] = word.split(".");
+      return { model: name, field: key };
+    };
+    return {
+      from: end(from),
+      to: end(to),
+      cardinality: "many_to_one",
+      active: true,
+      direction,
+    };
+  };
+  const joins = [
+    join("members.plan_id", "plans.plan_id", "one_way"),
+    join("members.day", "dates.day"),
+    join("leads.day", "dates.day"),
+    join("dates.month", "cohorts.month"),
+  ];
+  const decide = (metric: string, by: string) =>
+    picksDays(definition, joins, new Map(), metric, by);
+
+  it.each([
+    // A lead has no plan: every lead on a day anyone held the plan.
+    ["leads_count", "plans.tier", true],
+    ["members_count", "plans.tier", false],
+    // One part follows the filter, as a share's does.
+    ["both", "plans.tier", false],
+    // The calendar's own fields are there to pick days.
+    ["leads_count", "dates.weekday", false],
+    ["leads_count", "dates.day", false],
+    ["cohort_size", "dates.day", false],
+  ])("answers for %s by %s: %s", (metric, by, picks) => {
+    expect(filterReaches(definition, joins, new Map(), metric, by)).toBe(true);
+    expect(decide(metric, by)).toBe(picks);
+  });
+
+  it("is no calendar where the key they share is not a date", () => {
+    const shared = {
+      ...definition,
+      models: definition.models?.map((each) =>
+        each.name === "dates"
+          ? { ...each, fields: [field("day", "dimension")] }
+          : each,
+      ),
+    };
+    expect(
+      picksDays(shared, joins, new Map(), "leads_count", "plans.tier"),
+    ).toBe(false);
   });
 });
