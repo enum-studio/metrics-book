@@ -3,6 +3,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ANONYMOUS_TABLE_ROWS,
+  maskedColumns,
   rowFilters,
   tableCsv,
   tableQuery,
@@ -1396,4 +1397,43 @@ it("heads a change in the CSV after the metric it belongs to", () => {
   ).toBe(
     "country,net_sales,net_sales_change\r\nDenmark,12,0.2\r\nMalta,3,\r\n",
   );
+});
+
+describe("maskedColumns", () => {
+  const declared = [
+    { name: "shop.id" },
+    { name: "sales" },
+    { name: "shop.city" },
+  ];
+  const of = {
+    declared,
+    away: new Set<string>(),
+    label: "shop.name",
+    by: "shop.size",
+    headingOf: ({ name }: { name: string }) => `Heading of ${name}`,
+    partWords: "size",
+  };
+
+  it("names a masked label under the first column's heading, and a masked field of the parts under the parts' words", () => {
+    expect(
+      maskedColumns(["shop.city", "shop.name", "shop.size", "shop.city"], of),
+    ).toEqual([
+      { name: "shop.city", heading: "Heading of shop.city" },
+      { name: "shop.name", heading: "Heading of shop.id" },
+      { name: "shop.size", heading: "size" },
+    ]);
+  });
+
+  it("names nothing it cannot place, nor a column the reader may not see", () => {
+    expect(maskedColumns(["other.field"], of)).toEqual([]);
+    expect(
+      maskedColumns(["shop.city", "shop.name"], {
+        ...of,
+        away: new Set(["shop.city", "shop.id"]),
+      }),
+    ).toEqual([]);
+    expect(maskedColumns(["shop.name"], { ...of, label: undefined })).toEqual(
+      [],
+    );
+  });
 });

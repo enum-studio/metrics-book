@@ -678,16 +678,7 @@ export const tableQuery = (
           ]);
         const answers = [main, ...joined, ...compared];
         // A column whose values came masked, named so a drawing says so.
-        const masked = [
-          ...new Set(
-            answers.flatMap(({ answer, fields }) =>
-              (answer.masked_fields ?? []).flatMap(
-                ({ field }) =>
-                  fields.find(({ alias }) => alias === field)?.name ?? [],
-              ),
-            ),
-          ),
-        ];
+        const masked = maskedNames(answers);
         for (const { answer } of answers) {
           const problem = unappliedTableSplit(inputs, answer.warnings);
           if (problem !== undefined) throw new TableJoinError(problem);
@@ -1066,6 +1057,8 @@ export type TableBreakdownAnswer =
       gaps: ReadonlyMap<string, readonly PartsGap[]>;
       /** The finer dimension's semantic type. */
       type: string | null;
+      /** The columns of the parts whose values came masked, by field name. */
+      masked: readonly string[];
       /** A publish came between the rows and the parts, so no difference is known. */
       moved?: true;
     };
@@ -1140,6 +1133,7 @@ export const tableBreakdownQuery = (
         );
       if (!tablePartsWhole(inputs, breakdown, key, reads)) return { cut: true };
       const type = now.types[by] ?? null;
+      const masked = maskedNames(reads);
       const { parts, gaps } = tableRowParts(
         readable,
         breakdown,
@@ -1153,7 +1147,7 @@ export const tableBreakdownQuery = (
           }),
         },
       );
-      if (gaps.size === 0) return { cut: false, parts, gaps, type };
+      if (gaps.size === 0) return { cut: false, parts, gaps, type, masked };
       // The rows may be from before a publish and the parts from after it, so
       // the rows are read again before a difference is said to a reader.
       const metrics = [
@@ -1169,13 +1163,65 @@ export const tableBreakdownQuery = (
         input,
       );
       if (tableRowsStand(answer, gaps, again.rows))
-        return { cut: false, parts, gaps, type };
+        return { cut: false, parts, gaps, type, masked };
       // A new version makes the page, and with it these parts, read again. The
       // anonymous demo is told no version: its rows follow at the next read.
       void client.invalidateQueries({ queryKey: cacheQuery.queryKey });
-      return { cut: false, parts, gaps: new Map(), type, moved: true };
+      return { cut: false, parts, gaps: new Map(), type, masked, moved: true };
     },
   });
+
+/**
+ * The columns whose values came masked, each with the heading the reader sees
+ * it under: a declared column; the row label, under the first column's
+ * heading (it is shown there); and the finer field of the open rows' parts,
+ * under the words the parts are named by. A withheld column is no such name.
+ */
+export function maskedColumns<Column extends { name: string }>(
+  names: readonly string[],
+  of: {
+    declared: readonly Column[];
+    away: ReadonlySet<string>;
+    label: string | undefined;
+    by: string | undefined;
+    headingOf: (column: Column, index: number) => string;
+    partWords: string;
+  },
+): { name: string; heading: string }[] {
+  return [...new Set(names)].flatMap((name) => {
+    const index = of.declared.findIndex((each) => each.name === name);
+    const column = of.declared[index];
+    if (column !== undefined)
+      return of.away.has(name)
+        ? []
+        : [{ name, heading: of.headingOf(column, index) }];
+    const first = of.declared[0];
+    if (name === of.label && first !== undefined)
+      return of.away.has(first.name)
+        ? []
+        : [{ name, heading: of.headingOf(first, 0) }];
+    return name === of.by ? [{ name, heading: of.partWords }] : [];
+  });
+}
+
+/** The names of the fields whose values came masked, across answers. */
+function maskedNames(
+  answers: readonly {
+    answer: { masked_fields?: readonly { field: string }[] };
+    fields: readonly { alias: string; name: string }[];
+  }[],
+): string[] {
+  return [
+    ...new Set(
+      answers.flatMap(({ answer, fields }) =>
+        (answer.masked_fields ?? []).flatMap(
+          ({ field }) =>
+            fields.find(({ alias }) => alias === field)?.name ?? [],
+        ),
+      ),
+    ),
+  ];
+}
 
 /** The filters that find the rows behind one part's number, or null where they cannot be said exactly. */
 export function partFilters(
