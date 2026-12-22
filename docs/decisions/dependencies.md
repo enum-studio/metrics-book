@@ -3,28 +3,46 @@
 A dependency moves to a stable release as soon as it is published: there is no
 release-age wait. Direct dependencies stay pinned exactly, to a stable release,
 and lockfiles stay in git. Martin decided this on 22 December 2026, replacing
-the one-day wait of 2 December. The wait held back upgrades the core needed,
+the one-day wait. The wait held back upgrades the core needed,
 such as anfra's SDK on the day of the engine it goes with, and each one then
 needed an exception by hand.
 
-What keeps a bad release out instead: an exact pin, chosen in a reviewed pull
-request; the lockfile's hashes; pnpm's supply-chain check on every install,
-which runs whatever the age; npm signatures and provenance, checked by hand for
-a package that runs in the api or the report frame; and the image, OSV and
-licence scans.
+What keeps a bad release out instead:
+
+- **Trust that does not drop.** `pnpm-workspace.yaml` sets
+  `trustPolicy: no-downgrade`: pnpm refuses a version published with weaker
+  trust than an earlier release of the same package, such as a release without
+  provenance after releases built by a trusted publisher. That is the usual
+  sign of a taken-over account. pnpm checks it for every lockfile entry on every
+  install, `--frozen-lockfile` included. On the day it was turned on it refused
+  lefthook 2.2.2, published by hand between two releases built with provenance,
+  and lefthook moved to 2.2.4.
+- **Exact pins, reviewed.** A direct dependency changes only in a reviewed
+  pull request. A transitive version changes with the lockfile, so a lockfile
+  diff is read like code: a re-lock now takes a transitive release published
+  minutes before.
+- **Hashes.** `pnpm-lock.yaml` and `uv.lock` hold each artifact's hash.
+- **Scans.** `mb check`'s image and OSV scans read the locked versions.
+- **By hand, for what runs in the api or a report's frame:** npm's signatures
+  and provenance attestation, checked before the pin moves.
+
+The settings:
 
 - `pnpm-workspace.yaml` sets `minimumReleaseAge: 0`. pnpm 11 waits a day by
   default, on `pnpm install --frozen-lockfile` too, so the setting must stay.
 - The root `pyproject.toml` sets no `exclude-newer`, so `uv.lock` records no
-  age span.
-- `mb python-packages-lock` passes no `--exclude-newer` either.
-- A stable release is one without a pre-release part (`2.0.0-beta.2` for npm,
-  `2.0b1`, `2.0rc1` or `2.0.dev1` for Python). uv takes a pre-release only
-  when a requirement names one, and pnpm resolves exact pins.
-  Transitive pre-releases that a stable package asks for stay.
-- `apps/cli/tests/dev/test_dependency_policy.py` checks both settings, that
-  every direct pin in a `package.json` or `pyproject.toml` is a stable
-  release, and the uv version CI selects.
+  age span, and `mb python-packages-lock` passes no `--exclude-newer` either.
+- A stable release is one without a pre-release part (`2.0.0-beta.2` for npm;
+  `2.0b1`, `2.0rc1`, `2.0.dev1` and their other spellings for Python). Every
+  direct npm pin is an exact `x.y.z` or a `workspace:` package. uv takes a
+  pre-release when a requirement names one, or when a package has no stable
+  release at all; pnpm resolves exact pins. Pre-releases that a stable package
+  asks for stay.
+- `apps/cli/tests/dev/test_dependency_policy.py` checks these settings. It
+  checks every requirement of every `package.json`, the workspace's
+  `overrides`, every `pyproject.toml` (dependencies, extras, groups, build
+  requirements, uv constraints and overrides) and the shipped
+  `jobs_constraints.txt`. It also checks the uv version CI selects.
 
 The workspace requires uv `>=0.12.8`, and the pinned `astral-sh/setup-uv`
 action reads `required-version` to select a version meeting that floor.
