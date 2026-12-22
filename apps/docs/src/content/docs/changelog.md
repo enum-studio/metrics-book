@@ -7,6 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+**Added**
+
+- An entity Page can show a small picture beside the name: set `image` in its `header:` to a dimension that holds one as text, such as `data:image/webp;base64,...`. The Page reads it last, and shows the name's initials where there is none ([Pages](/docs/guides/pages/)).
+
 **Changed**
 
 - `mb check` refuses a filter that reaches a metric only by picking days, with the codes `pages.filter_unreached` and `pages.rows_unreached`. Leads have no plan, but share their days with the members who do, so a filter on the plan kept the days on which anyone held it and showed every lead on them. A Page marks such a figure too, where the api can decide. Before you upgrade a project with such a Page: move the metric, add the join, or write `ignores` on the block when picking days is meant.

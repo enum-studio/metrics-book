@@ -91,6 +91,12 @@
           "description": "A dimension drawn as a chip beside the name.",
           "examples": ["orders.status"]
         },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "description": "A dimension that holds a small picture of the entity as text, such as data:image/webp;base64,..., at most 200,000 characters. It stands beside the name, and the name's initials where there is none. It is read last, on its own. A page that fills the window shows none.",
+          "examples": ["stores.photo"]
+        },
         "facts": {
           "type": "array",
           "minItems": 1,

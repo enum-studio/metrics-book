@@ -48,6 +48,45 @@
   line-height: 1.6;
 }
 
+/* The entity's picture stands left of its name and facts, in a place it holds
+   from the start: no line moves when it lands. */
+.page-picture {
+  display: grid;
+  flex: none;
+  overflow: hidden;
+  place-items: center;
+  inline-size: 7.5rem;
+  block-size: 5.625rem;
+  border-radius: var(--radius-control);
+  background: var(--mb-sunken);
+  color: var(--mb-ink-secondary);
+  font-size: var(--type-heading);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.page-picture > canvas {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.page-picture > canvas[hidden] {
+  display: none;
+}
+
+.page-head-title:has(> .page-picture) {
+  position: relative;
+  min-block-size: 5.625rem;
+  padding-inline-start: calc(7.5rem + var(--space-4));
+}
+
+.page-head-title > .page-picture {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
 /* Only the key is known yet. */
 .page-title[data-waiting] {
   color: var(--mb-ink-muted);
@@ -227,6 +266,25 @@
     grid-column: 2;
     flex-wrap: nowrap;
     gap: var(--space-1);
+  }
+
+  /* Small, beside the page's name: the entity's own name keeps its whole line. */
+  .page-head-title > .page-picture {
+    position: static;
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+    inline-size: 2.5rem;
+    block-size: 1.875rem;
+    font-size: var(--type-meta);
+  }
+
+  .page-head-title > .page-picture + .page-crumb {
+    display: flex;
+    grid-row: 1;
+    align-items: center;
+    min-block-size: 1.875rem;
+    padding-inline-start: calc(2.5rem + var(--space-2));
   }
 
   /* An entity's name is as long as it is: it takes the next line whole, and

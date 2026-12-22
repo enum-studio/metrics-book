@@ -788,11 +788,14 @@ def page_targets(
 
 def part_failure(line: dict[str, Any]) -> dict[str, Any] | None:
     """The error of a page read's line that fails the render. A metric the page's
-    header names but the reader may not see is none: its fact says so."""
+    header names but the reader may not see is none: its fact says so. Nor is the
+    header's picture: the entity's initials stand in its place."""
     error = line.get("error")
     if not isinstance(error, dict):
         return None
-    if line.get("block") == "header" and line.get("withheld") is True:
+    if line.get("block") == "header" and (
+        line.get("withheld") is True or line.get("part") == "image"
+    ):
         return None
     return error
 

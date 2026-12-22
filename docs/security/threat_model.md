@@ -12363,7 +12363,7 @@ entity keys the requester may see passes a `RowScopeCheck` receipt that only
 `visibleEntityKeys` in `apps/api/src/services/row-scope.ts` mints, for one
 principal, dataset and entity-key query; the query service honours it once
 and ignores a forged one. What an entity page says of its entity, the name,
-status and facts at its top and in its printed statement, passes
+status, facts and picture at its top and in its printed statement, passes
 `boundByExport: "entity"`. The export records each of those queries whole when
 it is asked for (`entityReads`): its dataset, its AQL, built from the page's
 reviewed definition, and its filters, which always hold the entity's. The AQL

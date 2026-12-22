@@ -46898,6 +46898,9 @@
                           },
                           "type": "array"
                         },
+                        "image": {
+                          "type": "string"
+                        },
                         "status": {
                           "type": "string"
                         }

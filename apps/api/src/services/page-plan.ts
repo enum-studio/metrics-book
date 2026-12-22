@@ -468,10 +468,15 @@ function seriesQueries(group: readonly SeriesAsk[]): PlannedQuery[] {
 }
 
 function tooManyQueries(planned: readonly PlannedQuery[], max: number) {
+  // The top's picture is read last and stands on every tab: it cannot move.
+  const movable = planned.filter(
+    ({ priority, parts }) =>
+      priority === 0 || parts.some(({ block }) => block !== "header"),
+  );
   const blocks = [
     ...new Set(
-      planned
-        .slice(max)
+      movable
+        .slice(max - (planned.length - movable.length))
         .flatMap((query) => query.parts.map((part) => part.block)),
     ),
   ];

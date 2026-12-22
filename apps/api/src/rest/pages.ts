@@ -324,12 +324,15 @@ const pageAnswer = z.object({
    * What an entity page says of the open entity on one line under its name.
    * `status` and each `dimension` are read on `dataset` for the entity's key
    * with no period; a `metric` is read for the page's period and filters.
+   * `image` is a dimension on `dataset` too, whose value is a small picture as
+   * `data:image/webp;base64,...`: read it on its own, after the numbers.
    * Left out when the page declares none.
    */
   header: z
     .object({
       dataset: z.string(),
       status: z.string().optional(),
+      image: z.string().optional(),
       facts: z.array(
         z.union([
           z.object({ dimension: z.string(), label: z.string().optional() }),

@@ -35,6 +35,7 @@ import {
   useBlockRead,
   type PartSource,
 } from "./page-read";
+import { PagePicture } from "./page-picture";
 import { ReachMark, ReachNote, useReach } from "./reach";
 import { usePageMetricRead, usePageViewer } from "./viewer";
 import "./page-head.css";
@@ -278,8 +279,8 @@ type HeadProps = {
 
 /**
  * The top of an entity page: what page this is, small, with the way back to
- * the list; the entity's own name as the title; and the facts its `header`
- * names on one line.
+ * the list; the entity's own name as the title; the facts its `header` names
+ * on one line; and its picture beside them, where the header names one.
  */
 export function EntityHead(props: HeadProps) {
   const header = headerOf(props.page);
@@ -376,6 +377,18 @@ function HeadWithFacts({
   const facts = header.facts.filter(
     (fact) => "metric" in fact || data?.found !== false,
   );
+  const picture =
+    (image: string, parameter: NonNullable<Page["parameter"]>) =>
+    (name: string | undefined) => (
+      <PagePicture
+        header={header}
+        image={image}
+        parameter={parameter}
+        filters={filters}
+        exported={exported}
+        name={name}
+      />
+    );
   const shown = (fact: Extract<HeaderFact, { dimension: string }>) => {
     if (data === null || error !== null)
       return <Unread hidden={data === null} />;
@@ -394,6 +407,11 @@ function HeadWithFacts({
     <Head
       {...props}
       name={factsName(data)}
+      picture={
+        header.image === undefined || page.parameter === null
+          ? undefined
+          : picture(header.image, page.parameter)
+      }
       status={
         status !== undefined && (written(status) !== "" || status.masked[0]) ? (
           <span
@@ -450,7 +468,14 @@ function Head({
   name,
   status,
   facts,
-}: HeadProps & { name?: string; status?: ReactNode; facts: ReactNode }) {
+  picture,
+}: HeadProps & {
+  name?: string;
+  status?: ReactNode;
+  facts: ReactNode;
+  /** Draws the entity's picture beside its name. */
+  picture?: (name: string | undefined) => ReactNode;
+}) {
   const known = useEntityName(page.parameter, page.value_names ?? {});
   const key = page.parameter?.value ?? "";
   const title = name ?? known;
@@ -475,6 +500,7 @@ function Head({
     );
   return (
     <>
+      {picture?.(title)}
       <p className="page-crumb">
         {live && page.list !== undefined ? (
           <Link

@@ -70,6 +70,19 @@ def test_a_header_compiles_with_its_dataset_and_labels(page_project: Path) -> No
     }
 
 
+def test_a_header_shows_a_picture_its_dataset_holds(page_project: Path) -> None:
+    write(page_project, {"image": "partners.country"})
+    assert findings(page_project) == []
+    assert compiled(page_project)["header"] == {
+        "dataset": "sales",
+        "image": "partners.country",
+        "facts": [],
+    }
+    # A block that fills the window leaves a slim bar, with no room for it.
+    write(page_project, {"image": "partners.country"}, layout="fill")
+    assert "image" not in compiled(page_project)["header"]
+
+
 def test_a_page_without_a_header_compiles_as_it_did(page_project: Path) -> None:
     assert "header" not in compiled(page_project)
 
@@ -145,6 +158,19 @@ def test_a_guide_takes_no_header(page_project: Path) -> None:
             "pages.unknown_dimension",
             "header.status",
             "partners.country",
+        ),
+        (
+            {"image": "partners.countri"},
+            "pages.unknown_dimension",
+            "header.image",
+            "partners.country",
+        ),
+        # Another dataset's picture.
+        (
+            {"status": "partners.country", "image": "visits.visit_kind"},
+            "pages.header",
+            "header",
+            "Keep the dimensions of one dataset that holds partners.partner: sales",
         ),
         (
             {"facts": [{"dimension": "partners.managr"}]},

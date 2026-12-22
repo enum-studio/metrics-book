@@ -529,6 +529,9 @@ def test_only_a_withheld_header_metric_leaves_the_render_standing() -> None:
     error = {"status": 403, "code": "masked_field_use"}
     assert part_failure({"block": "header", "error": error, "withheld": True}) is None
     assert part_failure({"block": "header", "error": error}) == error
+    # Its picture is never worth a file: the entity's initials stand there.
+    assert part_failure({"block": "header", "part": "image", "error": error}) is None
+    assert part_failure({"block": "0.0", "part": "image", "error": error}) == error
     assert part_failure({"block": "0.0", "error": error, "withheld": True}) == error
     assert part_failure({"block": "0.0", "answer": {}}) is None
 

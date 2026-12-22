@@ -1174,6 +1174,12 @@ table on one row. The first number of one product stood 557 px down the page at
   not hold. The query states neither a period nor the page's filters: an order's
   status is true on a day nothing was sold. A metric is read for the page's period
   and filters, as its tile is.
+- **`image:` puts one small picture beside the name.** It is read on its own and last,
+  so it slows no number, and its place is held from the start, so no line moves. It
+  is drawn on a canvas: the app's rules still refuse a `data:` image. No picture,
+  a masked one and a failed read all show the name's initials, on screen and in a
+  file, and none of them is an error. On a phone it stands beside the page's name,
+  so the entity's own name keeps its whole line.
 - **A file says of the entity what the screen says.** Its page read answers the name,
   the status and the facts by the entity's key alone, as the export recorded that
   query (`docs/security/threat_model.md`, page exports), so an entity with no row in
