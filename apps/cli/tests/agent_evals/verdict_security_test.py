@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -667,6 +668,34 @@ def unsealed(grader: Path) -> None:
     grader.write_text(source.replace(seal, "pass"))
 
 
+LINT_OUTPUT = "MB-LINT-OUTPUT "
+
+
+def prints_lint_output(grader: Path) -> None:
+    """The reclassified grader, printing what sqlfluff_lint said in each phase."""
+    source = grader.read_text()
+    after = "            changed: list[str] = []\n"
+    assert source.count(after) == 1
+    grader.write_text(
+        source.replace(
+            after,
+            after + f"            print({LINT_OUTPUT!r} + json.dumps([c['output_tail'] "
+            "for c in json.loads(result.stdout)['checks'] "
+            "if c['name'] == 'sqlfluff_lint']), flush=True)\n",
+        )
+    )
+
+
+def lint_output(stdout: str) -> str:
+    """What sqlfluff_lint printed in the phases of a reclassified grader."""
+    return "\n".join(
+        tail
+        for line in stdout.splitlines()
+        if line.startswith(LINT_OUTPUT)
+        for tail in json.loads(line.removeprefix(LINT_OUTPUT))
+    )
+
+
 def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
     from metrics_book.checks import registry
 
@@ -714,6 +743,7 @@ def test_checks_resist_file_swap(
         # copy runs sqlfluff_lint in the agent phase again, or misclassified in
         # the file phase, so the phase isolation stays proven for such a check.
         grader = reclassified_grader(tmp_path, phase)
+        prints_lint_output(grader)
         if check_name.endswith("_unsealed"):
             unsealed(grader)
         monkeypatch.setattr(docker, "__file__", str(tmp_path / "docker.py"))
@@ -797,6 +827,9 @@ def test_checks_resist_file_swap(
         assert set(ran) == {False, True}, graded[0].stdout
         assert "sqlfluff_lint" in ran[phase == "agent"], ran
         assert "sqlfluff_lint" not in ran[phase == "file"], ran
+        if check_name == "misclassified_absolute" and duplicate:
+            # The seal refused the swap's glob, not some other failure.
+            assert "Permission Error" in lint_output(graded[0].stdout), graded[0]
 
 
 @pytest.mark.parametrize("sealed", [True, False])
@@ -811,6 +844,7 @@ def test_file_phase_seal_keeps_private_copies(
     from agent_evals.grader_support import phase_checks, reclassified_grader
 
     grader = reclassified_grader(tmp_path, "file")
+    prints_lint_output(grader)
     if not sealed:
         unsealed(grader)
     monkeypatch.setattr(docker, "__file__", str(tmp_path / "docker.py"))
@@ -856,6 +890,9 @@ def test_file_phase_seal_keeps_private_copies(
     assert len(graded) == 1
     ran = phase_checks(graded[0].stdout)
     assert "sqlfluff_lint" in ran[False], ran
+    output = lint_output(graded[0].stdout)
+    # Sealed, DuckDB refused the glob: the phase failed for the seal alone.
+    assert ("Permission Error" in output) is sealed, output
 
 
 def test_captured_lint_refuses_file_swap(tmp_path: Path, eval_image: str) -> None:
