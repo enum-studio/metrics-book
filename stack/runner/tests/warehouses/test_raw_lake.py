@@ -839,6 +839,37 @@ def test_a_build_goes_on_when_the_copy_fails(
     assert contents(duckdb_warehouse) == before
 
 
+@pytest.mark.parametrize("due", [False, True])
+def test_a_size_that_cannot_be_read_stops_no_build(
+    duckdb_warehouse: DuckdbWarehouse,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    due: bool,
+) -> None:
+    """The lakes are measured only for a copy that is due, and one that cannot
+    be measured is a failed copy, which mb ops doctor reports."""
+    load(duckdb_warehouse, tmp_path, [document(1, 1)], "append")
+    recorded: list[tuple[str, str, str, object]] = []
+
+    class Recorded(Step):
+        def record_step(self, name: str, kind: str, **named: Any) -> None:
+            recorded.append((name, kind, named["status"], named["detail"]))
+
+    def unreadable(self: DuckdbWarehouse) -> int:
+        raise PermissionError("the lake's folder")
+
+    monkeypatch.setattr(DuckdbWarehouse, "_build_bytes", unreadable)
+    last = None if due else datetime.now(UTC)
+
+    assert prepare(duckdb_warehouse, Recorded(last_copy=last)).steps == ["lake_prepare"]
+
+    assert recorded == (
+        [(raw_lake.STEP, "dbt_build", "failed", {"error": "PermissionError"})]
+        if due
+        else []
+    )
+
+
 def test_a_deleted_row_is_off_the_disk_with_the_first_build_after_a_copy(
     duckdb_warehouse: DuckdbWarehouse, tmp_path: Path
 ) -> None:

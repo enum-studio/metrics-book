@@ -11,6 +11,8 @@ of the worker's identity opens it with DuckDB.
 import os
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -279,10 +281,11 @@ def copy_weekly(
     *,
     threads: int,
     memory_limit: str,
-    build_bytes: int,
+    build_bytes: Callable[[], int],
 ) -> bool:
     """Copies the raw lake when a load has made one and the week is over, and leaves
-    build_bytes free for the build. False when the copy failed.
+    build_bytes free for the build. False when the copy failed. The bytes are
+    counted only for a copy that is due: that walks both lakes.
 
     A copy that fails leaves the lake as it was, so the build goes on with it, once
     the caller has cleared what the copy wrote. The step is recorded as failed and
@@ -292,6 +295,20 @@ def copy_weekly(
     if not place.exists() or not copy_is_due(context):
         return True
     floor = build_floor_bytes()
+    started_at, start = datetime.now(UTC), time.monotonic()
+    try:
+        needed = floor + build_bytes()
+    except OSError as error:
+        context.record_step(
+            STEP,
+            "dbt_build",
+            started_at=started_at,
+            wall_ms=round((time.monotonic() - start) * 1000),
+            status="failed",
+            detail={"error": type(error).__name__},
+        )
+        _say_not_copied(error)
+        return False
     try:
         context.run_watched_step(
             STEP,
@@ -304,18 +321,22 @@ def copy_weekly(
                 lake.extension_directory(),
                 memory_limit,
                 str(threads),
-                str(floor + build_bytes),
+                str(needed),
             ],
             {},
             timeout_seconds=STEP_TIMEOUT_SECONDS,
             watch=FloorWatch([place.folder], floor),
         )
     except (StepFailed, StepRefusal, TimeoutError) as error:
-        print(
-            f"mbr: the raw lake was not copied ({type(error).__name__}). The build "
-            "goes on with the lake as it was; deleted rows stay on the disk until "
-            "a copy works.",
-            file=sys.stderr,
-        )
+        _say_not_copied(error)
         return False
     return True
+
+
+def _say_not_copied(error: BaseException) -> None:
+    print(
+        f"mbr: the raw lake was not copied ({type(error).__name__}). The build "
+        "goes on with the lake as it was; deleted rows stay on the disk until "
+        "a copy works.",
+        file=sys.stderr,
+    )

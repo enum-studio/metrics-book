@@ -252,7 +252,8 @@ const asSets = (rows: Row[]) =>
   rows.map((row) => ({ ...row, parents: [...row.parents].sort() }));
 function walked(
   graph: CatalogGraph,
-  [allowed, reports, roots, unrestricted, limit, publication]: Parameters,
+  [allowed, reports, roots, unrestricted, limit]: Parameters,
+  publication: string | null,
 ) {
   return asSets(
     freshnessRows(
@@ -354,9 +355,16 @@ describe("the data freshness statement", () => {
             // The walk on the kept graph answers the same rows; parents
             // compare as sets, as the caller reads them.
             expect(
-              walked(graph, parameters),
+              walked(graph, parameters, publication),
               `graph: ${viewer}, ${target}, ${publication}`,
             ).toEqual(asSets(expected));
+            // Every viewer here sees a node of RUN, so the walk that asks for
+            // no evidence, which the service uses, keeps to the same access.
+            if (publication === RUN)
+              expect(
+                walked(graph, parameters, null),
+                `graph: ${viewer}, ${target}, no evidence asked`,
+              ).toEqual(asSets(expected));
             seen.rows += expected.length;
             seen.withheld += expected.filter((row) => row.withheld).length;
             seen.parents += expected.filter((row) => row.parents.length).length;
@@ -376,9 +384,10 @@ describe("the data freshness statement", () => {
           (await answers(DATA_FRESHNESS_STATEMENT, limited)).length,
           `${viewer}, limited`,
         ).toBe((await answers(REFERENCE_STATEMENT, limited)).length);
-        expect(walked(graph, limited).length, `graph: ${viewer}, limited`).toBe(
-          (await answers(REFERENCE_STATEMENT, limited)).length,
-        );
+        expect(
+          walked(graph, limited, RUN).length,
+          `graph: ${viewer}, limited`,
+        ).toBe((await answers(REFERENCE_STATEMENT, limited)).length);
       }
     });
     // The comparison covers answers with rows, withheld inputs, parents and

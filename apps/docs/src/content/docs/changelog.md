@@ -9,12 +9,22 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 **Added**
 
+- A tile's number can open a page: `link: retention/at-risk` on a `kpi_tiles` metric entry. A press on the number opens that page with the same group as the number, its `where` values, the page's filters on the same fields, the period and the comparison, and every other filter on the opened page cleared. While a reader has set a filter the opened page does not have, the number is no link. The metric's name still opens its definition. Under the pointer and the keyboard the number turns into a link and says "Open" and the page's name; on a phone it wears a small chevron. `mb check` refuses a link that cannot keep to that group, with nine new codes from `pages.link_self` to `pages.link_needed_open`, and the api leaves the link out for a reader who may not open the page. No link in a file, a preview, print or Present.
 - A list can open an entity page when its key column has another name. Declare it in `semantic/metric_values.yml`, as `entity_keys: {fct_late_orders.customer_id: customer}`, and a table with those rows, or a map with those points, takes `link: customers/[customer]`. `mb check` asks for proof that it is the same key: the dimension shows its dbt column as it is stored, and the column has a dbt `relationships` test to the page's column (`entity_keys.untested`). A column with a policy tag is refused (`policy_tags.entity_key_tagged`). The page decides who may open it, as before.
 
 **Changed**
 
 - A drawn table (`draw`) shows no Sort by control and no row count around its drawing, which shows its own rows. `sortable: true` brings the control back for a script that listens with `mb.onData`, and a search still says how many rows match. A project that relied on the control adds `sortable: true` to that table.
 - `mb.fit()` fits a drawing down to 24 pixels, not 160, so a single bar leaves no empty space below it.
+- A table heads a dimension column with the dimension's `label:` from the semantic model, not the field's name in words ("Heard from", not "Market name"), on screen, in an export and in `get_page`. A column's own `label:` on the page still comes first, and a dimension with no label keeps the name in words. The CSV keeps names.
+- dbt starts from the last build's parse. The worker keeps what the last passed build's dbt parsed and gives it to the next run of the same commit, so a run's dbt calls parse only what changed. On the example project such a parse took 5.9 s, not 16.5 s. The first run of a new commit, and of a new worker, parses the whole project, as before.
+- The phone's top bar has the side navigation's colour, `surface`, and no longer the page's. Beside a light rail it goes from `page` to `surface`; with a dark rail it matches the menu it opens.
+- With `components.page.inset: none`, Goals, the guides, the catalog and every other screen sit on the page colour, as dashboards and the home already did. In dark they no longer run together with the side navigation.
+
+**Fixed**
+
+- A Page keeps its freshness warning until new rows arrive. After a deploy of a new commit, between a chain's publish and its catalog job, after a `records_refresh` or after a rollback, the Page showed no freshness icon at all, so old data looked fine. A deploy now keeps every load date, and a newer publish keeps the last recorded dates until the catalog catches up. When no load date is on record, the Page shows the warning icon with "Load time unknown" and lists each input as "No load record". The same holds for `data_freshness` in `get_metric`, `get_dataset` and lineage: it lists the inputs with a null `loaded_at`, where it was left out before. A load of 0 rows still does not count as new data, and a load does not count for a model that a chain with a selection skipped, since the Page still shows its old rows.
+- When a large export runs anfra out of memory, exports and new questions work again in about 30 seconds in our test, not the 65 to 86 seconds measured before. The next large export can still do the same, and questions that need anfra fail while it restarts. A busy anfra that is slow to answer its health check still gets about a minute before it is restarted ([#962](https://github.com/enum-studio/metrics-book/issues/962)).
 
 ## 0.5.32 (2026-12-22)
 
