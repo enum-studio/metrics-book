@@ -396,6 +396,43 @@ describe("table queries", () => {
     expect(table()).toEqual(["contracts.number", "customers.name"]);
   });
 
+  it.each([true, false])(
+    "keys rows that hold another page's key by it, not by the primary key beside it (entity page: %s)",
+    (entity) => {
+      const table = (rows: string, link: string) =>
+        tableQuery(
+          { rows, link },
+          {
+            models: [
+              {
+                name: "late_orders",
+                fields: [
+                  { name: "order_id", primary_key: true },
+                  { name: "customer_id" },
+                  { name: "order" },
+                ],
+              },
+            ],
+            dimensions: [],
+          },
+          { entity, anonymous: false, date: null, range: RANGE },
+        );
+      // Declared under entity_keys: one row per customer, opened by customer.
+      const declared = table("late_orders.customer_id", "customers/[customer]");
+      expect(declared?.key).toBe("late_orders.customer_id");
+      expect(declared?.aliases.map(({ name }) => name)).toEqual([
+        "late_orders.customer_id",
+      ]);
+      expect(
+        table("late_orders.customer_id", "customers/[customer]/orders")?.key,
+      ).toBe("late_orders.customer_id");
+      // Named like the page's parameter: keyed as before.
+      expect(table("late_orders.order", "orders/[order]")?.key).toBe(
+        "late_orders.order_id",
+      );
+    },
+  );
+
   it("builds an anonymous reader's cut table, sorted to keep the same rows, as the web did", () => {
     expect(
       tableQuery(inputs, schema, {

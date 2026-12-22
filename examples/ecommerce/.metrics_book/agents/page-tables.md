@@ -108,7 +108,11 @@ customers/[customer], key: dim_customers.customer}`. The column shows the name a
 opens the page by `key`; leave `key` out when the column is the key. The key follows
 the same rules as a row's, a row's own `link` can stand beside it, a masked or
 missing key opens nothing, and a drawn table (`draw`) takes none
-(`pages.link_draw`). `sort: net_sales` with `direction: asc` or `desc` sets the order the
+(`pages.link_draw`).
+A dimension column is headed with the `label:` its model field has in the
+semantic model (a column's own `label:` on the page comes first), else with the
+field's name in words; the same words head it in `get_page`. The CSV keeps
+names. `sort: net_sales` with `direction: asc` or `desc` sets the order the
 table opens in; leave `direction` out and a metric sorts highest first, a
 dimension A to Z. A text or date metric, such as a status or latest order date,
 shows as text. A table or pivot column that reaches 10,000 shows its amounts
