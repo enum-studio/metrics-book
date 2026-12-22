@@ -394,6 +394,7 @@ export function teamDestination({
   team,
   groups,
   curated,
+  homeTeams,
   space,
   address,
   openPath,
@@ -403,6 +404,8 @@ export function teamDestination({
   /** The groups `teamChoice` gives: only pages the reader may open. */
   groups: readonly ShellGroup[];
   curated: readonly { role: string }[];
+  /** The teams whose own key numbers lead their home (`home_teams`). */
+  homeTeams: readonly { team: string }[];
   /** Whether the first choice is the person's own space. */
   space: boolean;
   /** The open address, as `useOpenAddress` writes it. */
@@ -434,7 +437,10 @@ export function teamDestination({
       ),
   );
   if (belongs) return undefined;
-  if (curated.some(({ role }) => role === team))
+  if (
+    curated.some(({ role }) => role === team) ||
+    homeTeams.some((home) => home.team === team)
+  )
     return { to: "/", search: { team } };
   const first = groups.find((group) => group.teams?.includes(team))?.pages[0];
   if (first === undefined) return undefined;
@@ -485,7 +491,8 @@ export function useTeamChoice() {
  */
 export function TeamMenu({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate();
-  const { me, groups, curated, choices, selected, saveTeam } = useTeamChoice();
+  const { shell, me, groups, curated, choices, selected, saveTeam } =
+    useTeamChoice();
   const space = useOwnSpace();
   const address = useOpenAddress();
   const open = useOpenPage();
@@ -506,6 +513,7 @@ export function TeamMenu({ compact = false }: { compact?: boolean }) {
           team,
           groups,
           curated,
+          homeTeams: shell.data?.home_teams ?? [],
           space,
           address,
           openPath: open?.path,

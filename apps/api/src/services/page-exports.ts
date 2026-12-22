@@ -727,7 +727,15 @@ export function createPageExports(deps: {
           await deps.pageService.resolvePage(principal, concrete);
         return { format: "present" as const, page: concrete };
       }
-      const answer = await deps.pageService.getPage(principal, path, requestId);
+      // An entity page for a key the reader does not see answers as a
+      // missing page, as the page itself does.
+      const answer = await deps.pageService.getPage(
+        principal,
+        path,
+        requestId,
+        "display",
+        input.parameter,
+      );
       refuseOpenFilters(answer.filter_definitions ?? [], input.filters ?? {});
       const referenceDate = (deps.now?.() ?? new Date())
         .toISOString()

@@ -34,7 +34,7 @@ To see whether a domain or group rule would let an address in before you add it,
 
 Select **Impersonate** beside a person in Access to open the app as they see it. Use it to check what a role, a team or a row rule gives someone. A bar at the top of every screen names the person, says how many minutes are left and has **Exit**, which returns you to your own account.
 
-Impersonation reads only, works only in the browser and ends after 15 minutes at the latest. The [audit log](/docs/features/audit-log/) names both people for everything read meanwhile. It needs the `impersonate` action, which the shipped policy gives to admins.
+Impersonation reads only, works only in the browser and ends after 15 minutes at the latest. The [audit log](/docs/features/audit-log/) names both people for everything read meanwhile. You can open their pages, every block read as they would read it, and their goals. A page's present mode, its PDF, PowerPoint or picture downloads wait until you exit: a download could outlive the view. It needs the `impersonate` action, which the shipped policy gives to admins.
 
 The button is greyed out, with the reason on hover, focus or tap, for:
 

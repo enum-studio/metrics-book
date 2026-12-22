@@ -37,6 +37,17 @@ assignment. No second membership system or access-management flow.
   home's warm-up reads each held team's list too. Curating a number grants no
   access to it. Stops being right if teams curate metrics only as shortcuts and
   want the project's numbers on top.
+- A team's default key numbers are declared in git, as `home.teams` in
+  `shell.yml` (22 December 2026, the owner): nobody curated a team's list, so
+  every team saw the project's sales numbers. The home leads with a person's
+  pins, then the team's curated list, then its `shell.yml` list, then
+  `home.metrics`. The git list is a definition, reviewed in a pull request
+  like `home.metrics`; curation stays the admin's override without a deploy.
+  `/api/v1/shell` gives each list for the teams of the groups the reader
+  sees, less the numbers they may not see, with `member` so the home can take
+  a person's first team when none is picked. A team's page cards still come
+  from its groups. Stops being right if teams want git to override what an
+  admin curated.
 - Keep per-person Cerbos checks for metadata, reports, previews and queries.
   Curation grants no permission. Hidden and missing targets are omitted from
   home and shown identically as unavailable slots to an authorized editor.

@@ -34,7 +34,7 @@ it("reads no part before a row is opened, then every row's at once", async () =>
     ["Footwear", "30", "12", "4.5"],
     ["Boots", "18", "9", "4.8"],
     ["Sneakers", "10", "6", "4.1"],
-    ["No value", "2", "1", "No value"],
+    ["No value", "2", "1", "–"],
   ]);
   const footwear = button("Hide Footwear by sub category");
   expect(footwear.ariaExpanded).toBe("true");

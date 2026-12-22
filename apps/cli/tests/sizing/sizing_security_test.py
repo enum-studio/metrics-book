@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from metrics_book import sizing
 from metrics_book.cli import app
 from metrics_book.output import codes
+from metrics_book.secrets.manifest import PROJECT_RESERVED_NAMES
 
 # Plain lowercase and digits, as a sizing value might look.
 SECRET = "hunter2secret"
@@ -159,6 +161,11 @@ def test_apply_writes_only_a_file_of_its_own_and_never_prints_another(
     assert target.read_text() == before
     assert SECRET not in output
     assert not [p for p in target.parent.iterdir() if p.name.startswith(".")]
+
+
+def test_every_name_sizing_writes_or_reads_is_reserved_from_projects() -> None:
+    # A project's secrets.yml naming one would set a limit or a Postgres flag.
+    assert set(sizing.VARIABLES) <= set(PROJECT_RESERVED_NAMES)
 
 
 def test_an_anfra_pin_stays_above_its_memory_reservation() -> None:

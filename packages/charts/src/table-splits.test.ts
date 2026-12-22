@@ -108,6 +108,21 @@ describe("the split a reader chose", () => {
     expect(back).toEqual(inputs);
   });
 
+  it("gives the table the click filter of the split chosen, not the first's", () => {
+    const first = { ...country, filter: "country" };
+    const second = { ...customer, filter: "customer" };
+    const table = { ...inputs, ...first, splits: [first, second] };
+    expect(withTableSplit(table, customer.rows)).toMatchObject({
+      rows: customer.rows,
+      filter: "customer",
+    });
+    const plain = { ...inputs, ...first, splits: [first, customer] };
+    expect(withTableSplit(plain, customer.rows)).not.toHaveProperty("filter");
+    expect(
+      withTableSplit(withTableSplit(table, customer.rows), country.rows),
+    ).toEqual(table);
+  });
+
   it("keeps the all-dates notice only on the split whose rows need it", () => {
     const all = { ...country, dates: "rows" as const };
     const table = { ...inputs, ...all, splits: [all, customer] };

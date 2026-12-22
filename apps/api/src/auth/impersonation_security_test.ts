@@ -40,6 +40,11 @@ import { seedCatalog } from "../../test/catalog-fixture.js";
 import { createCatalogService } from "../services/catalog.js";
 import type { createSearchService } from "../services/search.js";
 import { STANDARD_LAYOUT } from "../../test/page-layouts.js";
+import type { Principal } from "../access/principal.js";
+import type { GoalsService } from "../services/goals.js";
+import type { PageExports } from "../services/page-exports.js";
+import type { PageRead } from "../services/page-read.js";
+import type { createPageService } from "../services/pages.js";
 
 let anfra: Awaited<ReturnType<typeof warmAnfraFixture>>;
 let isolated: Awaited<ReturnType<typeof createCliDatabase>>;
@@ -829,6 +834,136 @@ it("serves query POST and authenticated CSV with target permissions and no beare
   await request("/api/auth/impersonation/stop", cookie, "POST", {});
   expect((await request(answer.csv_url, cookie)).status).toBe(403);
 });
+it.each(["return", "expiry"])(
+  "reads a page, its data and the goals as the person viewed, keeps the page's export, preview and read-ahead count closed, and reads none of them after %s",
+  async (ending) => {
+    const cookie = await enter();
+    // Each service records whom the guard let through: #512 proves the page
+    // read's own queries decided by Cerbos as that person and audited with both.
+    const seen: { route: string; principal: Principal }[] = [];
+    const pageApp = createApp({
+      pool,
+      auth,
+      logger,
+      gitSha: "test",
+      pageService: {
+        getPage: (principal: Principal, path: string) => {
+          seen.push({ route: "get_page", principal });
+          return Promise.resolve({ path });
+        },
+      } as unknown as ReturnType<typeof createPageService>,
+      pageRead: {
+        start: (principal: Principal, path: string) => {
+          seen.push({ route: "read_page", principal });
+          return Promise.resolve({ plan: { queries: [], refused: [], path } });
+        },
+      } as unknown as PageRead,
+      goals: ((principal: Principal) => {
+        seen.push({ route: "get_goals", principal });
+        return Promise.resolve({ plans: [] });
+      }) as unknown as GoalsService,
+      openedPages: {
+        record: (principal: Principal) => {
+          seen.push({ route: "open_prefetched_page", principal });
+          return Promise.resolve({ opened: true });
+        },
+      },
+      pageExports: {
+        export: (principal: Principal) => {
+          seen.push({ route: "export_page", principal });
+          return Promise.resolve({ format: "present" });
+        },
+      } as unknown as PageExports,
+    });
+    const send = (path: string, method = "GET", body?: unknown) =>
+      pageApp.request(`${origin}${path}`, {
+        method,
+        headers: { cookie, origin, "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const page = "/api/v1/pages/sales/overview";
+    const reads = [
+      [page, "GET", undefined],
+      [`${page}/read`, "POST", { plan: true }],
+      ["/api/v1/goals", "GET", undefined],
+    ] as const;
+    for (const [path, method, body] of reads)
+      expect((await send(path, method, body)).status, path).toBe(200);
+    expect(seen.map(({ route }) => route)).toEqual([
+      "get_page",
+      "read_page",
+      "get_goals",
+    ]);
+    for (const { principal } of seen) {
+      expect(principal.id).toBe(target);
+      expect(principal.impersonation?.actor_person_id).toBe(actor);
+    }
+    const closed = [
+      [`${page}/export`, "POST", { format: "present" }],
+      [`${page}/preview`, "GET", undefined],
+      // The router's trailing slash and an escaped letter both reach it.
+      [`${page}/preview/`, "GET", undefined],
+      [`${page}/previe%77`, "GET", undefined],
+      [`${page}/opened`, "POST", { prefetch: randomUUID() }],
+      [page, "POST", {}],
+      [`${page}/read`, "PUT", {}],
+      ["/api/v1/goals", "POST", {}],
+      ["/api/v1/goals/2026", "GET", undefined],
+    ] as const;
+    for (const [path, method, body] of closed) {
+      const response = await send(path, method, body);
+      expect(response.status, `${method} ${path}`).toBe(403);
+      expect(await response.json()).toMatchObject({
+        code: "access.impersonation_read_only",
+      });
+    }
+    expect(seen).toHaveLength(3);
+    expect(
+      (
+        await owner.query<{ resource_id: string; decision: string }>(
+          "select resource_id, decision from audit_event where principal_id=$1 and actor_person_id=$2 and action='browser_operation' order by id",
+          [target, actor],
+        )
+      ).rows,
+    ).toEqual([
+      { resource_id: "GET /api/v1/pages", decision: "allow" },
+      { resource_id: "POST /api/v1/pages", decision: "allow" },
+      { resource_id: "GET /api/v1/goals", decision: "allow" },
+      { resource_id: "POST /api/v1/pages", decision: "deny" },
+      { resource_id: "GET /api/v1/pages", decision: "deny" },
+      { resource_id: "GET /api/v1/pages", decision: "deny" },
+      { resource_id: "GET /api/v1/pages", decision: "deny" },
+      { resource_id: "POST /api/v1/pages", decision: "deny" },
+      { resource_id: "POST /api/v1/pages", decision: "deny" },
+      { resource_id: "PUT /api/v1/pages", decision: "deny" },
+      { resource_id: "POST /api/v1/goals", decision: "deny" },
+      { resource_id: "GET /api/v1/goals", decision: "deny" },
+    ]);
+    if (ending === "return")
+      expect(
+        (await request("/api/auth/impersonation/stop", cookie, "POST", {}))
+          .status,
+      ).toBe(200);
+    else {
+      await owner.query(
+        "update access_impersonation set started_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute' where actor_person_id=$1",
+        [actor],
+      );
+      await owner.query(
+        "update session set expires_at=now()-interval '1 minute' where user_id=$1",
+        [target],
+      );
+    }
+    for (const [path, method, body] of reads) {
+      const response = await send(path, method, body);
+      expect(response.status, `${ending}: ${method} ${path}`).toBe(403);
+      expect(await response.json()).toMatchObject({
+        code: "access.impersonation_read_only",
+      });
+    }
+    expect(seen).toHaveLength(3);
+  },
+);
 it("places no model and shows no build or test result to an admin viewing as a reader", async () => {
   const fixture = await seedCatalog(owner);
   try {

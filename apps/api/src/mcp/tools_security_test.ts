@@ -341,6 +341,7 @@ function appWith(
   log: AuditLog,
   contentAuthorizer = authorizer,
   recordService?: AppDeps["recordService"],
+  queryPool = api,
 ) {
   if (anfra === undefined) throw new Error("anfra has not started");
   const reports = loadReportCatalog(root);
@@ -376,7 +377,7 @@ function appWith(
     reports: reportService,
     queries: createQueryService({
       ui: DEFAULT_UI,
-      pool: api,
+      pool: queryPool,
       evidence: createQueryEvidence(migrator, fixture.gitSha),
       results: createQueryResultStore(api),
       authorizer,
@@ -2460,6 +2461,52 @@ const breakdown = (payload = "'small'") =>
   `dimension fct_orders_base__order_lines.payload = ${payload}; explore { dimensions { fct_orders_base__order_lines.order_line_id, fct_orders_base__order_lines.payload } filters { fct_orders_base__order_lines.order_line_id < 'oli_20231106000202' } }`;
 const resultSort = "fct_orders_base__order_lines->order_line_id:desc";
 
+/**
+ * The api pool, counting the stored-result reads that found the result still
+ * publishing. A request that made one has resolved its link or credential and
+ * read its own result's row, and is committed to waitForPublication: between
+ * this read and the wait it runs only its row scope check, its Cerbos
+ * decision and its masking check. It checks its link or credential again
+ * only after the wait.
+ */
+function publishingReads() {
+  let count = 0;
+  const pool = new Proxy(api, {
+    get(target, name, receiver) {
+      if (name !== "query")
+        return Reflect.get(target, name, receiver) as unknown;
+      // The query service passes SQL text and its values, nothing else.
+      return async (text: string, values?: unknown[]) => {
+        const result = await target.query<{ publication_xid?: unknown }>(
+          text,
+          values,
+        );
+        if (
+          /publication_xid from query_result where id/.test(text) &&
+          result.rows[0]?.publication_xid != null
+        )
+          count += 1;
+        return result;
+      };
+    },
+  });
+  return {
+    pool,
+    count: () => count,
+    /** Resolves once `expected` reads have found the result still publishing. */
+    async waiting(expected: number) {
+      const deadline = performance.now() + 15_000;
+      while (count < expected) {
+        if (performance.now() > deadline)
+          throw new Error(
+            `${String(count)} of ${String(expected)} reads found the result still publishing`,
+          );
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    },
+  };
+}
+
 it.each([
   "ready",
   "terminated",
@@ -2488,8 +2535,8 @@ it.each([
     if (limits) {
       auth.anonymous = { version: 1, roles: ["viewer"] };
       auth.anonymousLimits = limits;
-      app = appWith(audit);
     }
+    const served = publishingReads();
     const session =
       outcome === "withdrawn"
         ? await auth.api.getSession({
@@ -2500,7 +2547,12 @@ it.each([
     const connectionLost = vi.fn();
     const killed = outcome === "terminated" || outcome === "withdrawn";
     if (killed) api.on("error", connectionLost);
+    const downloads: Promise<Response>[] = [];
     try {
+      // The MCP calls run on a counted pool too, so the page read is known
+      // to be past its first check before anything changes. Set inside the
+      // try, so the finally always puts the shared app back.
+      app = appWith(audit, authorizer, undefined, served.pool);
       await gate.query("begin");
       await gate.query("lock table query_result_row in share mode");
       const response = await call(caller, "query", {
@@ -2510,7 +2562,8 @@ it.each([
       expect(response.structuredContent.csv_status).toBe("pending");
       const first = storedPage.parse(response.structuredContent);
       expect(first.result.records).toHaveLength(1);
-      const replica = appWith(audit);
+      const publishing = publishingReads();
+      const replica = appWith(audit, authorizer, undefined, publishing.pool);
       const path = new URL(first.csv_url).pathname;
       let finished = false;
       const download = Promise.resolve(send(path, {}, undefined, replica)).then(
@@ -2519,6 +2572,7 @@ it.each([
           return value;
         },
       );
+      downloads.push(download);
       const cookiePage = session
         ? send(
             `/api/v1/query-results/${first.result_id}`,
@@ -2527,10 +2581,16 @@ it.each([
             replica,
           )
         : undefined;
+      const servedBefore = served.count();
       const page = call(caller, "get_query_page", {
         result_id: first.result_id,
       });
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      // Revoking, expiring or withdrawing before a request has read the
+      // result as still publishing would test only its first check. Each
+      // request must be past that read; its check after the wait is the one
+      // under test.
+      await publishing.waiting(cookiePage ? 2 : 1);
+      await served.waiting(servedBefore + 1);
       expect(finished).toBe(false);
       if (outcome === "withdrawn") {
         if (!session) throw new Error("Missing session");
@@ -2615,13 +2675,19 @@ it.each([
     } finally {
       await gate.query("rollback");
       gate.release();
+      // A CSV body left unread, as when an assertion fails before it is
+      // read, holds its reader's transaction open until Postgres ends it
+      // 60 s later, in the middle of another case.
+      for (const settled of await Promise.allSettled(downloads))
+        if (settled.status === "fulfilled" && !settled.value.bodyUsed)
+          await settled.value.body?.cancel();
       api.off("error", connectionLost);
       if (limits) {
         limits.close();
         auth.anonymous = previousDemo;
         auth.anonymousLimits = previousLimits;
-        app = previousApp;
       }
+      app = previousApp;
       if (outcome === "withdrawn")
         await migrator.query(
           "update oauth_client set disabled=false where client_id=$1",

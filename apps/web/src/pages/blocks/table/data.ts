@@ -995,7 +995,7 @@ export const tableQuery = (
       }
       throw new Error(
         named === undefined
-          ? "The table's row dimension is not in an available dataset."
+          ? "The table's row dimension is hidden (hidden: true) or not in a dataset you may read."
           : `The table's dataset ${named} does not hold its row dimension.`,
       );
     },

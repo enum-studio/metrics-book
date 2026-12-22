@@ -535,10 +535,25 @@ export const tilesBreakDown = (inputs: Readonly<Record<string, unknown>>) =>
   Array.isArray(inputs.metrics) &&
   inputs.metrics.some((_, index) => tileBreakdown(inputs, index) !== null);
 
-/** Tiles one query breaks down: the same dataset, date field and dimension, all whole or all limited. */
+/**
+ * Whether a kpi_tiles block reads without the page's period (`period: false`):
+ * its figures and breakdowns cover every date, with no comparison and no
+ * sparkline, so a snapshot metric reads its latest loaded day.
+ */
+export const tilesUndated = (inputs: Readonly<Record<string, unknown>>) =>
+  inputs.period === false;
+
+/** One metric over every date: a tile of a block with `period: false`. */
+export const undatedScalarAql = (metric: string) =>
+  `explore { measures { value: ${metric} } }`;
+
+/**
+ * Tiles one query breaks down: the same dataset, date field and dimension, all
+ * whole or all limited. No date on a block that reads without the period.
+ */
 export type BreakdownGroup = {
   dataset: string;
-  date: string;
+  date: string | null;
   by: string;
   tiles: ({ index: number } & Figure)[];
 };
@@ -566,8 +581,9 @@ export function breakdownGroups(
     if (breakdown === null || typeof dataset !== "string" || figure === null)
       continue;
     const { metric, where } = figure;
-    const date = dateOf({ dataset, metric });
-    if (date === null) continue;
+    // A block without the period reads every date, so its date does not matter.
+    const date = tilesUndated(inputs) ? null : dateOf({ dataset, metric });
+    if (date === null && !tilesUndated(inputs)) continue;
     const key = JSON.stringify([
       dataset,
       date,
@@ -590,9 +606,9 @@ export function breakdownGroups(
 export const breakdownAql = (group: BreakdownGroup, range: Range) =>
   `explore { dimensions { category: ${group.by} } measures { ${group.tiles
     .map((tile) => `value_${String(tile.index)}: ${figureAql(tile)}`)
-    .join(
-      ", ",
-    )} } filters { ${rangeFilter(group.date, range)} } sorts { category asc } }`;
+    .join(", ")} }${
+    group.date === null ? "" : ` filters { ${rangeFilter(group.date, range)} }`
+  } sorts { category asc } }`;
 
 /** A breakdown's category as its row reads it. An empty text and a missing value are two rows of the query, so they keep two names. */
 export const breakdownLabel = (value: unknown) =>
@@ -1218,6 +1234,7 @@ function blockDates(block: Readonly<Record<string, unknown>>) {
     )
       return "drawing";
     if (kind === "table" && inputs.period === false) return "all";
+    if (kind === "kpi_tiles" && tilesUndated(inputs)) return "latest";
     if (drawnByScript(inputs)) return "period";
     if (kind === "table" && inputs.dates === "all") return "all";
   }
@@ -1252,6 +1269,7 @@ export const pageDates = (
   if (dates.has("period")) return undefined;
   if (dates.has("drawing")) return ["Dates shown in the drawing"];
   if (dates.has("all")) return ["All dates"];
+  if (dates.has("latest")) return ["Latest"];
   return [];
 };
 

@@ -710,6 +710,7 @@ const switchTo = (
     team,
     groups: switchGroups,
     curated: [{ role: "finance" }],
+    homeTeams: [],
     space: false,
     address,
     openPath: undefined,
@@ -726,6 +727,14 @@ it("opens the home of a team that has one", () => {
     to: "/",
     search: { team: "finance" },
   });
+});
+
+it("opens the home of a team with key numbers of its own", () => {
+  expect(
+    switchTo("marketing", "/pages/finance/overview", {
+      homeTeams: [{ team: "marketing" }],
+    }),
+  ).toEqual({ to: "/", search: { team: "marketing" } });
 });
 
 it("opens the first page of a team without a home", () => {
