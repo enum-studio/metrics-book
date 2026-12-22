@@ -23,6 +23,7 @@ from dlt.common.destination import Destination
 from dlt.common.schema.utils import get_root_table
 
 from metrics_book.project import ProjectError, Schedule
+from metrics_book.project.pipelines import load_pipeline_settings
 from metrics_book.project.source_docs import (
     read_source_doc,
     refused_keys,
@@ -88,7 +89,14 @@ def read_sources(
             )
         )
         try:
-            _add_tables(graph, package, tables)
+            frozen = load_pipeline_settings(project_root, package).frozen is not None
+        except ProjectError as unreadable:
+            # mb check and the next load refuse the file; here it marks nothing.
+            frozen = False
+            if ignored is not None:
+                ignored.append(str(unreadable))
+        try:
+            _add_tables(graph, package, tables, frozen=frozen)
             if (project_root / "access/anonymous.yml").is_file():
                 shipped = library_root() / "ecommerce/source_catalog.json"
                 doc = (
@@ -188,7 +196,9 @@ def destination_tables(
     return records
 
 
-def _add_tables(graph: Graph, package: str, tables: object) -> None:
+def _add_tables(
+    graph: Graph, package: str, tables: object, *, frozen: bool = False
+) -> None:
     if not isinstance(tables, list):
         raise malformed(tables)
     parsed = {}
@@ -237,7 +247,16 @@ def _add_tables(graph: Graph, package: str, tables: object) -> None:
     dataset = f"raw_{package}"
     for name, (parent, owner, columns, _) in parsed.items():
         table_node = raw_table_id(dataset, name)
-        graph.add_node(Node(table_node, "raw_table", "raw", name))
+        graph.add_node(
+            Node(
+                table_node,
+                "raw_table",
+                "raw",
+                name,
+                # Its pipeline.yml says the source brings no new rows.
+                attrs={"frozen": True} if frozen else {},
+            )
+        )
         if parent is not None:
             if parent not in parsed:
                 raise malformed(parent)

@@ -256,6 +256,7 @@ const TABLE = {
     ).map((metric) => ({ dataset: "shop", metric })),
   }),
   search: true,
+  sortable: true,
   ...(TOTALS !== undefined && { totals: true }),
   code: {
     text: LISTED_ONLY

@@ -582,7 +582,7 @@
       },
       "required": ["metrics"],
       "dependentRequired": { "window": ["grain"] },
-      "description": "Metric lines over time and their comparison. A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
+      "description": "Metric lines over time and their comparison. A month grain compares with a year earlier, whatever the page's comparison; a draw: function reads what was compared in Anfra.block.data[i].comparison (start, end and name, or null). A draw: function reads the trend's notes in Anfra.block.data[i].annotations: each has id, date (its first day), to (its last, or null for one day), text and narrow.",
       "examples": [
         {
           "metrics": ["number_of_partners"],
@@ -899,8 +899,8 @@
           "description": "Read the whole table without a period, such as a list of how things stand now: its rows, every dataset's columns, its totals and opened rows cover every date, also where its metrics have a date. Every other filter still narrows it. The table says All dates, unless a script that does not listen with mb.onData draws it. Not with a column's change, which compares two periods."
         },
         "sortable": {
-          "const": false,
-          "description": "For a drawn table (draw): offer no Sort by control, and no sort on the Total row's headings. The rows come in the order of sort and direction, and the script may order them itself. A table without draw keeps its headings' sort."
+          "type": "boolean",
+          "description": "For a drawn table (draw) whose script listens: true puts a Sort by control above the drawing. Left out, there is none, and the rows come in the order of sort and direction; the script may still offer the sort itself with mb.choose. false offers no sort at all. A table without draw keeps its headings' sort."
         },
         "screen": {
           "enum": ["open", "collapsed"],

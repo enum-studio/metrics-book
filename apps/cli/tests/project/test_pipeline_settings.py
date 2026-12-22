@@ -71,6 +71,10 @@ def test_the_file_sets_the_knobs_and_the_columns(tmp_path: Path) -> None:
         ("timeout_minutes: 0\n", "timeout_minutes", 0),
         ("buffer_max_items: true\n", "buffer_max_items", "bool"),
         ("file_max_bytes: 1024\n", "file_max_bytes", 1024),
+        ("frozen: true\n", "frozen", "bool"),
+        ("frozen:\n", "frozen", "NoneType"),
+        ("frozen: ' '\n", "frozen", " "),
+        (f"frozen: {'a' * 201}\n", "frozen", "a" * 201),
         ("resources: [customers]\n", "resources", "list"),
         ("resources:\n  Customers: {drop: [a]}\n", "resources.Customers", "Customers"),
         ("resources:\n  customers: {}\n", "resources.customers", "dict"),
@@ -114,6 +118,18 @@ def test_a_wrong_setting_refuses_with_the_field_and_a_suggestion(
     assert refusal.field == f"pipelines/shop/pipeline.yml:{field}"
     assert refusal.value == value
     assert refusal.suggestion
+
+
+def test_a_frozen_source_says_why(tmp_path: Path) -> None:
+    root = package(tmp_path, "frozen: One-time copy of the old shop system.\n")
+    package(root, "extract_workers: 2\n", name="ads")
+
+    assert (
+        load_pipeline_settings(root, "shop").frozen
+        == "One-time copy of the old shop system."
+    )
+    assert load_pipeline_settings(root, "ads").frozen is None
+    assert pipeline_settings_findings(root) == []
 
 
 def test_a_linked_file_is_refused(tmp_path: Path) -> None:

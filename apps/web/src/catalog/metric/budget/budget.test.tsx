@@ -11,6 +11,7 @@ import { BudgetView, type BudgetBlock } from "./page";
 import {
   actualsQuery,
   budgetRecordsQuery,
+  latestQuery,
   valuesQuery,
   type Actuals,
   type ActualsRequest,
@@ -172,6 +173,25 @@ const request = (
   ...patch,
 });
 
+/** The latest month up to `to` in which the metric, or each value of a split, has an actual. */
+const since = <T extends string | null>(member: T, to: string) => ({
+  dataset: "shop",
+  metric: "net_sales",
+  date: "shop.order_date",
+  member,
+  from: "2026-01-01",
+  to,
+});
+const went = (
+  member: string | null,
+  to: string,
+  latest: Record<string, string>,
+) =>
+  client.setQueryData(
+    latestQuery(since(member, to)).queryKey,
+    new Map(Object.entries(latest)),
+  );
+
 /** The reads a year's page makes: the records, the grid's answer and the month trend. */
 function seed(
   year: number,
@@ -239,6 +259,7 @@ async function show(
     budget?: BudgetBlock;
     hasPlan?: boolean;
     planBreakdowns?: string[];
+    now?: Date;
   } = {},
   onSearch: (patch: BudgetState) => void = () => undefined,
 ) {
@@ -262,7 +283,7 @@ async function showFolded(
           onSearch={onSearch}
           hasPlan={props.hasPlan ?? false}
           planBreakdowns={props.planBreakdowns ?? []}
-          now={NOW}
+          now={props.now ?? NOW}
         />
       </QueryClientProvider>,
     );
@@ -1351,6 +1372,7 @@ describe("a column pasted down the year", () => {
       total,
       { trend: total },
     );
+    went(null, "2026-11-30", { "": "2026-10-01" });
     const updated = "2026-10-10T04:00:00Z";
     Object.assign(metric, {
       data_freshness: {
@@ -1361,7 +1383,20 @@ describe("a column pasted down the year", () => {
     try {
       await show({ year: 2026 });
       expect(monthCell("Variance", 9)).toContain("100");
-      expect(monthCell("Variance", 10)).toBe("Not yet");
+      expect(monthCell("Variance", 10)).toBe("Through 10 Oct");
+      // A frozen copy never decides it: the live load is past the month.
+      const later = "2026-11-30T04:00:00Z";
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [
+            { loaded_at: later, source_updated_at: later },
+            { loaded_at: updated, source_updated_at: null, frozen: true },
+          ],
+        },
+      });
+      await show({ year: 2026 });
+      expect(monthCell("Variance", 10)).toContain("-600");
       // One input that seldom changes is old while the metric goes on.
       const now = "2026-11-30T04:00:00Z";
       const old = "2026-03-10T04:00:00Z";
@@ -1385,12 +1420,313 @@ describe("a column pasted down the year", () => {
         all,
         { trend: all },
       );
+      went(null, "2026-11-30", { "": "2026-11-01" });
       await show({ year: 2026 });
       for (const month of [3, 6, 10])
         expect(monthCell("Variance", month)).toContain("100");
     } finally {
       Reflect.deleteProperty(metric, "data_freshness");
     }
+  });
+
+  describe("December, opened in January", () => {
+    const JANUARY = new Date("2027-01-05T08:00:00Z");
+    const input = (loaded_at: string | null, frozen?: true) => ({
+      node_id: `raw_table:shop.${loaded_at ?? "undated"}`,
+      label: "orders",
+      loaded_at,
+      source_updated_at: null,
+      ...(frozen && { frozen }),
+    });
+    const december = async (
+      inputs: ReturnType<typeof input>[],
+      { complete = true, latest = "2026-12-01" } = {},
+    ) => {
+      const total = actuals([
+        ["2026-11-01", 1000],
+        ["2026-12-01", 800],
+      ]);
+      seed(
+        2026,
+        [record("2026-11-01", "900"), record("2026-12-01", "900")],
+        total,
+        { trend: total },
+      );
+      went(null, "2027-01-05", { "": latest });
+      Object.assign(metric, { data_freshness: { complete, inputs } });
+      try {
+        await show({ year: 2026 }, { now: JANUARY });
+        expect(monthCell("Variance", 11)).toContain("100");
+        return monthCell("Variance", 12);
+      } finally {
+        Reflect.deleteProperty(metric, "data_freshness");
+      }
+    };
+    const recent = input("2027-01-05T03:00:00Z");
+    const stopped = input("2026-12-28T03:00:00Z");
+    const copy = input("2026-12-10T03:00:00Z", true);
+
+    // An input that is not traced, such as a dbt seed, leaves `complete` false.
+    it.each([true, false])(
+      "compares it once every live load is past it (complete: %s)",
+      async (complete) => {
+        expect(await december([recent, copy], { complete })).toContain("-100");
+      },
+    );
+
+    it.each([true, false])(
+      "says how far a load that stopped in it reaches (complete: %s)",
+      async (complete) => {
+        expect(await december([stopped, recent, copy], { complete })).toBe(
+          "Through 28 Dec",
+        );
+      },
+    );
+
+    it("compares it when a table is only quiet, since January has rows", async () => {
+      const latest = "2027-01-01";
+      expect(await december([stopped, recent], { latest })).toContain("-100");
+    });
+
+    it.each(["country", "total"] as const)(
+      "never lets one market's January clear another's December (by %s)",
+      async (by) => {
+        const total = actuals([["2026-12-01", 800]]);
+        const split = actuals([["2026-12-01", 800]], [], {
+          DK: [["2026-12-01", 500]],
+          SE: [["2026-12-01", 300]],
+        });
+        seed(
+          2026,
+          ["DK", "SE"].map((country) =>
+            record("2026-12-01", "350", { country }),
+          ),
+          split,
+          { member: "shop.country", trend: total },
+        );
+        client.setQueryData(
+          valuesQuery(since("shop.country", "2027-01-05")).queryKey,
+          ["DK", "SE"],
+        );
+        Object.assign(metric, {
+          data_freshness: { complete: true, inputs: [stopped, recent] },
+        });
+        const variance = (label: string) =>
+          cellAt(label, 12)?.closest("tr")?.querySelectorAll("td")[2]
+            ?.textContent;
+        try {
+          went("shop.country", "2027-01-05", {
+            DK: "2027-01-01",
+            SE: "2026-12-01",
+          });
+          await show({ year: 2026, by }, { now: JANUARY });
+          expect(monthCell("Variance", 12)).toBe("Through 28 Dec");
+          if (by === "country") {
+            expect(variance("DK")).toContain("150");
+            expect(variance("SE")).toBe("Through 28 Dec");
+          }
+          await act(async () => {
+            went("shop.country", "2027-01-05", {
+              DK: "2027-01-01",
+              SE: "2027-01-01",
+            });
+            // The query cache tells the page in a task of its own.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          });
+          expect(monthCell("Variance", 12)).toContain("100");
+        } finally {
+          Reflect.deleteProperty(metric, "data_freshness");
+        }
+      },
+    );
+
+    it.each(["country", "total"] as const)(
+      "holds a sum back for a market that has a target and no sales (by %s)",
+      async (by) => {
+        const total = actuals([["2026-12-01", 500]]);
+        const split = actuals([["2026-12-01", 500]], [], {
+          DK: [["2026-12-01", 500]],
+        });
+        seed(
+          2026,
+          ["DK", "SE"].map((country) =>
+            record("2026-12-01", "350", { country }),
+          ),
+          split,
+          { member: "shop.country", trend: total },
+        );
+        client.setQueryData(
+          valuesQuery(since("shop.country", "2027-01-05")).queryKey,
+          ["DK", "SE"],
+        );
+        went("shop.country", "2027-01-05", {
+          DK: "2027-01-01",
+          SE: "2026-11-01",
+        });
+        Object.assign(metric, {
+          data_freshness: { complete: true, inputs: [stopped, recent] },
+        });
+        try {
+          await show({ year: 2026, by }, { now: JANUARY });
+          expect(monthCell("Variance", 12)).toBe("Through 28 Dec");
+        } finally {
+          Reflect.deleteProperty(metric, "data_freshness");
+        }
+      },
+    );
+
+    it("says how far the load reaches when the month has no numbers at all", async () => {
+      const total = actuals([["2026-11-01", 1000]]);
+      seed(2026, [record("2026-12-01", "900")], total, { trend: total });
+      went(null, "2027-01-05", { "": "2026-11-01" });
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [input("2026-11-30T03:00:00Z")],
+        },
+      });
+      try {
+        await show({ year: 2026 }, { now: JANUARY });
+        expect(monthCell("Actual", 12)).toBe("Through 30 Nov");
+        expect(monthCell("Variance", 12)).toBe("Through 30 Nov");
+        // The quarter it ends is no whole one either.
+        const quarter = groupRows().at(-1)?.querySelectorAll("td");
+        expect(quarter?.[1]?.textContent).toContain("1,000");
+        expect(quarter?.[2]?.textContent).toBe("Through 30 Nov");
+      } finally {
+        Reflect.deleteProperty(metric, "data_freshness");
+      }
+    });
+
+    it("holds December back, and says why, when its later actuals cannot be read", async () => {
+      vi.spyOn(api, "POST").mockRejectedValue(new Error("down"));
+      const total = actuals([["2026-12-01", 800]]);
+      seed(2026, [record("2026-12-01", "900")], total, { trend: total });
+      Object.assign(metric, {
+        data_freshness: { complete: true, inputs: [stopped] },
+      });
+      try {
+        await show({ year: 2026 }, { now: JANUARY });
+        await act(async () => {
+          await vi.waitFor(() => {
+            expect(container.textContent).toContain("could not be read");
+          });
+        });
+        expect(monthCell("Variance", 12)).toBe("Through 28 Dec");
+      } finally {
+        Reflect.deleteProperty(metric, "data_freshness");
+      }
+    });
+
+    it("asks for later actuals just past the load, where a source may run behind it", async () => {
+      // No sales on 31 December, and a table that is quiet since 2 January.
+      const total = actuals([["2026-11-01", 1000]]);
+      seed(2026, [record("2026-12-01", "900")], total, { trend: total });
+      const post = vi.spyOn(api, "POST").mockResolvedValue(
+        reply({
+          result: {
+            fields: ["period", "actual"],
+            records: [["2027-01-01", 30]],
+          },
+          has_more: false,
+          next_cursor: null,
+        }),
+      );
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [input("2027-01-02T03:00:00Z")],
+        },
+      });
+      try {
+        await show({ year: 2026 }, { now: JANUARY });
+        await act(async () => {
+          await vi.waitFor(() => {
+            expect(post).toHaveBeenCalled();
+          });
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(monthCell("Actual", 12)).toBe("");
+      } finally {
+        Reflect.deleteProperty(metric, "data_freshness");
+      }
+    });
+
+    it("asks each market alone, and any later actual where there is no target", async () => {
+      const total = actuals([["2026-10-01", 500]]);
+      const split = actuals([["2026-10-01", 500]], [], {
+        DK: [["2026-10-01", 300]],
+        SE: [["2026-10-01", 200]],
+      });
+      seed(
+        2026,
+        ["DK", "SE"].map((country) => record("2026-12-01", "350", { country })),
+        split,
+        { member: "shop.country", trend: total },
+      );
+      client.setQueryData(
+        valuesQuery(since("shop.country", "2027-01-05")).queryKey,
+        ["DK", "SE"],
+      );
+      went("shop.country", "2027-01-05", {
+        DK: "2027-01-01",
+        SE: "2026-10-01",
+      });
+      Object.assign(metric, {
+        data_freshness: {
+          complete: true,
+          inputs: [input("2026-11-28T03:00:00Z")],
+        },
+      });
+      try {
+        await show({ year: 2026, by: "country" }, { now: JANUARY });
+        const cells = (label: string) =>
+          [
+            ...(cellAt(label, 12)?.closest("tr")?.querySelectorAll("td") ?? []),
+          ].map((cell) => cell.textContent);
+        expect(monthCell("Variance", 12)).toBe("Through 28 Nov");
+        expect(cells("SE").slice(1)).toEqual([
+          "Through 28 Nov",
+          "Through 28 Nov",
+        ]);
+        // Denmark sold in January, so it had nothing in December.
+        expect(cells("DK").slice(1)).not.toContain("Not yet");
+        expect(cells("DK").slice(1)).not.toContain("Through 28 Nov");
+        // Nobody has a target for November.
+        expect(monthCell("Actual", 11)).toBe("");
+      } finally {
+        Reflect.deleteProperty(metric, "data_freshness");
+      }
+    });
+
+    it("counts only the metric's own actuals, none of them zero or after today", async () => {
+      const post = vi.spyOn(api, "POST").mockResolvedValue(
+        reply({
+          result: {
+            fields: ["period", "actual"],
+            // A calendar gives a month without sales a zero.
+            records: [
+              ["2027-01-01", 0],
+              ["2026-12-01", 800],
+              ["2026-11-01", 1000],
+            ],
+          },
+          has_more: false,
+          next_cursor: null,
+        }),
+      );
+      const latest = await client.query(latestQuery(since(null, "2027-01-05")));
+      expect([...latest]).toEqual([["", "2026-12-01"]]);
+      expect(post.mock.calls[0]?.[1]).toMatchObject({
+        body: {
+          aql: "explore { dimensions { period: shop.order_date | month() } measures { actual: net_sales } filters { shop.order_date >= @2026-01-01, shop.order_date <= @2027-01-05 } sorts { period desc } }",
+        },
+      });
+    });
+
+    it("compares nothing with a live input whose load is not on record", async () => {
+      expect(await december([input(null), recent])).toBe("Load time unknown");
+    });
   });
 
   it("names what it could not fill in", async () => {
@@ -2209,10 +2545,16 @@ describe("a month's days", () => {
       expect(target).toContain("70");
       expect(actual).toContain("72");
       expect(gap).toContain("2");
+      // An input that is not traced, such as a dbt seed, does not decide it.
+      expect((await last("2026-11-30T04:00:00Z", false))[2]).toContain("2");
       // A late load leaves the last day unknown, which is no day without sales.
-      expect((await last("2026-05-31T04:00:00Z"))[2]).toBe("Not yet");
-      expect((await last("2026-11-30T04:00:00Z", false))[2]).toBe("Not yet");
+      went(null, "2026-11-30", { "": "2026-05-01" });
+      expect((await last("2026-05-31T04:00:00Z"))[2]).toBe("Through 31 May");
+      // Sales in June show that the source had nothing for that day.
+      went(null, "2026-11-30", { "": "2026-06-01" });
+      expect((await last("2026-05-31T04:00:00Z"))[2]).toContain("2");
       // A source can run a day or two behind the load that reads it.
+      went(null, "2026-11-30", { "": "2026-05-01" });
       expect((await last("2026-06-02T04:00:00Z"))[2]).toBe("Not yet");
     } finally {
       Reflect.deleteProperty(metric, "data_freshness");

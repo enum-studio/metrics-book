@@ -502,6 +502,7 @@ REFUSED_BETAS = [
     "compact-2026-01-12",
     "compact-2026-09-04",
     "claude-code-20250219,compact-2026-01-12",
+    "claude-code-20250219,fallback-credit-2026-06-01",
 ]
 ALLOWED_BETAS = ",".join(
     [

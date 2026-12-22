@@ -23701,6 +23701,10 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "frozen": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "label": {
                                 "type": "string"
                               },
@@ -25672,6 +25676,10 @@
                                     "items": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "frozen": {
+                                          "const": true,
+                                          "type": "boolean"
+                                        },
                                         "label": {
                                           "type": "string"
                                         },
@@ -26187,6 +26195,10 @@
                                           "items": {
                                             "additionalProperties": false,
                                             "properties": {
+                                              "frozen": {
+                                                "const": true,
+                                                "type": "boolean"
+                                              },
                                               "label": {
                                                 "type": "string"
                                               },
@@ -26701,6 +26713,10 @@
                               "items": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "frozen": {
+                                    "const": true,
+                                    "type": "boolean"
+                                  },
                                   "label": {
                                     "type": "string"
                                   },
@@ -39320,6 +39336,10 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
+                              "frozen": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "label": {
                                 "type": "string"
                               },
@@ -46582,6 +46602,10 @@
                             "additionalProperties": false,
                             "properties": {
                               "behind": {
+                                "type": "boolean"
+                              },
+                              "frozen": {
+                                "const": true,
                                 "type": "boolean"
                               },
                               "label": {

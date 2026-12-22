@@ -481,6 +481,15 @@ A failed load of a source may have written some of its rows, so only its loads
 after the last failure count. A source that failed and has since passed with 0
 rows alone has no load date until it brings rows, and shows as "No load record".
 
+A source that is meant to bring no new rows, such as a one-time copy, says so
+in its `pipeline.yml` (`frozen:`, with the reason). The catalog marks its raw
+tables, and their inputs carry `frozen: true` beside their date. They never
+count as behind, and a page's age is that of its other inputs, so a warning
+that is always on does not hide a real one. A mistaken mark would hide a broken
+source, so it is a reviewed line in git, and a load says when a frozen source
+brings rows again. An input with no date still warns. The reason stays in git;
+the api answers only the mark.
+
 The dates carry the run they describe. While a newer publish has no catalog job
 behind it (a chain between the two, one whose catalog job failed, a
 `records_refresh`), the api keeps answering the dates it has: they can only be

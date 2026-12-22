@@ -61,7 +61,7 @@ def credentials(agent: str) -> dict[str, str]:
 TOKEN_CAP_NAME = "MB_EVAL_TOKEN_CAP"
 TOKEN_CAP_LIMIT = 1_000_000_000
 # The default model of each pinned CLI. The proxy refuses every other model.
-MODELS = {"claude": "claude-opus-5-5", "codex": "gpt-6.1-sol"}
+MODELS = {"claude": "claude-opus-5-6", "codex": "gpt-6.1-sol"}
 
 
 def token_cap() -> int:

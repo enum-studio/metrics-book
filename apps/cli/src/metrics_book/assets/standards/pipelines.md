@@ -243,6 +243,7 @@ buffer_max_items: 1000      # rows dlt holds per table before writing; default 5
 file_max_bytes: 67108864    # rotate dlt's files at this size; default none
 extract_workers: 5          # threads for parallelized=True resources; default 5
 store: lake                 # raw tables in a DuckLake; default build (below)
+frozen: One-time copy of the old shop system.  # why it brings no new rows (below)
 resources:
   customers:
     drop: [notes, avatar_base64]
@@ -293,6 +294,26 @@ resources:
   that loaded rows is a name that matched nothing; check its spelling.
 - Everything else about how dlt runs is the core's, and pipeline.yml refuses
   it: docs/decisions/runner.md, dlt in production.
+
+### A frozen source
+
+A Page warns when an input has not loaded new rows in 36 hours. A one-time
+copy of an old system never will, so say so with `frozen:` and the reason, in
+at most 200 characters. Its inputs then read "Frozen, through 4 Dec" and never
+count as behind, and the Page's age is that of its other inputs.
+
+- Only for a source that is meant to bring no new rows. A source that waits for
+  a login or whose load is broken is behind, and must keep warning.
+- The package still runs in every load. Its resource must pass without the old
+  system, for example by yielding no rows once the copy is in.
+- When a frozen source brings rows again, the load's log says
+  `pipelines.frozen_source_loaded` and the resource's step carries
+  `frozen_source_loaded`. A new copy is fine; for a source that loads, remove
+  `frozen`.
+- An input with no load date still warns, frozen or not: nothing says how far
+  its data goes. A failed load of the package takes its dates away, since it may
+  have written a part, and a later load of 0 rows does not bring them back. Load
+  the copy again to clear the warning; the log line above is then expected.
 
 ### Raw tables in a lake
 

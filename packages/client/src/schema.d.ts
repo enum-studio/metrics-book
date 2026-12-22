@@ -13103,6 +13103,8 @@ export interface operations {
             data_freshness?: {
               complete: boolean;
               inputs: {
+                /** @constant */
+                frozen?: true;
                 label: string;
                 loaded_at: string | null;
                 node_id: string;
@@ -13985,6 +13987,8 @@ export interface operations {
                   data_freshness?: {
                     complete: boolean;
                     inputs: {
+                      /** @constant */
+                      frozen?: true;
                       label: string;
                       loaded_at: string | null;
                       node_id: string;
@@ -14142,6 +14146,8 @@ export interface operations {
                     data_freshness?: {
                       complete: boolean;
                       inputs: {
+                        /** @constant */
+                        frozen?: true;
                         label: string;
                         loaded_at: string | null;
                         node_id: string;
@@ -14295,6 +14301,8 @@ export interface operations {
               data_freshness?: {
                 complete: boolean;
                 inputs: {
+                  /** @constant */
+                  frozen?: true;
                   label: string;
                   loaded_at: string | null;
                   node_id: string;
@@ -21094,6 +21102,8 @@ export interface operations {
             data_freshness?: {
               complete: boolean;
               inputs: {
+                /** @constant */
+                frozen?: true;
                 label: string;
                 loaded_at: string | null;
                 node_id: string;
@@ -24747,6 +24757,8 @@ export interface operations {
               complete: boolean;
               inputs: {
                 behind: boolean;
+                /** @constant */
+                frozen?: true;
                 label: string;
                 loaded_at: string | null;
                 node_id: string;
