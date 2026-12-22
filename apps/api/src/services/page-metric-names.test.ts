@@ -168,6 +168,25 @@ it("wants the metrics each drawn block names, a custom block's `metrics` include
           },
           // A custom block that names none is told of none, whatever it lists.
           { custom: { script: "t", datasets: ["ops"] } },
+          // A drawn table is told of its columns' metrics and of those it
+          // lists; a table nothing draws is told of none of its listed ones.
+          {
+            table: {
+              rows: "shop.order",
+              dataset: "shop",
+              draw: "comparison",
+              columns: [{ metric: "col", dataset: "shop" }],
+              metrics: [metric("listed"), metric("listed")],
+            },
+          },
+          {
+            table: {
+              rows: "shop.order",
+              dataset: "shop",
+              columns: [{ metric: "plain_col", dataset: "shop" }],
+              metrics: [metric("unlisted")],
+            },
+          },
         ],
       },
     ],
@@ -197,6 +216,8 @@ it("wants the metrics each drawn block names, a custom block's `metrics` include
       "shop.card",
       "shop.net_sales",
       "ops.y",
+      "shop.col",
+      "shop.listed",
     ]);
     expect(drawnMetricWants([])).toEqual([]);
   } finally {

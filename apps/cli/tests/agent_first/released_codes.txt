@@ -337,6 +337,7 @@ labels.misplaced
 labels.undeclared
 labels.unknown
 labels.unknown_resource
+lake.catalog_missing
 lake.location_refused
 lake.option_refused
 lake.setting_out_of_range
@@ -446,6 +447,8 @@ pages.table_breakdown_same
 pages.table_breakdown_unsupported
 pages.table_change
 pages.table_dataset
+pages.table_metrics_need_dataset
+pages.table_metrics_need_draw
 pages.table_period
 pages.table_sort
 pages.table_splits

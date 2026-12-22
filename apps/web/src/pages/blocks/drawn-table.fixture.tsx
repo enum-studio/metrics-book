@@ -15,6 +15,7 @@ import { viewingQuery } from "../../shell/viewing";
 import { pageQuery, shellQuery, type Page, type Shell } from "../data";
 import { pageFilters } from "../filters";
 import kit from "./custom/look.fixture.json";
+import comparison from "./table/comparison.js?raw";
 import { tableQuery } from "./table/data";
 import "../../styles.css";
 import { STANDARD_LAYOUT } from "../test-layouts";
@@ -175,6 +176,23 @@ function draw(block) {
 draw(Anfra.block);
 mb.onData(draw);
 `;
+/**
+ * What a table's script is told of the metrics it lists: a listed one the page
+ * describes is answered; a listed one it does not describe, and one it
+ * describes but the table does not list, are not, and mb.rows opens nothing.
+ */
+const METRICS = `
+(async () => {
+  const note = (name, value) => { document.body.dataset[name] = value; };
+  note("listed", String(((await mb.metric("shop.sales")) ?? {}).name));
+  note("ghost", String(await mb.metric("shop.ghost")));
+  note("unlisted", String(await mb.metric("shop.orders")));
+  for (const [name, metric] of [["ghostrows", "shop.ghost"], ["unlistedrows", "shop.orders"]])
+    note(name, String(await mb.rows(metric, []).catch(() => "refused")));
+  note("rows", String(Anfra.block.data.rows.length));
+})();
+mb.onData(() => {});
+`;
 const SCRIPTS: Readonly<Record<string, string>> = {
   deaf: DEAF,
   late: LATE,
@@ -189,26 +207,61 @@ const [WHICH = "", TOTALS, HALF] = location.hash.slice(1).split("+");
 
 /** The roles variant: columns that say what they are, one with a change. */
 const ROLED = WHICH === "roles";
-const COLUMNS = ROLED
-  ? [
-      { metric: "sales", dataset: "shop", change: "percent", role: "own" },
-      { metric: "return_rate", dataset: "shop", change: "percent" },
-      { metric: "orders", dataset: "shop", role: "count" },
-      { dimension: "shop.city", role: "group" },
-    ]
-  : [
-      { metric: "sales", dataset: "shop" },
-      { metric: "orders", dataset: "shop" },
-      { metric: "return_rate", dataset: "shop" },
-      { metric: "average_order_value", dataset: "shop" },
-    ];
+/** The comparison variant: rows are figures, each with its normal range. */
+const COMPARED = WHICH === "comparison" || WHICH === "metrics";
+/** The metrics variant lists one the page describes, and one it does not. */
+const LISTED_ONLY = WHICH === "metrics";
+const COMPARED_COLUMNS = [
+  { dimension: "shop.figure", role: "metric" },
+  { dimension: "shop.own", role: "own" },
+  { dimension: "shop.low", role: "low" },
+  { dimension: "shop.high", role: "high" },
+  { dimension: "shop.group", role: "group" },
+  { dimension: "shop.peers", role: "count" },
+  { dimension: "shop.few", role: "small" },
+  { dimension: "shop.few_why", role: "small_reason" },
+];
+const COLUMNS = COMPARED
+  ? COMPARED_COLUMNS
+  : ROLED
+    ? [
+        { metric: "sales", dataset: "shop", change: "percent", role: "own" },
+        { metric: "return_rate", dataset: "shop", change: "percent" },
+        { metric: "orders", dataset: "shop", role: "count" },
+        { dimension: "shop.city", role: "group" },
+      ]
+    : [
+        { metric: "sales", dataset: "shop" },
+        { metric: "orders", dataset: "shop" },
+        { metric: "return_rate", dataset: "shop" },
+        { metric: "average_order_value", dataset: "shop" },
+      ];
 const TABLE = {
   rows: "shop.name",
   columns: COLUMNS,
-  draw: "ranked_bars",
+  draw: COMPARED ? "comparison" : "ranked_bars",
+  ...(COMPARED && {
+    dataset: "shop",
+    metrics: LISTED_ONLY
+      ? ["shop.sales", "shop.ghost"]
+      : [
+          "shop.sales",
+          "shop.orders",
+          "shop.return_rate",
+          "shop.average_order_value",
+          "shop.rating",
+          "shop.visits",
+        ],
+  }),
   search: true,
   ...(TOTALS !== undefined && { totals: true }),
-  code: { text: SCRIPTS[WHICH] ?? SCRIPT },
+  code: {
+    text: LISTED_ONLY
+      ? METRICS
+      : COMPARED
+        ? comparison
+        : (SCRIPTS[WHICH] ?? SCRIPT),
+  },
   width: HALF === undefined ? "full" : "half",
 };
 const TALL = {
@@ -244,6 +297,39 @@ const DESCRIPTORS = {
     "rollup:average",
     "direction:higher_is_better",
   ]),
+  "shop.rating": metric("Rating", "0.0", [
+    "unit:quantity",
+    "rollup:average",
+    "direction:higher_is_better",
+  ]),
+  "shop.visits": metric("Visits", "#,##0", [
+    "unit:count",
+    "rollup:sum",
+    "direction:neutral",
+  ]),
+};
+const TEXTS: Record<string, string> = {
+  "shop.sales": "What shops sold after returns, without VAT.",
+  "shop.orders": "The orders placed in the period.",
+  "shop.return_rate": "The share of orders sent back.",
+  "shop.average_order_value": "What one order is worth on average.",
+  "shop.rating": "The average of the ratings shoppers gave.",
+  "shop.visits": "The visits to the shop.",
+};
+const DRAWN = {
+  viewer: VIEWER,
+  items: Object.fromEntries(
+    Object.entries(DESCRIPTORS).map(([key, item]) => [
+      key,
+      {
+        label: item.label,
+        short_name: null,
+        format: item.format,
+        tags: item.tags,
+        text: TEXTS[key] ?? "",
+      },
+    ]),
+  ),
 };
 const PAGE = {
   path: "sales/overview",
@@ -255,6 +341,7 @@ const PAGE = {
   filters: ["period", "compare"],
   parameter: null,
   metric_descriptors: { viewer: VIEWER, items: DESCRIPTORS },
+  drawn_metrics: DRAWN,
   descriptions: {
     viewer: VIEWER,
     metrics: {
@@ -301,6 +388,25 @@ const SHOPS = [
   "change:return_rate": 0.05 + index * 0.02,
 }));
 
+/** What each figure is, against what is normal for similar shops. */
+const FIGURES = [
+  ["shop.sales", 212000, 120000, 190000, false, ""],
+  ["shop.orders", 2410, 1800, 3000, false, ""],
+  ["shop.return_rate", 0.094, 0.03, 0.06, false, ""],
+  ["shop.average_order_value", 68.2, 72, 88, false, ""],
+  ["shop.rating", 4.6, 4.1, 4.5, true, "Few ratings"],
+  ["shop.visits", 340, 200, 900, true, "Few visits"],
+].map(([figure, own, low, high, few, why]) => ({
+  "shop.figure": figure,
+  "shop.own": own,
+  "shop.low": low,
+  "shop.high": high,
+  "shop.group": "Shops of the same size",
+  "shop.peers": 24,
+  "shop.few": few,
+  "shop.few_why": why,
+}));
+
 function seed(client: QueryClient) {
   client.setQueryData(shellQuery.queryKey, SHELL);
   client.setQueryData(pageQuery(PAGE.path).queryKey, PAGE);
@@ -344,8 +450,8 @@ function seed(client: QueryClient) {
     ).queryKey,
     {
       // As a warehouse may answer: in no order a reader asked for.
-      rows: SHOPS.toReversed(),
-      key: "shop.id",
+      rows: COMPARED ? FIGURES : SHOPS.toReversed(),
+      key: COMPARED ? "shop.figure" : "shop.id",
       ...(TOTALS !== undefined && {
         totals: {
           sales: 748950,

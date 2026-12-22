@@ -933,3 +933,79 @@ it("keeps a page's resolved layout whole, and refuses one that is missing or off
     ]),
   ).toThrow();
 });
+
+it.each([
+  {
+    name: "its own dataset",
+    dataset: "shop",
+    of: ["shop", "shop"],
+    valid: true,
+  },
+  {
+    name: "another dataset",
+    dataset: "shop",
+    of: ["shop", "ops"],
+    valid: false,
+  },
+  { name: "no dataset named", dataset: undefined, of: ["shop"], valid: false },
+  {
+    name: "thirty-one",
+    dataset: "shop",
+    of: Array.from({ length: 31 }, () => "shop"),
+    valid: false,
+  },
+])(
+  "holds the metrics a drawn table lists to its own dataset and at most 30: $name",
+  ({ dataset, of, valid }) => {
+    const root = mkdtempSync(join(tmpdir(), "mb_catalog_"));
+    try {
+      mkdirSync(join(root, "catalog"));
+      writeFileSync(
+        join(root, "catalog/pages.json"),
+        JSON.stringify({
+          ...empty,
+          pages: [
+            {
+              path: "orders",
+              title: "Orders",
+              subtitle: "",
+              parent: null,
+              subpages: [],
+              tab: "Orders",
+              kind: "dashboard",
+              layout_definition: STANDARD_LAYOUT,
+              audience: "everyone",
+              parameter: null,
+              dimension: null,
+              filters: [],
+              exports: ["markdown"],
+              csv: true,
+              sections: [
+                {
+                  blocks: [
+                    {
+                      table: {
+                        rows: "shop.order",
+                        dataset,
+                        draw: "comparison",
+                        columns: [{ dimension: "shop.order" }],
+                        metrics: of.map((from, index) => ({
+                          dataset: from,
+                          metric: `m${String(index)}`,
+                        })),
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      if (valid) expect(loadPageCatalog(root).pages).toHaveLength(1);
+      else expect(() => loadPageCatalog(root)).toThrow("rebuild the api image");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

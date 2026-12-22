@@ -335,6 +335,8 @@ const waterfall = z
     (inputs) => waterfallOf(inputs) !== null,
     "Invalid waterfall inputs.",
   );
+/** The most metrics a drawn table lists (the page schema holds the same). */
+const TABLE_METRICS_MOST = 30;
 const block = z
   .record(name, inputs)
   .refine((value) => Object.keys(value).length === 1)
@@ -369,6 +371,23 @@ const block = z
     }
     const table = value.table;
     if (!table) return;
+    // A drawn table lists metrics of its own dataset, at most 30, as mb check
+    // holds it: the access decision runs per metric, but both sides agree.
+    const listed = table.metrics ?? [];
+    if (listed.length > TABLE_METRICS_MOST)
+      context.addIssue({
+        code: "custom",
+        path: ["table", "metrics"],
+        message: `A table lists at most ${String(TABLE_METRICS_MOST)} metrics.`,
+      });
+    for (const [index, entry] of listed.entries())
+      if (table.dataset === undefined || entry.dataset !== table.dataset)
+        context.addIssue({
+          code: "custom",
+          path: ["table", "metrics", index, "dataset"],
+          message:
+            "A table lists metrics of its own dataset only, and names that dataset.",
+        });
     // mb build names the dataset that decides the rows. Without it, columns of
     // several datasets have no main one to join on; and a joined row holds one
     // value per metric name.

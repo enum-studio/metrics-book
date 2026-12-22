@@ -104,6 +104,11 @@ One column per role, ends in pairs, and only on a drawn table
 `pages.column_role_needs_draw`). The script reads `data.roles[role]`, never a
 name it guesses.
 
+A drawn table (with `draw` and `dataset`) may list `metrics: [dataset.metric]`,
+at most 30 of its own dataset, for rows that are figures: its script is told of
+them as a `custom` block is (`pages.table_metrics_need_draw`,
+`pages.table_metrics_need_dataset`).
+
 Build one table, not one page per group: `rows` also takes a list of 2 to 6, each
 a dimension name or `{dimension: orders.country, button: Country, label:
 orders.country_name, link: "countries/[country]"}`. The table opens on the first
